@@ -264,7 +264,8 @@ function tlEnd(why){ try{ var s0=load('sess',null)||{}; s0.quit=true; save('sess
 var P={
   code:load('code',''),
   src:load('src',webos?1:0),        /* HDMI port of the console, 0 = no picture (subtitles only) */
-  srcPick:load('srcPick',false),    /* the port was chosen by hand (else Hóng Sub looks for the one with the PS5) */
+  srcPick:load('srcPick',false),
+  noBack:load('noBack',false),      /* do not come back on top when the TV jumps to the PS5 by itself */    /* the port was chosen by hand (else Hóng Sub looks for the one with the PS5) */
   size:load('size',30),
   pos:load('pos','bottom'),
   en:load('en',false),
@@ -768,6 +769,7 @@ var ROWS=[
   {k:'src',t:'Hình từ',v:function(){ return P.src?'HDMI '+P.src:'Không hiện hình'; },ch:function(d){ P.src=(P.src+d+5)%5; save('src',P.src); P.srcPick=true; save('srcPick',true); setSource(P.src); }},
   {k:'ip',t:'IP của TV',v:function(){ return myIp||'chưa biết'; },act:function(){ ipAsk(); }},
   {k:'code',t:'Mã TV',v:function(){ return newCode?'Bấm OK lần nữa để đổi':P.code; },act:function(){ if(!newCode){ newCode=1; draw(); return; } newCode=0; P.code=''; for(var i=0;i<6;i++) P.code+=ALPHA.charAt(Math.floor(Math.random()*ALPHA.length)); save('code',P.code); lastSeq=-1; codeDraw(); hello(); draw(); }},
+  {k:'back',t:'TV tự chuyển sang PS5: tự mở lại Hóng Sub',v:function(){ return P.noBack?'Tắt':'Bật'; },ch:function(){ P.noBack=!P.noBack; save('noBack',P.noBack); }},
   {k:'test',t:'Xem thử phụ đề',v:function(){ return 'OK'; },act:function(){ sample(); }},
   {k:'exit',t:'Thoát Hóng Sub',v:function(){ return 'OK'; },act:function(){ quit(); }}
 ];
@@ -860,6 +862,28 @@ function srcBack(why){
    starts: opening the picture a second time in the same second cut the first one off (abort, emptied) and the TV then
    closed the app (diaries 25-26/11/2026: "mở hình HDMI 2, emptied, app hiện lại, mở hình HDMI 2, abort, pagehide") */
 document.addEventListener('visibilitychange',function(){ if(!document.hidden){ hello(); srcBack('hiện lại'); window.hidAt=0; } else { window.hidAt=Date.now(); sayStop(); } });
+/* ---------- the TV jumped to the PS5's HDMI by itself (HDMI-CEC: the PS5 woke, a controller button was pressed) and put
+   Hóng Sub in the background: Hóng Sub comes back on top by itself, with the same game picture and the subtitles.
+   Only when the TV is now showing an HDMI input (Home or another app: the person left on purpose, nothing is done),
+   at most 3 times in 10 minutes. Off in Cài đặt on the TV (P.noBack). LG here; Samsung in its own build. ---------- */
+var backLog=[];
+function backOk(){ var n=Date.now(); backLog=backLog.filter(function(t){ return n-t<600000; }); return !P.noBack&&backLog.length<3; }
+function selfFront(why){ backLog.push(Date.now()); tlog('tự quay lại app: '+why);
+  try{ var b=new PalmServiceBridge(); pbs.push(b); b.onservicecallback=function(m){ try{ var j=JSON.parse(m); if(j.returnValue===false) tlog('chưa tự quay lại được: '+(j.errorText||j.errorCode||'')); }catch(e){} };
+    b.call('luna://com.webos.applicationManager/launch',JSON.stringify({id:'store.honggame.hongsubtv'})); }catch(e){ tlog('chưa tự quay lại được: '+e.message); } }
+document.addEventListener('visibilitychange',function(){
+  if(!document.hidden||window.tizen||!packaged||!window.PalmServiceBridge) return;
+  var had=srcOk||window.srcOpen===P.src;
+  if(!had||!P.src||!backOk()) return;
+  setTimeout(function(){ if(!document.hidden) return;
+    try{ var b=new PalmServiceBridge(); pbs.push(b);
+      b.onservicecallback=function(m){ try{ var j=JSON.parse(m), id=String(j.appId||j.foregroundAppInfo&&j.foregroundAppInfo[0]&&j.foregroundAppInfo[0].appId||'');
+        tlog('TV đang mở: '+(id||'không rõ'));
+        if(document.hidden&&/hdmi|externalinput|inputcommon|livetv/i.test(id)) selfFront('TV tự chuyển sang '+id); }catch(e){} };
+      b.call('luna://com.webos.applicationManager/getForegroundAppInfo','{}'); }catch(e){}
+  },1200);
+});
+
 
 function codeDraw(){ $('code').innerHTML=P.code.split('').map(function(c){ return '<span>'+c+'</span>'; }).join(''); $('pCode').textContent='Mã '+P.code; }
 codeDraw(); applyLook(); hello(); poll(); lanPoll();

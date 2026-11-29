@@ -110,10 +110,22 @@ function ipAsk(){
   try{ tizen.systeminfo.getPropertyValue('WIFI_NETWORK',function(n){ if(n&&n.ipAddress) ipShow(n.ipAddress); },function(){}); }catch(e){}
 }
 /* a device comes on at an HDMI port (the PS5 wakes): the picture that could not open is asked for again */
-try{ tizen.systeminfo.addPropertyValueChangeListener('VIDEOSOURCE',function(){ tlog('TV báo cổng HDMI thay đổi'); if(P.src&&!srcOk&&!document.hidden){ window.srcTry=0; clearTimeout(window.srcT); window.srcT=setTimeout(function(){ if(P.src&&!srcOk) setSource(P.src); },1200); } }); }catch(e){}
+try{ tizen.systeminfo.addPropertyValueChangeListener('VIDEOSOURCE',function(){ window.vsAt=Date.now(); tlog('TV báo cổng HDMI thay đổi'); tzBackCheck(); if(P.src&&!srcOk&&!document.hidden){ window.srcTry=0; clearTimeout(window.srcT); window.srcT=setTimeout(function(){ if(P.src&&!srcOk) setSource(P.src); },1200); } }); }catch(e){}
 try{ ['ColorF0Red','ColorF1Green','ColorF2Yellow','ColorF3Blue','Info','1','2','3','4'].forEach(function(k){ try{ tizen.tvinputdevice.registerKey(k); }catch(e){} }); }catch(e){}
 /* the app really went to the background (not the short blink some TVs give while the HDMI picture opens): let the
    TV's picture go */
+/* the TV jumped to the PS5's HDMI by itself (Anynet+ / HDMI-CEC) and put Hóng Sub behind it: the app now stays alive
+   in the background (background-support) and comes back on top by itself. Only when the TV said its input changed
+   within a few seconds of hiding the app (Home or another app: no input change, nothing is done), at most 3 times in
+   10 minutes, off with P.noBack */
+function tzBackCheck(){
+  var n=Date.now(); if(!document.hidden||!window.hidAt||Math.abs((window.vsAt||0)-window.hidAt)>6000||!window.hidHad||!P.src||!backOk()) return;
+  /* at once: an app installed before 1.0.395 has no background-support and the TV closes it within a second */
+  if(Date.now()-(window.tzBackAt||0)<4000) return; window.tzBackAt=Date.now();
+  (function(){ if(!document.hidden) return; backLog.push(Date.now()); tlog('tự quay lại app: TV tự chuyển cổng HDMI');
+    try{ var me=tizen.application.getCurrentApplication(); tizen.application.launch(me.appInfo.id,function(){},function(e){ tlog('chưa tự quay lại được: '+(e&&e.message)); }); }catch(e){ tlog('chưa tự quay lại được: '+e.message); } })();
+}
+document.addEventListener('visibilitychange',function(){ if(document.hidden){ window.hidAt=Date.now(); window.hidHad=srcOk||!!window.srcAt; tzBackCheck(); setTimeout(tzBackCheck,300); setTimeout(tzBackCheck,3000); } });
 document.addEventListener('visibilitychange',function(){ if(document.hidden) setTimeout(function(){ if(document.hidden){ try{ tizen.tvwindow.hide(function(){},function(){}); }catch(e){} srcOk=false; window.srcAt=0; } },1500); });
 """
 UPD = r"""
@@ -209,7 +221,7 @@ shutil.copy(SRC / 'largeIcon.png', OUT / 'icon.png')
     <tizen:privilege name="http://tizen.org/privilege/tv.inputdevice"/>
     <tizen:privilege name="http://tizen.org/privilege/application.launch"/>
     <tizen:privilege name="http://developer.samsung.com/privilege/network.public"/>
-    <tizen:setting screen-orientation="landscape" context-menu="disable" background-support="disable" encryption="disable" install-location="auto" hwkey-event="enable"/>
+    <tizen:setting screen-orientation="landscape" context-menu="disable" background-support="enable" encryption="disable" install-location="auto" hwkey-event="enable"/>
 </widget>
 ''' % ver, encoding='utf-8')
 print('tizen app', ver, '->', OUT)
