@@ -20,7 +20,7 @@ function lanIp(ip) {
 
 function setup({ ipcMain, BrowserWindow, getWin, lanAddr }) {
   const socks = {};
-  let servers = [], loginWin = null, loginDone = null;
+  let servers = [], loginWin = null, loginDone = null, loginT = null;
   const emit = (o) => { const w = getWin && getWin(); if (w && !w.isDestroyed()) w.webContents.send('tzr-ev', o); };
 
   /* ---- TCP to the TV ---- */
@@ -54,7 +54,7 @@ function setup({ ipcMain, BrowserWindow, getWin, lanAddr }) {
         req.on('data', (c) => { n += c.length; if (n < 262144) chunks.push(c); });
         req.on('end', () => {
           res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', Connection: 'close' }); res.end(PAGE);
-          if (req.method === 'POST') { emit({ ev: 'catch', path: req.url || '', body: Buffer.concat(chunks).toString('utf8') }); catchOff(); }
+          if (req.method === 'POST') { emit({ ev: 'catch', path: req.url || '', body: Buffer.concat(chunks).toString('utf8') }); catchOff(); const w = getWin && getWin(); if (w && !w.isDestroyed()) { try { if (w.isMinimized()) w.restore(); w.show(); w.focus(); } catch (e) { /* ignore */ } } }
         });
       });
       srv.on('error', () => done());
@@ -65,6 +65,7 @@ function setup({ ipcMain, BrowserWindow, getWin, lanAddr }) {
 
   /* ---- the sign-in window ---- */
   function loginFinish(json) {
+    clearTimeout(loginT);
     const d = loginDone; loginDone = null;
     const w = loginWin; loginWin = null;
     if (w && !w.isDestroyed()) { try { w.close(); } catch (e) { /* ignore */ } }
@@ -75,6 +76,24 @@ function setup({ ipcMain, BrowserWindow, getWin, lanAddr }) {
       if (loginDone) loginFinish({ ok: false, err: 'again' });
       if (!/^https:\/\/account\.samsung\.com\//.test(url)) { resolve({ ok: false, err: 'url' }); return; }
       loginDone = resolve;
+      /* the person's own browser: Samsung blocks its sign-in inside an app window ("Access denied, unusual activity",
+         error 400, seen on a Mac 11/2026) and Google sign-in only works there. Samsung sends the result to
+         localhost:4794 as for Tizen Studio, which this app is listening on, so nothing else changes. The app window
+         stays only as the fallback when no browser opens. */
+      if (!loginWin) {
+        let shell = null; try { shell = require('electron').shell; } catch (e) { /* ignore */ }
+        if (shell && shell.openExternal) {
+          shell.openExternal(url).then(() => {
+            clearTimeout(loginT); loginT = setTimeout(() => { if (loginDone === resolve) loginFinish({ ok: false, err: 'closed' }); }, 10 * 60000);
+          }).catch(() => openWin(url));
+          return;
+        }
+      }
+      openWin(url);
+    });
+  }
+  function openWin(url) {
+    {
       const parent = getWin && getWin();
       const w = new BrowserWindow({ width: 520, height: 760, title: 'Đăng nhập tài khoản Samsung', parent: parent && !parent.isDestroyed() ? parent : undefined, autoHideMenuBar: true, backgroundColor: '#101216',
         webPreferences: { partition: 'persist:samsung', contextIsolation: true, nodeIntegration: false, sandbox: true } });
@@ -95,7 +114,7 @@ function setup({ ipcMain, BrowserWindow, getWin, lanAddr }) {
       w.webContents.on('did-finish-load', () => caught(w.webContents.getURL()));
       w.on('closed', () => { if (loginWin === w) { loginWin = null; if (loginDone) loginFinish({ ok: false, err: 'closed' }); } });
       w.loadURL(url).catch(() => {});
-    });
+    }
   }
 
   /* ---- HTTPS: Samsung's certificate service (multipart forms) and the TV app download ---- */
