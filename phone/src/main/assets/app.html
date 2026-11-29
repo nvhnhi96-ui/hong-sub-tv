@@ -9847,11 +9847,20 @@ function psFind(ip){
 }
 function sleepMs(ms){return new Promise(function(r){setTimeout(r,ms);});}
 async function psPlay(h,opt){
+  /* one connection at a time: a reconnect still waiting (quality change, "in use", freeze) is dropped once a new one
+     starts. Two at once made the PS5 answer "Unknown Session Request Error" (report 1182) */
+  clearTimeout(PS.inUseT);
   PS.last=h; PS.retrying=false; PS.appReason=''; PS.q=opt||null; PS.frz=0; PS.lastFr=0; PS.lastPk=0;
   if(h.state!=='ready'){
+    var st0=h.state;   /* standby: the PS5 answers but has to accept the wake; offline: it does not answer at all */
     psMsg('','Đang bật '+h.name+'...'); await DPS.wake(h.id);
-    for(var i=0;i<20;i++){ await sleepMs(2500); var l=await DPS.discover(h.addr); var x=l.filter(function(y){return y.id===h.id;})[0]; if(x&&x.state==='ready'){ h=x; break; } if(i===8) DPS.wake(h.id); }
-    if(h.state!=='ready'){ PS.err='máy chưa bật lên được'; autoReport('ps-wake','Chưa bật được '+h.name+' ('+h.addr+')'); psMsg('err','Chưa bật được máy. Bật máy bằng tay cầm rồi bấm Kết nối lại.'); status('err','Chưa bật được '+h.name+'. Bật máy bằng tay cầm rồi bấm Kết nối lại.'); tvNotice('Chưa bật được '+h.name+'. Hãy bật máy bằng tay cầm.'); return; }
+    for(var i=0;i<20;i++){ await sleepMs(2500); var l=await DPS.discover(h.addr); var x=l.filter(function(y){return y.id===h.id;})[0]; if(x&&x.state==='ready'){ h=x; break; } if(i===2||i===5||i===8||i===12) DPS.wake(h.id); }
+    if(h.state!=='ready'){ PS.err='máy chưa bật lên được'; autoReport('ps-wake','Chưa bật được '+h.name+' ('+h.addr+', '+st0+')');
+      /* most reports: the PS5 in rest mode answered (standby) but did not wake: "turn on from network" is off on the PS5 */
+      var wt=st0==='standby'
+        ? 'Chưa bật được '+h.name+' từ Chế độ nghỉ. Lần này bật máy bằng tay cầm (nút PS) rồi bấm Kết nối lại. Để lần sau Hóng Sub tự bật được: trên PS5 vào Cài đặt › Hệ thống › Tiết kiệm điện › Tính năng khả dụng ở Chế độ nghỉ, bật cả "Duy trì kết nối Internet" và "Cho phép bật PS5 qua mạng".'
+        : 'Không thấy '+h.name+' trả lời: máy đang tắt hẳn, hoặc đang ở Chế độ nghỉ mà chưa bật "Duy trì kết nối Internet", hoặc '+psDev()+' khác mạng Wi-Fi với máy. Bật máy bằng tay cầm (nút PS) rồi bấm Kết nối lại.'+psIosLan();
+      psMsg('err',wt); status('err',wt.split('. ')[0]+'. Bật máy bằng tay cầm rồi bấm Kết nối lại.'); tvNotice('Chưa bật được '+h.name+'. Hãy bật máy bằng tay cầm.'); return; }
   }
   var q=opt?[opt.res,opt.fps,opt.br]:($('hsPsQ').value||'1080/60/15000').split('/');
   log('PS: kết nối '+h.name+' '+h.addr+' '+q[0]+'p '+q[1]+' hình/giây'+(q[2]?' '+Math.round(q[2]/1000)+' Mbps':''));
@@ -9906,8 +9915,8 @@ function psFreezeTick(){
       save('psq','1080/60/15000'); save('psq15',true); if($('hsPsQ')) $('hsPsQ').value='1080/60/15000';
       var tq='Hình đứng nhiều lần ở chất lượng nét cao (30 Mbps): mạng nhà không kịp. Hóng Sub đã chuyển về 15 Mbps và đang kết nối lại.';
       log('PS: '+tq); status('busy',tq); psMsg('ok',tq); tvNotice('Hóng Sub chuyển về chất lượng hình 15 Mbps cho mượt hơn');
-      PS.frz=0; PS.retrying=true; try{ DPS.stop(false); }catch(e){} psStopView(); PS.retrying=true;
-      setTimeout(function(){ psPlay(hq,PS.q?{res:1080,fps:60,br:15000}:null); },2500); return; }
+      PS.frz=0; PS.retrying=true; PS.selfStopAt=Date.now(); try{ DPS.stop(false); }catch(e){} psStopView(); PS.retrying=true;
+      clearTimeout(PS.inUseT); PS.inUseT=setTimeout(function(){ psPlay(hq,PS.q?{res:1080,fps:60,br:15000}:null); },2500); return; }
   }
   if(PS.frz===3){ log('PS: mở lại bộ giải hình'); if(PS.dec){ try{PS.dec.close();}catch(e){} } PS.dec=null; PS.waitKey=true; if(pk<1500&&psSwOk()) PS.sw=!PS.sw; PS.lastIdr=0; psIdr(); }
   if(PS.frz>=7){
@@ -9918,8 +9927,8 @@ function psFreezeTick(){
     var snap=' | goi hinh: '+(PS.pk||0)+', khung: '+(PS.frames||0)+', goi cuoi: '+Math.round(pk/1000)+'s, ma hinh: '+(PS.codec||'')+(PS.sw?' (phan mem)':'');
     autoReport('ps-freeze','Hình đứng giữa chừng, tự kết nối lại'+snap);
     log('PS: hình đứng 7 giây, tự kết nối lại'); status('busy','Hình bị đứng, đang tự kết nối lại máy PS...'); tvNotice('Hình bị đứng, Hóng Sub đang kết nối lại...');
-    PS.retrying=true; try{ DPS.stop(false); }catch(e){} psStopView(); PS.retrying=true;
-    setTimeout(function(){ psPlay(h,PS.q||null); },2500);
+    PS.retrying=true; PS.selfStopAt=Date.now(); try{ DPS.stop(false); }catch(e){} psStopView(); PS.retrying=true;
+    clearTimeout(PS.inUseT); PS.inUseT=setTimeout(function(){ psPlay(h,PS.q||null); },2500);
   }
 }
 setInterval(psFreezeTick,1000);
@@ -10039,6 +10048,13 @@ function psRefused(code){
       '\n3. Vẫn bị: trên PS5 vào '+path+', bật "Bật Chơi từ xa", xóa bớt thiết bị cũ trong danh sách đã liên kết, rồi bấm Ghép lại.';
     actTxt='Ghép lại'; act=function(){ psRepair(h); }; again=true; }
   else if(code==='80108b26'||code==='80108b09'||code==='80108b02'){ t=name+' không còn nhận '+psDev()+' này (đã bỏ ghép trên PS5, PS5 vừa cài lại, hoặc đã ghép lại ở nơi khác). Cần ghép lại: bấm "Ghép lại", trên PS5 vào '+path+' › Liên kết thiết bị (Link Device) để lấy mã 8 số.'; actTxt='Ghép lại'; act=function(){ psRepair(h); }; }
+  else if(code==='80108b10'&&PS.selfStopAt&&now-PS.selfStopAt<40000&&(PS.selfAt===PS.selfStopAt||(PS.selfN=0,PS.selfAt=PS.selfStopAt,true))&&(PS.selfN=(PS.selfN||0)+1)<=4){
+    /* "in use" a few seconds after Hóng Sub itself ended the session to connect again (quality changed, picture froze):
+       it is our own session the PS5 has not let go of yet (report 1180). No warning, no report: try again shortly */
+    psWatchStop(); try{ DPS.stop(false); }catch(e){} PS.retrying=true; psStopView(); PS.retrying=false; PS.appReason='';
+    psMsg('','Máy PS đang nhả kết nối vừa đóng, Hóng Sub kết nối lại sau vài giây...'); status('busy','Máy PS đang nhả kết nối vừa đóng, đang kết nối lại...');
+    clearTimeout(PS.inUseT); PS.inUseT=setTimeout(function(){ if(!PS.host&&PS.last===h) psPlay(h,PS.q||null); },5000*PS.selfN);
+    return true; }
   else if(code==='80108b10'){ again=true;
     /* "in use": mostly the PS still holding the session before this one (Hóng Sub restarted or updated itself while
        connected: seen in the reports right after an update), which the PS lets go of within a minute; else the PS Remote
@@ -10080,7 +10096,7 @@ function psRetry(why){
     PS.retry=(PS.retry||0)+1; PS.retrying=true;
     psMsg('','Chưa có hình, đang thử lại ở chất lượng 720p...'); status('busy','Chưa có hình từ '+h.name+', đang thử lại ở 720p...');
     psStopView(); PS.retrying=true;
-    setTimeout(function(){ psPlay(h,{res:720,fps:30,br:8000}); },2500);
+    clearTimeout(PS.inUseT); PS.inUseT=setTimeout(function(){ psPlay(h,{res:720,fps:30,br:8000}); },2500);
   } else {
     var snap=' | da noi: '+(PS.conn?'co':'chua')+', goi hinh: '+(PS.pk||0)+', khung: '+(PS.frames||0)+', ma hinh: '+(PS.codec||'')+', lan thu: '+(PS.retry||0);
     DPS.stop(false); psStopView();
@@ -10328,15 +10344,15 @@ function psInit(){
   $('hsPsIpGo').onclick=function(){ var ip=$('hsPsIp').value.trim(); if(ip) psFind(ip); };
   $('hsPsGo').onclick=function(){ $('hsPsSec').scrollIntoView({behavior:'smooth',block:'start'}); psAutoRun(); };
   $('hsPsFull').onclick=function(){ $('hsStage').requestFullscreen().then(function(){ if(PS.cvs) PS.cvs.focus(); }).catch(function(){}); };
-  $('hsPsEnd').onclick=function(){ PS.retrying=true; DPS.stop(false); psStopView(); PS.retrying=false; };
+  $('hsPsEnd').onclick=function(){ clearTimeout(PS.inUseT); PS.retrying=true; DPS.stop(false); psStopView(); PS.retrying=false; };
   /* "Chất lượng hình" on the play page: the same list as on the PS page; a change while playing connects again with it */
   $('hsPlayQ').addEventListener('change',function(){
     var v=this.value, q=$('hsPsQ'); if(!v||!q) return; q.value=v; save('psq',v);
     var h=PS.last, txt=this.options[this.selectedIndex].textContent.replace(/\s*\(.*$/,'');
     if(!PS.host||!h) return;
     log('PS: đổi chất lượng hình: '+txt+', kết nối lại'); status('busy','Đổi chất lượng hình ('+txt+'), đang kết nối lại máy PS...');
-    PS.retrying=true; try{ DPS.stop(false); }catch(e){} psStopView(); PS.retrying=true;
-    setTimeout(function(){ psPlay(h); },1800);
+    PS.retrying=true; PS.selfStopAt=Date.now(); try{ DPS.stop(false); }catch(e){} psStopView(); PS.retrying=true;
+    clearTimeout(PS.inUseT); PS.inUseT=setTimeout(function(){ psPlay(h); },4000);   /* the PS5 needs a few seconds to let go of the session just ended */
   });
   $('hsPsQ').addEventListener('change',playQSync);
   if($('hsPsMute')) $('hsPsMute').addEventListener('click',function(){ gameMuteSet(!load('gameMute',false)); status('run',load('gameMute',false)?'Đã tắt tiếng game':'Đã bật tiếng game'); later(function(){ if(S.running) runStatus(); },2000); });
