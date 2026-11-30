@@ -9928,7 +9928,7 @@ function psFreezeTick(){
     autoReport('ps-freeze','Hình đứng giữa chừng, tự kết nối lại'+snap);
     log('PS: hình đứng 7 giây, tự kết nối lại'); status('busy','Hình bị đứng, đang tự kết nối lại máy PS...'); tvNotice('Hình bị đứng, Hóng Sub đang kết nối lại...');
     PS.retrying=true; PS.selfStopAt=Date.now(); try{ DPS.stop(false); }catch(e){} psStopView(); PS.retrying=true;
-    clearTimeout(PS.inUseT); PS.inUseT=setTimeout(function(){ psPlay(h,PS.q||null); },2500);
+    clearTimeout(PS.inUseT); PS.inUseT=setTimeout(function(){ psPlay(h,PS.q||null); },4000);   /* the PS5 needs a few seconds to let go of the frozen session */
   }
 }
 setInterval(psFreezeTick,1000);
@@ -10325,6 +10325,14 @@ function psEvent(ev){
   else if(ev.ev==='quit'){
     var t=ev.text||'', msg='Đã ngắt kết nối'+(t?': '+(QUIT_TXT[t]||t):'')+(ev.str?' ('+ev.str+')':'');
     if(PS.host&&!PS.frames&&PS.appReason&&psRefused(PS.appReason)) return;   /* the PS said why it refused: say it, do not try lower quality */
+    /* "Unknown Session Request Error" a few seconds after Hóng Sub itself ended the session (picture froze, quality
+       changed): the PS5 has not let go of that session yet (reports 1462, 1567). Same quality, wait longer, no report */
+    if(PS.host&&!PS.frames&&/Unknown Session Request/i.test(t)&&PS.selfStopAt&&Date.now()-PS.selfStopAt<45000){
+      if(PS.selfAt!==PS.selfStopAt){ PS.selfN=0; PS.selfAt=PS.selfStopAt; }
+      if((PS.selfN=(PS.selfN||0)+1)<=4){ var hq=PS.last, qq=PS.q||null; psWatchStop(); PS.retrying=true; try{ DPS.stop(false); }catch(e){} psStopView(); PS.retrying=true;
+        psMsg('','Máy PS đang nhả kết nối vừa đóng, Hóng Sub kết nối lại sau vài giây...'); status('busy','Máy PS đang nhả kết nối vừa đóng, đang kết nối lại...');
+        clearTimeout(PS.inUseT); PS.inUseT=setTimeout(function(){ PS.retrying=false; if(hq) psPlay(hq,qq); },4000*PS.selfN); return; }
+    }
     if(PS.host&&!PS.frames&&!/already in use/i.test(t)&&ev.reason!==1){ psRetry('máy ngắt khi chưa có hình: '+t+' '+(ev.str||'')); return; }
     PS.err=QUIT_TXT[t]||t||''; psMsg(ev.reason===1||ev.reason===12?'':'err',msg); if(ev.reason!==1&&ev.reason!==12) status('err',msg);
   }

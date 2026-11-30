@@ -114,6 +114,16 @@ try{ tizen.systeminfo.addPropertyValueChangeListener('VIDEOSOURCE',function(){ w
 try{ ['ColorF0Red','ColorF1Green','ColorF2Yellow','ColorF3Blue','Info','1','2','3','4'].forEach(function(k){ try{ tizen.tvinputdevice.registerKey(k); }catch(e){} }); }catch(e){}
 /* the app really went to the background (not the short blink some TVs give while the HDMI picture opens): let the
    TV's picture go */
+/* no HDMI chosen yet (reports 1476-1479: a Samsung opened on the home screen again and again, no port ever picked):
+   when exactly one HDMI has a device on it, that one is opened by itself */
+setTimeout(function(){
+  if(P.src||!window.tizen||!tizen.systeminfo) return;
+  try{ tizen.systeminfo.getPropertyValue('VIDEOSOURCE',function(vs){
+    var hdmi=((vs&&vs.connected)||[]).filter(function(x){ return x.type==='HDMI'; }), m=hdmi.length===1?+hdmi[0].number:0;
+    tlog('cổng HDMI có thiết bị: '+(hdmi.map(function(x){ return x.number; }).join(', ')||'không có'));
+    if(!P.src&&m>=1&&m<=4){ P.src=m; save('src',m); tlog('tự chọn HDMI '+m); setSource(m); try{ pill('Máy PS5 đang cắm ở HDMI '+m+', Hóng Sub tự mở cổng này',false); }catch(e){} }
+  },function(){}); }catch(e){}
+},1500);
 /* the TV jumped to the PS5's HDMI by itself (Anynet+ / HDMI-CEC) and put Hóng Sub behind it: the app now stays alive
    in the background (background-support) and comes back on top by itself. Only when the TV said its input changed
    within a few seconds of hiding the app (Home or another app: no input change, nothing is done), at most 3 times in
