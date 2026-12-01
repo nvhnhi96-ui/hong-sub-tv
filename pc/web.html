@@ -3059,7 +3059,7 @@ async function gtxGoogle(text){
 /* how many lines each key translated today */
 S.use=load('use',{d:'',k:{}});
 function today(){var d=new Date(); return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate();}
-function count(key,kind){ if(!key) return; if(S.use.d!==today()) S.use={d:today(),k:{}}; var h=kind+key.slice(-6); S.use.k[h]=(S.use.k[h]||0)+1; save('use',S.use); keyStats(); }
+function count(key,kind){ if(!key) return; usePing('t'); if(S.use.d!==today()) S.use={d:today(),k:{}}; var h=kind+key.slice(-6); S.use.k[h]=(S.use.k[h]||0)+1; save('use',S.use); keyStats(); }
 function keyStats(){
   var box=$('hsKeyStat'); if(!box) return; if(S.use.d!==today()) S.use={d:today(),k:{}};
   var now=Date.now(), rows=[];
@@ -4865,7 +4865,7 @@ function takeOne(res,seq,raw){
 /* ---- translating one line of text (from the on-device reader) ---- */
 S.q=[]; S.qActive=0; S.ocrBusy=false; S.ocrMask=null; S.cand=null; S.forceOcr=false;
 var QMAX=3, ocv=document.createElement('canvas'), ocx2=ocv.getContext('2d');
-function countFree(){ if(S.use.d!==today()) S.use={d:today(),k:{}}; S.use.k.free=(S.use.k.free||0)+1; save('use',S.use); keyStats(); }
+function countFree(){ usePing('t'); if(S.use.d!==today()) S.use={d:today(),k:{}}; S.use.k.free=(S.use.k.free||0)+1; save('use',S.use); keyStats(); }
 S.busyTexts=[]; S.trCache={}; S.trCacheN=[]; S.emptyTx={};
 /* ---------- shared translation store: every line already translated for a game, by anyone using Hóng Sub ----------
    When the game is chosen, its lines are fetched from honggame.store. A line that is already there shows at once,
@@ -7670,6 +7670,20 @@ function autoReport(kind,head){
   }catch(e){ return false; }
 }
 window.hsRep={send:autoReport,text:reportText,tv:tvInstallRep};
+/* how many people use Hóng Sub each day (free and VIP): once a day each machine tells the shop it opened Hóng Sub ('o'),
+   and once more when it first translates a line that day ('t'). Only the random machine id, the platform, the version and
+   whether VIP is on: no AI keys, no game, nothing about the person. Counted on the admin page Hóng Sub VIP › Khách dùng app. */
+var PINGAPI=(location.hostname==='honggame.store'?'':'https://honggame.store')+'/wp-json/hgs-sub/v1/ping';
+function pingPlat(){ return (D&&!IOS&&!PH)?(MAC?'mac':'win'):IOS?'ios':PH?'android':'web'; }
+function usePing(k){
+  try{
+    var d=today(), m=load('ping',{}); if(m.d!==d) m={d:d}; if(m[k]) return; S.pingBusy=S.pingBusy||{}; if(S.pingBusy[k]) return; S.pingBusy[k]=1;
+    fetch(PINGAPI,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({d:vipDev(),k:k,p:pingPlat(),v:String(S.appVer||'').slice(0,20),vip:vipOn()?1:0})})
+      .then(function(r){ if(r.ok){ var n=load('ping',{}); if(n.d!==d) n={d:d}; n[k]=1; save('ping',n); } })
+      .catch(function(){}).then(function(){ S.pingBusy[k]=0; });
+  }catch(e){}
+}
+setTimeout(function(){ usePing('o'); },8000); setInterval(function(){ usePing('o'); },30*60000);   /* left open past midnight counts for the new day too */
 window.hsGuardT=function(){ return GUARD.kind; };
 window.hsFitT={tvb:function(o){ return tvBody(o); },rpk:function(o){ return relayPack(o); },clipOn:function(){ return tvClipOn(); },flWhy:function(b){ return {skip:flSkip(b),still:+flStill(b).toFixed(2),junk:dictJunk(b.en),sign:signLike(b),noti:notiLike(b.en),vi:viPlain(b.en),rp:rpBanner(b),zone:(S.zones||[]).some(function(z){ return z.on!==false&&fsOverlap(z,b)>0.3; })}; },view:function(){ return fsView(S.fl.items).map(function(i){ return i.en.slice(0,20); }); },worth:function(){ return S.fl.items.map(function(i){ return i.en.slice(0,14)+":"+fsWorth(i); }); },vac:vipAskCall,lb:letterBody,lbr:letterBodyRot,fr:fontRatio,vz:viFz,caps:capsText,sub:function(){ return S.subBox; },snap:function(el,it){ return fsSnap(el,it); },fsTv:function(l){ fsTv(l); },relay:function(o){ var b=relayPack(tvBody(o)); return {len:String(b.en||'').length,packed:/^HSX1:/.test(b.en||''),x:/^HSX1:/.test(b.en||'')?relayUnpack({en:b.en}):null}; },fsIc:function(l,i,e){ return fsIcPrep(l,i,e); },fsVi:function(b,v){ return fsVi(b,v); },fsList:function(l){ return fsList(l); },fsWords:function(l,r){ return fsWords(l,r); },fsAlign:function(l){ return fsAlign(l); },guard:function(t){ return guardKind(t); },align:function(v,l){ return alignVi(v,l); },enl:function(t,L){ S.ocrLineTexts=L; return enLinesFor(t,L.length); },refuse:function(c,h){ PS.last=h; return psRefused(c); },cs:caseFix,prep:function(t){ return zPrep(t,[]); },icHtml:function(t,ic){ return zIcHtml(t,ic); },punct:punctFix,noti:notiLike,gone:function(){ subGone(); },ui:uiLike,guard:function(a){ return guardKind(a); },rate:fitRate,spw:spwNow,prefer:speakPrefer,live:function(n){ liveAdd(n); },take:function(r,n,raw){ takeResult(r,n,raw); },subGame:function(){ return subGame(); },enq:function(t){ enqueue(t); },dict:function(t){ dictLoad(); return dictFix(t); }};
 $('hsReport').addEventListener('click',function(){
