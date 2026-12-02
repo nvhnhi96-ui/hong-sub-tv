@@ -77,7 +77,9 @@
 @font-face{font-family:'HSF-itim';font-weight:700;src:url(fonts/itim-latin-400-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
 html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#0E1014;color:#F4F5F7;font-family:'HS','Be Vietnam Pro',Arial,sans-serif;-webkit-font-smoothing:antialiased;cursor:default}
 *{box-sizing:border-box}
-#tvin{position:fixed;left:0;top:0;width:100%;height:100%;background:#000;object-fit:contain}
+#tvin,#castimg{position:fixed;left:0;top:0;width:100%;height:100%;background:#000;object-fit:contain}
+#castimg{display:none}
+.hcast{margin-top:2vh;font-size:2.3vh;line-height:1.5;color:#FFD75E;border-left:.5vh solid #FFC400;padding-left:1.4vh}
 
 /* the welcome screen, shown until there is a picture from the game console */
 #home{position:fixed;left:0;top:0;width:100%;height:100%;padding:6vh 5vw;background:#0B0B0D;display:-webkit-flex;display:flex;overflow:hidden}
@@ -158,6 +160,7 @@ html.see,html.see body{background:transparent!important}
 </head>
 <body>
 <video id="tvin" autoplay></video>
+<img id="castimg" alt="">
 
 <section id="home">
   <div class="hcol hl">
@@ -173,8 +176,8 @@ html.see,html.see body{background:transparent!important}
     <p class="hmut hout" id="hOut" hidden></p>
   </div>
   <div class="hcol hr" id="homeBtns">
-    <p class="hstep">1. Chọn cổng HDMI đang cắm PS5</p>
-    <div class="hrow">
+    <p class="hstep" id="hStep1">1. Chọn cổng HDMI đang cắm PS5</p>
+    <div class="hrow" id="hHdmiRow">
       <button class="btn" type="button" data-hdmi="1">HDMI 1</button>
       <button class="btn" type="button" data-hdmi="2">HDMI 2</button>
       <button class="btn" type="button" data-hdmi="3">HDMI 3</button>
@@ -186,6 +189,8 @@ html.see,html.see body{background:transparent!important}
       <button class="btn" type="button" id="bTest">Thử hiện chữ</button>
     </div>
     <p class="hstep">3. Bấm Bật phụ đề: hình PS5 hiện toàn màn hình, phụ đề tiếng Việt hiện đè lên game. Bấm Back để quay lại đây.</p>
+    <div class="hrow" id="hCastRow" hidden><button class="btn" type="button" id="bCast">Không hiện hình? Chiếu từ máy tính</button></div>
+    <p class="hmut hcast" id="hCastNote" hidden></p>
     <p class="hmut hbm" id="hBm" hidden>Lần sau mở nhanh: lưu trang này vào Dấu trang (hoặc Yêu thích) của trình duyệt TV. Mở lại trang là tự vào hình game, có sẵn phụ đề, không cần bấm gì.</p>
     <p class="hmut hset">Cỡ chữ, chỗ hiện chữ, câu tiếng Anh và giọng đọc chỉnh trên máy tính: Hóng Sub › Kết nối PS và TV. TV đổi theo ngay.</p>
     <div class="hrow">
@@ -214,12 +219,15 @@ html.see,html.see body{background:transparent!important}
 <script>
 (function(){
 'use strict';
-var VERSION='1.0.402';
+var VERSION='1.0.403';
 var RELAY='https://honggame.store/wp-json/hgs-sub/v1/';
 var ALPHA='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 var $=function(id){ return document.getElementById(id); };
 var webos=/web0s|webos/i.test(navigator.userAgent);
 var packaged=typeof tizen!=='undefined';   /* installed on a Samsung TV */
+/* "chiếu từ máy tính": this page served by Hóng Sub on the computer (http://<computer>:<port>/cast). The PS5 picture
+   comes from the computer as pictures over Wi-Fi, not from an HDMI port (a backup for a TV that cannot have the app) */
+var cast=location.protocol==='http:'&&/^\/cast\/?$/.test(location.pathname);
 
 /* ---------- settings kept on the TV ---------- */
 function load(k,d){ try{ var v=localStorage.getItem('hs.'+k); return v===null?d:JSON.parse(v); }catch(e){ return d; } }
@@ -286,6 +294,7 @@ function launchPc(){ var a=String(launchParams().pc||''); return /^\d{1,3}(\.\d{
 P.pc=load('pc','');
 var lc=launchCode(); if(lc){ P.code=lc; save('code',lc); }
 var lp=launchPc(); if(lp){ P.pc=lp; save('pc',lp); }
+if(cast){ var qc=(/[?&]code=([A-Za-z0-9]{4,8})/.exec(location.search)||[])[1]; if(qc){ P.code=qc.toUpperCase(); save('code',P.code); } P.pc=location.host; }
 if(P.read===true) P.read='auto'; else if(P.read===false) P.read='off';
 if(!/^[A-Z0-9]{4,8}$/.test(P.code)){ P.code=''; for(var i=0;i<6;i++) P.code+=ALPHA.charAt(Math.floor(Math.random()*ALPHA.length)); save('code',P.code); }
 
@@ -330,27 +339,37 @@ function hdmiAuto(){
 }
 function srcFail(n){
   if(P.src!==n) return;
+  /* a TV's web browser (honggame.store/hstv): record what the TV said for this port, then try the other ports one by
+     one before saying it does not work (the PS5 may be on another port, or only some ports open in the browser) */
+  if(!packaged&&!cast){ webDet(n);
+    if(!window.__auto){ var tried=window.__webTried=window.__webTried||[]; if(tried.indexOf(n)<0) tried.push(n);
+      var m=[1,2,3,4].filter(function(x){ return tried.indexOf(x)<0; })[0];
+      if(m){ tlog('HDMI '+n+' không mở được trên trình duyệt, thử HDMI '+m); P.src=m; homeBtns(); pill('Không thấy hình ở HDMI '+n+', đang thử HDMI '+m,false); setSource(m); return; } } }
   /* nothing on this port: the port that has something on it, if the TV says which */
   if(webos&&packaged&&!P.srcPick&&!window.__srcTry){ window.__srcTry=1; hdmiFind(function(on){ var m=on.filter(function(x){ return x!==n; })[0]; if(m&&P.src===n){ P.src=m; save('src',m); setSource(m); pill('Không thấy hình ở HDMI '+n+', chuyển sang HDMI '+m,false); } else srcFailShow(n); }); return; }
   srcFailShow(n);
 }
 function srcFailShow(n){
-  if(P.src!==n) return; srcOk=false; window.srcOpen=0; video.style.display='none'; homeShow();
+  if(P.src!==n) return; if(!packaged&&!cast){ $('hCastRow').hidden=false; } srcOk=false; window.srcOpen=0; video.style.display='none'; homeShow();
   /* the browser opened the port by itself (it worked last time) but the TV wants a press first: one press then */
   if(window.__autoAt&&window.__autoAt===window.srcAt) return;   /* the same automatic try failing a second way */
   if(window.__auto){ window.__auto=0; window.__autoAt=window.srcAt; $('hState').textContent='Bấm nút Bật phụ đề (nút vàng) để mở hình HDMI '+n+'.'; try{ $('bRun').focus(); }catch(e){} return; }
-  $('hState').textContent=packaged?'Chưa thấy hình ở HDMI '+n+'. Kiểm tra máy PS5 đã bật và cắm ở cổng này.':'Trình duyệt của TV này chưa mở được hình HDMI '+n+'. Thử cổng HDMI khác; nếu vẫn không được, cài app Hóng Sub cho TV (trên máy tính hoặc điện thoại: Kết nối › TV).';
+  $('hState').textContent=packaged?'Chưa thấy hình ở HDMI '+n+'. Kiểm tra máy PS5 đã bật và cắm ở cổng này.':'Trình duyệt của TV này chưa mở được hình HDMI'+((window.__webTried||[]).length>1?' (đã thử cổng '+window.__webTried.join(', ')+')':' '+n)+'. Bấm nút Chiếu từ máy tính bên dưới (cần Hóng Sub trên máy tính), hoặc cài app Hóng Sub cho TV (trên máy tính hoặc điện thoại: Kết nối › TV).'; if(!packaged&&(window.__webTried||[]).length>1){ var sv=+load('src',0); if(sv>=1&&sv<=4){ P.src=sv; homeBtns(); } } if(!packaged) try{ $('bCast').focus(); }catch(e){}
   webTry(n,false);
 }
 /* ---------- honggame.store/hstv: the same page opened in the TV's own web browser (no app to install) ----------
    Whether a TV's browser lets a page show the HDMI picture differs by brand and year: each result is sent once to
    Hóng Sub's bug reports (kind tv-web) so it is known which TVs this works on. */
+function webDet(n){ var e=video.error, d='HDMI '+n+': '+(e?'lỗi mã '+e.code+(e.message?' ('+String(e.message).slice(0,80)+')':''):'không có lỗi, không có hình')+', networkState '+video.networkState+', readyState '+video.readyState;
+  (window.__webDet=window.__webDet||[]).push(d); tlog(d); }
 function webTry(n,ok){
-  if(packaged) return;
-  var key='webTry'+(ok?'ok':'no'); if(load(key,0)) return; save(key,Date.now());
+  if(packaged||cast) return;
+  var key='webTry'+(ok?'ok':'no')+VERSION; if(load(key,0)) return; save(key,Date.now());
+  var cp=''; try{ cp=video.canPlayType('service/webos-external')||'không'; }catch(e){ cp='lỗi'; }
+  var det='Đã thử: '+((window.__webTried||[]).concat(ok?[n]:[]).join(', ')||n)+'\nTrình duyệt nhận loại hình HDMI (canPlayType): '+cp+'\nToàn màn hình: '+(!!(document.fullscreenElement||document.webkitFullscreenElement)?'có':'không')+'\nMàn hình: '+screen.width+'x'+screen.height+'\nwebOS: '+(webos?'có':'không')+', tizen: '+(window.tizen?'có':'không')+'\n'+(window.__webDet||[]).join('\n');
   try{ xhr('POST','https://honggame.store/wp-json/hgs-sub/v1/report',{kind:'tv-web',ver:('TV trình duyệt '+VERSION).slice(0,60),
     head:(ok?'Trình duyệt TV MỞ ĐƯỢC hình HDMI ':'Trình duyệt TV KHÔNG mở được hình HDMI ')+n+' | '+navigator.userAgent.slice(0,150),
-    text:'Hóng Sub - báo lỗi\nTV qua trình duyệt\nBản: '+VERSION+'\nTV: '+navigator.userAgent+'\nHDMI '+n+': '+(ok?'có hình':'không có hình')+'\n\nNhật ký:\n'+TL.join('\n')},function(){}); }catch(e){}
+    text:'Hóng Sub - báo lỗi\nTV qua trình duyệt\nBản: '+VERSION+'\nTV: '+navigator.userAgent+'\nHDMI '+n+': '+(ok?'có hình':'không có hình')+'\n'+det+'\n\nNhật ký:\n'+TL.join('\n')},function(){}); }catch(e){}
 }
 var wakeL=null;
 function keepAwake(){ if(packaged||!navigator.wakeLock||wakeL) return; try{ navigator.wakeLock.request('screen').then(function(w){ wakeL=w; w.addEventListener('release',function(){ wakeL=null; }); },function(){}); }catch(e){} }
@@ -359,7 +378,7 @@ function gameSound(){
   try{ video.muted=false; video.volume=1; }catch(e){}
   try{ var at=video.audioTracks; if(at&&at.length){ var any=false; for(var i=0;i<at.length;i++) if(at[i].enabled) any=true; if(!any) at[0].enabled=true; } }catch(e){}
 }
-video.addEventListener('playing',function(){ if(!srcOk){ tlog('hình HDMI đang chạy'); webTry(P.src,true); if(!packaged){ save('webOk',P.src); window.__auto=0; } } srcOk=true; homeHide(); gameSound(); keepAwake(); });
+video.addEventListener('playing',function(){ if(!srcOk){ tlog('hình HDMI đang chạy'); webTry(P.src,true); if(!packaged){ save('webOk',P.src); save('src',P.src); window.__auto=0; } } srcOk=true; homeHide(); gameSound(); keepAwake(); });
 ['error','ended','emptied','abort'].forEach(function(ev){ video.addEventListener(ev,function(){ if(video.style.display!=='none') tlog('hình HDMI: '+ev+(video.error?' (mã '+video.error.code+')':'')); }); });
 video.addEventListener('volumechange',function(){ if(video.muted) gameSound(); });
 video.addEventListener('loadeddata',function(){ srcOk=true; homeHide(); gameSound(); });
@@ -656,7 +675,7 @@ function hello(){ nrSync(); if(NR.tx) NR.tx.send({kind:'hello',vi:'tv'}); xhr('P
 function alive(){ if(document.hidden) return; NR.n++; var nr=NR.tx&&NR.tx.send({kind:'alive',vi:'tv'}); if(!nr||NR.n%2===0) xhr('POST',RELAY+'push',{room:P.code+'T',kind:'alive',vi:'tv'},function(){}); }
 setInterval(alive,20000);
 /* the computer also sees the TV through its home-network questions; this covers the quiet minutes */
-setInterval(function(){ if(packaged&&P.pc&&!document.hidden){ var x=new XMLHttpRequest(); x.open('GET','http://'+P.pc+'/alive?code='+P.code+'&ver='+VERSION,true); x.timeout=5000; x.onerror=x.ontimeout=function(){}; x.send(null); } },8000);
+setInterval(function(){ if((packaged||cast)&&P.pc&&!document.hidden){ var x=new XMLHttpRequest(); x.open('GET','http://'+P.pc+'/alive?code='+P.code+'&ver='+VERSION,true); x.timeout=5000; x.onerror=x.ontimeout=function(){}; x.send(null); } },8000);
 /* newer senders list every message after the last one seen; older ones only send the latest */
 /* honggame.store keeps only vi, en, who, size, pos, kind and mid: the computer packs the rest into "en" as HSX1:<base64 JSON> */
 function unpack(j){
@@ -688,6 +707,8 @@ function handle(j){
   if(j.hasOwnProperty('sen')&&!!j.sen!==P.en){ P.en=!!j.sen; save('en',P.en); }
   /* the computer tells where its home-network server is: switch to the faster local link */
   if(packaged&&/^\d{1,3}(\.\d{1,3}){3}:\d{2,5}$/.test(j.pc||'')&&j.pc!==P.pc){ P.pc=j.pc; save('pc',P.pc); }
+  /* honggame.store/hstv: remember where the computer is, for "Chiếu từ máy tính" */
+  if(!packaged&&!cast&&/^\d{1,3}(\.\d{1,3}){3}:\d{2,5}$/.test(j.pc||'')&&j.pc!==load('castPc','')){ save('castPc',j.pc); tlog('máy tính ở '+j.pc); }
   if(j.hasOwnProperty('cov')){ var c=j.cov; cov=c&&+c.w>0.02&&+c.h>0.02?{x:+c.x,y:+c.y,w:+c.w,h:+c.h,spot:!!j.cspot,al:/^[lcr]$/.test(j.cal||'')?j.cal:'c',fs:+j.cfs||0}:null; }
   if(/^[a-z]{2,12}$/.test(j.font||'')&&j.font!==P.font){ P.font=j.font; save('font',P.font); changed=true; }
   if(/^#[0-9A-Fa-f]{6}$/.test(j.col||'')&&j.col!==P.col){ P.col=j.col; save('col',P.col); changed=true; }
@@ -739,7 +760,7 @@ function ipAsk(){
 }
 ipAsk(); setTimeout(function(){ if(!myIp){ var el=$('ip'); if(el) el.textContent='mở Hóng Sub trên máy tính để thấy IP'; } },6000);
 function lanPoll(){
-  if(!packaged||!P.pc){ setTimeout(lanPoll,5000); return; }
+  if(!(packaged||cast)||!P.pc){ setTimeout(lanPoll,5000); return; }
   var x=new XMLHttpRequest(), url='http://'+P.pc+'/sub?code='+P.code+'&ver='+VERSION+'&since='+lanSeq+'&t='+Date.now();
   x.open('GET',url,true); x.timeout=20000;
   x.onload=function(){
@@ -825,13 +846,15 @@ if(!packaged&&window.history&&history.pushState){
 }
 function fullscreen(){
   var d=document.documentElement, f=d.requestFullscreen||d.webkitRequestFullscreen||d.webkitRequestFullScreen;
-  if(f) try{ f.call(d); }catch(e){}
+  if(f) try{ var pr=f.call(d); if(pr&&pr.catch) pr.catch(function(e){ tlog('toàn màn hình: '+(e&&e.message||e)); }); }catch(e){}
 }
-[].forEach.call(document.querySelectorAll('[data-hdmi]'),function(b){ b.onclick=function(){ P.src=+b.getAttribute('data-hdmi'); save('src',P.src); P.srcPick=true; save('srcPick',true); fullscreen(); setSource(P.src); pill('Đang mở hình HDMI '+P.src,false); }; });
+[].forEach.call(document.querySelectorAll('[data-hdmi]'),function(b){ b.onclick=function(){ window.__webTried=[]; window.__webDet=[]; P.src=+b.getAttribute('data-hdmi'); save('src',P.src); P.srcPick=true; save('srcPick',true); fullscreen(); setSource(P.src); pill('Đang mở hình HDMI '+P.src,false); }; });
 $('bFull').onclick=fullscreen;
 if(packaged) $('bFull').style.display='none';   /* the installed app is already full screen */
 function newTvCode(){ P.code=''; for(var i=0;i<6;i++) P.code+=ALPHA.charAt(Math.floor(Math.random()*ALPHA.length)); save('code',P.code); lastSeq=-1; codeDraw(); hello(); }
 $('bRun').onclick=function(){
+  window.__webTried=[]; window.__webDet=[];
+  if(cast){ fullscreen(); castStart(); return; }
   if(!P.src){ $('hState').textContent='Chọn cổng HDMI đang cắm PS5 ở bước 1 trước.'; var h=document.querySelector('[data-hdmi]'); if(h) h.focus(); return; }
   fullscreen(); setSource(P.src); pill('Đang mở hình HDMI '+P.src,false);
 };
@@ -899,11 +922,43 @@ setTimeout(function(){ try{ var m=performance&&performance.memory; tlog('sau 20 
 document.addEventListener('keydown',function(){ window.keyN=(window.keyN||0)+1; },true);
 /* a TV that keeps opening on the home screen and closing: what the person did there */
 setInterval(function(){ if(!P.src&&!document.hidden) tlog('vẫn ở màn hình chính, đã bấm remote '+(window.keyN||0)+' lần'); },120000);
-var webOk=packaged?0:+load('webOk',0);
-if(packaged&&P.src){ setSource(P.src); setTimeout(hdmiAuto,600); }
+/* ---------- chiếu từ máy tính ---------- */
+var castImg=$('castimg'), castOk=false, castPollOn=false, castAt=0;
+function castShowPic(){ if(!castOk){ castOk=true; tlog('chiếu từ máy tính: có hình'); } castAt=Date.now(); srcOk=true; castImg.style.display='block'; homeHide(); keepAwake(); }
+function castNoPic(){ if(castOk&&Date.now()-castAt<5000) return; castOk=false; srcOk=false; homeShow();
+  $('hState').textContent='Chưa có hình từ máy tính. Trên máy tính mở Hóng Sub, bấm Chơi PS5 / PS4 để nối máy PS5 (máy tính và TV chung mạng Wi-Fi). Hình tự hiện khi có.'; }
+function castPoll(){ castPollOn=true; var im=new Image();
+  im.onload=function(){ castImg.src=im.src; castShowPic(); setTimeout(castPoll,40); };
+  im.onerror=function(){ castNoPic(); setTimeout(castPoll,1500); };
+  im.src='/cast.jpg?t='+Date.now(); }
+function castStart(){
+  tlog('chiếu từ máy tính: mở hình từ '+location.host); castImg.style.display='block'; video.style.display='none';
+  if(castPollOn) return;
+  var got=false; castImg.onload=function(){ got=true; castShowPic(); }; castImg.onerror=function(){ if(!castPollOn){ tlog('chiếu từ máy tính: trình duyệt không chạy luồng hình, đổi sang lấy từng hình'); castPoll(); } };
+  castImg.src='/cast.mjpg?t='+Date.now();
+  /* no picture in a few seconds: either nothing yet (PS5 not connected) or this browser does not play the stream:
+     fetch picture by picture, which every browser shows */
+  setTimeout(function(){ if(!got&&!castPollOn){ castImg.onload=castImg.onerror=null; castImg.removeAttribute('src'); castPoll(); } },5000);
+  setInterval(function(){ if(castOk&&!castPollOn&&Date.now()-castAt>6000){ /* the stream stopped (computer slept, Hóng Sub closed) */ castNoPic(); } },3000);
+}
+if(cast){
+  $('hStep1').style.display='none'; $('hHdmiRow').style.display='none'; $('bRun').textContent='Xem hình từ máy tính';
+  [].forEach.call(document.querySelectorAll('.hstep'),function(el){ el.textContent=el.textContent.replace(/^2\. /,'1. ').replace(/^3\. Bấm Bật phụ đề: hình PS5 hiện/,'2. Bấm Xem hình từ máy tính: hình PS5 hiện'); });
+  var cn=$('hCastNote'); cn.hidden=false; cn.textContent='Đang chiếu từ máy tính: hình PS5 đi qua Wi-Fi nên chậm hơn một chút, tiếng game phát ở máy tính. Đây là phương án giải quyết tạm thời, để app hoạt động tốt cần cài app lên TV.';
+  setTimeout(function(){ fullscreen(); castStart(); },300);
+}
+if(!packaged&&!cast){
+  $('bCast').onclick=function(){ var a=load('castPc','');
+    if(a){ tlog('chiếu từ máy tính: mở http://'+a+'/cast'); location.href='http://'+a+'/cast?code='+P.code; return; }
+    $('hState').textContent='Chưa thấy máy tính. Trên máy tính mở Hóng Sub, chọn '+TVNAME+', gõ mã TV '+P.code+', bấm Gửi thử rồi bấm lại nút này. Hoặc gõ thẳng địa chỉ chiếu đang hiện trong Hóng Sub (Kết nối › Hiện phụ đề lên TV › Cách dự phòng) vào trình duyệt TV.'; };
+}
+var webOk=packaged||cast?0:+load('webOk',0);
+if(cast){ video.style.display='none'; }
+else if(packaged&&P.src){ setSource(P.src); setTimeout(hdmiAuto,600); }
 else if(webOk>=1&&webOk<=4){ P.src=webOk; homeBtns(); window.__auto=1; setTimeout(function(){ if(window.__auto) setSource(P.src); },400); }
 else { if(!packaged) P.src=0; video.style.display='none'; homeBtns(); }
 if(!packaged&&!window.tizen&&!window.PalmSystem) $('hBm').hidden=false;
+if(!packaged&&!cast) $('hCastRow').hidden=false;   /* the TV browser: the backup is always one press away */
 /* a press on the remote is the person choosing: no more automatic opening */
 document.addEventListener('keydown',function(){ window.__auto=0; },true); document.addEventListener('click',function(){ window.__auto=0; },true);
 setTimeout(function(){ var b=document.querySelector('#homeBtns .btn'); if(b&&!panelOn) try{ b.focus(); }catch(e){} },300);
