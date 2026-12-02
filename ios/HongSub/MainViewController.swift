@@ -62,7 +62,10 @@ final class MainViewController: UIViewController, WKScriptMessageHandler, WKNavi
         let cfg = WKWebViewConfiguration()
         cfg.allowsInlineMediaPlayback = true
         cfg.mediaTypesRequiringUserActionForPlayback = []
-        let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? ""
+        let short = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? ""
+        let build = (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? ""
+        // "1.0.1 (1036)": reports say which TestFlight build the customer is on
+        let ver = build.isEmpty ? short : "\(short) (\(build))"
         let js = "window.HSIOS={port:\(port),token:'\(token)',ver:'\(ver)'};"
         cfg.userContentController.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         cfg.userContentController.add(self, name: "hs")
