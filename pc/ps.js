@@ -163,6 +163,7 @@ function setup(opts) {
         if (done || w.isDestroyed()) return;
         w.webContents.executeJavaScript('document.body?document.body.innerText.slice(0,4000):""', true).then((txt) => {
           if (/can.t connect to the server|không thể kết nối với máy chủ/i.test(String(txt || ''))) finish({ ok: false, err: 'blocked' });
+          else if (/timed out|hết thời gian chờ|quá thời gian/i.test(String(txt || ''))) finish({ ok: false, err: 'slow' });
         }).catch(() => {});
       }, 1500);
       const ua = w.webContents.getUserAgent().replace(/ Electron\/\S+/, '').replace(/ HongSub\/\S+/, '').replace(/ hong-sub-pc\/\S+/, '');

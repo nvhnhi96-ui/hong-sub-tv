@@ -14,6 +14,9 @@ final class PsnLogin: UIViewController, WKNavigationDelegate {
     private static weak var current: PsnLogin?
     private var done: (([String: Any]) -> Void)?
     private var web: WKWebView!
+    private var probe: Timer?
+    private var retries = 0
+    private var calmUntil = Date.distantPast
 
     static func present(from vc: UIViewController, done: @escaping ([String: Any]) -> Void) {
         current?.finish(["ok": false, "err": "again"])
@@ -46,6 +49,7 @@ final class PsnLogin: UIViewController, WKNavigationDelegate {
     private func finish(_ r: [String: Any]) {
         guard let d = done else { return }
         done = nil
+        probe?.invalidate(); probe = nil
         dismiss(animated: true)
         d(r)
     }
@@ -55,6 +59,7 @@ final class PsnLogin: UIViewController, WKNavigationDelegate {
         title = "Đăng nhập PlayStation"
         view.backgroundColor = .black
         navigationItem.leftBarButtonItem = UIBarButtonItem(title: "Đóng", style: .plain, target: self, action: #selector(closeTap))
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Tải lại", style: .plain, target: self, action: #selector(reloadTap))
         let cfg = WKWebViewConfiguration()
         /* look like Safari on this iPhone: Sony's robot check is stricter with app windows */
         let v = UIDevice.current.systemVersion.split(separator: ".").prefix(2).joined(separator: ".")
@@ -69,10 +74,54 @@ final class PsnLogin: UIViewController, WKNavigationDelegate {
             web.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             web.trailingAnchor.constraint(equalTo: view.trailingAnchor)
         ])
-        if let u = URL(string: Self.loginUrl()) { web.load(URLRequest(url: u)) }
+        loadLogin()
+        /* Sony's page shows its errors later, by itself (no new page): look at it every 1.5 s, not only when a page ends */
+        probe = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in self?.look() }
+    }
+
+    private func loadLogin() {
+        if let u = URL(string: Self.loginUrl()) { web.load(URLRequest(url: u, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 45)) }
     }
 
     @objc private func closeTap() { finish(["ok": false, "err": "closed"]) }
+    @objc private func reloadTap() { loadLogin() }
+
+    /// Sony's server did not answer (12/2026: "The connection to the server timed out." on Sony's page) or refused:
+    /// the first time, Sony's leftovers on this phone are removed and the page opens again by itself; the second time
+    /// the window closes and the app says what to do
+    private func trouble(_ err: String) {
+        guard done != nil else { return }
+        if retries < 1 {
+            retries += 1
+            calmUntil = Date().addingTimeInterval(8)
+            Self.forget { [weak self] in self?.loadLogin() }
+            return
+        }
+        finish(["ok": false, "err": err])
+    }
+
+    private func look() {
+        if Date() < calmUntil { return }
+        web.evaluateJavaScript("document.body?document.body.innerText.slice(0,3000):''") { [weak self] res, _ in
+            guard let t = res as? String else { return }
+            if t.range(of: "can.t connect to the server|không thể kết nối với máy chủ", options: [.regularExpression, .caseInsensitive]) != nil {
+                self?.trouble("blocked")
+            } else if t.range(of: "timed out|hết thời gian chờ|quá thời gian", options: [.regularExpression, .caseInsensitive]) != nil {
+                self?.trouble("slow")
+            }
+        }
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failed(error) }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed(error) }
+
+    private func failed(_ error: Error) {
+        let e = error as NSError
+        /* cancelled here on purpose (the redirect with the code), or a page replaced by the next one */
+        if e.domain == NSURLErrorDomain && e.code == NSURLErrorCancelled { return }
+        if e.domain == "WebKitErrorDomain" && e.code == 102 { return }
+        if e.domain == NSURLErrorDomain && Date() >= calmUntil { trouble(e.code == NSURLErrorTimedOut ? "slow" : "net") }
+    }
 
     private static func loginUrl() -> String {
         var duid = "0000000700410080"
@@ -90,15 +139,7 @@ final class PsnLogin: UIViewController, WKNavigationDelegate {
         Self.exchange(code) { [weak self] r in DispatchQueue.main.async { self?.finish(r) } }
     }
 
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        /* Sony's "Can't connect to the server": its robot check refused, say so instead of leaving it there */
-        webView.evaluateJavaScript("document.body?document.body.innerText.slice(0,3000):''") { [weak self] res, _ in
-            guard let t = res as? String else { return }
-            if t.range(of: "can.t connect to the server|không thể kết nối với máy chủ", options: [.regularExpression, .caseInsensitive]) != nil {
-                self?.finish(["ok": false, "err": "blocked"])
-            }
-        }
-    }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { look() }
 
     private static func request(_ url: String, body: String?, then: @escaping ([String: Any]?, String?) -> Void) {
         guard let u = URL(string: url) else { then(nil, "url"); return }

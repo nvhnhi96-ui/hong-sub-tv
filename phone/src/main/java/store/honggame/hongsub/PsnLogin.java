@@ -13,6 +13,7 @@ import android.view.Gravity;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.webkit.CookieManager;
+import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -49,6 +50,10 @@ final class PsnLogin {
     private static Dialog dlg;
     private static Done pending;
     private static final Handler main = new Handler(Looper.getMainLooper());
+    private static WebView web;
+    private static int retries;
+    private static long calmUntil;
+    private static Runnable probe;
 
     private static String loginUrl() {
         byte[] r = new byte[16];
@@ -65,6 +70,8 @@ final class PsnLogin {
     private static void finish(String json) {
         Done d = pending; pending = null;
         Dialog x = dlg; dlg = null;
+        if (probe != null) { main.removeCallbacks(probe); probe = null; }
+        web = null;
         if (x != null) try { x.dismiss(); } catch (Exception ignored) { }
         if (d != null) d.done(json);
     }
@@ -79,12 +86,36 @@ final class PsnLogin {
         } catch (Exception e) { main.post(then); }
     }
 
+    /* Sony's server did not answer (12/2026: "The connection to the server timed out." on Sony's page) or refused:
+       the first time Sony's cookies are removed and the page opens again by itself; the second time the window
+       closes and the app says what to do */
+    private static void trouble(String err) {
+        if (pending == null) return;
+        if (retries < 1) {
+            retries++;
+            calmUntil = System.currentTimeMillis() + 8000;
+            forget(() -> { if (web != null) web.loadUrl(loginUrl()); });
+            return;
+        }
+        finish("{\"ok\":false,\"err\":\"" + err + "\"}");
+    }
+
+    private static void look(WebView v) {
+        if (v == null || System.currentTimeMillis() < calmUntil) return;
+        v.evaluateJavascript("document.body?document.body.innerText.slice(0,3000):''", txt -> {
+            if (txt == null) return;
+            if (txt.matches("(?is).*(can.t connect to the server|không thể kết nối với máy chủ).*")) trouble("blocked");
+            else if (txt.matches("(?is).*(timed out|hết thời gian chờ|quá thời gian).*")) trouble("slow");
+        });
+    }
+
     static void cancel() { main.post(() -> finish("{\"ok\":false,\"err\":\"closed\"}")); }
 
     @SuppressLint("SetJavaScriptEnabled")
     static void show(Activity a, Done done) {
         if (pending != null) finish("{\"ok\":false,\"err\":\"again\"}");
         pending = done;
+        retries = 0; calmUntil = 0;
         Dialog d = new Dialog(a, android.R.style.Theme_DeviceDefault_NoActionBar);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout box = new LinearLayout(a);
@@ -102,9 +133,14 @@ final class PsnLogin {
         Button close = new Button(a);
         close.setText("Đóng");
         close.setOnClickListener(v -> finish("{\"ok\":false,\"err\":\"closed\"}"));
+        Button again = new Button(a);
+        again.setText("Tải lại");
+        bar.addView(again);
         bar.addView(close);
         box.addView(bar);
         WebView w = new WebView(a);
+        web = w;
+        again.setOnClickListener(v -> w.loadUrl(loginUrl()));
         WebSettings s = w.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -125,11 +161,11 @@ final class PsnLogin {
             }
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return check(r.getUrl().toString()); }
             @Override public void onPageStarted(WebView v, String url, Bitmap fav) { if (check(url)) v.stopLoading(); }
-            @Override public void onPageFinished(WebView v, String url) {
-                /* Sony's "Can't connect to the server": its robot check refused, say so instead of leaving it there */
-                v.evaluateJavascript("document.body?document.body.innerText.slice(0,3000):''", txt -> {
-                    if (txt != null && txt.matches("(?is).*(can.t connect to the server|không thể kết nối với máy chủ).*")) finish("{\"ok\":false,\"err\":\"blocked\"}");
-                });
+            @Override public void onPageFinished(WebView v, String url) { look(v); }
+            @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
+                if (r == null || !r.isForMainFrame() || check(r.getUrl().toString())) return;
+                if (System.currentTimeMillis() < calmUntil) return;
+                trouble(e != null && e.getErrorCode() == ERROR_TIMEOUT ? "slow" : "net");
             }
         });
         box.addView(w, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
@@ -140,6 +176,9 @@ final class PsnLogin {
         d.show();
         if (d.getWindow() != null) d.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         w.loadUrl(loginUrl());
+        /* Sony's page shows its errors later, by itself (no new page): look at it every 1.5 s */
+        probe = new Runnable() { @Override public void run() { if (web == null) return; look(web); main.postDelayed(this, 1500); } };
+        main.postDelayed(probe, 1500);
     }
 
     private static String http(String url, String method, String body) throws Exception {
