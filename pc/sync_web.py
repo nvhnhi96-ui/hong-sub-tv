@@ -15,6 +15,14 @@ out = root / 'app' / 'index.html'
 out.parent.mkdir(exist_ok=True)
 out.write_text(page, encoding='utf-8')
 shutil.copy(root / 'desk.js', root / 'app' / 'desk.js')
+# the TV page, served by this app at http://<computer>:<port>/cast for "chiếu từ máy tính" (TV browser, no app)
+import base64
+tv = (root.parent / 'webos' / 'index.html').read_text(encoding='utf-8')
+def _font(m):
+    f = root.parent / 'webos' / m.group(1)
+    return ('url(data:font/woff2;base64,' + base64.b64encode(f.read_bytes()).decode() + ')') if f.name.startswith('be-vietnam-pro-') and f.exists() else 'url(about:blank)'
+tv = re.sub(r'url\((fonts/[^)]+\.woff2)\)', _font, tv)
+(root / 'app' / 'tv.html').write_text(tv, encoding='utf-8')
 # every element the engine looks up must exist in the desktop layout
 ids = set(re.findall(r"\$\('([A-Za-z0-9_]+)'\)", engine)) | set(re.findall(r"getElementById\('([A-Za-z0-9_]+)'\)", engine))
 have = set(re.findall(r'id="([^"]+)"', page))

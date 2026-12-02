@@ -3430,6 +3430,28 @@ function tvListen(){
   later(tvListen,4000);
 }
 if(D&&D.version) D.version().then(function(v){ S.appVer=String(v||''); }).catch(function(){});
+/* ---------- "chiếu từ máy tính" (backup for a TV that cannot have the Hóng Sub app): a TV's web browser opens
+   http://<this computer>/cast and gets the PS5 picture from here as JPEG frames; the subtitles go to it as to the TV app.
+   Frames are made only while a TV watches. ---------- */
+var CAST={n:0,busy:false,cv:null,at:0,last:0,frames:0};
+function castUrl(){ return S.lanPc?'http://'+S.lanPc+'/cast':''; }
+function castUi(){ var u=castUrl(); [].forEach.call(document.querySelectorAll('.hs-casturl'),function(e){ e.textContent=u||'(máy tính chưa nối Wi-Fi/mạng nhà)'; });
+  var st=$('hsCastState'); if(st) st.textContent=CAST.n>0?(PS.frames?'TV đang xem hình từ máy tính này.':'TV đã mở trang chiếu, đang chờ hình PS5: bấm Chơi PS5 / PS4 trên máy tính.'):'Chưa có TV nào mở trang chiếu.'; }
+function castTick(){
+  if(!(D&&D.lg&&D.lg.castFrame)||CAST.n<=0||CAST.busy||!PS.cvs||!PS.frames||!PS.cvs.width) return;
+  var n=Date.now(); if(n-CAST.at<55) return; if(PS.lastFr&&PS.lastFr<=CAST.last&&n-CAST.at<1000) return;   /* no new game frame */
+  CAST.at=n; CAST.last=PS.lastFr||n; CAST.busy=true;
+  var w=PS.cvs.width, h=PS.cvs.height, sc=Math.min(1,1280/w,720/h), W=Math.round(w*sc), H=Math.round(h*sc);
+  if(!CAST.cv){ CAST.cv=document.createElement('canvas'); }
+  if(CAST.cv.width!==W||CAST.cv.height!==H){ CAST.cv.width=W; CAST.cv.height=H; }
+  try{ CAST.cv.getContext('2d').drawImage(PS.cvs,0,0,W,H); }catch(e){ CAST.busy=false; return; }
+  CAST.cv.toBlob(function(b){ if(!b){ CAST.busy=false; return; } b.arrayBuffer().then(function(ab){ D.lg.castFrame(ab); CAST.frames++; CAST.busy=false; },function(){ CAST.busy=false; }); },'image/jpeg',0.72);
+}
+if(D&&D.lg&&D.lg.castWatch){
+  setInterval(function(){ D.lg.castWatch().then(function(k){ k=+k||0; if((k>0)!==(CAST.n>0)) log(k>0?'chiếu từ máy tính: TV đã mở trang chiếu':'chiếu từ máy tính: TV đã đóng trang chiếu (gửi '+CAST.frames+' hình)'); CAST.n=k; castUi(); }).catch(function(){}); if(D.lg.castCode&&tvCode().length>=4) D.lg.castCode(tvCode()).catch(function(){}); },2000);
+  setInterval(castTick,20);
+  setTimeout(castUi,1500); setInterval(castUi,10000);
+}
 if(D&&D.lg&&D.lg.addr) (function la(){ D.lg.addr().then(function(a){ if(a) S.lanPc=a; }).catch(function(){}); setTimeout(la,60000); })();   /* where TVs on the home network reach this computer */
 /* the phone apps: where TVs on the home network reach this phone (its Wi-Fi address changes when it changes networks) */
 function lanHint(){ var ip=String(load(S.tvType==='samsung'?'mpTzIp':'mpLgIp','')||''); return /^\d{1,3}(\.\d{1,3}){3}$/.test(ip)?ip:''; }
@@ -7658,7 +7680,7 @@ function tvBackup(k,on){
   ids.forEach(function(id){ var m=$(id); if(!m||!m.parentNode) return; var bx=$(id+'Bk');
     if(!on){ if(bx) bx.hidden=true; return; }
     if(!bx){ bx=document.createElement('div'); bx.id=id+'Bk'; bx.className='hs-msg hs-tvbk'; m.parentNode.insertBefore(bx,m.nextSibling); }
-    bx.innerHTML='<b>Chưa cài được? Dùng cách dự phòng, không cần cài app:</b><br>1. Trên TV '+nm+' mở trình duyệt web, gõ <b>honggame.store/hstv</b>.<br>2. Chọn cổng HDMI đang cắm PS5.<br>3. Gõ mã đang hiện trên TV vào ô <b>Mã TV</b> ở mục Kết nối TV, rồi bấm <b>Bật phụ đề</b> trên TV.<br>Lưu trang đó vào Dấu trang của TV, lần sau mở lại là tự vào game. Tùy đời TV, trình duyệt có thể không hiện được hình game; khi đó vẫn cần cài app.';
+    bx.innerHTML='<b>Chưa cài được? Dùng cách dự phòng, không cần cài app:</b><br>'+(D?'<b>Chiếu từ máy tính</b> (TV Samsung và LG): bấm Chơi PS5 / PS4 để nối máy PS5, rồi trên TV '+nm+' mở trình duyệt web, gõ <b>'+(castUrl()||'địa chỉ chiếu ở mục Cách dự phòng')+'</b>. Hình PS5 đi qua Wi-Fi nên chậm hơn một chút, tiếng game phát ở máy tính.<br>':'')+'<b>Trình duyệt TV lấy hình HDMI</b> (một số đời TV LG): trên TV mở trình duyệt, gõ <b>honggame.store/hstv</b>, chọn cổng HDMI, gõ mã đang hiện trên TV vào ô <b>Mã TV</b>, rồi bấm <b>Bật phụ đề</b> trên TV.<br>Xem thêm ở mục <b>Không cài được app lên TV? Cách dự phòng</b> bên dưới.<br><b>Đây là phương án giải quyết tạm thời, để app hoạt động tốt cần cài app lên TV.</b>';
     bx.hidden=false; });
 }
 window.hsTvBk=tvBackup;

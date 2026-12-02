@@ -303,6 +303,9 @@ const api = {
     ver: (code) => ipcRenderer.invoke('lg-ver', code),
     update: (code) => ipcRenderer.invoke('lg-update', code),
     addr: () => ipcRenderer.invoke('lg-addr'),
+    castWatch: () => ipcRenderer.invoke('cast-watch'),
+    castFrame: (ab) => ipcRenderer.send('cast-frame', ab),
+    castCode: (code) => ipcRenderer.invoke('cast-code', code),
     onProgress: (cb) => ipcRenderer.on('lg-progress', (e, t) => cb(t))
   },
   ps: {

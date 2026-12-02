@@ -131,6 +131,14 @@ function setup({ ipcMain, app, net, getWin, log }) {
   const boxes = new Map();            // code -> { seq, msg, waiters: [] }
   const seen = new Map();             // code -> time the TV last said it is open
   const vers = new Map();             // code -> build of the TV app
+  const casts = new Set(); let castLast = null, castSeen = 0, lastCode = '';
+  function castWrite(res, buf) {
+    if (res.writableLength > 1500000) return;   /* this TV is behind: skip frames instead of piling them up */
+    try { res.write('--hsframe\r\nContent-Type: image/jpeg\r\nContent-Length: ' + buf.length + '\r\n\r\n'); res.write(buf); res.write('\r\n'); } catch (e) { casts.delete(res); }
+  }
+  function castFrame(buf) { castLast = buf; casts.forEach((r) => castWrite(r, buf)); }
+  /* how many TVs watch now (or asked for a frame in the last few seconds) */
+  const castWatch = () => casts.size + (Date.now() - castSeen < 4000 ? 1 : 0);
   const box = (code) => { if (!boxes.has(code)) boxes.set(code, { seq: 0, msg: null, items: [], waiters: [] }); return boxes.get(code); };
   function reply(res, code, obj) {
     res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type', 'Cache-Control': 'no-store' });
@@ -143,6 +151,31 @@ function setup({ ipcMain, app, net, getWin, log }) {
     const u = new URL(req.url, 'http://x'), code = String(u.searchParams.get('code') || '').toUpperCase();
     if (req.method === 'OPTIONS') { reply(res, 204, {}); return; }
     if (u.pathname === '/ping') { reply(res, 200, { app: 'hongsub-pc', ok: true }); return; }
+    /* ---- "chiếu từ máy tính": a TV that cannot have the Hóng Sub app opens this computer's address in its own web
+       browser and gets the PS5 picture from here (JPEG frames) with the Vietnamese subtitles on top. A temporary way:
+       the picture comes over Wi-Fi, a little behind and at most 1280x720 ---- */
+    if (u.pathname === '/cast' || u.pathname === '/cast/') {
+      const c = String(u.searchParams.get('code') || '').toUpperCase();
+      if (!/^[A-Z0-9]{4,8}$/.test(c) && lastCode) { res.writeHead(302, { Location: '/cast?code=' + lastCode, 'Cache-Control': 'no-store' }); res.end(); return; }
+      let h = '';
+      try { h = fs.readFileSync(path.join(__dirname, 'app', 'tv.html'), 'utf8'); } catch (e) { reply(res, 404, { ok: false }); return; }
+      try { h = h.replace("var VERSION='1.0.0';", "var VERSION='" + (app && app.getVersion ? app.getVersion() : '1.0.0') + "';"); } catch (e) { /* ignore */ }
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(h); return;
+    }
+    if (u.pathname === '/cast.mjpg') {   /* one long answer, a new JPEG whenever the game picture changes */
+      res.writeHead(200, { 'Content-Type': 'multipart/x-mixed-replace; boundary=hsframe', 'Cache-Control': 'no-store', Pragma: 'no-cache', Connection: 'close', 'Access-Control-Allow-Origin': '*' });
+      casts.add(res); castSeen = Date.now();
+      if (castLast) castWrite(res, castLast);
+      req.on('close', () => casts.delete(res));
+      return;
+    }
+    if (u.pathname === '/cast.jpg') {   /* the newest frame: for a TV browser that does not play the stream above */
+      castSeen = Date.now();
+      if (!castLast) { reply(res, 204, {}); return; }
+      res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': castLast.length, 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
+      res.end(castLast); return;
+    }
     if (u.pathname === '/voice') {   /* a line read by the voice of this computer, for the TV to play */
       const c = clips.get(String(u.searchParams.get('id') || ''));
       if (!c) { reply(res, 404, { ok: false }); return; }
@@ -198,6 +231,7 @@ function setup({ ipcMain, app, net, getWin, log }) {
   lanPort = LAN_PORT; try { server.listen(lanPort, '0.0.0.0'); } catch (e) { /* ignore */ }
   function push(code, msg) {
     code = String(code || '').toUpperCase(); if (!/^[A-Z0-9]{4,8}$/.test(code)) return false;
+    lastCode = code;
     const b = box(code); b.seq++; b.msg = Object.assign({}, msg, { seq: b.seq });
     b.items.push(b.msg); if (b.items.length > 48) b.items.shift();   /* a menu of thirty boxes sent at once: none lost before the TV asks */
     const ws = b.waiters; b.waiters = [];
@@ -270,6 +304,9 @@ function setup({ ipcMain, app, net, getWin, log }) {
   ipcMain.handle('lg-update', (e, code) => install('', '', code, true));
   ipcMain.handle('lg-seen', (e, code) => seen.get(String(code || '').toUpperCase()) || 0);
   ipcMain.handle('lg-addr', () => myAddr(cfg().ip));
+  ipcMain.handle('cast-watch', () => castWatch());
+  ipcMain.on('cast-frame', (e, ab) => { try { castFrame(Buffer.from(ab)); } catch (x) { /* ignore */ } });
+  ipcMain.handle('cast-code', (e, code) => { code = String(code || '').toUpperCase(); if (/^[A-Z0-9]{4,8}$/.test(code)) lastCode = code; return true; });
   ipcMain.handle('lg-find', () => find());
   ipcMain.handle('lg-state', () => { const k = cfg(); return { ip: k.ip || '', installed: !!k.key, auto: k.auto !== false, at: k.at || 0 }; });
   ipcMain.handle('lg-install', (e, ip, pass, code) => install(ip, pass, code));
