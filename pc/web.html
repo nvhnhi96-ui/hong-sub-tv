@@ -8983,7 +8983,11 @@ function psWatchTick(){
    whole picture, then start the picture decoder again, and if nothing comes back, connect again by itself */
 S.frzLog=[];
 function psFreezeTick(){
+  var gap=Date.now()-(S.frzTickAt||Date.now()); S.frzTickAt=Date.now();
   if(typeof PS==='undefined'||!PS.host||!PS.cvs||!(PS.frames>0)||PS.retrying||(D&&D.selftest)){ if(typeof PS!=='undefined') PS.frz=0; return; }
+  /* behind another app / screen locked, or just back (this timer then runs before the page hears it is visible again,
+     12/2026 reports: "hình đứng 159 giây" right after 175 s away): not a frozen picture, coming back is handled below */
+  if(document.hidden||gap>3000||psBgLately()){ PS.frz=0; PS.lastFr=Date.now(); return; }
   var now=Date.now(), fr=now-(PS.lastFr||now), pk=now-(PS.lastPk||now);
   if(fr<2500){ if(PS.frz) log('PS: hình chạy lại'); PS.frz=0; return; }
   PS.frz=(PS.frz||0)+1;
@@ -9004,9 +9008,10 @@ function psFreezeTick(){
     PS.frz=0; var h=PS.last; if(!h) return;
     S.frzLog=S.frzLog.filter(function(t){ return now-t<600000; });
     if(S.frzLog.length>=3){ var t='Hình từ máy PS bị đứng nhiều lần. Kiểm tra mạng (nên cắm dây mạng cho PS5 và '+psDev()+'), chọn Chất lượng hình thấp hơn, rồi bấm Kết nối lại.'; psMsg('err',t); status('err',t); return; }
-    S.frzLog.push(now);
+    var afterBg=now-(S.psVisAt||0)<30000;   /* just back in the app: the phone had closed the connection, not a freeze */
+    if(!afterBg) S.frzLog.push(now);
     var snap=' | goi hinh: '+(PS.pk||0)+', khung: '+(PS.frames||0)+', goi cuoi: '+Math.round(pk/1000)+'s, ma hinh: '+(PS.codec||'')+(PS.sw?' (phan mem)':'');
-    autoReport('ps-freeze','Hình đứng giữa chừng, tự kết nối lại'+snap);
+    if(!afterBg) autoReport('ps-freeze','Hình đứng giữa chừng, tự kết nối lại'+snap);
     log('PS: hình đứng 7 giây, tự kết nối lại'); status('busy','Hình bị đứng, đang tự kết nối lại máy PS...'); tvNotice('Hình bị đứng, Hóng Sub đang kết nối lại...');
     PS.retrying=true; PS.selfStopAt=Date.now(); try{ DPS.stop(false); }catch(e){} psStopView(); PS.retrying=true;
     clearTimeout(PS.inUseT); PS.inUseT=setTimeout(function(){ psPlay(h,PS.q||null); },4000);   /* the PS5 needs a few seconds to let go of the frozen session */
@@ -9253,10 +9258,22 @@ function psBgLately(){ return document.hidden||Date.now()-(S.psVisAt||0)<4000; }
 document.addEventListener('visibilitychange',function(){
   if(typeof PS==='undefined'||!PS.host) return;
   if(document.hidden){ S.psHidAt=Date.now(); return; }
+  var away=S.psHidAt?Date.now()-S.psHidAt:0;
   S.psVisAt=Date.now(); PS.lastFr=Date.now(); PS.frz=0;
   if(!PS.dec||PS.dec.state==='closed') PS.dec=null;
   PS.waitKey=true; PS.lastIdr=0; psIdr();
-  if(S.psHidAt) log('PS: quay lại app sau '+Math.round((Date.now()-S.psHidAt)/100)/10+' giây, xin hình mới');
+  if(S.psHidAt) log('PS: quay lại app sau '+Math.round(away/100)/10+' giây, xin hình mới');
+  /* the iPhone closes the connection to the PS while Hóng Sub is in the background for a while (reports 12/2026:
+     "Connection refused" on return, then 7 s of a frozen picture before connecting again). Back after more than 15 s:
+     if no picture data comes within 2.5 s, connect again at once */
+  if(away>15000&&PS.frames>0&&!PS.retrying){ var back=S.psVisAt;
+    setTimeout(function(){
+      if(!PS.host||PS.retrying||document.hidden||S.psVisAt!==back||(PS.lastPk||0)>back) return;
+      var h=PS.last; if(!h) return;
+      log('PS: sau '+Math.round(away/1000)+' giây ở nền không còn nhận hình, nối lại máy PS'); status('busy','Đang nối lại máy PS...'); tvNotice('Đang nối lại máy PS...');
+      PS.frz=0; PS.retrying=true; PS.selfStopAt=Date.now(); try{ DPS.stop(false); }catch(e){} psStopView(); PS.retrying=true;
+      clearTimeout(PS.inUseT); PS.inUseT=setTimeout(function(){ psPlay(h,PS.q||null); },2500);
+    },2500); }
 });
 function psDecoder(codec){
   PS.dec=new VideoDecoder({
