@@ -44,6 +44,19 @@ final class PsnLogin: UIViewController, WKNavigationDelegate {
         }
     }
 
+    /// Sony refuses or times out in the app's window on some phones / networks (12/2026): sign in with Safari itself,
+    /// then the address of Sony's last page (.../remoteplay/redirect?code=...) is pasted back into Hóng Sub
+    static func browser() {
+        DispatchQueue.main.async { if let u = URL(string: loginUrl()) { UIApplication.shared.open(u) } }
+    }
+
+    static func fromUrl(_ s: String, done: @escaping ([String: Any]) -> Void) {
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard t.contains("remoteplay/redirect"), let c = URLComponents(string: t),
+              let code = c.queryItems?.first(where: { $0.name == "code" })?.value, !code.isEmpty else { done(["ok": false, "err": "url"]); return }
+        exchange(code, done: done)
+    }
+
     static func cancel() { DispatchQueue.main.async { current?.finish(["ok": false, "err": "closed"]) } }
 
     private func finish(_ r: [String: Any]) {

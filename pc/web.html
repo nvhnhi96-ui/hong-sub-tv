@@ -8727,6 +8727,19 @@ function hsMobilePs(){
     return {id:h['host-id']||addr,name:h['host-name']||addr,ps5:/PS5/i.test(h['host-type']||''),state:m[1]==='200'?'ready':m[1]==='620'?'standby':'unknown',addr:addr,app:h['running-app-name']||'',fw:h['system-version']||''};
   }
   function b64bytes(b){ var s=atob(b), o=new Uint8Array(s.length); for(var i=0;i<s.length;i++) o[i]=s.charCodeAt(i); return o; }
+  function signedIn(r){ if(r&&r.ok&&r.account){
+      /* another account than before: the PS consoles were paired for the old one, they are paired again (step 3) */
+      var changed=!!(cfg.was&&cfg.was!==r.account); if(changed) cfg.hosts={}; delete cfg.was;
+      cfg.account=r.account; cfg.onlineId=r.onlineId||''; keep(); return {ok:true,onlineId:cfg.onlineId,changed:changed}; }
+    return r&&r.ok?{ok:false,err:'account'}:(r||{ok:false}); }
+  var brw=null;
+  document.addEventListener('visibilitychange',function(){
+    if(!brw||document.hidden||!navigator.clipboard||!navigator.clipboard.readText) return;
+    navigator.clipboard.readText().then(function(t){
+      if(!brw||!/remoteplay\/redirect\?[^ ]*code=/.test(t||'')) return;
+      var f=brw; brw=null; callNat('psnCode:'+t.trim()).then(signedIn).then(f);
+    },function(){});
+  });
   return {
     mobile:nat.os,
     /* plain access for the TV Samsung installer: native calls, core events, core commands */
@@ -8734,11 +8747,14 @@ function hsMobilePs(){
       on:function(f){ H.ev.push(f); return function(){ var i=H.ev.indexOf(f); if(i>=0) H.ev.splice(i,1); }; },
       send:function(line){ return open().then(function(w){ w.send(line); return true; },function(){ return false; }); } },
     state:function(){ return Promise.resolve({helper:true,loggedIn:!!cfg.account,onlineId:cfg.onlineId||'',hosts:Object.keys(cfg.hosts).map(function(k){ var h=cfg.hosts[k]; return {id:h.id,name:h.name,ps5:h.ps5,addr:h.addr}; })}); },
-    login:function(){ return callNat('psnLogin').then(function(r){ if(r&&r.ok&&r.account){
-        /* another account than before: the PS consoles were paired for the old one, they are paired again (step 3) */
-        var changed=!!(cfg.was&&cfg.was!==r.account); if(changed) cfg.hosts={}; delete cfg.was;
-        cfg.account=r.account; cfg.onlineId=r.onlineId||''; keep(); return {ok:true,onlineId:cfg.onlineId,changed:changed}; } return r&&r.ok?{ok:false,err:'account'}:(r||{ok:false}); }); },
-    loginCancel:function(){ callNat('psnCancel'); return Promise.resolve(true); },
+    login:function(){ return callNat('psnLogin').then(signedIn); },
+    loginCancel:function(){ callNat('psnCancel'); if(brw){ var f=brw; brw=null; f({ok:false,err:'again'}); } return Promise.resolve(true); },
+    /* sign in with the phone's own browser (Safari / Chrome) when Sony refuses or times out in the app's window
+       (12/2026); the address of Sony's last page is pasted back. Back in Hóng Sub, the clipboard is tried by itself */
+    loginBrowser:function(){ return callNat('psnBrowser').then(function(r){
+      if(!r||!r.ok) return r||{ok:false,err:'unknown'};
+      return new Promise(function(res){ brw=res; }); }); },
+    loginUrl:function(u){ return callNat('psnCode:'+String(u||'').trim()).then(signedIn); },
     /* "Đổi tài khoản": the app also forgets Sony's sign-in (its page went straight back into the old account, 11/2026).
        An app older than this page does not know the command and never answers: go on after 2.5 s */
     logout:function(){ if(cfg.account) cfg.was=cfg.account; delete cfg.account; delete cfg.onlineId; keep();
@@ -8836,6 +8852,7 @@ function psLogin(){
     else if(r&&(r.err==='closed'||r.err==='again')){ psMsg('','Đã đóng cửa sổ đăng nhập. Bấm Đăng nhập PSN để thử lại.'); }
     else if(r&&r.err==='timeout') psMsg('warn','Lâu quá chưa đăng nhập xong nên Hóng Sub đã đóng cửa sổ. Bấm Đăng nhập PSN để thử lại.');
     /* Sony's sign-in server did not answer, also after the window opened it again by itself (12/2026) */
+    else if(r&&(r.err==='slow'||r.err==='net')&&DPS.loginBrowser){ psMsg('warn','Máy chủ Sony không trả lời trong cửa sổ của Hóng Sub. Hóng Sub chuyển sang đăng nhập bằng '+(IOS?'Safari':'trình duyệt')+'...'); autoReport('psn-login','Dang nhap PSN: cua so app khong tai duoc ('+r.err+'), chuyen sang trinh duyet'); setTimeout(psLoginBrowser,1500); }
     else if(r&&(r.err==='slow'||r.err==='net')){ psMsg('warn','Máy chủ đăng nhập của Sony không trả lời'+(r.err==='slow'?' kịp':'')+' (đã tự thử lại 1 lần). Thường do mạng chậm, đang bật VPN/đổi DNS, hoặc Sony đang lỗi tạm thời. Tắt VPN, thử đổi giữa Wi-Fi và 4G, đợi vài phút rồi bấm Đăng nhập PSN lại.'); autoReport('psn-login','Dang nhap PSN: may chu Sony khong tra loi ('+r.err+')'); }
     else psMsg('err','Đăng nhập chưa xong ('+((r&&r.err)||'lỗi')+'). Bấm Đăng nhập PSN để thử lại, hoặc bấm "Dán địa chỉ đăng nhập".');
     return psRefresh();
@@ -8845,8 +8862,12 @@ function psLogin(){
 function psLoginBrowser(){
   if(!DPS.loginBrowser){ psMsg('err','Bản Hóng Sub này chưa có cách đăng nhập này. Tải bản mới nhất.'); return; }
   var m=$('hsPsMsg'); m.hidden=false; m.className='hs-msg';
-  m.innerHTML='<b>Đã mở trang đăng nhập Sony trong trình duyệt.</b><ol style="margin:6px 0 0 18px;padding:0"><li>Đăng nhập tài khoản PSN trên trang đó (nhập mã xác minh nếu Sony hỏi).</li><li>Đăng nhập xong trang sẽ trắng hoặc báo lỗi, như vậy là bình thường.</li><li>Bấm vào thanh địa chỉ của trình duyệt, nhấn <kbd>Ctrl</kbd>+<kbd>A</kbd> rồi <kbd>Ctrl</kbd>+<kbd>C</kbd>. Hóng Sub tự nhận và đăng nhập xong.</li></ol>'+
-    '<div style="display:flex;gap:6px;margin-top:8px"><input class="hs-in" data-ps="paste" placeholder="Hoặc dán địa chỉ trang đó vào đây" spellcheck="false"><button class="hs-btn pri" type="button" data-ps="go">Xong</button><button class="hs-btn" type="button" data-ps="cancel">Hủy</button></div>';
+  var mob=psDev()==='điện thoại', brn=IOS?'Safari':'trình duyệt';
+  m.innerHTML=(mob?
+    '<b>Đã mở trang đăng nhập Sony trong '+brn+'.</b><ol style="margin:6px 0 0 18px;padding:0"><li>Đăng nhập tài khoản PSN trên trang đó (nhập mã xác minh nếu Sony hỏi).</li><li>Đăng nhập xong trang sẽ trắng hoặc báo lỗi, như vậy là bình thường.</li><li>Chạm vào thanh địa chỉ ở '+(IOS?'dưới hoặc trên cùng':'trên cùng')+', giữ tay lên địa chỉ rồi chọn <b>Sao chép</b>'+(IOS?' (hoặc bấm nút Chia sẻ › Sao chép)':'')+'.</li><li>Quay lại Hóng Sub: app tự nhận. Nếu chưa nhận, bấm <b>Dán</b> bên dưới.</li></ol>'
+    :'<b>Đã mở trang đăng nhập Sony trong trình duyệt.</b><ol style="margin:6px 0 0 18px;padding:0"><li>Đăng nhập tài khoản PSN trên trang đó (nhập mã xác minh nếu Sony hỏi).</li><li>Đăng nhập xong trang sẽ trắng hoặc báo lỗi, như vậy là bình thường.</li><li>Bấm vào thanh địa chỉ của trình duyệt, nhấn <kbd>Ctrl</kbd>+<kbd>A</kbd> rồi <kbd>Ctrl</kbd>+<kbd>C</kbd>. Hóng Sub tự nhận và đăng nhập xong.</li></ol>')+
+    '<div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap"><input class="hs-in" style="flex:1;min-width:160px" data-ps="paste" placeholder="Hoặc dán địa chỉ trang đó vào đây" spellcheck="false" autocapitalize="off" autocorrect="off">'+(mob?'<button class="hs-btn" type="button" data-ps="clip">Dán</button>':'')+'<button class="hs-btn pri" type="button" data-ps="go">Xong</button><button class="hs-btn" type="button" data-ps="cancel">Hủy</button></div>'+
+    (mob?'<p class="hs-note" style="margin:6px 0 0">Đừng gửi địa chỉ này cho ai: trong đó có mã đăng nhập của bạn. Mở lại trang đăng nhập: <a href="#" data-ps="again">bấm vào đây</a>.</p>':'');
   var inp=m.querySelector('[data-ps=paste]');
   function done(r){
     if(r&&r.ok){ psMsg('ok','Đã đăng nhập PSN'+(r.onlineId?' ('+r.onlineId+')':'')+'. Làm tiếp bước 2.'); }
@@ -8859,6 +8880,10 @@ function psLoginBrowser(){
   m.querySelector('[data-ps=go]').onclick=function(){ var u=inp.value.trim(); if(!u) return; DPS.loginCancel(); DPS.loginUrl(u).then(done); };
   inp.addEventListener('keydown',function(e){ if(e.key==='Enter') m.querySelector('[data-ps=go]').click(); });
   m.querySelector('[data-ps=cancel]').onclick=function(){ DPS.loginCancel(); };
+  var clip=m.querySelector('[data-ps=clip]');
+  if(clip) clip.onclick=function(){ if(!navigator.clipboard||!navigator.clipboard.readText){ inp.focus(); return; }
+    navigator.clipboard.readText().then(function(t){ inp.value=(t||'').trim(); if(inp.value) m.querySelector('[data-ps=go]').click(); },function(){ inp.focus(); }); };
+  var ag=m.querySelector('[data-ps=again]'); if(ag) ag.onclick=function(e){ e.preventDefault(); DPS.loginCancel(); psLoginBrowser(); };
   DPS.loginBrowser().then(done);
 }
 function psRefresh(){ return DPS.state().then(function(st){ PS.acc=st; psAccUi(); }); }

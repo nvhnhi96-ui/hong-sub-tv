@@ -304,6 +304,8 @@ public class MainActivity extends Activity {
         if ("psnLogin".equals(cmd)) PsnLogin.show(this, json -> reply(id, json));
         else if ("psnForget".equals(cmd)) PsnLogin.forget(() -> reply(id, "{\"ok\":true}"));
         else if ("psnCancel".equals(cmd)) { PsnLogin.cancel(); reply(id, "{\"ok\":true}"); }
+        else if ("psnBrowser".equals(cmd)) { PsnLogin.browser(this); reply(id, "{\"ok\":true}"); }
+        else if (cmd != null && cmd.startsWith("psnCode:")) { final String u = cmd.substring(8); new Thread(() -> reply(id, PsnLogin.fromUrl(u)), "psn").start(); }
         else if (cmd != null && cmd.startsWith("samsungLogin:")) SamsungTv.login(this, cmd.substring(13), json -> reply(id, json));
         else if ("samsungClose".equals(cmd)) { SamsungTv.close(); reply(id, "{\"ok\":true}"); }
         else if ("update".equals(cmd)) { Updater.check(this, true, 0, UPD); reply(id, "{\"ok\":true,\"store\":\"" + Updater.STORE + "\"}"); }   /* "Kiểm tra cập nhật" */

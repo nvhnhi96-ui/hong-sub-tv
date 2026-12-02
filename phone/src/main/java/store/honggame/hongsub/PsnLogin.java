@@ -109,6 +109,26 @@ final class PsnLogin {
         });
     }
 
+    /* Sony refuses or times out in the app's window on some phones / networks (12/2026): sign in with the phone's
+       browser itself, then the address of Sony's last page (.../remoteplay/redirect?code=...) is pasted back */
+    static void browser(Activity a) {
+        try {
+            android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(loginUrl()));
+            i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+            a.startActivity(i);
+        } catch (Exception ignored) { }
+    }
+
+    static String fromUrl(String s) {
+        try {
+            String t = s == null ? "" : s.trim();
+            if (!t.contains("remoteplay/redirect")) return "{\"ok\":false,\"err\":\"url\"}";
+            String code = Uri.parse(t).getQueryParameter("code");
+            if (code == null || code.isEmpty()) return "{\"ok\":false,\"err\":\"url\"}";
+            return exchange(code);
+        } catch (Exception e) { return "{\"ok\":false,\"err\":\"url\"}"; }
+    }
+
     static void cancel() { main.post(() -> finish("{\"ok\":false,\"err\":\"closed\"}")); }
 
     @SuppressLint("SetJavaScriptEnabled")

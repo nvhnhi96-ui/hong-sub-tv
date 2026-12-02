@@ -118,6 +118,9 @@ final class MainViewController: UIViewController, WKScriptMessageHandler, WKNavi
         case "psnCancel":
             PsnLogin.cancel()
             reply(id, ["ok": true])
+        case "psnBrowser":
+            PsnLogin.browser()
+            reply(id, ["ok": true])
         case "fullOn", "fullOnFree", "fullOff":
             setFull(cmd != "fullOff", turn: cmd == "fullOn")
             reply(id, ["ok": true])
@@ -132,7 +135,9 @@ final class MainViewController: UIViewController, WKScriptMessageHandler, WKNavi
             reply(id, ["ok": true])
         default:
             /* TV Samsung: the account sign-in window, and requests to Samsung's certificate service */
-            if cmd.hasPrefix("samsungLogin:") {
+            if cmd.hasPrefix("psnCode:") {
+                PsnLogin.fromUrl(String(cmd.dropFirst(8))) { [weak self] res in self?.reply(id, res) }
+            } else if cmd.hasPrefix("samsungLogin:") {
                 SamsungLogin.present(from: self, url: String(cmd.dropFirst(13))) { [weak self] res in self?.reply(id, res) }
             } else if cmd.hasPrefix("http:"), let data = String(cmd.dropFirst(5)).data(using: .utf8),
                       let a = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
