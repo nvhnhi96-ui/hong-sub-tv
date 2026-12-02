@@ -663,7 +663,8 @@ public class OverlayService extends Service {
     }
 
     private double[] cov = null;
-    private int covBg = 0;   // the game's colour around the original subtitle (0: none): "Che chữ gốc" hides the English in it
+    private int covBg = 0;
+    private boolean covBand = false;   // "Dải nền che chữ gốc": a band across the whole screen   // the game's colour around the original subtitle (0: none): "Che chữ gốc" hides the English in it
     // the game's own subtitle when the Vietnamese does not cover it: the Vietnamese goes right above it
     private double[] abv = null;
     // "đè đúng chỗ từng dòng": over the original text itself, its alignment and its letter size (on a 1080-line screen)
@@ -702,13 +703,20 @@ public class OverlayService extends Service {
             lp.y = Math.max(0, (int) ((cov[1] + cov[3] / 2) * dm.heightPixels) - lp.height / 2);
             viView.setMaxWidth(lp.width);
             GradientDrawable cb = new GradientDrawable();
-            if (covBg != 0) {
+            if (covBand) {
+                // the whole screen wide, dark in the middle and fading at the top and bottom, as dark as on the computer
+                lp.width = dm.widthPixels; lp.x = 0;
+                int pad = Math.max(dp(8), lp.height * 35 / 100); lp.y = Math.max(0, lp.y - pad); lp.height = lp.height + pad * 2;
+                int a = Math.round(prefs.bg() * 2.55f);
+                cb = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{Color.argb(0, 0, 0, 0), Color.argb(a, 0, 0, 0), Color.argb(a, 0, 0, 0), Color.argb(0, 0, 0, 0)});
+                viView.setShadowLayer(4f, 0f, 1f, Color.BLACK);
+            } else if (covBg != 0) {
                 // the game's colour, nearly solid, soft edges: the English disappears into the picture
                 cb.setColor(Color.argb(232, Color.red(covBg), Color.green(covBg), Color.blue(covBg)));
                 cb.setCornerRadius(dp(10));
                 viView.setShadowLayer(5f, 0f, 1f, Color.BLACK);
             } else cb.setColor(Color.argb(Math.round(prefs.bg() * 2.55f), 8, 8, 10));
-            if (covBg == 0) cb.setCornerRadius(dp(4));
+            if (covBg == 0 && !covBand) cb.setCornerRadius(dp(4));
             box.setBackground(cb);
             box.setGravity(Gravity.CENTER);
         } else {
@@ -942,6 +950,7 @@ public class OverlayService extends Service {
             if (sp != covSpot || !al.equals(covAl) || fs != covFs || xb != covXb || cp != covCaps) { covSpot = sp; covAl = al; covFs = fs; covXb = xb; covCaps = cp; changed = true; }
             int gb = 0; String cb = j.optString("cbg", ""); if (cb.matches("^#[0-9A-Fa-f]{6}$")) { try { gb = Color.parseColor(cb); } catch (Exception ignored) { } }
             if (gb != covBg) { covBg = gb; changed = true; }
+            boolean bn = nc != null && j.optInt("cband", 0) == 1; if (bn != covBand) { covBand = bn; changed = true; }
         }
         if (j.has("abv")) {
             JSONObject c = j.optJSONObject("abv");
