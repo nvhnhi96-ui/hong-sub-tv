@@ -2259,10 +2259,13 @@ function vipShape(s){   /* the JSON shape the server must answer in, from the Ge
 }
 function vipMsg(cls,t){ var m=$('hsVipMsg'); if(!m) return; m.hidden=!t; m.className='hs-msg '+cls; m.textContent=t||''; }
 function vipLeft(){ return S.vip.until?Math.max(0,Math.ceil((S.vip.until-Date.now())/864e5)):0; }
+function vipNum(n){ return vipMoney(Math.max(0,n||0)).replace('đ',''); }
+function vipChipTx(){ var x=$('dkVipChipTx'); if(x) x.textContent=vipOn()?'VIP'+(S.vip.q?' · còn '+vipNum(S.vip.left)+' câu':S.vip.until?' · còn '+vipLeft()+' ngày':''):'Nâng cấp VIP'; }
 function vipUi(){
   var on=vipOn(), el=$('hsVip');
   if(el&&!el.value&&S.vip.code) el.value=S.vip.code;
-  if(on) vipMsg('ok','Bạn đang dùng gói '+(S.vip.tier&&S.vip.tier!=='VIP'?S.vip.tier:'VIP')+(S.vip.lim?' (tối đa '+vipMoney(S.vip.lim).replace('đ','')+' câu mỗi ngày)':S.vip.tier?' (không giới hạn câu)':'')+(S.vip.until?', còn '+vipLeft()+' ngày (đến '+new Date(S.vip.until).toLocaleDateString('vi-VN')+')':'')+'. Hóng Sub dịch bằng máy chủ riêng của shop, không cần mã Gemini. Mã Gemini của bạn (nếu có) không bị dùng tới, chỉ dùng khi gói VIP hết số câu trong ngày.');
+  if(on&&S.vip.q) vipMsg(S.vip.left===0?'warn':'ok',S.vip.left===0?'Gói '+(S.vip.tier||'VIP')+' đã dùng hết '+vipNum(S.vip.q)+' câu. Mua thêm gói câu ở dưới, số câu được cộng dồn vào mã VIP này. Trong lúc chờ, Hóng Sub dịch bằng mã Gemini của bạn (nếu có).':'Bạn đang dùng gói '+(S.vip.tier||'VIP')+': còn '+(S.vip.left==null?vipNum(S.vip.q):vipNum(S.vip.left))+' / '+vipNum(S.vip.q)+' câu, dùng đến khi hết, không giới hạn ngày. Hóng Sub dịch bằng máy chủ riêng của shop, không cần mã Gemini. Câu đã có sẵn trong kho dịch chung không bị trừ. Hết câu thì mua thêm gói, số câu được cộng dồn.');
+  else if(on) vipMsg('ok','Bạn đang dùng gói '+(S.vip.tier&&S.vip.tier!=='VIP'?S.vip.tier:'VIP')+(S.vip.lim?' (tối đa '+vipMoney(S.vip.lim).replace('đ','')+' câu mỗi ngày)':S.vip.tier?' (không giới hạn câu)':'')+(S.vip.until?', còn '+vipLeft()+' ngày (đến '+new Date(S.vip.until).toLocaleDateString('vi-VN')+')':'')+'. Hóng Sub dịch bằng máy chủ riêng của shop, không cần mã Gemini. Mã Gemini của bạn (nếu có) không bị dùng tới, chỉ dùng khi gói VIP hết số câu trong ngày.');
   else if(S.vip.err) vipMsg('err',S.vip.err);
   else vipMsg('','');
   var set=function(id,f){ var x=$(id); if(x) f(x); };
@@ -2272,7 +2275,7 @@ function vipUi(){
   set('hsVipEmpty',function(x){ x.hidden=on; });
   set('hsVipSec',function(x){ x.classList.toggle('on',on); });
   set('dkVipChip',function(x){ x.classList.toggle('on',on); });
-  set('dkVipChipTx',function(x){ x.textContent=on?'VIP'+(S.vip.until?' · còn '+vipLeft()+' ngày':''):'Nâng cấp VIP'; });
+  vipChipTx();
   set('dkVipNavTx',function(x){ x.textContent=on?'VIP của bạn':'Gói VIP'; });
   vipNudge();
 }
@@ -2326,10 +2329,10 @@ function vipPlansUi(){
     var g=groups[+b.dataset.g], d=vipSplit(pl[S.vipPlan].name)[1], t=g.items.filter(function(t){ return t.dur===d; })[0]||g.items[0];
     S.vipPlan=t.i; save('vipplan',S.vipPlan); vipPlansUi();
   }); });
-  var on=vipOn(), buy=vipBuyMode(), set=function(id,f){ var x=$(id); if(x) f(x); };
-  set('hsVipBuyH',function(x){ x.textContent=on?'Gia hạn VIP':'Mua gói VIP'; });
-  set('hsVipBuyNote',function(x){ x.textContent=on?'Thời gian mua thêm được cộng dồn vào VIP đang dùng trên máy này.':'Chọn gói và thời gian sử dụng, bấm Mua ngay rồi quét mã QR bằng app ngân hàng. Mua lúc nào cũng được.'; });
-  set('hsVipReg',function(x){ var a=(pl[S.vipPlan]||{}).amount; x.textContent=(on?'Gia hạn ngay':'Mua ngay')+(a?' · '+vipMoney(a):''); x.disabled=!buy; x.title=buy?'':'Tạm thời chưa mua được, quay lại sau ít phút'; });
+  var on=vipOn(), buy=vipBuyMode(), set=function(id,f){ var x=$(id); if(x) f(x); }, byQ=pl.some(function(x){ return x.cau>0; });   /* gói theo số câu (không hạn ngày) */
+  set('hsVipBuyH',function(x){ x.textContent=on?(byQ?'Mua thêm câu':'Gia hạn VIP'):'Mua gói VIP'; });
+  set('hsVipBuyNote',function(x){ x.textContent=byQ?(on?'Số câu mua thêm được cộng dồn vào VIP đang dùng trên máy này.':'Chọn gói số câu, bấm Mua ngay rồi quét mã QR bằng app ngân hàng. Câu dùng đến khi hết, không giới hạn ngày.'):(on?'Thời gian mua thêm được cộng dồn vào VIP đang dùng trên máy này.':'Chọn gói và thời gian sử dụng, bấm Mua ngay rồi quét mã QR bằng app ngân hàng. Mua lúc nào cũng được.'); });
+  set('hsVipReg',function(x){ var a=(pl[S.vipPlan]||{}).amount; x.textContent=(on?(byQ?'Mua thêm':'Gia hạn ngay'):'Mua ngay')+(a?' · '+vipMoney(a):''); x.disabled=!buy; x.title=buy?'':'Tạm thời chưa mua được, quay lại sau ít phút'; });
 }
 function vipPlansLoad(){
   if(!$('hsVipPlans')) return;
@@ -2409,7 +2412,7 @@ async function vipCheck(code){
   vipMsg('','Đang kiểm tra mã VIP...');
   try{
     var x=await vipCall('check',{code:code,dev:vipDev()},12000);
-    if(x.r.ok&&x.j.ok){ S.vip={code:code,ok:true,until:(x.j.until||0)*1000,err:'',tier:x.j.tier||'',lim:x.j.lim||0,hint:x.j.hint!==0}; save('vip',S.vip); keyStats(); log('VIP: đã bật'); vipUi(); steps(); keyNeed(); return true; }
+    if(x.r.ok&&x.j.ok){ S.vip={code:code,ok:true,until:(x.j.until||0)*1000,err:'',tier:x.j.pack||x.j.tier||'',lim:x.j.lim||0,hint:x.j.hint!==0,q:x.j.q||0,left:x.j.left==null?null:x.j.left}; save('vip',S.vip); keyStats(); log('VIP: đã bật'); vipUi(); steps(); keyNeed(); return true; }
     S.vip={code:code,ok:false,until:0,err:x.j.message||('Không kiểm tra được mã (lỗi '+x.r.status+').')}; save('vip',S.vip); vipUi(); steps(); keyNeed(); return false;
   }catch(e){ vipMsg('err',e.message+'. Thử lại sau.'); return false; }
 }
@@ -2443,13 +2446,14 @@ async function vipAsk(prompt,b64,schema,mode,ms,onDelta){
     count('vip-server','v');
     if(S.model!=='VIP'){ S.model='VIP'; $('hsModelTag').textContent='Máy chủ VIP'; }
     if(x.j.until) S.vip.until=x.j.until*1000;
+    if(x.j.left!=null){ S.vip.left=x.j.left; S.vipLeftN=(S.vipLeftN||0)+1; if(S.vipLeftN%20===0||x.j.left<=300){ save('vip',S.vip); vipChipTx(); } }   /* gói theo câu: số câu còn lại */
     log('VIP '+Math.round(performance.now()-t0)+'ms'+(x.j.ms?' (AI '+x.j.ms+'ms'+(x.lite?', máy chủ nhanh':'')+')':''));
     return x.j.data||null;
   }
   var c=x.j.code||'', m=x.j.message||('VIP lỗi '+x.r.status);
   log('VIP '+x.r.status+' '+c+': '+m.slice(0,160));
   if(c==='vip_bad'||c==='vip_expired'||c==='vip_device'||c==='vip_off') vipStop(x.j);
-  else if(c==='vip_limit'){ S.vipOut=Date.now()+10*60e3; S.vipDown=Date.now()+60e3; log('VIP: gói VIP đã hết số câu của hôm nay, tạm dịch bằng mã của bạn'); }   /* nothing left today: the customer's own keys, so the subtitles do not get worse */
+  else if(c==='vip_limit'){ S.vipOut=Date.now()+10*60e3; S.vipDown=Date.now()+60e3; if(S.vip.q){ S.vip.left=0; save('vip',S.vip); vipUi(); log('VIP: gói VIP đã dùng hết số câu, mua thêm gói câu trong mục Gói VIP; tạm dịch bằng mã của bạn'); } else log('VIP: gói VIP đã hết số câu của hôm nay, tạm dịch bằng mã của bạn'); }   /* nothing left today: the customer's own keys, so the subtitles do not get worse */
   else S.vipDown=Date.now()+10e3;   /* busy for a moment: the line goes to Groq / the free translator, not to the customer's own keys */
   var e=new Error(m); e.status=x.r.status; e.cool=(c==='vip_limit'); throw e;
 }
@@ -5000,7 +5004,7 @@ function lineWho(res,pv,printed){
 }
 /* a line from the shared store or the cache has no speaker yet: ask once, then colour the line if it is still on */
 function whoAsk(res,pv){
-  if(S.whoBusy||!whoOn()||!res||!res.en||(!groqKeys().length&&!keys().length)) return Promise.resolve(null);
+  if(S.whoBusy||!whoOn()||!res||!res.en||(!groqKeys().length&&(vipOn()||!keys().length))) return Promise.resolve(null);   /* VIP: the speaker of a stored line is not asked of the shop's server */
   var k=trKey(res.en); if(S.whoMem[k]) return Promise.resolve(S.whoMem[k]);
   S.whoBusy=true;
   var g=$('hsGame').value.trim(), n=$('hsNotes').value.trim(), m=mainList();
@@ -5009,7 +5013,7 @@ function whoAsk(res,pv){
     (m.length?'Player characters / protagonists: '+m.join(', ')+'\n':'')+(recent?'Lines just before (oldest first):\n'+recent+'\n':'')+voiceHint(pv)+
     'Line: <<<'+res.en+'>>>\n'+
     'Answer in JSON: "who" = the character who says this line ("" if you cannot tell); "role" = "main" if the speaker is the player\'s character / a protagonist, "side" for anyone else, "" if unknown; "sure" = "yes" only if the context leaves no doubt, else "no"; "gender" = "male", "female" or "".';
-  var run=groqKeys().length?groq(p,null,SHAPE_WHO).catch(function(){ return keys().length?gemini(p,null,SCHEMA_WHO):null; }):gemini(p,null,SCHEMA_WHO);
+  var run=groqKeys().length?groq(p,null,SHAPE_WHO).catch(function(){ return keys().length&&!vipOn()?gemini(p,null,SCHEMA_WHO):null; }):gemini(p,null,SCHEMA_WHO);
   /* the answer comes before the line is shown (show() waits up to 0.7 s): never shown a second time with the name added */
   return Promise.resolve(run).then(function(r){
     S.whoBusy=false; if(!r) return null;
@@ -6159,7 +6163,8 @@ function hashS(t){ var h=5381; t=String(t||''); for(var i=0;i<t.length;i++) h=((
 function tmSig(){ var st=styleKey(), gr=''; try{ gr=gameRules(); }catch(e){} return [S.tm.g,st,hashS($('hsNotes').value.trim()),hashS(load('gloss_'+gameKey($('hsGame').value),'')),hashS(gr),'v2'].join('|'); }
 /* every line of the store is brought to THIS machine's settings (style, character notes, the game's rules, the dictionary)
    before it shows, also when they are the game's defaults: the store holds lines other players wrote with their settings */
-function tmMust(){ return tmFitOn()&&!!(groqKeys().length||keys().length||orReady()); }
+function tmMust(){ return tmFitOn()&&!!(groqKeys().length||(vipOn()?0:keys().length)||orReady()); }   /* VIP: not every line of the store goes to the shop's server (12/2026) */
+function tmVipSkip(){ return vipOn()&&!groqKeys().length&&!orReady()&&!tmDiffers(); }   /* VIP only, the game's own settings: the store's lines show as they are, no check ahead */
 S.tmFit=null;
 function tmFitStore(){
   var sig=tmSig(); if(S.tmFit&&S.tmFit.sig===sig) return S.tmFit;
@@ -6183,7 +6188,7 @@ function glossMiss(en,vi){
 function tmFitAsk(prompt){
   var ps=[];
   if(groqKeys().length) ps.push(groq(prompt,null,SHAPE_SUB));
-  if(keys().length) ps.push(gemini(prompt,null,SCHEMA_SUB));
+  if(keys().length&&!(vipOn()&&(groqKeys().length||orReady()))) ps.push(gemini(prompt,null,SCHEMA_SUB));   /* VIP with Groq / OpenRouter: not the shop's server as well */
   if(orReady()) ps.push(orAsk(prompt,SHAPE_SUB));
   if(!ps.length) return Promise.reject(new Error('no AI'));
   return new Promise(function(ok,no){ var left=ps.length; ps.forEach(function(p){ p.then(function(r){ if(r&&String(r.vi||'').trim()) ok(r); else if(--left<=0) no(new Error('trống')); },function(e){ if(--left<=0) no(e); }); }); });   /* the first good answer */
@@ -6266,13 +6271,13 @@ S.tmAh={busy:false,done:{},last:-1,calls:0,cur:null,p:null,rest:0};
 /* where the player is in the store, kept for the next time the game is played: its lines are fixed before the first one shows */
 function tmPos(k){ S.tm.pos=k; clearTimeout(S.tmPosT); S.tmPosT=setTimeout(function(){ save('tmpos',{g:S.tm.g,k:k}); },5000); }
 function tmPre(n){
-  var T=S.tm; if(!S.running||!tmFitOn()||!(groqKeys().length||keys().length)) return;
+  var T=S.tm; if(!S.running||!tmFitOn()||!(groqKeys().length||keys().length)||tmVipSkip()) return;
   if(!T.n||!T.seq||!T.seq.length){ if((n||0)<3) setTimeout(function(){ tmPre((n||0)+1); },4000); return; }
   var p=load('tmpos',null), k=p&&p.g===T.g&&T.ix[p.k]!=null?p.k:(tmDiffers()||tmMust()?T.seq[0]:null);
   if(k) tmAhead(k,null,null,false);
 }
 async function tmAhead(k,j,r0,self){
-  var T=S.tm, i0=T.ix[k]; if(i0==null||S.tmAh.busy||!tmFitOn()||Date.now()<S.tmAh.rest) return;
+  var T=S.tm, i0=T.ix[k]; if(i0==null||S.tmAh.busy||!tmFitOn()||Date.now()<S.tmAh.rest||tmVipSkip()) return;
   /* a player with other settings than the game's: every line needs the fix, so it runs further ahead (30 lines, 12 a
      request, up to 3 requests in a row); with the game's own settings: a check of the next lines (14 lines, 8 a request) */
   var far=tmDiffers()||tmMust(), span=far?30:14, per=far?12:8, rounds=far?3:1;
