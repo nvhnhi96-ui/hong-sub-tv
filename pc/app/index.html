@@ -8429,13 +8429,17 @@ function flDraw(){
     if(el.dataset.lines){ fsLinesFit(el); return; }
     var f=parseFloat(el.style.fontSize);
     if(el.dataset.rot){   /* a phone held at an angle (GTA VI messages, 12/2026): the Vietnamese is longer than the English in a
-         small bubble; at the smallest letters it was cut at the right ("Gặp lại mày vui ghê, ông b"). Now: a bit smaller,
-         then onto more lines, then the box grows down to hold all of it (as the TV shows it) */
+         small bubble. Cut at the right before ("Gặp lại mày vui ghê, ông b"); then grown boxes ran over the next message.
+         Now: a bit smaller; then the words flow freely in the box (no English line breaks kept) and smaller still; the box
+         grows down only into the free room before the next message, never over it */
       var inn=el.firstChild, f0=f, over=function(){ return inn.scrollHeight>el.clientHeight+1||inn.scrollWidth>el.clientWidth-4; };
       while(f>Math.max(9,f0*0.85)&&over()){ f--; el.style.fontSize=f+'px'; }
-      if(over()){ el.style.whiteSpace='normal'; inn.style.whiteSpace='normal'; }
-      while(f>9&&over()){ f--; el.style.fontSize=f+'px'; }
-      if(over()){ var h0=el.clientHeight; el.style.height='auto'; el.style.minHeight=h0+'px'; el.style.overflow='visible'; }
+      if(over()){ el.style.whiteSpace='normal'; inn.style.whiteSpace='normal'; inn.innerHTML=inn.innerHTML.replace(/<br\s*\/?>/gi,' '); }
+      while(f>7&&over()){ f--; el.style.fontSize=f+'px'; }
+      if(over()){ var t0=parseFloat(el.style.top)||0, l0=parseFloat(el.style.left)||0, w0=el.offsetWidth, h0=el.clientHeight, room=1e9;
+        [].forEach.call(flLayer.children,function(o){ if(o===el||!o.dataset.rot) return; var ot=parseFloat(o.style.top)||0, ol=parseFloat(o.style.left)||0;
+          if(ot>t0&&Math.min(l0+w0,ol+o.offsetWidth)-Math.max(l0,ol)>4) room=Math.min(room,ot-t0-2); });
+        var need=inn.scrollHeight+2; el.style.height=Math.max(h0,Math.min(need,room))+'px'; }
       return; }
     if(el.dataset.one){
       var W=+el.dataset.w, L=+el.dataset.l, maxW=Math.max(W,+el.dataset.room||W*1.12+8);   /* the size of the original (or its tab's frame), never over the next label: smaller letters rather than spilling over it */
@@ -8583,7 +8587,9 @@ function flTick(my){
     S.fl.items=S.fl.items.filter(function(it){ return ch.indexOf(it)<0||it.hud; });   /* a box known to sit over moving scenery is read again instead: the scenery always changes under it */
     ch.forEach(function(it){ if(it.hud) it.chk=true; }); if(S.fl.items.length!==n0) flDraw(); }
   else ch.forEach(function(it){ it.chk=true; });
-  if(S.fl.busy&&S.fl.busyAt&&Date.now()-S.fl.busyAt>15000){ log('chữ trên màn hình: lần đọc trước kẹt quá 15 giây, đọc lại'); S.fl.busy=false; S.ocrBusy=false; S.fl.busyAt=0; }
+  /* busy without a break for over 40 s (any reader: a read, a check of the boxes): stuck, cleared. Counted here, from
+     the first tick that saw it busy (before, a check of the boxes was taken for a read stuck since the last read) */
+  if(S.fl.busy){ if(!S.fl.busySince) S.fl.busySince=Date.now(); else if(Date.now()-S.fl.busySince>40000){ log('chữ trên màn hình: lần đọc trước kẹt quá 40 giây, đọc lại'); S.fl.busy=false; S.ocrBusy=false; S.fl.busySince=0; } } else S.fl.busySince=0;
   if(S.fl.busy||S.ocrBusy||!ocrOn()||viMode()||(GUARD.kind&&GUARD.kind!=='map')){ S.fl.why=S.fl.busy?'đang đọc dở':S.ocrBusy?'bộ đọc chữ đang bận đọc phụ đề':!ocrOn()?'bộ đọc chữ chưa sẵn sàng (cách đọc: '+readMode()+')':viMode()?'game đang để tiếng Việt':'màn hình của máy PS ('+GUARD.kind+')'; return; }   /* the game map: its text is translated (not the place names) */
   var now=Date.now(), talk=!S.fl.mic&&subTalk();
   /* a subtitle line is coming: it is read first. But with scenery moving under the subtitle area and no line in it,
