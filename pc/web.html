@@ -6639,6 +6639,11 @@ function fsUntangle(layer){
   function line(el){ return el.classList.contains('hs-fll1')||el.classList.contains('hs-fllp'); }
   /* a Vietnamese line drawn over its English line: it gives up the strip it shares (its own row only), smaller letters */
   function lineOff(s,o){
+    if(s.classList.contains('hs-fllp')){   /* a paragraph keeps its place and its lines: smaller letters until it is clear of the other (it used to be squashed into one line as tall as the box, 12/2026) */
+      var pf=parseFloat(s.style.fontSize)||12, pr=(parseFloat(s.style.lineHeight)||pf*1.25)/pf;
+      while(pf>7&&hit(s,o)){ pf-=0.5; s.style.fontSize=pf+'px'; s.style.lineHeight=(pf*pr).toFixed(1)+'px'; s.style.height='auto'; if(s.parentNode) s.parentNode.style.height=s.scrollHeight+'px'; }
+      return;
+    }
     var r=rc(s), q=rc(o), ov=Math.min(r.bottom,q.bottom)-Math.max(r.top,q.top), oh=Math.min(r.right,q.right)-Math.max(r.left,q.left);
     var f=parseFloat(s.style.fontSize)||12, top=parseFloat(s.style.top)||0;
     if(ov/Math.max(1,r.height)<=oh/Math.max(1,r.width)){
@@ -6653,7 +6658,9 @@ function fsUntangle(layer){
   }
   for(var i=0;i<kids.length;i++) for(var j=i+1;j<kids.length;j++){
     var a=kids[i], b=kids[j]; if(a.parentNode===b.parentNode&&line(a)&&line(b)&&!hit(a,b)) continue; if(!hit(a,b)) continue;
-    if(line(a)||line(b)){ var sl=line(a)&&line(b)?(a.textContent.length<b.textContent.length?a:b):line(a)?a:b; lineOff(sl,sl===a?b:a); continue; }
+    if(line(a)||line(b)){ var sl=line(a)&&line(b)?(a.textContent.length<b.textContent.length?a:b):line(a)?a:b;
+      var ot=sl===a?b:a; if(sl.classList.contains('hs-fllp')&&!line(ot)){ sl=ot; ot=sl===a?b:a; s3(sl,ot); continue; }   /* a box over a paragraph: the box gives up the strip, the paragraph keeps its place */
+      lineOff(sl,ot); continue; }
     /* 1. a label made wider goes back to its own width */
     [a,b].forEach(function(el){ if(el.dataset.one&&el.offsetWidth>+el.dataset.w+1){ var f=parseFloat(el.style.fontSize), W=+el.dataset.w, L=+el.dataset.l;
       while(f>7&&el.offsetWidth>W){ f--; el.style.fontSize=f+'px'; } var ow=el.offsetWidth, al=el.dataset.al; el.style.left=(al==='r'?L+W-ow:al==='l'?L:L+W/2-ow/2)+'px'; } });
@@ -6664,8 +6671,12 @@ function fsUntangle(layer){
     fitIn(s);
     if(!hit(s,o)) continue;
     /* 3. still touching: it gives up the strip it shares with the other box (letters smaller again), it is never hidden */
+    s3(s,o);
+  }
+  function s3(s,o){
     var r=rc(s), q=rc(o), top=parseFloat(s.style.top), left=parseFloat(s.style.left);
     var ov=Math.min(r.bottom,q.bottom)-Math.max(r.top,q.top), oh=Math.min(r.right,q.right)-Math.max(r.left,q.left);
+    if(ov<=0||oh<=0) return;
     if(ov/r.height<=oh/r.width){ var nh=Math.max(8,r.height-ov-1); if(r.top>=q.top) s.style.top=(top+ov+1)+'px'; s.style.height=s.style.maxHeight=s.style.minHeight=nh+'px'; }
     else { var nw=Math.max(16,r.width-oh-1); if(r.left>=q.left) s.style.left=(left+oh+1)+'px'; s.style.width=nw+'px'; s.style.minWidth='0'; }
     fitIn(s);
@@ -6766,10 +6777,16 @@ function fsLinesHtml(it,b,font,list){
   /* a paragraph (lines that run on into each other: a warning, a mission's description): the Vietnamese wraps as one
      text over the paragraph's width with ONE letter size, instead of each line squeezed on its own (lines of all
      sizes, some squeezed into dots, a short last line in huge letters) */
-  if(fsPara(it,G)){
+  /* a Vietnamese with an empty line where the English has words (the translation put two English lines on one):
+     drawn as a paragraph over all the lines, not one squeezed line with the English line above it left uncovered
+     (12/2026 TV: "Tattoo parlor known for clean, classic" stayed in English over the squeezed Vietnamese) */
+  var gap=G.length>1&&G.some(function(g){ return !String(g.vi||'').trim(); });
+  if(fsPara(it,G)||gap){
     var Fm=G[0].f, LH=G[0].lh, H0=(y1-y0)*b.h, tx=G.map(function(g){ return String(g.vi||'').trim(); }).filter(Boolean).join(' ');
     var pi='<div class="hs-fllp" style="width:'+((x1-x0)*b.w)+'px;font-size:'+Math.max(7,Fm*b.h).toFixed(1)+'px;line-height:'+(LH*b.h).toFixed(1)+'px;padding-top:'+Math.max(0,G[0].pt*b.h).toFixed(1)+'px;text-align:'+al+(it.bg?';background:'+it.bg+';border-radius:.3em':'')+(it.fg?';color:'+it.fg:'')+'">'+(it.ic&&it.ic.length?zIcHtml(tx,it.ic):esc(tx))+'</div>';
-    return '<div class="hs-fsb hs-flb hs-fll" data-lines="1" data-para="1" data-maxh="'+(H0+Math.max(H0*0.35,(it.gd||0)*b.h)).toFixed(1)+'" style="left:'+(b.l+x0*b.w)+'px;top:'+(b.t+y0*b.h)+'px;width:'+((x1-x0)*b.w)+'px;font-family:'+font+'">'+pi+'</div>';
+    /* it keeps to the original paragraph's place: taller only into the empty panel measured under it (and a little),
+       smaller letters before it would run over the title above, a label beside it or the next block (12/2026) */
+    return '<div class="hs-fsb hs-flb hs-fll" data-lines="1" data-para="1" data-maxh="'+(H0+Math.min(H0*0.35,Math.max(H0*0.08,(it.gd||0)*b.h))).toFixed(1)+'" style="left:'+(b.l+x0*b.w)+'px;top:'+(b.t+y0*b.h)+'px;width:'+((x1-x0)*b.w)+'px;font-family:'+font+'">'+pi+'</div>';
   }
   G.forEach(function(g,gi){
     var t=g.vi; if(!String(t).trim()) return;
@@ -6792,9 +6809,11 @@ function fsPara(it,G){
 function fsLinesFit(el){
   if(el.dataset.para){   /* a paragraph: smaller letters (all of them) only when it is much taller than the original */
     var d=el.firstChild, f=parseFloat(d.style.fontSize), r=parseFloat(d.style.lineHeight)/f||1.25, mh=+el.dataset.maxh||1e9;
+    /* the room for the marks over Vietnamese capitals is taken inside the box (it used to move the box up, over the
+       title above the paragraph) */
+    var m0=Math.ceil(f*0.25); d.style.paddingTop=Math.max(parseFloat(d.style.paddingTop)||0,m0)+'px';
     while(d.scrollHeight>mh&&f>8){ f-=0.5; d.style.fontSize=f+'px'; d.style.lineHeight=(f*r).toFixed(1)+'px'; }
     el.style.height=d.scrollHeight+'px';
-    var m0=Math.ceil(f*0.3); el.style.top=(parseFloat(el.style.top)-m0)+'px'; d.style.paddingTop=(parseFloat(d.style.paddingTop)+m0)+'px'; el.style.height=d.scrollHeight+'px';
     return;
   }
   [].forEach.call(el.children,function(d){
