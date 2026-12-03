@@ -7744,25 +7744,32 @@ function fsUntangle(layer){
   [].forEach.call(layer.children,function(el){ if(el.dataset.rot) return; if(el.dataset.lines){ [].forEach.call(el.children,function(d){ kids.push(d); }); } else kids.push(el); });
   function rc(el){ return el.getBoundingClientRect(); }
   function hit(a,b){ var r=rc(a), q=rc(b); return Math.min(r.right,q.right)-Math.max(r.left,q.left)>1&&Math.min(r.bottom,q.bottom)-Math.max(r.top,q.top)>1; }
-  function fitIn(el){ var f=parseFloat(el.style.fontSize); while(f>6&&(el.scrollHeight>el.clientHeight+1||el.scrollWidth>el.clientWidth+1)){ f-=0.5; el.style.fontSize=f+'px'; } }
+  /* smaller letters until the text fits its box, at most 30% smaller (never under 7px): past that the box grows to
+     hold the words instead of tiny letters nobody can read (12/2026: "Đang nhắm tạm thời giải tán" in 5px letters) */
+  function fitIn(el){ var f=parseFloat(el.style.fontSize), f0=+el.dataset.f0||f; el.dataset.f0=f0; var lo=Math.max(7,f0*0.7);
+    function over(){ return el.scrollHeight>el.clientHeight+1||el.scrollWidth>el.clientWidth+1; }
+    while(f>lo&&over()){ f-=0.5; el.style.fontSize=f+'px'; }
+    if(over()){ el.style.maxHeight='none'; el.style.height='auto'; el.style.minHeight='0'; el.style.overflow='visible'; } }
   function line(el){ return el.classList.contains('hs-fll1')||el.classList.contains('hs-fllp'); }
   /* a Vietnamese line drawn over its English line: it gives up the strip it shares (its own row only), smaller letters */
   function lineOff(s,o){
     if(s.classList.contains('hs-fllp')){   /* a paragraph keeps its place and its lines: smaller letters until it is clear of the other (it used to be squashed into one line as tall as the box, 12/2026) */
       var pf=parseFloat(s.style.fontSize)||12, pr=(parseFloat(s.style.lineHeight)||pf*1.25)/pf;
-      while(pf>7&&hit(s,o)){ pf-=0.5; s.style.fontSize=pf+'px'; s.style.lineHeight=(pf*pr).toFixed(1)+'px'; s.style.height='auto'; if(s.parentNode) s.parentNode.style.height=s.scrollHeight+'px'; }
+      var pl=Math.max(7,pf*0.75); while(pf>pl&&hit(s,o)){ pf-=0.5; s.style.fontSize=pf+'px'; s.style.lineHeight=(pf*pr).toFixed(1)+'px'; s.style.height='auto'; if(s.parentNode) s.parentNode.style.height=s.scrollHeight+'px'; }
       return;
     }
     var r=rc(s), q=rc(o), ov=Math.min(r.bottom,q.bottom)-Math.max(r.top,q.top), oh=Math.min(r.right,q.right)-Math.max(r.left,q.left);
     var f=parseFloat(s.style.fontSize)||12, top=parseFloat(s.style.top)||0;
     if(ov/Math.max(1,r.height)<=oh/Math.max(1,r.width)){
-      var nh=Math.max(7,r.height-ov-1); if(r.top>=q.top) s.style.top=(top+ov+1)+'px';
-      s.style.height=nh+'px'; s.style.paddingTop='0px'; s.style.lineHeight=nh+'px'; if(f>nh*0.86){ f=Math.max(6,nh*0.86); s.style.fontSize=f.toFixed(1)+'px'; }
+      /* it gives up at most 30% of its height: the rest of a deeper overlap stays (a readable line partly over another
+         box, not a 2-pixel strip or letters too small to read, 12/2026) */
+      var cut=Math.min(ov+1,r.height*0.3), nh=Math.max(8,r.height-cut); if(r.top>=q.top) s.style.top=(top+cut)+'px';
+      s.style.height=nh+'px'; s.style.paddingTop='0px'; s.style.lineHeight=nh+'px'; if(f>nh*0.86){ f=Math.max(7,nh*0.86); s.style.fontSize=f.toFixed(1)+'px'; }
     } else {
-      var al=s.dataset.al, W=r.width, L=parseFloat(s.style.left)||0, guard=0;
+      var al=s.dataset.al, W=r.width, L=parseFloat(s.style.left)||0, guard=0, fl=Math.max(7,f*0.72);   /* letters at most 28% smaller */
       s.style.transform='none';
       while(guard++<40){ s.style.width='auto'; s.style.minWidth='0'; var nw=s.scrollWidth; s.style.width=nw+'px';
-        s.style.left=(al==='right'?L+W-nw:al==='center'?L+(W-nw)/2:L)+'px'; if(f<=6||!hit(s,o)) break; f-=0.5; s.style.fontSize=f+'px'; }
+        s.style.left=(al==='right'?L+W-nw:al==='center'?L+(W-nw)/2:L)+'px'; if(f<=fl||!hit(s,o)) break; f-=0.5; s.style.fontSize=f+'px'; }
     }
   }
   for(var i=0;i<kids.length;i++) for(var j=i+1;j<kids.length;j++){
@@ -7786,8 +7793,10 @@ function fsUntangle(layer){
     var r=rc(s), q=rc(o), top=parseFloat(s.style.top), left=parseFloat(s.style.left);
     var ov=Math.min(r.bottom,q.bottom)-Math.max(r.top,q.top), oh=Math.min(r.right,q.right)-Math.max(r.left,q.left);
     if(ov<=0||oh<=0) return;
-    if(ov/r.height<=oh/r.width){ var nh=Math.max(8,r.height-ov-1); if(r.top>=q.top) s.style.top=(top+ov+1)+'px'; s.style.height=s.style.maxHeight=s.style.minHeight=nh+'px'; }
-    else { var nw=Math.max(16,r.width-oh-1); if(r.left>=q.left) s.style.left=(left+oh+1)+'px'; s.style.width=nw+'px'; s.style.minWidth='0'; }
+    /* it gives up at most 35% of its height or width (a deeper overlap stays: two readable boxes partly over each
+       other rather than one squashed to nothing) */
+    if(ov/r.height<=oh/r.width){ var cut=Math.min(ov+1,r.height*0.35), nh=Math.max(8,r.height-cut); if(r.top>=q.top) s.style.top=(top+cut)+'px'; s.style.height=s.style.maxHeight=s.style.minHeight=nh+'px'; }
+    else { var cw=Math.min(oh+1,r.width*0.35), nw=Math.max(16,r.width-cw); if(r.left>=q.left) s.style.left=(left+cw)+'px'; s.style.width=nw+'px'; s.style.minWidth='0'; }
     fitIn(s);
   }
 }
@@ -7892,7 +7901,9 @@ function fsLinesHtml(it,b,font,list){
   var gap=G.length>1&&G.some(function(g){ return !String(g.vi||'').trim(); });
   if(fsPara(it,G)||gap){
     var Fm=G[0].f, LH=G[0].lh, H0=(y1-y0)*b.h, tx=G.map(function(g){ return String(g.vi||'').trim(); }).filter(Boolean).join(' ');
-    var pi='<div class="hs-fllp" style="width:'+((x1-x0)*b.w)+'px;font-size:'+Math.max(7,Fm*b.h).toFixed(1)+'px;line-height:'+(LH*b.h).toFixed(1)+'px;padding-top:'+Math.max(0,G[0].pt*b.h).toFixed(1)+'px;text-align:'+al+(it.bg?';background:'+it.bg+';border-radius:.3em':'')+(it.fg?';color:'+it.fg:'')+'">'+(it.ic&&it.ic.length?zIcHtml(tx,it.ic):esc(tx))+'</div>';
+    /* at least as tall as the English paragraph: a Vietnamese that fits in fewer lines still covers every English line
+       (12/2026: "breed exotic animals." stayed in English under a two-line Vietnamese) */
+    var pi='<div class="hs-fllp" style="min-height:'+H0.toFixed(1)+'px;box-sizing:border-box;width:'+((x1-x0)*b.w)+'px;font-size:'+Math.max(7,Fm*b.h).toFixed(1)+'px;line-height:'+(LH*b.h).toFixed(1)+'px;padding-top:'+Math.max(0,G[0].pt*b.h).toFixed(1)+'px;text-align:'+al+(it.bg?';background:'+it.bg+';border-radius:.3em':'')+(it.fg?';color:'+it.fg:'')+'">'+(it.ic&&it.ic.length?zIcHtml(tx,it.ic):esc(tx))+'</div>';
     /* it keeps to the original paragraph's place: taller only into the empty panel measured under it (and a little),
        smaller letters before it would run over the title above, a label beside it or the next block (12/2026) */
     return '<div class="hs-fsb hs-flb hs-fll" data-lines="1" data-para="1" data-maxh="'+(H0+Math.min(H0*0.35,Math.max(H0*0.08,(it.gd||0)*b.h))).toFixed(1)+'" style="left:'+(b.l+x0*b.w)+'px;top:'+(b.t+y0*b.h)+'px;width:'+((x1-x0)*b.w)+'px;font-family:'+font+'">'+pi+'</div>';
