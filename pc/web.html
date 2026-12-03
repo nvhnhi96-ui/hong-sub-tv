@@ -6541,6 +6541,7 @@ var GLOSS_UI_N={}; (function(){ for(var k in GLOSS_UI) if(GLOSS_UI.hasOwnPropert
 function fsDraw(){
   var b=videoBox(), html='', view=S.fs.on?fsView(S.fs.items):[];
   view.forEach(function(it){
+    if(flNewOk()){ var il=fsInlineHtml(it,b,subFont().replace(/"/g,"'"),view); if(il){ html+=il; return; } }
     var ln=fsLinesHtml(it,b,subFont().replace(/"/g,"'"),view); if(ln){ html+=ln; return; }
     var L=b.l+it.x*b.w, W=Math.max(24,it.w*b.w);
     /* the box takes the colours under the original text (a phone bubble, a panel): its background, its letters */
@@ -6548,7 +6549,7 @@ function fsDraw(){
   });
   fsLayer.innerHTML=html; fsLayer.hidden=!S.fs.on||!html;
   /* shrink text that does not fit its box */
-  [].forEach.call(fsLayer.children,function(el){ if(el.dataset.lines) fsLinesFit(el); else fsFit(el); });
+  [].forEach.call(fsLayer.children,function(el){ if(el.dataset.inl) return; if(el.dataset.lines) fsLinesFit(el); else fsFit(el); });
   fsUntangle(fsLayer);
   fsOverlaySync();
 }
@@ -6636,7 +6637,7 @@ function fsUntangle(layer){
   /* every piece drawn: a box, or one Vietnamese line of a text drawn line by line (those were left out before, and
      two texts drawn line by line could lie over each other: a menu row over the next row) */
   var kids=[];
-  [].forEach.call(layer.children,function(el){ if(el.dataset.rot) return; if(el.dataset.lines){ [].forEach.call(el.children,function(d){ kids.push(d); }); } else kids.push(el); });
+  [].forEach.call(layer.children,function(el){ if(el.dataset.rot||el.dataset.inl) return; if(el.dataset.lines){ [].forEach.call(el.children,function(d){ kids.push(d); }); } else kids.push(el); });
   function rc(el){ return el.getBoundingClientRect(); }
   function hit(a,b){ var r=rc(a), q=rc(b); return Math.min(r.right,q.right)-Math.max(r.left,q.left)>1&&Math.min(r.bottom,q.bottom)-Math.max(r.top,q.top)>1; }
   /* smaller letters until the text fits its box, at most 30% smaller (never under 7px): past that the box grows to
@@ -6788,6 +6789,60 @@ function fsLineGeom(it,vw2h){
     return {x:rx-pl,w:rw+pl+pr,y:top,h:bot-top,f:F,pt:bl-fa*F-top,lh:(fa+fd)*F,vi:v};
   });
 }
+/* ---------- trial, 12/2026, only on Nhi's computer (Ctrl+Alt+N turns it on and off): the Vietnamese is written right
+   on the English line, in the same place, the same letter size and colour, CAPITALS kept, with no box. The English
+   under it is wiped out with the panel's own colour (on a see-through panel or over the game: blurred). A Vietnamese
+   line never takes more room than its English line (plus the empty panel beside a one-line label): a longer one is
+   squeezed sideways a little, then a little smaller - so nothing can run over the next text, and nothing has to be
+   pushed out of the way after drawing. A paragraph flows its words over the same English lines. ---------- */
+S.flNew=load('flnew',false);
+function flNewOk(){ return !!S.flNew&&(!!D||location.search.indexOf('hstest')>=0); }
+function fsCapsLine(e){ var L=String(e||'').replace(/[^A-Za-z]/g,''); return L.length>=2&&L===L.toUpperCase(); }
+function fsInlineHtml(it,b,font,list){
+  if(fsTurn(it)) return '';
+  var E=String(it.en||'').split('\n'), V=String(it.vi||'').split('\n');
+  var lr=it.lr||(E.length===1?[{x:it.x,y:it.y,w:it.w,h:it.h}]:null); if(!lr||lr.length!==E.length) return '';
+  var mis=V.length!==E.length, it2=it;
+  if(mis){ var V2=[V.join(' ').replace(/\s+/g,' ').trim()]; while(V2.length<E.length) V2.push(''); it2={}; for(var k in it) it2[k]=it[k]; it2.vi=V2.join('\n'); }
+  var G=fsLineGeom(it2,b.w/b.h); if(!G) return '';
+  var x0=Math.min.apply(null,G.map(function(g){ return g.x; })), y0=Math.min.apply(null,G.map(function(g){ return g.y; }));
+  var x1=Math.max.apply(null,G.map(function(g){ return g.x+g.w; })), y1=Math.max.apply(null,G.map(function(g){ return g.y+g.h; }));
+  var al=it.al==='r'?'right':it.al==='c'?'center':'left', F=Math.max(7,G[0].f*b.h), fam=subFont();
+  function wd(t,f){ fsMeasG.font='600 '+f.toFixed(1)+'px '+fam; return fsMeasG.measureText(String(t).replace(/\{\{\d+\}\}/g,'MM')).width+4; }
+  var caps=E.map(fsCapsLine), allCaps=caps.every(Boolean);
+  function cs(t,i){ return (i==null?allCaps:caps[i])?String(t).toLocaleUpperCase('vi'):String(t); }
+  if(G.length>1&&S.fl.items.indexOf(it)>=0&&it.lcN!==FLC_N){ it.lcN=FLC_N; try{ it.lc=G.map(function(g){ var c=zColors(flc,{x:g.x,y:g.y,w:g.w,h:g.h}); return c&&c.bg&&c.plain>=0.5?{bg:c.bg,fg:c.fg||''}:null; }); }catch(e){ it.lc=null; } }
+  var Wp=G.map(function(g){ return g.w*b.w; });
+  var out=G.map(function(){ return {t:'',fs:1,sx:1,w:0}; });
+  var gap=G.some(function(g){ return !String(g.vi||'').trim(); });
+  if(G.length>1&&(mis||gap||fsPara(it2,G))){
+    /* a paragraph: the words flow over the English lines, one size and one squeeze for all of them */
+    var words=cs(G.map(function(g){ return String(g.vi||'').trim(); }).filter(Boolean).join(' ')).split(/\s+/).filter(Boolean);
+    var tries=[[1,1],[1,0.93],[1,0.86],[0.93,0.86],[0.86,0.86],[0.86,0.78],[0.8,0.72]], done=null;
+    for(var ti=0;ti<tries.length&&!done;ti++){ var fs=tries[ti][0], sx=tries[ti][1], f=F*fs, L=[], wi=0;
+      for(var li=0;li<G.length;li++){ var cap=Wp[li]/sx, cur=''; while(wi<words.length){ var nx=cur?cur+' '+words[wi]:words[wi]; if(wd(nx,f)<=cap||!cur){ if(!cur&&wd(nx,f)>cap&&li<G.length-1&&L.length) break; cur=nx; wi++; } else break; } L.push(cur); }
+      if(wi>=words.length) done={L:L,fs:fs,sx:sx}; else if(ti===tries.length-1){ L[L.length-1]=(L[L.length-1]+' '+words.slice(wi).join(' ')).trim(); done={L:L,fs:fs,sx:sx}; } }
+    done.L.forEach(function(t,i){ var w=wd(t,F*done.fs); out[i]={t:t,fs:done.fs,sx:Math.min(done.sx,w*done.sx>Wp[i]?Wp[i]/w:9),w:Wp[i]}; });
+  } else {
+    var one=G.length===1, fr=one&&list?fsFree(it,list):null;
+    var grow=(al==='right'?(it.gl||0):al==='center'?2*Math.min(it.gl||0,it.gr||0):(it.gr||0))*b.w;
+    G.forEach(function(g,i){ var t=cs(String(g.vi||'').trim(),i); if(!t) return;
+      var W=Wp[i], ext=one?Math.min(grow,W*0.45,fr?(al==='right'?fr.l:al==='center'?2*Math.min(fr.l,fr.r):fr.r)*b.w:0):0, A=W+Math.max(0,ext);
+      var w=wd(t,F), fs=1, sx=1;
+      if(w>A){ sx=Math.max(0.8,A/w); if(w*sx>A){ fs=Math.max(0.82,A/(w*sx)); if(w*sx*fs>A) sx=Math.max(0.55,A/(w*fs)); } }
+      out[i]={t:t,fs:fs,sx:sx,w:Math.max(W,Math.min(A,w*sx*fs))}; });
+  }
+  var h='';
+  G.forEach(function(g,i){ var o=out[i], lc=it.lc&&it.lc[i], bg=lc?lc.bg:it.bg, fg=(lc&&lc.fg)||it.fg||'#fff', W=Math.max(Wp[i],o.w||0), H=g.h*b.h;
+    var lx=(g.x-x0)*b.w; if(al==='right') lx-=W-Wp[i]; else if(al==='center') lx-=(W-Wp[i])/2;
+    /* the wipe: the panel's colour, or a blur where the panel is not one plain colour */
+    var wipe=bg?'background:'+bg:'background:rgba(0,0,0,.38);-webkit-backdrop-filter:blur('+Math.max(4,F*0.45).toFixed(1)+'px);backdrop-filter:blur('+Math.max(4,F*0.45).toFixed(1)+'px);-webkit-mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent);mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent)';
+    var org=al==='right'?'100% 50%':al==='center'?'50% 50%':'0 50%', jc=al==='right'?'flex-end':al==='center'?'center':'flex-start';
+    h+='<div class="hs-fli" style="position:absolute;left:'+lx.toFixed(1)+'px;top:'+((g.y-y0)*b.h).toFixed(1)+'px;width:'+W.toFixed(1)+'px;height:'+H.toFixed(1)+'px;display:flex;align-items:center;justify-content:'+jc+';overflow:visible;'+wipe+'">'+
+       (o.t?'<span style="display:block;white-space:pre;font-weight:600;color:'+fg+';font-size:'+(F*o.fs).toFixed(1)+'px;line-height:1;transform:scaleX('+o.sx.toFixed(3)+');transform-origin:'+org+(bg?'':';text-shadow:0 0 3px rgba(0,0,0,.85),0 1px 2px rgba(0,0,0,.7)')+'">'+(it.ic&&it.ic.length?zIcHtml(o.t,it.ic):esc(o.t))+'</span>':'')+'</div>'; });
+  return '<div class="hs-fsb hs-flb hs-fll" data-inl="1" style="left:'+(b.l+x0*b.w).toFixed(1)+'px;top:'+(b.t+y0*b.h).toFixed(1)+'px;width:'+((x1-x0)*b.w).toFixed(1)+'px;height:'+((y1-y0)*b.h).toFixed(1)+'px;font-family:'+font+'">'+h+'</div>';
+}
+window.addEventListener('keydown',function(e){ if(!D&&location.search.indexOf('hstest')<0) return; if(e.ctrlKey&&e.altKey&&!e.repeat&&e.code==='KeyN'){ e.preventDefault(); S.flNew=!S.flNew; save('flnew',S.flNew); status('ok',S.flNew?'Kiểu chữ mới (thử): BẬT - chữ Việt viết thẳng lên chữ gốc, không khung':'Kiểu chữ mới (thử): TẮT - về kiểu khung như cũ'); try{ flDraw(); if(S.fs.on) fsDraw(); }catch(x){} } },true);
 function fsLinesHtml(it,b,font,list){
   var G=fsLineGeom(it,b.w/b.h); if(!G) return '';
   var x0=Math.min.apply(null,G.map(function(g){ return g.x; })), y0=Math.min.apply(null,G.map(function(g){ return g.y; }));
@@ -7390,7 +7445,7 @@ function fsPrompt(list){
     'Translate only text written for the player to read: dialogue, messages and chats, notes, emails, posts, quest and mission text, item descriptions, tutorials, menus and button hints. '+
     (GUARD.kind==='map'?'':'Do NOT translate writing that is part of the game world: street and road signs, shop and business signs, billboards, posters, graffiti, logos and brand names, writing on buildings, vehicles, clothes or products, license plates: for such a block return "vi":"". ')+
     'Character names, nicknames, contact names, usernames and social media account names/handles (with or without @) stay exactly as they are, also inside a translated sentence; a block that is only a name or a handle gets "vi":"".\n'+
-    'Return "items" with one entry per block: "i" is the block number, "vi" is natural, short Vietnamese that fits the same space (exactly the same number of lines as the block, each Vietnamese line saying what the same English line says, joined with \\n). Keep names of characters, places, items and skills as they are; numbers and button names stay the same; button hints ("Back", "Select", "Restore Defaults") are translated short like a game menu; a line in CAPITALS stays in CAPITALS, a Title Case label stays Title Case. For a block that is not real text (numbers only, symbols, OCR junk) return "vi":"".\n'+glossHints(list.join('\n'))+context(list.join(' '));
+    'Return "items" with one entry per block: "i" is the block number, "vi" is natural, short Vietnamese that fits the same space (exactly the same number of lines as the block, each Vietnamese line saying what the same English line says, joined with \\n). Keep names of characters, places, items and skills as they are; numbers and button names stay the same; button hints ("Back", "Select", "Restore Defaults") are translated short like a game menu; a line in CAPITALS stays in CAPITALS, a Title Case label stays Title Case. For a block that is not real text (numbers only, symbols, OCR junk) return "vi":"".\n'+(flNewOk()?'The Vietnamese is written right over the English letters in the same size, so keep each Vietnamese line about as long as its English line (about the same number of letters): leave out filler words, use the shortest natural wording a Vietnamese game would use.\n':'')+glossHints(list.join('\n'))+context(list.join(' '));
 }
 async function fsRun(){
   if(!S.stream||S.fs.busy) return;
@@ -7471,6 +7526,7 @@ function flStop(){ if(!S.fl.on&&!S.fl.items.length) return; S.fl.on=false; S.fl.
 function flDraw(){
   var b=videoBox(), html='', show=S.fl.on&&!S.fs.on, view=show?fsView(S.fl.items):[];
   view.forEach(function(it){
+    if(flNewOk()){ var il=fsInlineHtml(it,b,subFont().replace(/"/g,"'"),view); if(il){ html+=il; return; } }   /* trial: written right on the English (Nhi's computer) */
     var ln=fsLinesHtml(it,b,subFont().replace(/"/g,"'"),view); if(ln){ html+=ln; return; }   /* each line over its English line */
     var tr=fsTurn(it);
     if(tr){   /* a turned text (a phone held at an angle): a box of the same shape, turned the same way, over it */
@@ -7488,6 +7544,7 @@ function flDraw(){
   });
   flLayer.innerHTML=html; flLayer.hidden=!html;
   [].forEach.call(flLayer.children,function(el){
+    if(el.dataset.inl) return;
     if(el.dataset.lines){ fsLinesFit(el); return; }
     var f=parseFloat(el.style.fontSize);
     if(el.dataset.rot){   /* a phone held at an angle (GTA VI messages, 12/2026): the Vietnamese is longer than the English in a
