@@ -4612,9 +4612,10 @@ function show(res,quiet){
     tvPush(pl+'\n'+(who?who+': ':'')+viT,en,'',false,vl,mcol,['#8f949c'].concat(cl.map(function(){ return mcol||''; })));
   } else tvPush(viT,en,who,false,vl,mcol,lcs);
 
-  if(quiet) return;   /* a corrected line: already read aloud, its time on screen goes on */
+  if(quiet){ if(S.voLastT&&!res._spoken){ voFix(S.voLastT,vi); S.voLastT=vi; } return; }   /* a corrected line: already given to the voice (the corrected words are read if its voice has not started), its time on screen goes on */
   if($('hsSpeak').checked&&vi) VO.muteUntil=Date.now()+Math.min(15000,900+vi.length*80/(parseFloat($('hsRate').value)||1));
-  speak(res._spoken?viRest(vi,res._spoken):vi,res);   /* a finished line whose first part was read already: the rest */
+  S.voLastT=res._spoken?viRest(vi,res._spoken):vi;
+  speak(S.voLastT,res);   /* a finished line whose first part was read already: the rest */
   clearTimeout(S.holdT);
   if(S.hold>0) S.holdT=setTimeout(function(){ $('hsVi').innerHTML=''; $('hsEn').textContent=''; pipRender('',''); coverHide(); S.lastHtml=''; if(D) D.sub({html:'',en:''}); phSub({vi:''}); if(tvIp()||tvCode().length>=4) tvSend({kind:'clr',vi:''}).catch(function(){}); },S.hold*1000);
 }
@@ -5221,6 +5222,18 @@ function stopSpeak(){
 var GQ=[], gAud=null;
 function ggUrl(c){ return (location.hostname==='honggame.store'?'':'https://honggame.store')+'/wp-json/hgs-sub/v1/tts?q='+encodeURIComponent(c); }
 function ggChunks(t){ var out=[], s=String(t).replace(/\s+/g,' ').trim(); while(s.length>190){ var cut=Math.max(s.lastIndexOf('. ',190),s.lastIndexOf(', ',190),s.lastIndexOf('? ',190),s.lastIndexOf('! ',190)); if(cut<80) cut=s.lastIndexOf(' ',190); if(cut<=0) cut=190; out.push(s.slice(0,cut+1).trim()); s=s.slice(cut+1).trim(); } if(s) out.push(s); return out; }
+/* a line corrected on screen after it was handed to the voice (the shared store's line rewritten, the AI's better
+   answer): if its voice has not started yet, the corrected words are read instead (12/2026: "giọng Google đọc khác
+   hoàn toàn với chữ dịch") */
+function voFix(oldVi,newVi){
+  try{
+    oldVi=String(oldVi||''); newVi=String(newVi||''); if(!oldVi||!newVi||oldVi===newVi) return;
+    var i=GQ.findIndex(function(x){ return x.src===oldVi; }); if(i<0) return;
+    var at=GQ[i].at, r=GQ[i].r; GQ.splice(i,GQ.filter(function(x){ return x.src===oldVi; }).length);
+    var add=ggChunks(newVi).map(function(c){ return {t:c,r:r,at:at,src:newVi}; }); GQ.splice.apply(GQ,[i,0].concat(add));
+    log('giọng đọc: câu vừa được chỉnh trên màn hình, đọc bản đã chỉnh');
+  }catch(e){}
+}
 function ggStop(){ GQ.length=0; if(gAud){ try{ gAud.pause(); }catch(e){} gAud=null; } }
 function ggNext(){
   var it=GQ.shift(); if(!it){ gAud=null; return; }
@@ -5249,7 +5262,7 @@ function voEst(t,rate,queue){
 function ggWeb(t,rate,queue){
   if(!queue) ggStop();                                /* every subtitle is read in full: waiting lines are read faster */
   var r=Math.max(0.5,Math.min(3,rate||1));           /* the speed set in the app, also when lines wait (25/11/2026: no catching up) */
-  var at=Date.now(); ggChunks(t).forEach(function(c){ GQ.push({t:c,r:r,at:at}); });
+  var at=Date.now(); ggChunks(t).forEach(function(c){ GQ.push({t:c,r:r,at:at,src:String(t)}); });
   if(!gAud) ggNext();
   else if(GQ[0]&&!GQ[0].a){ try{ GQ[0].a=new Audio(ggUrl(GQ[0].t)); GQ[0].a.preload='auto'; GQ[0].a.load(); }catch(e){} }
 }
@@ -6300,7 +6313,7 @@ async function tmFit(j,res){
      this machine uses them too. Any other stored line is first brought to this machine's settings; when that cannot be
      done (no AI key of its own, or the rewrite does not come), the line is translated as a new line, never shown in
      another player's settings */
-  var raw=!tmDiffers()&&!!res._std;
+  var raw=!tmDiffers()&&!!res._std&&!(res._fz&&res._fz<0.95)&&!res._parts;   /* a nearly-same line or lines put together may say something else: never shown (or read aloud) before the rewrite */
   if(!ai){ if(raw) return res; log('câu trong kho theo cài đặt của máy khác, không có mã AI để chỉnh: dịch như câu mới'); return null; }
   /* the store's lines are written with the game's own settings (its notes, its style). A line that follows them shows
      at once (0 ms) and is checked in the background with the next ones; a player who changed the settings, or a line
