@@ -5204,6 +5204,11 @@ function tmGood(en,vi,via){
 function tmAdd(kind,en,vi,who,gd,via){
   if(!S.tm.g||S.tm.g.length<2||!en||!vi||creditPair(en,vi)) return;
   tmPutLocal(kind,en,vi,who,gd,via!=='free'&&!tmDiffers()?1:0);
+  if(kind==='s'&&via!=='tm'&&via!=='gloss') try{ tmFitKeep(trKey(en),vi); }catch(e){}   /* this machine's own line: already in its own settings */
+  /* the shared store keeps the meaning only (12/2026: "loại bỏ hoàn toàn cài đặt của máy gửi"): a line translated with
+     this player's own style or character notes stays on this machine; only lines made with the game's own settings
+     (or brought to them) go to everyone */
+  if(kind==='s'&&tmDiffers()&&via!=='redo'){ if(++S.tmNoShare<=8) log('không góp vào kho dịch chung (dịch theo cài đặt riêng của máy này): '+String(en).replace(/\s+/g,' ').slice(0,70)); return; }
   if(!tmShare()||!tmGood(en,vi,via)) return;
   S.tm.out.push({g:S.tm.g,name:S.tm.name,it:{en:String(en).slice(0,500),vi:String(vi).slice(0,800),who:who||'',gd:gd||'',kind:kind,q:2,fx:(via==='fix'||via==='redo')?1:0,std:tmDiffers()?0:1}});   /* fx: a stored line checked and fixed, it replaces the old one */
   if(S.tm.out.length>200) S.tm.out.splice(0,S.tm.out.length-200);
@@ -5292,7 +5297,12 @@ async function tmFit(j,res){
   var F=tmFitStore(), ai=groqKeys().length||keys().length||orReady();
   var kept=F.m[ck]||(!res._fz&&!res._ml&&res._k&&F.m[res._k]);
   if(kept){ if(ai&&res._k){ tmPos(res._k); tmAhead(res._k,j,res,true); } res.vi=tmLay(j.text,kept); res._fit=1; log('câu trong kho, đã chỉnh theo cài đặt của bạn từ trước (0ms)'); return res; }
-  if(!ai) return res;                                                       /* no AI key: the stored line, laid out like this screen */
+  /* 12/2026 ("chỉ lưu ý nghĩa câu"): a stored line shows as it is only when it was made with the game's own settings and
+     this machine uses them too. Any other stored line is first brought to this machine's settings; when that cannot be
+     done (no AI key of its own, or the rewrite does not come), the line is translated as a new line, never shown in
+     another player's settings */
+  var raw=!tmDiffers()&&!!res._std;
+  if(!ai){ if(raw) return res; log('câu trong kho theo cài đặt của máy khác, không có mã AI để chỉnh: dịch như câu mới'); return null; }
   /* the store's lines are written with the game's own settings (its notes, its style). A line that follows them shows
      at once (0 ms) and is checked in the background with the next ones; a player who changed the settings, or a line
      that surely needs it (tmNeedFix), gets it rewritten first (at most ~1.2 s, then the line shows and is swapped). */
@@ -5302,10 +5312,11 @@ async function tmFit(j,res){
     log('câu trong kho đã dịch theo đúng cài đặt của game, dùng ngay (0ms)'); tmLater(j,res,ck); return res;   /* nothing for the AI to do: only the layout and the reading are this machine's */
   }
   var why=differs?'cài đặt của bạn khác cài đặt của game':tmMust()?'theo cài đặt và luật dịch trên máy này':res._fz&&res._fz<0.9?'câu gần giống trong kho':res._parts?'ghép từ nhiều câu trong kho':tmPronOff(res.vi)?'xưng hô chưa theo ghi chú nhân vật':tmOddNum(en,res.vi)?'có số không có trong câu gốc':glossMiss(en,res.vi)?'chưa theo từ điển':'';
+  if(!raw&&!why) why='câu theo cài đặt của máy khác';
   /* an AI that takes far longer than a line may wait (a busy server, ~3 s and more): no request for this line alone.
      It shows at once and goes in the request for the next lines (12 lines a request); one line in 8 is still asked
      alone, to notice when the AI is fast again */
-  var lat=S.tmFitLat||0, slow=!!why&&lat>4500&&!(res._fz&&res._fz<0.9)&&!res._ml&&!res._parts&&!!res._k;
+  var lat=S.tmFitLat||0, slow=!!why&&raw&&lat>4500&&!(res._fz&&res._fz<0.9)&&!res._ml&&!res._parts&&!!res._k;   /* only a line in the game's own settings may show before its rewrite */
   if(slow&&(S.tmSlowN=(S.tmSlowN||0)+1)%8===0) slow=false;
   if(res._k){ tmPos(res._k); tmAhead(res._k,j,res,!!why&&!slow); }           /* the next lines of the store (and this one, when it is not fixed here), checked while it shows */
   if(!why) return res;
@@ -5322,6 +5333,14 @@ async function tmFit(j,res){
      takes the place of the line on screen (and on the TV) without being read aloud twice. Most lines are already
      rewritten before they are needed, because the next lines of the store are checked ahead while one is showing. */
   var ah=S.tmAh, inAh=!res._fz&&!res._ml&&res._k&&ah.cur&&ah.cur[res._k]&&ah.p;
+  if(!raw){   /* another player's settings: the rewrite comes first (at most 4 s), else a new translation */
+    var vW=null;
+    if(inAh){ log('câu trong kho theo cài đặt của máy khác, chờ bản chỉnh cùng lượt với các câu trước'); await Promise.race([ah.p,new Promise(function(ok){ setTimeout(ok,4000); })]); vW=F.m[res._k]||null; }
+    else { log('câu trong kho theo cài đặt của máy khác, chỉnh theo cài đặt máy này trước khi hiện ('+why+')');
+      vW=await Promise.race([tmFitAsk(prompt).then(function(r){ var v=String(r.vi||'').trim(); if(!v||junkPair(en,v)) return null; S.tmFitLat=S.tmFitLat?Math.round(S.tmFitLat*0.6+(Date.now()-t0)*0.4):Date.now()-t0; tmFitKeep(ck,v); return v; },function(){ return null; }),new Promise(function(ok){ setTimeout(function(){ ok(null); },4000); })]); }
+    if(!vW){ log('chưa chỉnh kịp câu trong kho: dịch như câu mới'); return null; }
+    res.vi=tmLay(j.text,vW); res._fit=1; log('câu trong kho, đã chỉnh theo cài đặt máy này sau '+(Date.now()-t0)+'ms'); return res;
+  }
   if(inAh){   /* this very line is in the check sent a moment ago with the lines before it: its answer, not a second request */
     log('hiện ngay câu trong kho, đang chỉnh cùng lượt với các câu trước, xong thì thay');
     ah.p.then(function(){ var kv2=F.m[res._k]; if(kv2&&kv2!==res.vi) tmSwap(j,tmLay(j.text,kv2),res); });
@@ -5653,7 +5672,8 @@ async function translateText(j){
     else if(S.tm.loading&&S.tm.g&&await tmWait(5000)&&(res=tmFind(j.text))){ S.via='tm'; log('có sẵn trong kho dịch chung, không tốn lượt AI'); tmUi(); res=await tmFit(j,res); }
     else if((res=tmFind(j.text))){ S.via='tm'; log('có sẵn trong kho dịch chung, không tốn lượt AI (0ms)'); tmUi(); res=await tmFit(j,res); }
     else if((res=nearRecent(j.text))){ log('giống câu vừa dịch (chữ trên hình đọc lệch), không gửi AI'); }
-    else{
+    if(!res&&!gx){   /* not in the store, or a stored line that could not be brought to this machine's settings */
+      S.via='';
       log('chưa có trong kho, gửi AI: '+String(j.text).replace(/\s+/g,' ').slice(0,120));
       res=await specOr(j,ck,function(){ return askText(textPrompt(j.text,j.nl,j.enl),j.text,null,null,false,speakPrefer(),function(r2,via2){ aiUpgrade(j,ck,r2,via2); },function(pv,via){ partShow(j,pv,via); }); });
       if(res&&j.spoke) res._spoken=j.spoke;
