@@ -2782,6 +2782,7 @@ async function pick(manual){
   }catch(e){status('warn','Chưa chọn màn hình'); return false;}
 }
 function setStream(st,demo){
+  S.card=null;
   if(S.fs&&S.fs.on) fsStop();
   stopRun();
   if(S.camSrc&&S.stream!==st){ try{ S.camSrc.disconnect(); }catch(e){} S.camSrc=null; }   /* the capture card's sound stops with its picture */
@@ -2813,6 +2814,10 @@ async function pickCam(){
     var devs=(await navigator.mediaDevices.enumerateDevices()).filter(function(d){return d.kind==='videoinput';});
     if(devs.length&&!devs[0].label){ tmp=await navigator.mediaDevices.getUserMedia({video:true}); devs=(await navigator.mediaDevices.enumerateDevices()).filter(function(d){return d.kind==='videoinput';}); }
     if(tmp){ tmp.getTracks().forEach(function(t){t.stop();}); tmp=null; }
+    /* virtual cameras are not a capture card (12/2026: a customer picked "OBS Virtual Camera" and saw OBS's picture of
+       his own desktop, not the game): left out of the list when a real device is there */
+    var VIRT=/virtual|obs|vcam|snap camera|manycam|xsplit|nvidia broadcast|droidcam|iriun|epoccam|camo|mmhmm|streamlabs|vtuber|splitcam|youcam|cyberlink/i;
+    var real=devs.filter(function(d){ return !VIRT.test(d.label||''); }); if(real.length) devs=real;
     if(!devs.length){ status('warn','Không thấy capture card. Cắm vào máy tính rồi bấm lại.'); return; }
     var want=load('cam',''), dev=devs.filter(function(d){return d.deviceId===want;})[0];
     if(!dev){
@@ -2821,13 +2826,21 @@ async function pickCam(){
     }
     if(!dev) return;
     /* 1080p at 60 frames: the game moves smoothly on the computer and the reader still sees every letter */
-    var st=await navigator.mediaDevices.getUserMedia({video:{deviceId:{exact:dev.deviceId},width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:60}},audio:false});
+    /* full 1920x1080 first: with only "ideal" sizes a card picked an odd 1280x1024 mode (12/2026, UGREEN 25773): the game
+       squeezed out of shape and small letters harder to read */
+    var st=null;
+    try{ st=await navigator.mediaDevices.getUserMedia({video:{deviceId:{exact:dev.deviceId},width:{exact:1920},height:{exact:1080},frameRate:{ideal:60}},audio:false}); }catch(e0){ st=null; }
+    if(!st) st=await navigator.mediaDevices.getUserMedia({video:{deviceId:{exact:dev.deviceId},width:{ideal:1920},height:{ideal:1080},aspectRatio:{ideal:16/9},frameRate:{ideal:60}},audio:false});
     save('cam',dev.deviceId);
     var vt=st.getVideoTracks()[0], vs=vt&&vt.getSettings?vt.getSettings():{};
     log('capture card: '+dev.label+(vs.width?' ('+vs.width+'x'+vs.height+', '+Math.round(vs.frameRate||0)+' hình/giây)':''));
     var au=await camAudio(dev);
     if(au) au.getAudioTracks().forEach(function(t){ st.addTrack(t); });
-    S.offlineDemo=false; setStream(st,null);
+    /* the PS5 linked through Remote Play in Hóng Sub is let go: otherwise it kept running behind, its "picture stopped"
+       guard connected it again and its picture took the place of the capture card's (12/2026: the customer chose the
+       card 6 times, and each time the Remote Play picture came back) */
+    if(typeof PS!=='undefined'&&(PS.host||PS.stream)&&DPS){ try{ clearTimeout(PS.inUseT); PS.retrying=true; DPS.stop(false); psStopView(); }catch(e){} PS.retrying=false; PS.last=null; log('capture card: ngắt kết nối Chơi từ xa với PS5 để chỉ dùng hình từ card'); }
+    S.offlineDemo=false; setStream(st,null); S.card=dev.label||'card';
     camAudioPlay(st);
   }catch(e){
     log('capture card lỗi: '+e.name+' '+e.message);
@@ -8970,6 +8983,7 @@ async function flRead0(my,first){
     if(!add.length){ S.fl.busy=false; return; }
   }
   S.fl.items=S.fl.items.concat(add); flDraw();
+  if(S.card&&add.some(function(b){ return /^\s*no\s*signal\s*$/i.test(b.en); })) status('warn','Card ghi hình báo No Signal: chưa nhận được hình từ PS5. Kiểm tra dây HDMI từ PS5 cắm vào cổng HDMI IN của card, PS5 đang bật, và đã tắt HDCP (Cài đặt › Hệ thống › HDMI).');   /* the card's own "No Signal" screen */
   log('chữ trên màn hình: '+add.length+' khối mới'+(need.length?' ('+need.length+' cần dịch)':'')+': '+add.map(function(b){ return b.en.replace(/\s+/g,' ').slice(0,40); }).join(' | ').slice(0,200));
   S.fl.busy=false;
   if(!need.length){   /* all of it already translated (this machine or the shared store): the time it took, for reports */
