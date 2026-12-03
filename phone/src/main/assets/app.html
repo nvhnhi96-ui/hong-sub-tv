@@ -6069,9 +6069,10 @@ function flushReady(){
 var PEND=/(\?!|!\?|\.{3}|…|[.?!,;:]|[-–—]+)?(["”'’»)\]]*)\s*$/;
 function punctLine(en,vi){
   var e=String(en||'').trim(), v=String(vi||'').trim(); if(!e||!v) return vi;
+  if(!/^[,.;:…]/.test(e)) v=v.replace(/^[,.;:…·•]+\s*/,'');   /* a stray mark before the first word (the game's "!" icon read as ",", 12/2026 ",Băng nhóm tạm thời giải tán") */
   v=v.replace(/\s+([?!,.;:…])/g,'$1').replace(/([?!,.;:])(?=[^\s\d"”'’»)\].,?!…:;-])/g,'$1 ').replace(/\.{4,}/g,'...').replace(/\s{2,}/g,' ');
   var me=e.match(PEND), mv=v.match(PEND), pe=me[1]||'', pv=mv[1]||'', qe=me[2]||'', qv=mv[2]||'';
-  var body=v.slice(0,v.length-mv[0].length).replace(/\s+$/,'');
+  var body=v.slice(0,v.length-mv[0].length).replace(/[\s,;:]+$/,'');   /* "bán , ..." -> "bán" */
   if(!body) return v;
   var end=pv;
   if(pe==='...'||pe==='…') end=pe;                                  /* trailing off */
@@ -6079,7 +6080,7 @@ function punctLine(en,vi){
   else if(pe===','||pe===';'||pe===':') end=pe;                      /* goes on in the next line */
   else if(/^[-–—]+$/.test(pe)) end='—';                              /* cut off */
   else if(pe==='.'){ if(!pv||pv===','||pv===';'||/^[-–—]+$/.test(pv)) end='.'; }   /* a statement may become "...à?" in Vietnamese: kept */
-  else if(!pe){ if(pv==='.') end=''; }                               /* no mark in the original (the sentence goes on): no full stop */
+  else if(!pe){ if(pv==='.'||pv===','||pv===';'||pv==='...'||pv==='…') end=''; }   /* a line that goes on in the next one: no "...", no "," the AI added (12/2026 "Cửa hàng quà lưu niệm ven nước bán , ...") */                               /* no mark in the original (the sentence goes on): no full stop */
   var q=qv;
   if(qe&&!qv) q=qe; else if(!qe&&qv&&!/^["“'‘«(\[]/.test(v)) q='';
   var out=body+end+q;
@@ -7755,7 +7756,7 @@ function fsUntangle(layer){
   function lineOff(s,o){
     if(s.classList.contains('hs-fllp')){   /* a paragraph keeps its place and its lines: smaller letters until it is clear of the other (it used to be squashed into one line as tall as the box, 12/2026) */
       var pf=parseFloat(s.style.fontSize)||12, pr=(parseFloat(s.style.lineHeight)||pf*1.25)/pf;
-      var pl=Math.max(7,pf*0.75); while(pf>pl&&hit(s,o)){ pf-=0.5; s.style.fontSize=pf+'px'; s.style.lineHeight=(pf*pr).toFixed(1)+'px'; s.style.height='auto'; if(s.parentNode) s.parentNode.style.height=s.scrollHeight+'px'; }
+      var pf0=+s.dataset.f0||pf; s.dataset.f0=pf0; var pl=Math.max(7,pf0*0.7); while(pf>pl&&hit(s,o)){ pf-=0.5; s.style.fontSize=pf+'px'; s.style.lineHeight=(pf*pr).toFixed(1)+'px'; s.style.height='auto'; if(s.parentNode) s.parentNode.style.height=s.scrollHeight+'px'; }
       return;
     }
     var r=rc(s), q=rc(o), ov=Math.min(r.bottom,q.bottom)-Math.max(r.top,q.top), oh=Math.min(r.right,q.right)-Math.max(r.left,q.left);
@@ -7776,6 +7777,15 @@ function fsUntangle(layer){
     var a=kids[i], b=kids[j]; if(a.parentNode===b.parentNode&&line(a)&&line(b)&&!hit(a,b)) continue; if(!hit(a,b)) continue;
     if(line(a)||line(b)){ var sl=line(a)&&line(b)?(a.textContent.length<b.textContent.length?a:b):line(a)?a:b;
       var ot=sl===a?b:a; if(sl.classList.contains('hs-fllp')&&!line(ot)){ sl=ot; ot=sl===a?b:a; s3(sl,ot); continue; }   /* a box over a paragraph: the box gives up the strip, the paragraph keeps its place */
+      if(line(a)&&line(b)){
+        var pa=a.classList.contains('hs-fllp'), pb=b.classList.contains('hs-fllp'), fa=parseFloat(a.style.fontSize)||12, fb=parseFloat(b.style.fontSize)||12;
+        /* a paragraph and a line: the paragraph (it grew taller than its English) takes smaller letters first, the line
+           only after that (12/2026: the list row under a paragraph lost its top) */
+        if(pa!==pb){ var P=pa?a:b, Q=pa?b:a; lineOff(P,Q); if(hit(P,Q)) lineOff(Q,P); continue; }
+        /* two lines: the one in much bigger letters (a highlighted menu row drawn large, 12/2026 'BỎ ĐIỂM ĐẾN' over
+           'ĐÓNG MENU') gives up the strip */
+        if(fa>=fb*1.25){ sl=a; ot=b; } else if(fb>=fa*1.25){ sl=b; ot=a; }
+      }
       lineOff(sl,ot); continue; }
     /* 1. a label made wider goes back to its own width */
     [a,b].forEach(function(el){ if(el.dataset.one&&el.offsetWidth>+el.dataset.w+1){ var f=parseFloat(el.style.fontSize), W=+el.dataset.w, L=+el.dataset.l;
@@ -7789,6 +7799,10 @@ function fsUntangle(layer){
     /* 3. still touching: it gives up the strip it shares with the other box (letters smaller again), it is never hidden */
     s3(s,o);
   }
+  /* whatever still touches: the smaller one is drawn on top, so its words are whole (12/2026: the top half of a small
+     line was under the box above it) */
+  for(var i2=0;i2<kids.length;i2++) for(var j2=i2+1;j2<kids.length;j2++){ var A=kids[i2], B=kids[j2]; if(A.parentNode===B.parentNode&&line(A)&&line(B)) { if(!hit(A,B)) continue; } else if(!hit(A,B)) continue;
+    var ra=rc(A), rb=rc(B), sm=ra.width*ra.height<rb.width*rb.height?A:B; sm.style.zIndex='3'; }
   function s3(s,o){
     var r=rc(s), q=rc(o), top=parseFloat(s.style.top), left=parseFloat(s.style.left);
     var ov=Math.min(r.bottom,q.bottom)-Math.max(r.top,q.top), oh=Math.min(r.right,q.right)-Math.max(r.left,q.left);
@@ -7906,7 +7920,12 @@ function fsLinesHtml(it,b,font,list){
     var pi='<div class="hs-fllp" style="min-height:'+H0.toFixed(1)+'px;box-sizing:border-box;width:'+((x1-x0)*b.w)+'px;font-size:'+Math.max(7,Fm*b.h).toFixed(1)+'px;line-height:'+(LH*b.h).toFixed(1)+'px;padding-top:'+Math.max(0,G[0].pt*b.h).toFixed(1)+'px;text-align:'+al+(it.bg?';background:'+it.bg+';border-radius:.3em':'')+(it.fg?';color:'+it.fg:'')+'">'+(it.ic&&it.ic.length?zIcHtml(tx,it.ic):esc(tx))+'</div>';
     /* it keeps to the original paragraph's place: taller only into the empty panel measured under it (and a little),
        smaller letters before it would run over the title above, a label beside it or the next block (12/2026) */
-    return '<div class="hs-fsb hs-flb hs-fll" data-lines="1" data-para="1" data-maxh="'+(H0+Math.min(H0*0.35,Math.max(H0*0.08,(it.gd||0)*b.h))).toFixed(1)+'" style="left:'+(b.l+x0*b.w)+'px;top:'+(b.t+y0*b.h)+'px;width:'+((x1-x0)*b.w)+'px;font-family:'+font+'">'+pi+'</div>';
+    /* and never down into the next text under it (12/2026 'Nhà Của Jason': the paragraph ran over the first row of
+       the list under it, 'Sửa Bậc Thềm'): smaller letters instead */
+    var mxh=H0+Math.min(H0*0.35,Math.max(H0*0.08,(it.gd||0)*b.h));
+    (list||[]).forEach(function(o){ if(o===it||!o.vi) return; var ox=Math.min(o.x+o.w,x1)-Math.max(o.x,x0), oy=o.y-y1;
+      if(ox>0.004&&o.y>y0+(y1-y0)*0.6&&oy>-(y1-y0)*0.3) mxh=Math.min(mxh,Math.max(H0,(o.y-y0)*b.h-1)); });
+    return '<div class="hs-fsb hs-flb hs-fll" data-lines="1" data-para="1" data-maxh="'+mxh.toFixed(1)+'" style="left:'+(b.l+x0*b.w)+'px;top:'+(b.t+y0*b.h)+'px;width:'+((x1-x0)*b.w)+'px;font-family:'+font+'">'+pi+'</div>';
   }
   G.forEach(function(g,gi){
     var t=g.vi; if(!String(t).trim()) return;
@@ -7932,7 +7951,7 @@ function fsLinesFit(el){
     /* the room for the marks over Vietnamese capitals is taken inside the box (it used to move the box up, over the
        title above the paragraph) */
     var m0=Math.ceil(f*0.25); d.style.paddingTop=Math.max(parseFloat(d.style.paddingTop)||0,m0)+'px';
-    while(d.scrollHeight>mh&&f>8){ f-=0.5; d.style.fontSize=f+'px'; d.style.lineHeight=(f*r).toFixed(1)+'px'; }
+    var flo=Math.max(7,f*0.7); while(d.scrollHeight>mh&&f>flo){ f-=0.5; d.style.fontSize=f+'px'; d.style.lineHeight=(f*r).toFixed(1)+'px'; }
     el.style.height=d.scrollHeight+'px';
     return;
   }
@@ -8042,7 +8061,8 @@ function fsOverlaySync(){
   var src=S.fs.on?S.fs.items:(S.fl&&S.fl.on?S.fl.items:[]), on=S.fs.on||(S.fl&&S.fl.on&&src.some(function(it){return it.vi;}));
   var lay0=S.fs.on?fsLayer:flLayer, kids0=lay0&&!lay0.hidden?lay0.children:[], view=fsView(src);
   if(kids0.length===view.length) view=view.filter(function(it,i){ return !kids0[i].dataset.gone; });   /* a box the page did not show is not sent either */
-  var list=view.map(function(it){var ic=it.ic&&it.ic.length; var lo=fsLineGeom(it,(video.videoWidth||16)/(video.videoHeight||9)); return {x:it.x,y:it.y,w:it.w,h:it.h,lh:it.lh,fz:it.xb>0?+viFz(it.lh,it.xb,it.caps,null,0.74).toFixed(5):0,gb:it.gb,lg:lo,vi:ic?zIcText(it.vi,it.ic,''):it.vi,html:ic?fsHtml(it):'',bg:it.bg||'',fg:it.fg||'',al:it.al||'',en:it.en||'',cl:it.cl,cr:it.cr};});
+  var list=view.map(function(it){var ic=it.ic&&it.ic.length; var lo=fsLineGeom(it,(video.videoWidth||16)/(video.videoHeight||9)); var pg=null; if(lo&&lo.length>1&&(fsPara(it,lo)||lo.some(function(g){ return !String(g.vi||'').trim(); }))){ var px0=Math.min.apply(null,lo.map(function(g){return g.x;})), py0=Math.min.apply(null,lo.map(function(g){return g.y;})), px1=Math.max.apply(null,lo.map(function(g){return g.x+g.w;})), py1=Math.max.apply(null,lo.map(function(g){return g.y+g.h;})); pg={x:px0,y:py0,w:px1-px0,h:py1-py0,f:lo[0].f,lh:lo[0].lh,pt:lo[0].pt,al:it.al||'',vi:lo.map(function(g){ return String(g.vi||'').trim(); }).filter(Boolean).join(' ').replace(/\{\{\d+\}\}/g,'')}; }   /* a paragraph: one wrapped text over all its lines (the window over the computer screen drew it line by line, an empty line left the English showing) */
+    return {pg:pg,x:it.x,y:it.y,w:it.w,h:it.h,lh:it.lh,fz:it.xb>0?+viFz(it.lh,it.xb,it.caps,null,0.74).toFixed(5):0,gb:it.gb,lg:lo,vi:ic?zIcText(it.vi,it.ic,''):it.vi,html:ic?fsHtml(it):'',bg:it.bg||'',fg:it.fg||'',al:it.al||'',en:it.en||'',cl:it.cl,cr:it.cr};});
   var k=JSON.stringify(on?list:null); if(k===S.fsOvK) return; S.fsOvK=k;
   if(on&&(tvIp()||tvCode().length>=4)){   /* the TV gets each box as the picture drawn here: the same letters, lines and colours */
     var lay=S.fs.on?fsLayer:flLayer, kids=lay&&!lay.hidden?[].filter.call(lay.children,function(el){ return !el.dataset.gone; }):[];
@@ -8375,9 +8395,13 @@ function fsMergePara(list,cv){
       if(!cont&&gap>lm*0.8) continue;
       var ox=Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x);
       if(!(Math.abs(a.x-b.x)<lm*1.5||ox>=Math.min(a.w,b.w)*0.6)) continue;      /* not lined up */
-      if(!cv) continue;
-      var ba=bgOf(a), bb=bgOf(b); if(!ba||!bb||!colNear(ba,bb)) continue;      /* not one plain panel */
-      if(gap>lm*0.15){ var gx=Math.max(a.x,b.x), gw=Math.max(0.01,ox), bg=bgOf({x:gx,y:a.y+a.h,w:gw,h:gap}); if(!bg||!colNear(bg,ba)) continue; }   /* the panel goes on between them */
+      /* a sentence that plainly runs on (no mark at the end, the next line in lower case, the same left edge, close
+         under it) is one paragraph even where the panel is not read as plain (a see-through panel over the map, 12/2026
+         "...souvenir shop selling" / "accessories and summer wear." got two boxes: "...bán , ..." and a small cut line) */
+      var runOn=cont&&!endsA&&Math.abs(a.x-b.x)<lm*0.8&&gap<=lm*0.7;
+      if(!cv&&!runOn) continue;
+      var ba=runOn?'':bgOf(a), bb=runOn?'':bgOf(b); if(!runOn&&(!ba||!bb||!colNear(ba,bb))) continue;      /* not one plain panel */
+      if(!runOn&&gap>lm*0.15){ var gx=Math.max(a.x,b.x), gw=Math.max(0.01,ox), bg=bgOf({x:gx,y:a.y+a.h,w:gw,h:gap}); if(!bg||!colNear(bg,ba)) continue; }   /* the panel goes on between them */
       /* join b into a */
       var et=function(k){ return k.ic&&k.ic.length?k.et:k.en; }, n=a.ic&&a.ic.length?a.ic.length:0;
       if((a.ic&&a.ic.length)||(b.ic&&b.ic.length)){ a.et=et(a)+'\n'+String(et(b)).replace(/\{\{(\d+)\}\}/g,function(m,d){ return '{{'+(+d+n)+'}}'; }); a.ic=(a.ic||[]).concat(b.ic||[]); }
