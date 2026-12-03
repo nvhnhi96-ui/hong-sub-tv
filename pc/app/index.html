@@ -7142,7 +7142,7 @@ function guardSet(k){
   if(k==='ps'&&playing()&&(!GUARD.strong||S.mv.hist.slice(-5).every(function(f){ return f>=0.05; }))){
     if(Date.now()-(GUARD.vetoAt||0)>60000){ GUARD.vetoAt=Date.now(); log('chữ giống màn hình máy PS ('+(GUARD.why||'')+') nhưng hình đang chuyển động như đang chơi: vẫn dịch'); }
     k=''; }
-  if(k){ GUARD.neg=0; if(GUARD.kind===k) return;
+  if(k){ GUARD.neg=0; GUARD.seen=Date.now(); if(GUARD.kind===k) return;
     GUARD.kind=k; log('ngừng dịch: '+(k==='map'?'đang mở bản đồ':'đang ở màn hình của máy PS (thấy chữ: '+(GUARD.why||'')+')'));
     coverHide(); S.cand=null; clearTimeout(S.holdT); $('hsVi').innerHTML=''; $('hsEn').textContent=''; S.lastHtml=''; if(D) D.sub({html:'',en:''}); phSub({vi:''});
     S.zones.forEach(function(z){ clearTimeout(ZT[z.id]); var had=!!z.vi; z.vi=''; z.items=null; z.lastText=''; z.doneMask=null; z.prevMask=null; z.pending=false; if(had) zTv(z); });
@@ -7346,6 +7346,11 @@ async function tick(force){
     /* while stopped nothing reads the subtitle area, so a subtitle waiting to be read (S.cand, S.forceOcr) never cleared
        and held this check back for good: back in the game the translating stayed stopped for minutes */
     if(now>=GUARD.next&&!S.ocrBusy&&ocrOn()&&(GUARD.kind||!subPrio())) guardProbe();
+    /* the map is taken as open, and for 45 s nothing has seen it (the screen text reader kept the letter reader busy,
+       so the look at the screen's edges never got its turn: with a capture card's big 1920x1080 picture the reads are
+       slower. 3/12/2026: the map "stayed open" 11 minutes after the player went back into the game, and no subtitle
+       was translated in all that time): taken as closed; if it is still open the next look finds it again */
+    if(GUARD.kind==='map'&&now-(GUARD.seen||now)>45000){ log('bản đồ: 45 giây không thấy lại, coi như đã đóng'); GUARD.neg=9; GUARD.seen=now; guardSet(''); }
     if(GUARD.kind){ if(S.coverHtml) coverHide(); return; }                   /* PS5 screens or the game map: nothing is translated */
   } else if(GUARD.kind){ GUARD.kind=''; GUARD.neg=0; }
   if(readMode()==='local'&&!ocrOn()&&OCR.loading){ if(!S.ocrWait){ S.ocrWait=true; status('busy','Đang chuẩn bị bộ đọc chữ...'); } return; }
@@ -8659,6 +8664,10 @@ function flTick(my){
   /* busy without a break for over 40 s (any reader: a read, a check of the boxes): stuck, cleared. Counted here, from
      the first tick that saw it busy (before, a check of the boxes was taken for a read stuck since the last read) */
   if(S.fl.busy){ if(!S.fl.busySince) S.fl.busySince=Date.now(); else if(Date.now()-S.fl.busySince>40000){ log('chữ trên màn hình: lần đọc trước kẹt quá 40 giây, đọc lại'); S.fl.busy=false; S.ocrBusy=false; S.fl.busySince=0; } } else S.fl.busySince=0;
+  /* the map (or a PS screen) is taken as open and the look at the screen's edges is overdue: the screen text waits one
+     turn so that look can run (it could not while the screen text kept the letter reader busy: the map then "stayed
+     open" long after it was closed and no subtitle was translated) */
+  if(GUARD.kind&&!S.fl.busy&&Date.now()-(GUARD.at||0)>4500){ S.fl.why='nhường lượt cho việc xem màn hình đã đóng bản đồ chưa'; return; }
   if(S.fl.busy||S.ocrBusy||!ocrOn()||viMode()||(GUARD.kind&&GUARD.kind!=='map')){ S.fl.why=S.fl.busy?'đang đọc dở':S.ocrBusy?'bộ đọc chữ đang bận đọc phụ đề':!ocrOn()?'bộ đọc chữ chưa sẵn sàng (cách đọc: '+readMode()+')':viMode()?'game đang để tiếng Việt':'màn hình của máy PS ('+GUARD.kind+')'; return; }   /* the game map: its text is translated (not the place names) */
   var now=Date.now(), talk=!S.fl.mic&&subTalk();
   /* a subtitle line is coming: it is read first. But with scenery moving under the subtitle area and no line in it,
