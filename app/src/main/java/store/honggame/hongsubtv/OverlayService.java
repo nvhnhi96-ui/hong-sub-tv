@@ -702,17 +702,16 @@ public class OverlayService extends Service {
             lp.width = bw; lp.height = Math.max(dp(26), (int) (cov[3] * dm.heightPixels * prefs.boxH() / 100f));
             lp.y = Math.max(0, (int) ((cov[1] + cov[3] / 2) * dm.heightPixels) - lp.height / 2);
             viView.setMaxWidth(lp.width);
-            GradientDrawable cb = new GradientDrawable();
             if (covBand) {
                 // the whole screen wide, dark in the middle and fading at the top and bottom, as dark as on the computer
                 lp.width = dm.widthPixels; lp.x = 0;
                 int pad = Math.max(dp(8), lp.height * 35 / 100); lp.y = Math.max(0, lp.y - pad); lp.height = lp.height + pad * 2;
                 int a = Math.round(prefs.bg() * 2.55f);
-                cb = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{Color.argb(0, 0, 0, 0), Color.argb(a, 0, 0, 0), Color.argb(a, 0, 0, 0), Color.argb(0, 0, 0, 0)});
                 viView.setShadowLayer(4f, 0f, 1f, Color.BLACK);
+                /* faded on all four sides (12/2026): top and bottom, and the left and right edges of the screen */
+                box.setBackground(new SoftPatch(Color.BLACK, a, lp.width * 14 / 100, Math.round(lp.height * 0.22f)));
             }
-            if (covBand) box.setBackground(cb);
-            else {
+            if (!covBand) {
                 /* "Che chữ gốc" (12/2026): no hard box. The TV's HDMI picture cannot be blurred by an app on Android TV, so the
                    English is covered by a patch in the game's own colour whose edges fade into the picture on all four sides
                    (opaque over the English, transparent at the rim), the Vietnamese with a dark outline on it */
@@ -776,8 +775,8 @@ public class OverlayService extends Service {
             /* the soft patch of "Che chữ gốc": its fading rim lies outside the original text, not over it */
             android.graphics.drawable.Drawable bgp = box.getBackground();
             int rim = bgp instanceof SoftPatch ? ((SoftPatch) bgp).fx : 0, rimY = bgp instanceof SoftPatch ? ((SoftPatch) bgp).fy : 0;
-            bw += rim * 2; x -= rim;
-            lp.width = Math.min(dm.widthPixels, bw); lp.x = Math.max(0, Math.min(dm.widthPixels - lp.width, x));
+            if (covBand) { rim = 0; rimY = 0; }   /* the band keeps the whole screen's width */
+            else { bw += rim * 2; x -= rim; lp.width = Math.min(dm.widthPixels, bw); lp.x = Math.max(0, Math.min(dm.widthPixels - lp.width, x)); }
             box.setGravity(("l".equals(covAl) ? Gravity.LEFT : "r".equals(covAl) ? Gravity.RIGHT : Gravity.CENTER_HORIZONTAL) | Gravity.CENTER_VERTICAL);
             box.setPadding(dp(6) + rim, dp(2) + rimY, dp(6) + rim, dp(2) + rimY);
             try { wm.updateViewLayout(box, lp); } catch (Exception ignored) { }

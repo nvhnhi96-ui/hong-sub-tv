@@ -1557,8 +1557,9 @@ html.hs-phone .hs-spkmenu .hs-btn{width:100%;min-height:46px;font-size:15px}
               <div class="tvk hs-sty" id="hsSubStyle" role="radiogroup" aria-label="Kiểu hiện phụ đề">
                 <button type="button" role="radio" aria-checked="true" data-st="cover"><span><b>Che chữ gốc</b><small>Chữ Việt đè lên, chữ gốc làm mờ theo màu nền game</small></span></button>
                 <button type="button" role="radio" aria-checked="false" data-st="above"><span><b>Hiện phía trên</b><small>Không nền, chữ có viền, vẫn thấy chữ gốc</small></span></button>
-                <button type="button" role="radio" aria-checked="false" data-st="band"><span><b>Dải nền che chữ gốc</b><small>Chữ Việt trên dải nền ngang, chữ gốc làm mờ. Độ đậm chỉnh ở Độ đậm nền sau chữ</small></span></button>
+                <button type="button" role="radio" aria-checked="false" data-st="band"><span><b>Dải nền che chữ gốc</b><small>Chữ Việt trên dải nền ngang mờ dần 4 phía, chữ gốc làm mờ. Độ đậm chỉnh ở Độ đậm nền sau chữ</small></span></button>
               </div>
+              <p class="hs-note" style="margin-top:6px">Mỗi kiểu nhớ cài đặt hiển thị riêng (cỡ chữ, màu, kiểu chữ, độ đậm nền, độ rộng, độ cao và các công tắc bên dưới). Chỉnh khi đang chọn kiểu nào thì chỉ đổi cho kiểu đó.</p>
             </div>
             <label class="hs-sw dk-sw dk-only">Hiện phụ đề nổi trên game <input type="checkbox" id="dkOvl" checked></label>
             <label class="hs-sw dk-sw">Đè chữ Việt lên chỗ phụ đề gốc (trên hình game và TV) <input type="checkbox" id="hsCover" checked></label>
@@ -4765,14 +4766,37 @@ function coverOn(){ var c=$('hsCover'); return !!(c&&c.checked); }
 function coverBand(){ return coverOn()&&!!load('coverBand',false); }   /* "Dải nền che chữ gốc" */
 function subStyleNow(){ if(coverOn()) return coverBand()?'band':'cover'; return 'above'; }
 function subStyleUi(){ var k=subStyleNow(); [].forEach.call(document.querySelectorAll('#hsSubStyle [data-st]'),function(b){ b.setAttribute('aria-checked',b.getAttribute('data-st')===k?'true':'false'); }); }
+/* every way of showing keeps its own look (12/2026: "cần có phần cài đặt hiển thị riêng cho từng kiểu"): letter size,
+   colour, font, background darkness, box width and height, and the switches under the three buttons. Changing one of
+   them changes it for the way shown now only; pressing another way brings back what was set for that one */
+var LOOK_R=['hsSize','dkBg','dkWidth','dkHgt'], LOOK_C=['hsSubSpot','hsLines','hsShowEn'];
+function lookSnap(){ var o={}; LOOK_R.forEach(function(id){ var e=$(id); if(e) o[id]=+e.value; }); LOOK_C.forEach(function(id){ var e=$(id); if(e) o[id]=!!e.checked; });
+  var on=document.querySelector('#dkColor button.on'); if(on) o.color=on.getAttribute('data-c'); var f=$('dkFont'); if(f&&f.value) o.font=f.value; return o; }
+function lookSave(){ if(S.lookBusy||!document.getElementById('hsSubStyle')) return; save('look_'+subStyleNow(),lookSnap()); }
+function lookApply(o){ S.lookBusy=true;
+  try{
+    LOOK_C.forEach(function(id){ var e=$(id); if(e&&typeof o[id]==='boolean'&&e.checked!==o[id]){ e.checked=o[id]; e.dispatchEvent(new Event('change',{bubbles:true})); } });
+    LOOK_R.forEach(function(id){ var e=$(id); if(e&&typeof o[id]==='number'&&+e.value!==o[id]){ e.value=o[id]; e.dispatchEvent(new Event('input',{bubbles:true})); e.dispatchEvent(new Event('change',{bubbles:true})); } });
+    var f=$('dkFont'); if(f&&o.font&&f.value!==o.font&&[].some.call(f.options,function(x){ return x.value===o.font; })){ f.value=o.font; f.dispatchEvent(new Event('change',{bubbles:true})); }
+    if(o.color){ var b=document.querySelector('#dkColor button[data-c="'+o.color+'"]'); if(b&&!b.classList.contains('on')) b.click(); }
+  }finally{ S.lookBusy=false; } }
 function subStyleSet(k){
+  var prev=subStyleNow(); if(prev!==k&&document.getElementById('hsSubStyle')) save('look_'+prev,lookSnap());   /* what was set for the way shown until now */
   var cv=$('hsCover'), bg=$('dkBg'), on=k!=='above'; save('stylePick',true); save('coverBand',k==='band');
   if(cv&&cv.checked!==on){ cv.checked=on; cv.dispatchEvent(new Event('change',{bubbles:true})); }
-  /* the band: its darkness is "Độ đậm nền sau chữ" (the person's choice), the English under it is blurred */
-  var v=k==='above'?0:k==='band'?Math.max(30,+load('bgPicked',60)||60):null;
-  if(bg&&v!=null&&+bg.value!==v){ bg.value=v; bg.dispatchEvent(new Event('input',{bubbles:true})); bg.dispatchEvent(new Event('change',{bubbles:true})); }
+  var mine=load('look_'+k,null);
+  if(mine&&typeof mine==='object') lookApply(mine);
+  else {   /* first time on this way: the look set until now, with the background this way needs */
+    /* the band: its darkness is "Độ đậm nền sau chữ" (the person's choice), the English under it is blurred */
+    var v=k==='above'?0:k==='band'?Math.max(30,+load('bgPicked',60)||60):null;
+    if(bg&&v!=null&&+bg.value!==v){ S.lookBusy=true; try{ bg.value=v; bg.dispatchEvent(new Event('input',{bubbles:true})); bg.dispatchEvent(new Event('change',{bubbles:true})); }finally{ S.lookBusy=false; } } }
+  if(S.sizeGameApply) S.sizeGameApply();   /* a size kept for this game and this way */
+  save('look_'+k,lookSnap());
   subStyleUi(); if(S.lastHtml) try{ coverShow(S.lastHtml); }catch(e){}
 }
+(function(){ var t=0; function later(){ if(S.lookBusy) return; clearTimeout(t); t=setTimeout(lookSave,250); }
+  LOOK_R.concat(LOOK_C,['dkFont']).forEach(function(id){ var e=$(id); if(e){ e.addEventListener('input',later); e.addEventListener('change',later); } });
+  var dc=$('dkColor'); if(dc) dc.addEventListener('click',function(){ setTimeout(later,30); }); })();
 (function(){ var box=document.getElementById('hsSubStyle'); if(!box) return;
   [].forEach.call(box.querySelectorAll('[data-st]'),function(b){ b.addEventListener('click',function(){ subStyleSet(b.getAttribute('data-st')); }); });
   ['hsCover','dkBg'].forEach(function(id){ var e=$(id); if(e){ e.addEventListener('change',subStyleUi); e.addEventListener('input',function(){ if(id==='dkBg'&&+e.value>12) save('bgPicked',+e.value); subStyleUi(); }); } });
@@ -4943,7 +4967,8 @@ function coverShow(html,vl){
     bnd.style.left=(ox+b.l)+'px'; bnd.style.width=b.w+'px'; bnd.style.top=bt+'px'; bnd.style.height=bh2+'px';
     bnd.style.background='linear-gradient(to bottom,rgba(0,0,0,0),rgba(0,0,0,'+ba.toFixed(2)+') 22%,rgba(0,0,0,'+ba.toFixed(2)+') 78%,rgba(0,0,0,0))';
     bnd.style.backdropFilter=bnd.style.webkitBackdropFilter='blur(7px)';
-    bnd.style.webkitMaskImage=bnd.style.maskImage='linear-gradient(to bottom,transparent,#000 22%,#000 78%,transparent)'; bnd.style.webkitMaskComposite=bnd.style.maskComposite=''; bnd.hidden=false; }
+    /* faded on all four sides (12/2026): at the top and bottom as before, and at the left and right edges of the picture */
+    bnd.style.webkitMaskImage=bnd.style.maskImage='linear-gradient(to right,transparent,#000 14%,#000 86%,transparent),linear-gradient(to bottom,transparent,#000 22%,#000 78%,transparent)'; bnd.style.webkitMaskComposite='source-in'; bnd.style.maskComposite='intersect'; bnd.hidden=false; }
   else {   /* the blurred patch over the English line and under the Vietnamese, edges fading on all four sides */
     var ct=parseFloat(c.style.top), cl=parseFloat(c.style.left), cw=c.offsetWidth, ch=c.offsetHeight, fsz=parseFloat(d.style.fontSize)||16;
     var eL=ox+b.l+r.x*b.w, eT=oy+b.t+r.y*b.h, eR=eL+r.w*b.w, eB=eT+r.h*b.h, px2=Math.max(10,fsz*0.9), py2=Math.max(6,fsz*0.55);
@@ -8814,8 +8839,10 @@ bindRange('hsRate','hsRateV','rate',function(v){ if(D&&D.voiceBase) D.voiceBase(
 /* "Cỡ chữ" is kept for each game (a game with small or large subtitles keeps its own setting); a game never set
    uses the last size chosen */
 (function(){ var el=$('hsSize'), gm=$('hsGame'); if(!el||!gm) return;
-  function key(){ var n=gm.value.trim(); return n?'size_'+gameKey(n):''; }
+  /* kept for each game, and (12/2026) for each way of showing: "Che chữ gốc" under the old name */
+  function key(){ var n=gm.value.trim(), w=document.getElementById('hsSubStyle')?subStyleNow():'cover'; return n?'size_'+gameKey(n)+(w==='cover'?'':'_'+w):''; }
   function apply(){ var k=key(), v=k?load(k,null):null; if(v==null) return; v=+v; if(v>=+el.min&&v<=+el.max&&v!==+el.value){ el.value=v; el.dispatchEvent(new Event('input')); } }
+  S.sizeGameApply=apply;
   el.addEventListener('input',function(){ var k=key(); if(k) save(k,+el.value); });
   gm.addEventListener('change',function(){ setTimeout(apply,0); }); var ps=$('hsPreset'); if(ps) ps.addEventListener('change',function(){ setTimeout(apply,0); });
   setTimeout(apply,0);
