@@ -162,8 +162,9 @@ public class OverlayService extends Service {
     private final ArrayDeque<Long> ttsAt = new ArrayDeque<>();
     private volatile long ttsLate = 0;
     private float boost(long lag) {
-        if (lag > 5000) catchOn = true; else if (lag < 2000) catchOn = false;
-        return catchOn ? 1.2f + 0.3f * Math.min(1f, Math.max(0, lag - 5000) / 15000f) : 1f;
+        // 12/2026 (the owner's choice: "đọc nhanh hơn, vẫn đọc đủ"): faster from 2.5 s late, up to 1.6x at 12 s late
+        if (lag > 2500) catchOn = true; else if (lag < 1200) catchOn = false;
+        return catchOn ? 1.15f + 0.45f * Math.min(1f, Math.max(0, lag - 2500) / 9500f) : 1f;
     }
     private LanServer lan;
     private final Runnable hideRunnable = () -> { if (box != null) box.setVisibility(View.GONE); };
