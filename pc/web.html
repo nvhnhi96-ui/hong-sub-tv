@@ -5062,7 +5062,7 @@ function tmShare(){ var c=$('hsTmShare'); return !c||c.checked; }
    one player's personal ones. A player who also uses the game's settings shows it as it is, with no AI at all. */
 function tmPutLocal(kind,en,vi,who,gd,std){
   var k=trKey(en); if(k.length<2||!vi) return;
-  if(creditPair(en,vi)) return;
+  if(creditPair(en,vi)||viLeak(en,vi)) return;   /* a line with the app's instructions in it (an AI slip) is never taken */
   if(kind==='z'){ S.tm.zmap[k]=vi; return; }
   if(!S.tm.map[k]){ S.tm.n++; var b=Math.round(k.length/6); (S.tm.bk[b]=S.tm.bk[b]||[]).push(k); S.tm.ix[k]=S.tm.seq.length; S.tm.seq.push(k); }   /* the order players met the lines: what usually comes next */
   S.tm.map[k]={en:en,vi:vi,who:who||'',gd:gd||'',std:std?1:0};
@@ -5236,7 +5236,7 @@ function tmViOk(vi){
 S.tmNoShare=0;
 function tmGood(en,vi,via){
   var why=via==='free'?'máy dịch miễn phí':via==='tm'||via==='gloss'?'không phải câu AI vừa dịch':
-    dictJunk(String(en).replace(/NUM/g,'1'))?'câu tiếng Anh đọc ra không có nghĩa':!tmViOk(vi)?'câu dịch chưa đạt':'';
+    viLeak(en,vi)?'bản dịch lẫn lời dặn của app':dictJunk(String(en).replace(/NUM/g,'1'))?'câu tiếng Anh đọc ra không có nghĩa':!tmViOk(vi)?'câu dịch chưa đạt':'';
   if(!why) return true;
   if(++S.tmNoShare<=8) log('không góp vào kho dịch chung ('+why+'): '+String(en).replace(/\s+/g,' ').slice(0,70));
   return false;
@@ -7167,7 +7167,13 @@ function fsIcLine(c,mine,ic){
    quest or phone page next time (on this machine or another player's) comes from the store, without an AI call */
 /* a sentence "translated" into itself (the AI kept "Pollo Diablo makes some delicious plastic." in English): not a
    translation; not kept, and one found in the store is asked again */
-function fsSameEn(en,vi){ var a=norm(en), w=String(en||'').split(/\s+/).filter(function(x){ return /[a-z]/.test(x); }).length; return w>=3&&!!a&&a===norm(vi); }
+/* the AI went on translating its own instructions after the text (3/12/2026, GTA VI map panel: "...là các biểu tượng nút
+   bấm của tay cầm PlayStation: hãy giữ nguyên mọi biểu tượng... Đây là màn hình BẢN ĐỒ của trò chơi. KHÔNG dịch tên địa
+   danh..."): such an answer is not shown, not kept, and one found in the store is not used */
+function viLeak(en,vi){ vi=String(vi||''); if(!vi) return false;
+  if(/tay cầm PlayStation|biểu tượng nút|"vi"\s*:|\{\{\d|màn hình BẢN ĐỒ|BẢN ĐỒ của trò chơi|KHÔNG dịch|trả về "|bản dịch tiếng Việt|khối (văn bản|chữ)|nhận dạng ký tự|\bOCR\b|người chơi Việt/i.test(vi)&&!/PlayStation|OCR|vi"|\{\{|MAP/i.test(String(en||''))) return true;
+  var el=String(en||'').length; return el>0&&vi.length>el*2.4+80; }
+function fsSameEn(en,vi){ if(viLeak(en,vi)) return true; var a=norm(en), w=String(en||'').split(/\s+/).filter(function(x){ return /[a-z]/.test(x); }).length; return w>=3&&!!a&&a===norm(vi); }
 function fsKeep(b){
   if(!b||!b.vi||b.ic&&b.ic.length||S.via==='free'||!S.tm||!S.tm.g) return;
   if(fsSameEn(b.en,b.vi)) return;
