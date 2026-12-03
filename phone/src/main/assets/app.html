@@ -8759,6 +8759,7 @@ function flTick(my){
      ảnh hưởng đến việc tự dịch chữ khác trên màn hình") */
   /* a small change (the line of text under a menu entry, one label) used to wait 6 s for its turn: 40 changed points
      were needed to read at once. Now 16, and a smaller change is read after 2.5 s (only the changed part is read) */
+  if(fresh<(S.fl.mic?8:16)&&!S.fl.mic&&!talk&&dirtyN>=12&&S.tm&&S.tm.g&&S.fl.chgAt&&now-S.fl.chgAt>=350&&(S.fl.eMiss||0)<3&&now-(S.fl.eAt||0)>(dirtyN>N*0.5?2500:1200)){ S.fl.eAt=now; flRead(my,'e'); return; }   /* not again and again while driving: 3 early looks with nothing known, then it waits for the usual read */   /* the early look: text already translated shows before the picture stands still */
   if(fresh>=(S.fl.mic?8:16)||(fresh>0&&now-S.fl.last>(S.fl.mic?1500:2500))) flRead(my,S.fl.mic?'m':false);
   else if(S.fl.mic&&dirtyN>=8&&now-S.fl.last>1200) flRead(my,'m');
   /* text drawn straight over moving scenery (an objective, a button hint while the player runs): nothing under it
@@ -8813,14 +8814,19 @@ async function flRead(my,first){
 async function flRead0(my,first){
   var conf=first==='c'; if(conf) first=false;   /* the second look at text seen once over moving scenery: only those places */
   var micF=first==='m'; if(micF) first=false;   /* following a menu opened with the mic: moving text is confirmed by a second look */
+  /* an early look (3/12/2026, "có kho dịch chung mà vẫn hiện chậm"): the picture changed a moment ago and has not stood
+     still yet (a phone swaying in the hand never does). It is read now, but only text already translated (this
+     machine or the shared store) is taken: shown at once, no AI. Anything else waits for the usual read once the
+     picture stands, so nothing half-read goes to the AI. It leaves the changed places and the timings for that read */
+  var early=first==='e';
   var cTol=S.fl.mic?0.05:0.02, cMax=S.fl.mic?12:6;   /* a phone in the player's hand sways: the same text a little further is still the same text */
-  S.fl.busy=true; S.fl.last=Date.now(); S.fl.reads++;
-  var tm={ch:(!conf&&S.fl.chgAt)||Date.now(),rd:Date.now(),oc:0}; if(!conf) S.fl.chgAt=0;
+  S.fl.busy=true; if(!early){ S.fl.last=Date.now(); S.fl.eMiss=0; } S.fl.reads++;
+  var tm={ch:(!conf&&S.fl.chgAt)||Date.now(),rd:Date.now(),oc:0}; if(!conf&&!early) S.fl.chgAt=0;
   var vw=video.videoWidth, vh=video.videoHeight, g=S.fl.prev, still=S.fl.still;
   /* the region that changed and is still now: read it again, larger, so small text is not missed */
   var x0=160,y0=90,x1=0,y1=0,i;
-  for(i=0;i<g.length;i++) if(S.fl.dirty[i]&&still[i]>=2){ var x=i%160, y=(i/160)|0; if(x<x0)x0=x; if(y<y0)y0=y; if(x>x1)x1=x; if(y>y1)y1=y; }
-  if(!conf) S.fl.dirty.fill(0);
+  for(i=0;i<g.length;i++) if(S.fl.dirty[i]&&(early||still[i]>=2)){ var x=i%160, y=(i/160)|0; if(x<x0)x0=x; if(y<y0)y0=y; if(x>x1)x1=x; if(y>y1)y1=y; }
+  if(!conf&&!early) S.fl.dirty.fill(0);
   var t0=Date.now(); while(S.ocrBusy&&Date.now()-t0<600) await new Promise(function(r){later(r,30);});
   if(S.ocrBusy||my!==S.fl.seq){ S.fl.busy=false; return; }
   S.ocrBusy=true; var all=[], rdA=null;
@@ -8861,7 +8867,12 @@ async function flRead0(my,first){
   var cOld=S.fl.cands||[], cNew=[], cNow=Date.now();
   var mvN=0; for(i=0;i<still.length;i++) if(still[i]<2) mvN++;
   var busyPic=mvN>still.length*0.35;   /* the picture as a whole is moving (the player runs, the camera turns) */
+  var earlyN=0;
+  if(early) setTimeout(function(){ S.fl.eMiss=earlyN?0:(S.fl.eMiss||0)+1; S.fl.eHits=(S.fl.eHits||0)+earlyN; },0);
   blocks.forEach(function(b){
+    if(early){ if(dictJunk(b.en)) return; var ce=S.fs.cache.get(norm(fsT(b)));   /* the early look: only text already translated */
+      if(ce==null){ var she=tmZone(b.en); if(!she||fsSameEn(b.en,she)) return; } else if(fsSameEn(b.en,ce)) return;
+      earlyN++; }
     /* moving things (signs going past) are not read. But text of the screen over moving scenery is: it is at the
        same place in two readings, a sign has moved on */
     var mv=!first&&flStill(b)<0.7, c0=null;
@@ -8915,7 +8926,11 @@ async function flRead0(my,first){
   S.fl.items=S.fl.items.concat(add); flDraw();
   log('chữ trên màn hình: '+add.length+' khối mới'+(need.length?' ('+need.length+' cần dịch)':'')+': '+add.map(function(b){ return b.en.replace(/\s+/g,' ').slice(0,40); }).join(' | ').slice(0,200));
   S.fl.busy=false;
-  if(!need.length) return;
+  if(!need.length){   /* all of it already translated (this machine or the shared store): the time it took, for reports */
+    if(add.some(function(b){ return b.vi&&!b.lblSkip; })){ var tN0=Date.now(), sc0=function(a){ return (Math.max(0,a)/1000).toFixed(1); }, tot0=tN0-tm.ch;
+      (S.fl.spd=S.fl.spd||[]).push(tot0); if(S.fl.spd.length>30) S.fl.spd.shift();
+      log('chữ trên màn hình: '+sc0(tot0)+' giây từ lúc màn hình đổi tới lúc hiện chữ Việt ('+(early?'đọc sớm, chưa chờ hình đứng yên':'chờ hình đứng yên '+sc0(tm.rd-tm.ch)+'s')+', đọc chữ '+sc0(tm.oc-tm.rd)+'s, có sẵn trong kho)'); }
+    return; }
   /* only the finished translation shows, as with the subtitles: the free translator's line (about half a second) waits
      for the AI's and shows only when the AI is slower than FREE_WAIT or fails; then the AI's line replaces it. A box that
      changed its words a second after it showed made menus look restless */
@@ -9059,7 +9074,7 @@ function reportText(){
     'Nguồn hình: '+(!S.stream?'chưa có':PS.stream&&S.stream===PS.stream?'PS chơi trong Hóng Sub':S.demo?'chạy thử':(S.stream.getVideoTracks()[0]||{}).label),
     'PS: '+(typeof PS==='undefined'||!DPS?'không có':JSON.stringify({psn:!!(PS.acc&&PS.acc.loggedIn),helper:PS.acc&&PS.acc.helper,may:(Array.isArray(PS.hosts)?PS.hosts:[]).map(function(h){return h.name+' '+h.addr+' '+h.state+(h.registered?' ghép':'');}),dang:PS.host?PS.host.name:'',goi:PS.pk||0,khung:PS.frames||0,giai:PS.codec||'',lan:PS.retry||0,loi:PS.err||'',tuongLua:!!PS.fwNeed})), 'Giọng: '+voiceMode()+', số giọng Việt: '+viVoices().length+(D&&!MAC?', giọng Windows: '+((winVoices||[]).filter(function(v){ return /^win:/.test(v.id||''); }).map(function(v){ return v.name+' ('+(v.lang||'?')+')'; }).join('; ')||'không có'):'')+', đọc phụ đề: '+($('hsSpeak').checked?'bật':'TẮT')+', đọc ở: '+speakWhere()+', giọng dùng: '+(D?devPick(voiceMode()==='ai'?'auto':voiceMode(),'',''):'trình duyệt')+(D&&D.speakState?', lần đọc gần nhất: '+JSON.stringify(D.speakState()):''),
     'TV: '+JSON.stringify({loai:S.tvType,ban:S.tvVer||'',lan:S.tvOk===true?'co':'khong',ma:tvCode(),ip:tvIp(),dt:S.lanPc||'',thayQuaMang:S.tvSeen?Math.round((Date.now()-S.tvSeen)/1000)+'s':'chua',thayThang:S.tvLanSeen?Math.round((Date.now()-S.tvLanSeen)/1000)+'s':'chua',relayLoi:S.relayBad?Math.round((Date.now()-S.relayBad)/1000)+'s':'khong',lgIp:load('mpLgIp',''),tzIp:load('mpTzIp','')}),
-    'Cài đặt: '+JSON.stringify({docTruocCauDau:S.partN||0,khopSomTuKho:S.earlyN||0,nhinNhanh:S.lookN||0,tuDichChuKhac:!!fsLiveOn(),cheDoChuManHinh:fsMode(),nhoChoHud:(function(){ try{ return hudMap().r.length; }catch(e){ return 0; } })(),chuManHinhChoPhuDe:(S.fl&&S.fl.subWaitN)||0,micDichMenu:micMenuOn(),tocDoChuManHinh:(function(){ var a=(S.fl&&S.fl.spd||[]).slice().sort(function(x,y){ return x-y; }); return a.length?'giữa '+(a[a.length>>1]/1000).toFixed(1)+'s, chậm nhất '+(a[a.length-1]/1000).toFixed(1)+'s ('+a.length+' lần)':'chưa có'; })(),dangChay:!!(S.fl&&S.fl.on),soLanDoc:(S.fl&&S.fl.reads)||0,choVi:(S.fl&&S.fl.why)||'',dichBanDo:!!mapTrOn(),deChuViet:!!coverOn(),khungOmSat:!!($('hsSubSpot')&&$('hsSubSpot').checked),phuDeNoi:!!($('dkOvl')&&$('dkOvl').checked),coChu:+($('hsSize')&&$('hsSize').value||0),chinhCauKho:!!tmFitOn(),gopKho:!!($('hsTmShare')&&$('hsTmShare').checked),docKipLoi:!!fitOn(),tocDoDoc:+($('hsRate')&&$('hsRate').value||1),giongTv:tvVoiceSel(),phongCach:styleKey(),luatRieng:(gameRules()||'').length+' chữ',ghiChu:($('hsNotes').value||'').length+' chữ'}),
+    'Cài đặt: '+JSON.stringify({docTruocCauDau:S.partN||0,khopSomTuKho:S.earlyN||0,nhinNhanh:S.lookN||0,tuDichChuKhac:!!fsLiveOn(),cheDoChuManHinh:fsMode(),chuManHinhDocSom:(S.fl&&S.fl.eHits)||0,nhoChoHud:(function(){ try{ return hudMap().r.length; }catch(e){ return 0; } })(),chuManHinhChoPhuDe:(S.fl&&S.fl.subWaitN)||0,micDichMenu:micMenuOn(),tocDoChuManHinh:(function(){ var a=(S.fl&&S.fl.spd||[]).slice().sort(function(x,y){ return x-y; }); return a.length?'giữa '+(a[a.length>>1]/1000).toFixed(1)+'s, chậm nhất '+(a[a.length-1]/1000).toFixed(1)+'s ('+a.length+' lần)':'chưa có'; })(),dangChay:!!(S.fl&&S.fl.on),soLanDoc:(S.fl&&S.fl.reads)||0,choVi:(S.fl&&S.fl.why)||'',dichBanDo:!!mapTrOn(),deChuViet:!!coverOn(),khungOmSat:!!($('hsSubSpot')&&$('hsSubSpot').checked),phuDeNoi:!!($('dkOvl')&&$('dkOvl').checked),coChu:+($('hsSize')&&$('hsSize').value||0),chinhCauKho:!!tmFitOn(),gopKho:!!($('hsTmShare')&&$('hsTmShare').checked),docKipLoi:!!fitOn(),tocDoDoc:+($('hsRate')&&$('hsRate').value||1),giongTv:tvVoiceSel(),phongCach:styleKey(),luatRieng:(gameRules()||'').length+' chữ',ghiChu:($('hsNotes').value||'').length+' chữ'}),
     'Lượt hôm nay: '+JSON.stringify(S.use.k), '', 'Nhật ký:'].concat(LOG).join('\n');
   return info.replace(/AIza[\w-]{20,}|AQ\.[\w.-]{20,}|gsk_\w{20,}/g,'[mã]');
 }
