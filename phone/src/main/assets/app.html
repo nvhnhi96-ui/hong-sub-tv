@@ -8372,6 +8372,93 @@ async function fsRead(sx,sy,sw,sh,maxW){
 function hexRgb(h){ var n=parseInt(String(h||'#000').slice(1),16); return [n>>16&255,n>>8&255,n&255]; }
 function colNear(a,b,lim){ if(!a||!b) return false; var A=hexRgb(a), B=hexRgb(b); return Math.abs(A[0]-B[0])+Math.abs(A[1]-B[1])+Math.abs(A[2]-B[2])<=(lim||60); }
 function capsOnly(t){ var L=String(t||'').replace(/[^A-Za-z]/g,''); return L.length>=3&&L===L.toUpperCase(); }
+/* trial (Nhi's computer, with the new style on): a distance shown left of a map card's line ("0.38 mi") was read as
+   the start of that line ("0.38 mi accessories and summer wear."): the line no longer lined up with the one above it,
+   the paragraph was cut in two and the Vietnamese started at the distance. The distance is taken off and the line
+   starts where its words start (the left edge of the text right above or under it, or the empty gap seen in the
+   picture after the distance). */
+function fsDistCut(list,cv){
+  var DIST=/^\s*\d+(?:[.,]\d+)?\s?(?:mi|km|ft|m|yd)\b\.?\s+(?=\S)/i;
+  function gapX(r,frac){ try{ var W=cv.width, H=cv.height, X0=Math.max(0,Math.floor(r.x*W)), X1=Math.min(W,Math.ceil((r.x+r.w)*W)), Y0=Math.max(0,Math.floor(r.y*H)), Y1=Math.min(H,Math.ceil((r.y+r.h)*H));
+      var w=X1-X0, h=Y1-Y0; if(w<8||h<3) return null; var d=cv.getContext('2d',{willReadFrequently:true}).getImageData(X0,Y0,w,h).data;
+      var xs=Math.floor(w*frac*0.7), xe=Math.min(w-2,Math.ceil(w*Math.min(0.7,frac*3+0.1))), best=0, bEnd=-1, run=0;
+      for(var x=xs;x<=xe;x++){ var lo=255, hi=0; for(var y=0;y<h;y++){ var i=(y*w+x)*4, L=d[i]*0.3+d[i+1]*0.59+d[i+2]*0.11; if(L<lo) lo=L; if(L>hi) hi=L; }
+        if(hi-lo<28){ run++; if(run>best){ best=run; bEnd=x; } } else run=0; }
+      return best>=Math.max(3,h*0.6)?(X0+bEnd+1)/W:null; }catch(e){ return null; } }
+  list.forEach(function(b){
+    if(b.row||fsTurn(b)||(b.ic&&b.ic.length)) return;
+    var L=String(b.en).split('\n'), m=DIST.exec(L[0]); if(!m) return;
+    var rest=L[0].slice(m[0].length); if(rest.replace(/[^A-Za-z]/g,'').length<3) return;
+    var r0=b.lr&&b.lr[0]?b.lr[0]:(L.length===1?{x:b.x,y:b.y,w:b.w,h:b.h}:null); if(!r0) return;
+    var lm=b.lh||r0.h, nx=null;
+    list.forEach(function(o){ if(o===b) return; var dy=Math.min(Math.abs(o.y+o.h-r0.y),Math.abs(r0.y+r0.h-o.y)); if(dy>lm*1.2) return;
+      if(o.x>r0.x+lm*1.2&&o.x<r0.x+r0.w*0.7&&(nx==null||o.x<nx)) nx=o.x; });
+    if(nx==null) nx=gapX(r0,m[0].length/Math.max(1,L[0].length));
+    if(nx==null||nx<=r0.x) return;
+    var right=r0.x+r0.w; r0.x=nx; r0.w=Math.max(lm,right-nx); L[0]=rest; b.en=L.join('\n'); b.al='';
+    if(b.lr){ var X0=Math.min.apply(null,b.lr.map(function(q){ return q.x; })), X1=Math.max.apply(null,b.lr.map(function(q){ return q.x+q.w; })); b.x=X0; b.w=X1-X0; } else { b.x=r0.x; b.w=r0.w; }
+    b.dCut=1;
+  });
+  return list;
+}
+/* ---------- trial, 12/2026, only on Nhi's computer (Ctrl+Alt+N turns it on and off): the AI reads the screen's layout
+   On a still screen (a menu, the map, an info card), the local reader's lines are sent with a picture of the screen to
+   the AI, which groups them the way a person reads them (a title, a paragraph over several lines, each row, each button,
+   a name kept as it is) and translates each group. The places come from the reader's own lines (exact); only the
+   grouping and the Vietnamese come from the AI. One screen = one ask; the same screen again (or come back to) is
+   taken from memory and does not move or get drawn again. ---------- */
+S.flNew=load('flnew',false);
+function flNewOk(){ return !!S.flNew&&(!!D||location.search.indexOf('hstest')>=0); }
+var SCHEMA_AIL={type:'OBJECT',properties:{groups:{type:'ARRAY',items:{type:'OBJECT',properties:{lines:{type:'ARRAY',items:{type:'INTEGER'}},kind:{type:'STRING'},vi:{type:'STRING'}},required:['lines','kind','vi']}}},required:['groups']};
+var SHAPE_AIL='{"groups":[{"lines":[1],"kind":"","vi":""}]}';
+function flAiLines(blocks){ var L=[];
+  blocks.forEach(function(b){ if(fsTurn(b)||b.row&&false) return; var E=String(b.en||'').split('\n'), lr=b.lr&&b.lr.length===E.length?b.lr:null;
+    E.forEach(function(t,i){ t=String(t).trim(); if(!t) return; var r=lr?lr[i]:{x:b.x,y:b.y+b.h*i/E.length,w:b.w,h:b.h/E.length}; L.push({t:t,r:r,b:b}); }); });
+  L.sort(function(a,c){ return Math.abs(a.r.y-c.r.y)<Math.min(a.r.h,c.r.h)*0.5?a.r.x-c.r.x:a.r.y-c.r.y; }); return L; }
+function flWordSet(L){ var w=new Set(); L.forEach(function(l){ norm(l.t).split(' ').forEach(function(x){ if(x.length>=3&&!/^\d/.test(x)) w.add(x); }); }); return w; }
+function flWIn(a,b){ if(!a.size) return 1; var n=0; a.forEach(function(x){ if(b.has(x)) n++; }); return n/a.size; }
+function flAiItems(L,groups){
+  var used={}, items=[], now=Date.now();
+  groups.forEach(function(g){ var vi=String(g.vi||'').trim(); if(/keep/i.test(g.kind||'')||!vi) return;
+    var G=[]; g.idx.forEach(function(k){ if(L[k]&&!used[k]){ used[k]=1; G.push(L[k]); } }); if(!G.length) return;
+    G.sort(function(a,c){ return a.r.y-c.r.y||a.r.x-c.r.x; });
+    var x0=Math.min.apply(null,G.map(function(l){ return l.r.x; })), y0=Math.min.apply(null,G.map(function(l){ return l.r.y; })), x1=Math.max.apply(null,G.map(function(l){ return l.r.x+l.r.w; })), y1=Math.max.apply(null,G.map(function(l){ return l.r.y+l.r.h; }));
+    var it={en:G.map(function(l){ return l.t; }).join('\n'),lr:G.map(function(l){ return l.r; }),x:x0,y:y0,w:x1-x0,h:y1-y0,lh:G.reduce(function(s,l){ return s+l.r.h; },0)/G.length,conf:1,aiv:1,at:now,kind:g.kind||''};
+    if(G.length===1){ it.al=G[0].b.al||''; if(G[0].b.ic&&G[0].b.ic.length&&G[0].b.en.indexOf('\n')<0){ it.ic=G[0].b.ic; it.et=G[0].b.et; } if(G[0].b.cl!=null){ it.cl=G[0].b.cl; it.cr=G[0].b.cr; } it.vi=punctFix(it.en,vi.replace(/\s*\n\s*/g,' ')); }
+    else { var V=vi.split(/\s*\n\s*/); it.vi=(V.length===G.length&&!/para/i.test(g.kind||'')?V:[vi.replace(/\s*\n\s*/g,' ')].concat(G.slice(1).map(function(){ return ''; }))).join('\n'); }   /* a paragraph: all its words on the first line, the rest empty: drawn as one wrapped text over all its lines */
+    try{ var c=zColors(flc,it); if(c&&c.bg&&c.plain>=0.5){ it.bg=c.bg; it.fg=c.fg||''; fsRoom(flc,it); } }catch(e){}
+    items.push(it); });
+  return items; }
+async function flAiScreen(blocks,my){
+  var L=flAiLines(blocks); if(L.length<2) return false;
+  var W=flWordSet(L); if(W.size<2) return false;
+  var A=S.fl.ai;
+  if(A&&flWIn(W,A.words)>=0.8){ if(!S.fl.items.some(function(it){ return it.aiv; })&&A.items.length){ S.fl.items=A.items.slice(); flDraw(); } return true; }   /* the same screen: what is drawn stays (put back if something wiped it) */
+  var mem=(S.fl.aiMem=S.fl.aiMem||[]), hit=null;
+  for(var i=mem.length-1;i>=0;i--) if(flWIn(W,mem[i].words)>=0.85&&flWIn(mem[i].words,W)>=0.6){ hit=mem[i]; break; }
+  var groups;
+  if(hit){ groups=hit.groups.map(function(g){ var idx=[]; g.texts.forEach(function(t){ var bk=-1, bs=0; L.forEach(function(l,k){ var d=norm(l.t)===t?1:dice(l.t,t); if(d>bs){ bs=d; bk=k; } }); if(bk>=0&&bs>=0.75) idx.push(bk); }); return {idx:idx,kind:g.kind,vi:g.vi}; }); }
+  else {
+    var t0=Date.now(), vw=video.videoWidth, vh=video.videoHeight, sc=Math.min(1,1280/vw), cv=document.createElement('canvas'); cv.width=Math.round(vw*sc); cv.height=Math.round(vh*sc); cv.getContext('2d').drawImage(video,0,0,cv.width,cv.height);
+    var b64=cv.toDataURL('image/jpeg',0.82).split(',')[1], txt=L.map(function(l,k){ return (k+1)+') ['+Math.round(l.r.x*100)+','+Math.round(l.r.y*100)+','+Math.round(l.r.w*100)+','+Math.round(l.r.h*100)+'] '+l.t; }).join('\n');
+    var prompt='You see a video game screen and the text lines an on-device reader found on it, each with its number and place [x,y,w,h in % of the screen]:\n'+txt+'\n'+
+      'Group the lines the way a person reads this screen: a title; a paragraph (one text wrapped over several lines: all its lines in ONE group, even when a line starts with a name in capitals); each row of a list or menu; each button or button hint; each label on its own. Lines far apart or in different panels are never one group. Fix the reader\'s mistakes using the picture.\n'+
+      'Translate each group into short, natural Vietnamese for a Vietnamese player, about as long as the English so it fits the same space: a paragraph as one flowing text; a line in CAPITALS stays in CAPITALS; button hints short like a game menu ("SET DESTINATION" → "ĐẶT ĐIỂM ĐẾN", "CLOSE MENU" → "ĐÓNG MENU"). Names of characters, places, streets, shops, businesses, brands and vehicles stay as they are.\n'+
+      'kind is "title", "para", "row", "button", "label" or "keep". "keep" (with "vi":"") is for a group left as it is: only a name (a place, shop, street, brand, person), a number or distance ("0.38 mi", "$2,480"), or reader junk. A distance or a number stuck at the start of a sentence line ("0.38 mi accessories and summer wear."): put that line with its sentence and leave the distance out of the Vietnamese.\n'+
+      (GUARD.kind==='map'?'This is the game\'s map: place and shop names stay; the card\'s description, its labels and the map buttons are translated.\n':'')+
+      'Every line number is in exactly one group. Return JSON {"groups":[{"lines":[1,2],"kind":"para","vi":"..."}]}.\n'+glossHints(L.map(function(l){ return l.t; }).join('\n'))+context(L.map(function(l){ return l.t; }).join(' '));
+    var r; try{ r=await ask(prompt,b64,SCHEMA_AIL,SHAPE_AIL); }catch(e){ log('bố cục màn hình (thử): AI lỗi '+(e&&e.message||e)+', dùng cách cũ'); return false; }
+    if(my!==S.fl.seq||!S.fl.on) return true;
+    var gs=((r&&r.groups)||[]).filter(function(g){ return g&&g.lines&&g.lines.length; });
+    if(!gs.length){ log('bố cục màn hình (thử): AI không trả về nhóm nào, dùng cách cũ'); return false; }
+    groups=gs.map(function(g){ return {idx:g.lines.map(function(n){ return (+n||0)-1; }),kind:String(g.kind||''),vi:String(g.vi||'')}; });
+    mem.push({words:W,groups:groups.map(function(g){ return {texts:g.idx.filter(function(k){ return L[k]; }).map(function(k){ return norm(L[k].t); }),kind:g.kind,vi:g.vi}; })}); if(mem.length>40) mem.shift();
+    log('bố cục màn hình (thử): AI xếp '+L.length+' dòng thành '+groups.length+' nhóm ('+groups.filter(function(g){ return /para/i.test(g.kind); }).length+' đoạn văn, '+groups.filter(function(g){ return /keep/i.test(g.kind); }).length+' giữ nguyên) trong '+((Date.now()-t0)/1000).toFixed(1)+' giây');
+  }
+  var items=flAiItems(L,groups); if(!items.length&&!groups.length) return false;
+  S.fl.items=items; S.fl.ai={words:W,at:Date.now(),items:items.slice()}; flDraw();
+  return true; }
+window.addEventListener('keydown',function(e){ if(!D&&location.search.indexOf('hstest')<0) return; if(e.ctrlKey&&e.altKey&&!e.repeat&&e.code==='KeyN'){ e.preventDefault(); S.flNew=!S.flNew; save('flnew',S.flNew); S.fl.ai=null; status('ok',S.flNew?'Bố cục màn hình bằng AI (thử): BẬT':'Bố cục màn hình bằng AI (thử): TẮT - về cách cũ'); try{ S.fl.items=[]; flDraw(); S.fl.last=0; }catch(x){} } },true);
 function fsMergePara(list,cv){
   var cand=list.filter(function(b){ return !b.row&&!fsCell(b)&&!fsTurn(b); }).sort(function(a,b){ return a.y-b.y; });
   function bgOf(r){ try{ var c=zColors(cv,r); return c&&c.plain>=0.45?c.bg:''; }catch(e){ return ''; } }
@@ -8621,7 +8708,7 @@ function flDraw(){
   fsUntangle(flLayer);
   if(!S.fs.on) fsOverlaySync();
 }
-if(/[?&]hstest\b/.test(location.search)) window.__hsT={logT:function(){ return LOG.slice(-60); },askText:function(){ return askText.apply(null,arguments); },translateText:function(j){ return translateText(j); },textPrompt:function(a,b,c){ return textPrompt(a,b,c); },viSame:viSame,viFitOff:viFitOff,lineMatch:lineMatch,tmEarly:function(t){ return tmEarly(t); },ocrTake:function(t,f,d){ return ocrTake(t,f,d); },dictFixT:function(t){ return dictFix(t); },viPlain:viPlain,micPressed:function(h,o){ micPressed(h,o); },guardKind:guardKind,guardSet:guardSet,voAhead:function(r){ voAhead(r); },voWarm:function(a,b,c,d){ voWarm(a,b,c,d); },S:S,GUARD:GUARD,flDraw:flDraw,fsNoOverlap:fsNoOverlap,fsUntangle:fsUntangle,flLayer:flLayer,videoBox:videoBox,flStart:flStart,flTick:flTick,flRead:flRead,flStill:flStill,fsRead:fsRead,ocrLoad:ocrLoad,video:video,flSkip:flSkip,dictJunk:dictJunk,fsWorth:fsWorth,flOwns:flOwns};   /* only for Hóng Sub's own layout test page */
+if(/[?&]hstest\b/.test(location.search)) window.__hsT={aiLines:function(b){ return flAiLines(b); },aiItems:function(L,g){ return flAiItems(L,g); },logT:function(){ return LOG.slice(-60); },askText:function(){ return askText.apply(null,arguments); },translateText:function(j){ return translateText(j); },textPrompt:function(a,b,c){ return textPrompt(a,b,c); },viSame:viSame,viFitOff:viFitOff,lineMatch:lineMatch,tmEarly:function(t){ return tmEarly(t); },ocrTake:function(t,f,d){ return ocrTake(t,f,d); },dictFixT:function(t){ return dictFix(t); },viPlain:viPlain,micPressed:function(h,o){ micPressed(h,o); },guardKind:guardKind,guardSet:guardSet,voAhead:function(r){ voAhead(r); },voWarm:function(a,b,c,d){ voWarm(a,b,c,d); },S:S,GUARD:GUARD,flDraw:flDraw,fsNoOverlap:fsNoOverlap,fsUntangle:fsUntangle,flLayer:flLayer,videoBox:videoBox,flStart:flStart,flTick:flTick,flRead:flRead,flStill:flStill,fsRead:fsRead,ocrLoad:ocrLoad,video:video,flSkip:flSkip,dictJunk:dictJunk,fsWorth:fsWorth,flOwns:flOwns};   /* only for Hóng Sub's own layout test page */
 window.addEventListener('resize',function(){ if(S.fl.on) flDraw(); });
 /* the small picture points under a box (160x90 grey picture) */
 function flRect(it){ var x0=Math.max(0,Math.floor(it.x*160)), y0=Math.max(0,Math.floor(it.y*90)), x1=Math.min(160,Math.ceil((it.x+it.w)*160)), y1=Math.min(90,Math.ceil((it.y+it.h)*90)); return [x0,y0,Math.max(x0+1,x1),Math.max(y0+1,y1)]; }
@@ -8866,7 +8953,7 @@ async function flRead0(my,first){
   if(S.ocrBusy||my!==S.fl.seq){ S.fl.busy=false; return; }
   S.ocrBusy=true; var all=[], rdA=null;
   try{
-    var part=S.fl.items.length&&x1>=x0&&(x1-x0+1)*(y1-y0+1)<160*90*0.35;   /* boxes up, a small part changed (the cursor moved): that part only */
+    var part=S.fl.items.length&&!(flNewOk()&&S.fl.aiFull)&&x1>=x0&&(x1-x0+1)*(y1-y0+1)<160*90*0.35;   /* boxes up, a small part changed (the cursor moved): that part only */
     if(conf){ var cl=(S.fl.cands||[]).filter(function(k){ return !k.tried; }).slice(0,S.fl.mic?8:4);
       for(var ci=0;ci<cl.length;ci++){ var k0=cl[ci], kh=k0.h||0.05, cx=Math.max(0,k0.x-k0.w*0.1-0.01), cy=Math.max(0,k0.y-kh*0.5-0.01), cw=Math.min(1-cx,k0.w*1.2+0.02), chh=Math.min(1-cy,kh*2+0.02);
         all=all.concat(await fsRead(cx*vw,cy*vh,cw*vw,chh*vh,1100)); } }
@@ -8886,6 +8973,7 @@ async function flRead0(my,first){
   all.forEach(function(b){ if(!blocks.some(function(k){ return fsDup(k,b); })) blocks.push(b); });
   /* the same text read as a paragraph and as one of its lines (or a piece of it) close by: only the paragraph */
   blocks=blocks.filter(function(b){ return !blocks.some(function(k){ return k!==b&&norm(k.en).length>norm(b.en).length&&fsNear(k,b)&&fsSameText(b.en,k.en); }); });
+  if(flNewOk()) fsDistCut(blocks,flc);
   blocks=fsMergePara(blocks,flc);
   fsRowsAlign(blocks); fsLowCol(blocks);
   fsInkAll(blocks);
@@ -8902,6 +8990,15 @@ async function flRead0(my,first){
   var cOld=S.fl.cands||[], cNew=[], cNow=Date.now();
   var mvN=0; for(i=0;i<still.length;i++) if(still[i]<2) mvN++;
   var busyPic=mvN>still.length*0.35;   /* the picture as a whole is moving (the player runs, the camera turns) */
+  /* trial: a still screen read whole: the AI groups and translates it (flAiScreen); while it stands, nothing else here */
+  if(flNewOk()&&!early){
+    if(!conf&&!busyPic&&rdA&&rdA.w>=0.99&&(GUARD.kind==='map'||blocks.length>=3)){ S.fl.aiFull=false; if(await flAiScreen(blocks,my)){ S.fl.busy=false; return; } }
+    else if(S.fl.ai){
+      var Wp=flWordSet(flAiLines(blocks));
+      if(flWIn(Wp,S.fl.ai.words)>=0.8){ S.fl.busy=false; return; }   /* a part of the same screen: nothing new */
+      if(!busyPic){ S.fl.aiFull=true; S.fl.last=0; S.fl.busy=false; return; }   /* new words on the still screen: read it whole next time */
+      S.fl.ai=null; S.fl.items=S.fl.items.filter(function(it){ return !it.aiv; }); }   /* back in the moving game: the usual way */
+  }
   var earlyN=0;
   if(early) setTimeout(function(){ S.fl.eMiss=earlyN?0:(S.fl.eMiss||0)+1; S.fl.eHits=(S.fl.eHits||0)+earlyN; },0);
   blocks.forEach(function(b){
