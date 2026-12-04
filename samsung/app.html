@@ -219,7 +219,7 @@ html.see,html.see body{background:transparent!important}
 <script>
 (function(){
 'use strict';
-var VERSION='1.0.447';
+var VERSION='1.0.448';
 var RELAY='https://honggame.store/wp-json/hgs-sub/v1/';
 var ALPHA='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 var $=function(id){ return document.getElementById(id); };
@@ -945,6 +945,21 @@ document.addEventListener('visibilitychange',function(){
 
 function codeDraw(){ $('code').innerHTML=P.code.split('').map(function(c){ return '<span>'+c+'</span>'; }).join(''); $('pCode').textContent='Mã '+P.code; }
 codeDraw(); applyLook(); hello(); poll(); lanPoll();
+/* ---------- the TV's screen saver while the game plays (12/2026: newer TVs went to their resting screen a little while
+   into a game, nobody presses the remote while playing on the PS5 pad). LG: the TV asks every app before it starts its
+   screen saver; while the game picture is up the answer is "no" (the way Kodi and other players on LG do it). Also
+   enablePigScreenSaver off in appinfo.json, for the HDMI picture shown inside the page. Samsung: its own call, in the
+   Samsung build. The TV's own "switch off after 4 hours with no remote" is not touched. ---------- */
+(function(){ if(window.tizen||!window.PalmServiceBridge) return;
+  var cn='store.honggame.hongsubtv.wakelock';
+  try{ var b=new PalmServiceBridge(); pbs.push(b);
+    b.onservicecallback=function(m){ try{ var j=JSON.parse(m); if(j.timestamp==null) return;
+      var play=!document.hidden&&!!P.src&&(srcOk||window.srcOpen===P.src);
+      var r=new PalmServiceBridge(); pbs.push(r); if(pbs.length>40) pbs.splice(0,10);
+      r.call('luna://com.webos.service.tvpower/power/responseScreenSaverRequest',JSON.stringify({clientName:cn,ack:!play,timestamp:j.timestamp}));
+      tlog(play?'TV định vào chế độ nghỉ: giữ màn hình sáng vì đang chơi':'TV vào chế độ nghỉ (không có hình game)'); }catch(e){} };
+    b.call('luna://com.webos.service.tvpower/power/registerScreenSaverRequest',JSON.stringify({subscribe:true,clientName:cn})); }catch(e){ tlog('chưa đăng ký được chế độ nghỉ: '+e.message); }
+})();
 /* the installed app opens the console's HDMI by itself; the browser waits for a click (TVs only play video after a press) */
 /* the browser: once a port has shown the game here, opening the page again goes straight to it (honggame.store/hstv) */
 /* the diary says where the app starts from: a TV that keeps restarting the app with no HDMI ever opened (Samsung
@@ -1032,7 +1047,7 @@ function setSource(n){
     try{
       tizen.tvwindow.setSource(src,function(){
         /* BEHIND: the game picture goes under the page, so the Vietnamese subtitles stay on top (the default, FRONT, covers them) */
-        tizen.tvwindow.show(function(){ tlog('hình HDMI '+n+' đang hiện (tvwindow)'); if(P.src!==n) return; srcOk=true; window.srcTry=0; clearTimeout(window.srcT); window.srcAt=Date.now(); document.documentElement.className='see'; homeHide();
+        tizen.tvwindow.show(function(){ tlog('hình HDMI '+n+' đang hiện (tvwindow)'); ssSet(true); if(P.src!==n) return; srcOk=true; window.srcTry=0; clearTimeout(window.srcT); window.srcAt=Date.now(); document.documentElement.className='see'; homeHide();
           /* the first times: what to do if the game picture turns black (the PS5's HDCP protection) */
           var nb=+load('hdcpTip',0); if(nb<3){ save('hdcpTip',nb+1); setTimeout(function(){ pill('Hình game bị đen? Trên PS5: Cài đặt › Hệ thống › HDMI › tắt "Bật HDCP"',false); },2500); } },
           fail,['0px','0px','100%','100%'],'MAIN','BEHIND');
@@ -1069,6 +1084,11 @@ function setSource(n){
   homeBtns();
 }
 function gameSound(){}
+/* the TV's screen saver off while the game picture is up (12/2026: newer Samsung TVs went to their resting screen a while
+   into a game: nobody presses the remote while playing on the PS5 pad), back on when the app leaves or shows no game */
+function ssSet(off){ try{ var A=webapis.appcommon; A.setScreenSaver(off?A.AppCommonScreenSaverState.SCREEN_SAVER_OFF:A.AppCommonScreenSaverState.SCREEN_SAVER_ON,function(){},function(e){ if(!window.ssErr){ window.ssErr=1; tlog('chưa tắt được chế độ nghỉ của TV: '+((e&&e.message)||e)); } }); if(off&&!window.ssOk){ window.ssOk=1; tlog('tắt chế độ nghỉ của TV trong lúc chơi'); } }catch(e){} }
+setInterval(function(){ if(srcOk&&!document.hidden) ssSet(true); },300000);
+document.addEventListener('visibilitychange',function(){ if(document.hidden) ssSet(false); else if(srcOk) ssSet(true); });
 function ipAsk(){
   try{ if(window.webapis&&webapis.network&&webapis.network.getIp){ ipShow(webapis.network.getIp()); return; } }catch(e){}
   try{ tizen.systeminfo.getPropertyValue('ETHERNET_NETWORK',function(n){ if(n&&n.ipAddress) ipShow(n.ipAddress); },function(){}); }catch(e){}
