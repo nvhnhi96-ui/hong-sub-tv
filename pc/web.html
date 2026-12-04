@@ -1708,23 +1708,29 @@ async function pickCam(){
     var devs=(await navigator.mediaDevices.enumerateDevices()).filter(function(d){return d.kind==='videoinput';});
     if(devs.length&&!devs[0].label){ tmp=await navigator.mediaDevices.getUserMedia({video:true}); devs=(await navigator.mediaDevices.enumerateDevices()).filter(function(d){return d.kind==='videoinput';}); }
     if(tmp){ tmp.getTracks().forEach(function(t){t.stop();}); tmp=null; }
-    /* virtual cameras are not a capture card (12/2026: a customer picked "OBS Virtual Camera" and saw OBS's picture of
-       his own desktop, not the game): left out of the list when a real device is there */
-    var VIRT=/virtual|obs|vcam|snap camera|manycam|xsplit|nvidia broadcast|droidcam|iriun|epoccam|camo|mmhmm|streamlabs|vtuber|splitcam|youcam|cyberlink/i;
-    var real=devs.filter(function(d){ return !VIRT.test(d.label||''); }); if(real.length) devs=real;
+    /* virtual cameras (OBS Virtual Camera...) stay in the list, after the real devices and marked as such: some players
+       let OBS take the card and give Hóng Sub OBS's picture (12/2026: hiding them left such a player with the card "in
+       use by another app" and nothing to pick), while another picked OBS by mistake and saw his desktop */
+    var VIRT=/virtual|obs|vcam|snap camera|manycam|xsplit|nvidia broadcast|droidcam|iriun|epoccam|camo\b|mmhmm|streamlabs|vtuber|splitcam|youcam|cyberlink/i;
+    devs=devs.filter(function(d){ return !VIRT.test(d.label||''); }).concat(devs.filter(function(d){ return VIRT.test(d.label||''); }));
+    devs.forEach(function(d){ d.virt=VIRT.test(d.label||''); });
     if(!devs.length){ status('warn','Không thấy capture card. Cắm vào máy tính rồi bấm lại.'); return; }
     var want=load('cam',''), dev=devs.filter(function(d){return d.deviceId===want;})[0];
     if(!dev){
-      var guess=devs.filter(function(d){return /capture|elgato|avermedia|hdmi|usb video|ugreen|cam link|live gamer|mirabox|ezcap/i.test(d.label);});
+      var guess=devs.filter(function(d){return !d.virt&&/capture|elgato|avermedia|hdmi|usb video|ugreen|cam link|live gamer|mirabox|ezcap/i.test(d.label);});
       dev=devs.length===1?devs[0]:await camChoose(devs,guess[0]);
     }
     if(!dev) return;
     /* 1080p at 60 frames: the game moves smoothly on the computer and the reader still sees every letter */
     /* full 1920x1080 first: with only "ideal" sizes a card picked an odd 1280x1024 mode (12/2026, UGREEN 25773): the game
        squeezed out of shape and small letters harder to read */
-    var st=null;
-    try{ st=await navigator.mediaDevices.getUserMedia({video:{deviceId:{exact:dev.deviceId},width:{exact:1920},height:{exact:1080},frameRate:{ideal:60}},audio:false}); }catch(e0){ st=null; }
-    if(!st) st=await navigator.mediaDevices.getUserMedia({video:{deviceId:{exact:dev.deviceId},width:{ideal:1920},height:{ideal:1080},aspectRatio:{ideal:16/9},frameRate:{ideal:60}},audio:false});
+    /* (12/2026: opening it first with an exact 1920x1080 made some cards fail to start and stay "busy" for the next try:
+       now one open, then a 16:9 picture asked of the running card, which leaves it as it is if it cannot) */
+    if(S.card&&S.stream){ try{ S.stream.getTracks().forEach(function(t){ t.stop(); }); }catch(e){} }   /* the card opened before by Hóng Sub itself is let go first */
+    var cons={video:{deviceId:{exact:dev.deviceId},width:{ideal:1920},height:{ideal:1080},aspectRatio:{ideal:16/9},frameRate:{ideal:60}},audio:false}, st=null;
+    try{ st=await navigator.mediaDevices.getUserMedia(cons); }
+    catch(e1){ if(!/NotReadable|TrackStart|Abort/i.test(e1.name)) throw e1; log('capture card: chưa mở được ('+e1.name+'), thử lại'); await new Promise(function(r){ setTimeout(r,1200); }); st=await navigator.mediaDevices.getUserMedia(cons); }
+    try{ var s0=st.getVideoTracks()[0].getSettings(); if(s0.width&&s0.height&&Math.abs(s0.width/s0.height-16/9)>0.05) await st.getVideoTracks()[0].applyConstraints({width:{ideal:1920},height:{ideal:1080},aspectRatio:{exact:16/9},frameRate:{ideal:60}}); }catch(e2){}
     save('cam',dev.deviceId);
     var vt=st.getVideoTracks()[0], vs=vt&&vt.getSettings?vt.getSettings():{};
     log('capture card: '+dev.label+(vs.width?' ('+vs.width+'x'+vs.height+', '+Math.round(vs.frameRate||0)+' hình/giây)':''));
@@ -1738,7 +1744,7 @@ async function pickCam(){
     camAudioPlay(st);
   }catch(e){
     log('capture card lỗi: '+e.name+' '+e.message);
-    status('err',/NotReadable|TrackStart/i.test(e.name)?'Capture card đang bị app khác dùng (OBS, Camera...). Đóng app đó rồi thử lại.':/NotAllowed/i.test(e.name)?'Chưa cho phép dùng capture card. Bấm Cho phép khi trình duyệt hỏi.':'Không mở được capture card: '+e.message);
+    status('err',/NotReadable|TrackStart/i.test(e.name)?'Capture card đang bị app khác dùng (OBS, Camera, phần mềm của card...). Đóng app đó rồi bấm lại Card ghi hình HDMI. Nếu đang dùng OBS để lấy hình card thì chọn OBS Virtual Camera.':/NotAllowed/i.test(e.name)?'Chưa cho phép dùng capture card. Bấm Cho phép khi trình duyệt hỏi.':'Không mở được capture card: '+e.message);
   }
 }
 /* the game's sound comes through the capture card too (its own audio input): play it on this computer, with very little delay */
@@ -1770,7 +1776,7 @@ function camChoose(devs,guess){
   return new Promise(function(done){
     var m=$('hsSrcModal'), list=$('hsSrcList');
     $('hsSrcT').textContent='Chọn capture card';
-    list.innerHTML=devs.map(function(d,i){return '<button type="button" class="cam'+(d===guess?' on':'')+'" data-i="'+i+'"><span>'+esc(d.label||('Thiết bị '+(i+1)))+'</span></button>';}).join('');
+    list.innerHTML=devs.map(function(d,i){return '<button type="button" class="cam'+(d===guess?' on':'')+'" data-i="'+i+'"><span>'+esc(d.label||('Thiết bị '+(i+1)))+(d.virt?' (camera ảo, không phải card)':'')+'</span></button>';}).join('');
     function close(v){ m.classList.remove('open'); $('hsSrcT').textContent='Chọn cửa sổ game'; $('hsSrcRe').hidden=false; $('hsSrcX').onclick=null; done(v||null); }
     list.querySelectorAll('button').forEach(function(b){ b.addEventListener('click',function(){ close(devs[+b.dataset.i]); }); });
     $('hsSrcRe').hidden=true; $('hsSrcX').onclick=function(){close(null);}; m.classList.add('open');
