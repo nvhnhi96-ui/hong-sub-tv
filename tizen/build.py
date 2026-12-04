@@ -53,8 +53,8 @@ function setSource(n){
      again, and the screen went black. Asked again within 3 s for the same input: nothing to do. */
   if(n&&n===window.srcN&&Date.now()-(window.srcAt||0)<3000) return;
   if(n!==window.srcN){ window.srcTry=0; clearTimeout(window.srcT); }
-  window.srcN=n; window.srcAt=Date.now();
-  srcOk=false;
+  window.srcN=n; window.srcAt=Date.now(); window.srcAsk=Date.now();
+  srcOk=false; if(n) tlog('mở hình HDMI '+n+(document.hidden?' (app đang ẩn)':''));
   try{ video.style.display='none'; }catch(e){}
   if(!n||!window.tizen||!tizen.tvwindow){ document.documentElement.className=''; try{ tizen.tvwindow.hide(function(){},function(){}); }catch(e){} if(!n) homeShow(); else srcFail(n); return; }
   /* the port did not open (the PS5 still off or waking, the TV just started and has no list of inputs yet): the app
@@ -114,6 +114,11 @@ function ipAsk(){
   try{ tizen.systeminfo.getPropertyValue('ETHERNET_NETWORK',function(n){ if(n&&n.ipAddress) ipShow(n.ipAddress); },function(){}); }catch(e){}
   try{ tizen.systeminfo.getPropertyValue('WIFI_NETWORK',function(n){ if(n&&n.ipAddress) ipShow(n.ipAddress); },function(){}); }catch(e){}
 }
+/* report 2000 (4/12/2026, Samsung Tizen 5): after the app updated itself it stayed on "chưa có hình" for hours, the
+   picture never asked for again (no try and no failure in the diary). Every 15 s: a port is chosen, no picture, the
+   app in front and nothing asked for the last 20 s: the picture is asked for again */
+setInterval(function(){ if(!P.src||srcOk||document.hidden||window.hdmiSafe||Date.now()-(window.srcAsk||0)<20000) return;
+  tlog('chưa có hình HDMI '+P.src+': mở lại'); window.srcTry=0; clearTimeout(window.srcT); window.srcAt=0; setSource(P.src); },15000);
 /* a device comes on at an HDMI port (the PS5 wakes): the picture that could not open is asked for again */
 try{ tizen.systeminfo.addPropertyValueChangeListener('VIDEOSOURCE',function(){ window.vsAt=Date.now(); tlog('TV báo cổng HDMI thay đổi'); tzBackCheck(); if(P.src&&!srcOk&&!document.hidden){ window.srcTry=0; clearTimeout(window.srcT); window.srcT=setTimeout(function(){ if(P.src&&!srcOk) setSource(P.src); },1200); } }); }catch(e){}
 try{ ['ColorF0Red','ColorF1Green','ColorF2Yellow','ColorF3Blue','Info','1','2','3','4'].forEach(function(k){ try{ tizen.tvinputdevice.registerKey(k); }catch(e){} }); }catch(e){}
