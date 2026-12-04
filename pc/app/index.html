@@ -736,6 +736,7 @@ div.kn-step{margin-top:8px}
                 <button class="hs-btn hs-dk hs-off" id="hsPsEnd" type="button">Ngắt kết nối PS5</button>
                 <button class="hs-btn hs-dk hs-off" id="hsPsMute" type="button" aria-pressed="false" title="Tắt hoặc bật tiếng game phát trên máy này (phím M khi đang chơi)">Tắt tiếng game</button>
                 <span class="hs-dk hs-off dk-q" id="hsPlayQW" title="Hình giật, trễ hoặc hay đứng: chọn thấp hơn. Mạng dây, máy mạnh: chọn nét cao. Đổi xong Hóng Sub tự kết nối lại."><label for="hsPlayQ">Chất lượng hình</label><select class="hs-in" id="hsPlayQ"></select></span>
+                <span class="dk-q" id="hsCamQW" hidden title="Chế độ hình card ghi hình đưa vào máy tính. Hình giật: chọn 60 hình/giây (720p nếu card không chạy được 1080p 60). Chữ nhỏ khó đọc: chọn 1080p. Đổi xong Hóng Sub tự mở lại card."><label for="hsCamMode">Chế độ hình card</label><select class="hs-in" id="hsCamMode"><option value="auto">Tự động</option><option value="1080-60">1080p, 60 hình/giây (nét, mượt)</option><option value="1080-30">1080p, 30 hình/giây (nét)</option><option value="720-60">720p, 60 hình/giây (mượt)</option><option value="720-30">720p, 30 hình/giây</option></select><small id="hsCamNow"></small></span>
                 <button class="hs-btn hs-web" id="hsPip" type="button" disabled title="Cửa sổ nhỏ luôn nằm trên game, hiện phụ đề tiếng Việt"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="15" rx="2"/><rect x="12" y="11" width="7" height="6" rx="1"/></svg><span>Cửa sổ nổi</span></button>
               </div>
             </div>
@@ -2652,7 +2653,7 @@ async function pick(manual){
   }catch(e){status('warn','Chưa chọn màn hình'); return false;}
 }
 function setStream(st,demo){
-  S.card=null;
+  S.card=null; try{ if($('hsCamQW')) $('hsCamQW').hidden=true; }catch(e){}
   if(S.fs&&S.fs.on) fsStop();
   stopRun();
   if(S.camSrc&&S.stream!==st){ try{ S.camSrc.disconnect(); }catch(e){} S.camSrc=null; }   /* the capture card's sound stops with its picture */
@@ -2669,6 +2670,16 @@ function setStream(st,demo){
 }
 $('hsPick').addEventListener('click',function(){S.offlineDemo=false;pick(false);});
 /* capture card or camera (PS5 -> capture card -> USB; the TV keeps the picture through passthrough) */
+var CAM_MODES={auto:null,'1080-60':[1920,1080,60],'1080-30':[1920,1080,30],'720-60':[1280,720,60],'720-30':[1280,720,30]};
+function camCons(id,md){ var m=CAM_MODES[md], v={deviceId:{exact:id}};
+  if(m){ v.width={exact:m[0]}; v.height={exact:m[1]}; v.frameRate={min:m[2]-5,ideal:m[2]}; v.resizeMode='none'; }   /* the card's own mode, not a picture scaled from another one */
+  else { v.width={ideal:1920}; v.height={ideal:1080}; v.aspectRatio={ideal:16/9}; v.frameRate={ideal:60}; }
+  return {video:v,audio:false}; }
+/* the "Chế độ hình card" picker under the picture: shown while a capture card is the source, with what it really runs */
+function camModeUi(){ var w=$('hsCamQW'); if(!w) return; var on=!!(S.card&&S.stream); w.hidden=!on; if(!on) return;
+  var sel=$('hsCamMode'); sel.value=CAM_MODES.hasOwnProperty(load('camMode','auto'))?load('camMode','auto'):'auto';
+  var t=S.stream.getVideoTracks()[0], st=t&&t.getSettings?t.getSettings():{}; $('hsCamNow').textContent=(S.camFell?'card không chạy được chế độ này, ':'')+(st.width?'đang chạy '+st.width+'x'+st.height+', '+Math.round(st.frameRate||0)+' hình/giây':''); }
+if($('hsCamMode')) $('hsCamMode').addEventListener('change',function(){ save('camMode',this.value); log('capture card: đổi chế độ hình sang '+(this.options[this.selectedIndex]||{}).text); if(S.card) pickCam(); });
 async function pickCam(){
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){status('err','Máy này không mở được capture card');return;}
   if(PH||IOS){   /* the phone's back camera, pointed at the TV */
@@ -2703,10 +2714,16 @@ async function pickCam(){
     /* (12/2026: opening it first with an exact 1920x1080 made some cards fail to start and stay "busy" for the next try:
        now one open, then a 16:9 picture asked of the running card, which leaves it as it is if it cannot) */
     if(S.card&&S.stream){ try{ S.stream.getTracks().forEach(function(t){ t.stop(); }); }catch(e){} }   /* the card opened before by Hóng Sub itself is let go first */
-    var cons={video:{deviceId:{exact:dev.deviceId},width:{ideal:1920},height:{ideal:1080},aspectRatio:{ideal:16/9},frameRate:{ideal:60}},audio:false}, st=null;
-    try{ st=await navigator.mediaDevices.getUserMedia(cons); }
-    catch(e1){ if(!/NotReadable|TrackStart|Abort/i.test(e1.name)) throw e1; log('capture card: chưa mở được ('+e1.name+'), thử lại'); await new Promise(function(r){ setTimeout(r,1200); }); st=await navigator.mediaDevices.getUserMedia(cons); }
-    try{ var s0=st.getVideoTracks()[0].getSettings(); if(s0.width&&s0.height&&Math.abs(s0.width/s0.height-16/9)>0.05) await st.getVideoTracks()[0].applyConstraints({width:{ideal:1920},height:{ideal:1080},aspectRatio:{exact:16/9},frameRate:{ideal:60}}); }catch(e2){}
+    /* the card's picture mode the player picked (Chế độ hình card, 12/2026: a cheap card gave 1080p at 30 frames, the
+       game looked jerky; many give 720p at 60). A mode the card cannot run falls back to Tự động */
+    var mode=load('camMode','auto'); if(!CAM_MODES.hasOwnProperty(mode)) mode='auto';
+    function wait(ms){ return new Promise(function(r){ setTimeout(r,ms); }); }
+    async function open(md){ try{ return await navigator.mediaDevices.getUserMedia(camCons(dev.deviceId,md)); }
+      catch(e1){ if(!/NotReadable|TrackStart|Abort/i.test(e1.name)) throw e1; log('capture card: chưa mở được ('+e1.name+'), thử lại'); await wait(1200); return await navigator.mediaDevices.getUserMedia(camCons(dev.deviceId,md)); } }
+    var st=null; S.camFell=false;
+    if(mode!=='auto'){ try{ st=await open(mode); }catch(e3){ st=null; S.camFell=true; log('capture card: card không chạy được chế độ '+CAM_MODES[mode].join('/')+' ('+e3.name+'), dùng Tự động'); status('warn','Card không chạy được chế độ đã chọn, Hóng Sub dùng Tự động.'); await wait(700); } }
+    if(!st){ st=await open('auto');
+      try{ var s0=st.getVideoTracks()[0].getSettings(); if(s0.width&&s0.height&&Math.abs(s0.width/s0.height-16/9)>0.05) await st.getVideoTracks()[0].applyConstraints({width:{ideal:1920},height:{ideal:1080},aspectRatio:{exact:16/9},frameRate:{ideal:60}}); }catch(e2){} }
     save('cam',dev.deviceId);
     var vt=st.getVideoTracks()[0], vs=vt&&vt.getSettings?vt.getSettings():{};
     log('capture card: '+dev.label+(vs.width?' ('+vs.width+'x'+vs.height+', '+Math.round(vs.frameRate||0)+' hình/giây)':''));
@@ -2716,7 +2733,7 @@ async function pickCam(){
        guard connected it again and its picture took the place of the capture card's (12/2026: the customer chose the
        card 6 times, and each time the Remote Play picture came back) */
     if(typeof PS!=='undefined'&&(PS.host||PS.stream)&&DPS){ try{ clearTimeout(PS.inUseT); PS.retrying=true; DPS.stop(false); psStopView(); }catch(e){} PS.retrying=false; PS.last=null; log('capture card: ngắt kết nối Chơi từ xa với PS5 để chỉ dùng hình từ card'); }
-    S.offlineDemo=false; setStream(st,null); S.card=dev.label||'card';
+    S.offlineDemo=false; setStream(st,null); S.card=dev.label||'card'; camModeUi();
     camAudioPlay(st);
   }catch(e){
     log('capture card lỗi: '+e.name+' '+e.message);
