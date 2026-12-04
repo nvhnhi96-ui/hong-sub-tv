@@ -3091,15 +3091,23 @@ async function gtx(text){
   return new Promise(function(res,rej){
     var done=false, fails=0, bStarted=false, errs=[];
     function ok(v,via){ if(done) return; done=true; mtVia(via); res(v); }
-    function bad(e){ errs.push(e); if(++fails>=2&&!done){ done=true; rej(errs[0]); } else startB(); }
-    function startB(){ if(bStarted||done) return; bStarted=true; bingTr(text).then(function(v){ ok(v,'bing'); },bad); }
-    gtxGoogle(text).then(function(v){ ok(v,'google'); },bad);
+    function bad(e){ errs.push(e); if(++fails>=2&&!done){ done=true; var w=errs.join('; ');
+        if(w!==S.mtErr){ S.mtErr=w; log('máy dịch miễn phí không dịch được: '+w); }
+        rej(new Error('Máy dịch miễn phí không trả lời ('+w+')')); } else startB(); }
+    function why(n){ return function(e){ bad(n+': '+String((e&&e.message)||e||'lỗi').slice(0,80)); }; }
+    function startB(){ if(bStarted||done) return; bStarted=true; bingTr(text).then(function(v){ ok(v,'bing'); },why('Bing')); }
+    gtxGoogle(text).then(function(v){ ok(v,'google'); },why('Google'));
     setTimeout(startB,700);   /* Google slow: Bing joins */
   });
 }
 async function gtxGoogle(text){
   var u='https://translate.googleapis.com/translate_a/single?client=gtx&sl='+LG()+'&tl=vi&dt=t&q='+encodeURIComponent(text);
-  var j=D&&D.getJson?await D.getJson(u):await fetch(u).then(function(r){ if(!r.ok) throw new Error('Máy dịch miễn phí lỗi '+r.status); return r.json(); });
+  /* the phones ask through the app itself, as for Bing: asked from the page, a refusal from Google (too many lines from
+     one network) came back as "Load failed" and was shown as "no internet" (12/2026, iPhones without an AI key) */
+  var j;
+  if(D&&D.getJson) j=await D.getJson(u);
+  else if(DPS&&DPS.raw&&DPS.raw.call){ var r=await xhttp(u,{}); if(r.status!==200) throw new Error('Google '+r.status); j=JSON.parse(r.text||'null'); }
+  else j=await fetch(u).then(function(r){ if(!r.ok) throw new Error('Máy dịch miễn phí lỗi '+r.status); return r.json(); });
   var vi=((j&&j[0])||[]).map(function(x){return x&&x[0]||'';}).join('').trim();
   if(!vi) throw new Error('Máy dịch miễn phí không trả lời');
   return vi;
@@ -3224,7 +3232,9 @@ function tvStatus(){
   return seen?{ok:true,t:'Trình duyệt TV đang mở Hóng Sub (mã '+c+').'}:lately?{t:'Đang kết nối lại với trình duyệt TV...'}:{bad:true,t:'TV chưa mở trang honggame.store/hstv với mã '+c+'.'};
 }
 /* "Failed to fetch" and the like: the line did not get out to the internet */
-function errVi(e){ var m=String((e&&e.message)||e||''); if(/failed to fetch|networkerror|load failed|network request failed|err_internet|err_name/i.test(m)) return 'Mất mạng khi gửi câu đi dịch. Kiểm tra Wi-Fi'+(PH||IOS?' hoặc 4G':'')+' có vào được internet.'; return m.slice(0,90); }
+function errVi(e){ var m=String((e&&e.message)||e||'');
+  if(/^Máy dịch miễn phí không trả lời/.test(m)&&navigator.onLine!==false) return 'Máy dịch miễn phí đang bận hoặc bị chặn, chưa dịch được câu này. Thêm mã Gemini miễn phí (Cài đặt › Mã dịch) hoặc dùng VIP để dịch ổn định.';   /* not "no internet": both free translators refused */
+  if(/failed to fetch|networkerror|load failed|network request failed|err_internet|err_name/i.test(m)) return 'Mất mạng khi gửi câu đi dịch. Kiểm tra Wi-Fi'+(PH||IOS?' hoặc 4G':'')+' có vào được internet.'; return m.slice(0,90); }
 /* the phones: why the TV LG / Samsung may not be reached, in one short sentence */
 function lanWhy(){
   if(D) return '';
