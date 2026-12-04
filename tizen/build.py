@@ -117,7 +117,7 @@ try{ ['ColorF0Red','ColorF1Green','ColorF2Yellow','ColorF3Blue','Info','1','2','
 /* no HDMI chosen yet (reports 1476-1479: a Samsung opened on the home screen again and again, no port ever picked):
    when exactly one HDMI has a device on it, that one is opened by itself */
 setTimeout(function(){
-  if(P.src||!window.tizen||!tizen.systeminfo) return;
+  if(P.src||window.hdmiSafe||!window.tizen||!tizen.systeminfo) return;
   try{ tizen.systeminfo.getPropertyValue('VIDEOSOURCE',function(vs){
     var hdmi=((vs&&vs.connected)||[]).filter(function(x){ return x.type==='HDMI'; }), m=hdmi.length===1?+hdmi[0].number:0;
     tlog('cổng HDMI có thiết bị: '+(hdmi.map(function(x){ return x.number; }).join(', ')||'không có'));
