@@ -67,7 +67,7 @@ function setSource(n){
     try{
       tizen.tvwindow.setSource(src,function(){
         /* BEHIND: the game picture goes under the page, so the Vietnamese subtitles stay on top (the default, FRONT, covers them) */
-        tizen.tvwindow.show(function(){ tlog('hình HDMI '+n+' đang hiện (tvwindow)'); if(P.src!==n) return; srcOk=true; window.srcTry=0; clearTimeout(window.srcT); window.srcAt=Date.now(); document.documentElement.className='see'; homeHide();
+        tizen.tvwindow.show(function(){ tlog('hình HDMI '+n+' đang hiện (tvwindow)'); ssSet(true); if(P.src!==n) return; srcOk=true; window.srcTry=0; clearTimeout(window.srcT); window.srcAt=Date.now(); document.documentElement.className='see'; homeHide();
           /* the first times: what to do if the game picture turns black (the PS5's HDCP protection) */
           var nb=+load('hdcpTip',0); if(nb<3){ save('hdcpTip',nb+1); setTimeout(function(){ pill('Hình game bị đen? Trên PS5: Cài đặt › Hệ thống › HDMI › tắt "Bật HDCP"',false); },2500); } },
           fail,['0px','0px','100%','100%'],'MAIN','BEHIND');
@@ -104,6 +104,11 @@ function setSource(n){
   homeBtns();
 }
 function gameSound(){}
+/* the TV's screen saver off while the game picture is up (12/2026: newer Samsung TVs went to their resting screen a while
+   into a game: nobody presses the remote while playing on the PS5 pad), back on when the app leaves or shows no game */
+function ssSet(off){ try{ var A=webapis.appcommon; A.setScreenSaver(off?A.AppCommonScreenSaverState.SCREEN_SAVER_OFF:A.AppCommonScreenSaverState.SCREEN_SAVER_ON,function(){},function(e){ if(!window.ssErr){ window.ssErr=1; tlog('chưa tắt được chế độ nghỉ của TV: '+((e&&e.message)||e)); } }); if(off&&!window.ssOk){ window.ssOk=1; tlog('tắt chế độ nghỉ của TV trong lúc chơi'); } }catch(e){} }
+setInterval(function(){ if(srcOk&&!document.hidden) ssSet(true); },300000);
+document.addEventListener('visibilitychange',function(){ if(document.hidden) ssSet(false); else if(srcOk) ssSet(true); });
 function ipAsk(){
   try{ if(window.webapis&&webapis.network&&webapis.network.getIp){ ipShow(webapis.network.getIp()); return; } }catch(e){}
   try{ tizen.systeminfo.getPropertyValue('ETHERNET_NETWORK',function(n){ if(n&&n.ipAddress) ipShow(n.ipAddress); },function(){}); }catch(e){}
