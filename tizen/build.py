@@ -33,6 +33,8 @@ rep("function launchParams(){ try{ var s=window.PalmSystem", "function launchPar
 # over the TV's own HDMI picture layer can bring the app down; it cannot blur that picture anyway (the game is on a layer
 # under the page). Samsung gets the plain patch, as every Tizen 5 TV already has.
 rep("var canBlur=false; try{ canBlur=", "var canBlur=false; if(!window.tizen) try{ canBlur=")
+# the diary shows when the first subtitle reached the game picture (report 2059: did the app close at that moment?)
+rep("function handle(j){\n  pcAt=Date.now();", "function handle(j){\n  try{ if(!window.sub1&&j&&j.vi&&srcOk){ window.sub1=1; tlog('phụ đề đầu tiên trên hình game'); } }catch(e){}\n  pcAt=Date.now();")
 rep("var packaged=location.protocol==='file:';", "var packaged=typeof tizen!=='undefined';   /* installed on a Samsung TV */")
 # keys: Back on a Samsung remote is 10009
 rep("if(k===461||k===27||k===8){ if($('home').className==='off'&&P.src)", "if(k===461||k===10009||k===27||k===8){ if($('home').className==='off'&&P.src)")
@@ -111,7 +113,14 @@ function setSource(n){
 function gameSound(){}
 /* the TV's screen saver off while the game picture is up (12/2026: newer Samsung TVs went to their resting screen a while
    into a game: nobody presses the remote while playing on the PS5 pad), back on when the app leaves or shows no game */
-function ssSet(off){ try{ var A=webapis.appcommon; A.setScreenSaver(off?A.AppCommonScreenSaverState.SCREEN_SAVER_OFF:A.AppCommonScreenSaverState.SCREEN_SAVER_ON,function(){},function(e){ if(!window.ssErr){ window.ssErr=1; tlog('chưa tắt được chế độ nghỉ của TV: '+((e&&e.message)||e)); } }); if(off&&!window.ssOk){ window.ssOk=1; tlog('tắt chế độ nghỉ của TV trong lúc chơi'); } }catch(e){} }
+/* report 2059 (UA65AU7000, Tizen 6): the TV closed the app within seconds of the game picture, again and again. The
+   screen-saver call was made at that same moment; it now waits 15 s with the picture up, and a TV that closes the app
+   while that call is in the air (the mark left from before the call is still there at the next start) never gets it again */
+var ssBad=+load('ssBad',0); (function(){ var pend=+load('ssPend',0); if(pend){ save('ssPend',0); ssBad=1; save('ssBad',1); tlog('TV đóng app ngay sau lệnh tắt chế độ nghỉ: từ nay không gửi lệnh này'); } })();
+function ssCall(off){ if(ssBad) return; try{ var A=webapis.appcommon; if(!A||!A.setScreenSaver) return; save('ssPend',Date.now()); setTimeout(function(){ save('ssPend',0); },12000);
+  A.setScreenSaver(off?A.AppCommonScreenSaverState.SCREEN_SAVER_OFF:A.AppCommonScreenSaverState.SCREEN_SAVER_ON,function(){},function(e){ if(!window.ssErr){ window.ssErr=1; tlog('chưa tắt được chế độ nghỉ của TV: '+((e&&e.message)||e)); } }); if(off&&!window.ssOk){ window.ssOk=1; tlog('tắt chế độ nghỉ của TV trong lúc chơi'); } }catch(e){ save('ssPend',0); } }
+function ssSet(off){ if(!off){ clearTimeout(window.ssT); if(window.ssOk) ssCall(false); return; } if(window.ssOk){ ssCall(true); return; }
+  clearTimeout(window.ssT); window.ssT=setTimeout(function(){ if(srcOk&&!document.hidden) ssCall(true); },15000); }
 setInterval(function(){ if(srcOk&&!document.hidden) ssSet(true); },300000);
 document.addEventListener('visibilitychange',function(){ if(document.hidden) ssSet(false); else if(srcOk) ssSet(true); });
 function ipAsk(){
