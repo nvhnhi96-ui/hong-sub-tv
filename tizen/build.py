@@ -73,11 +73,20 @@ function setSource(n){
   var go=function(src){
     try{
       tizen.tvwindow.setSource(src,function(){
-        /* BEHIND: the game picture goes under the page, so the Vietnamese subtitles stay on top (the default, FRONT, covers them) */
-        tizen.tvwindow.show(function(){ tlog('hình HDMI '+n+' đang hiện (tvwindow)'); ssSet(true); if(P.src!==n) return; srcOk=true; window.srcTry=0; clearTimeout(window.srcT); window.srcAt=Date.now(); document.documentElement.className='see'; homeHide();
+        /* three ways of opening the picture (12/2026, report 2059: a Samsung closed the app a few seconds after the picture
+           came up, every time). A TV that closes the app after one way gets the next one at the next start, and keeps the
+           way that works. 1: at once, full screen, the TV's screen saver off. 2: 2 s later, the page see-through 3 s after
+           the picture, no screen-saver call. 3: as 2, the picture first in a smaller window, full screen 4 s later */
+        var W=window.picWay||0, full=['0px','0px','100%','100%'];
+        var ok=function(){ tlog('hình HDMI '+n+' đang hiện (tvwindow, cách '+(W+1)+')'); picShown(); if(!W) ssSet(true); if(P.src!==n) return; srcOk=true; window.srcTry=0; clearTimeout(window.srcT); window.srcAt=Date.now();
+          if(W) setTimeout(function(){ if(srcOk&&P.src===n&&!document.hidden) document.documentElement.className='see'; },3000); else document.documentElement.className='see'; homeHide();
           /* the first times: what to do if the game picture turns black (the PS5's HDCP protection) */
-          var nb=+load('hdcpTip',0); if(nb<3){ save('hdcpTip',nb+1); setTimeout(function(){ pill('Hình game bị đen? Trên PS5: Cài đặt › Hệ thống › HDMI › tắt "Bật HDCP"',false); },2500); } },
-          fail,['0px','0px','100%','100%'],'MAIN','BEHIND');
+          var nb=+load('hdcpTip',0); if(nb<3){ save('hdcpTip',nb+1); setTimeout(function(){ pill('Hình game bị đen? Trên PS5: Cài đặt › Hệ thống › HDMI › tắt "Bật HDCP"',false); },2500); } };
+        /* BEHIND: the game picture goes under the page, so the Vietnamese subtitles stay on top (the default, FRONT, covers them) */
+        var show=function(){
+          if(W===2) tizen.tvwindow.show(function(){ ok(); setTimeout(function(){ if(P.src!==n||!srcOk) return; try{ tizen.tvwindow.show(function(){ tlog('hình HDMI toàn màn hình'); },function(e){ tlog('không phóng to được hình: '+((e&&(e.message||e.name))||e)); },full,'MAIN','BEHIND'); }catch(e){} },4000); },fail,['5%','5%','90%','90%'],'MAIN','BEHIND');
+          else tizen.tvwindow.show(ok,fail,full,'MAIN','BEHIND'); };
+        if(W) setTimeout(function(){ if(P.src!==n) return; try{ show(); }catch(e){ fail(e); } },2000); else show();
       },fail,'MAIN');
     }catch(e){ fail(e); }
   };
@@ -116,10 +125,14 @@ function gameSound(){}
 /* report 2059 (UA65AU7000, Tizen 6): the TV closed the app within seconds of the game picture, again and again. The
    screen-saver call was made at that same moment; it now waits 15 s with the picture up, and a TV that closes the app
    while that call is in the air (the mark left from before the call is still there at the next start) never gets it again */
+window.picWay=+load('picWay',0); if(!(window.picWay>=0&&window.picWay<=2)) window.picWay=0;
+if(window.picDied){ window.picWay=(window.picWay+1)%3; save('picWay',window.picWay); }
+tlog('cách mở hình: '+(window.picWay+1)+(+load('picWayOk',-1)===window.picWay?' (đã chạy ổn trên TV này)':''));
+setInterval(function(){ var pa=+load('picAt',0); if(window.picOkSaid||!srcOk||!pa||Date.now()-pa<60000) return; window.picOkSaid=1; if(+load('picWayOk',-1)!==window.picWay){ save('picWayOk',window.picWay); tlog('cách mở hình '+(window.picWay+1)+' chạy ổn trên TV này'); } },10000);
 var ssBad=+load('ssBad',0); (function(){ var pend=+load('ssPend',0); if(pend){ save('ssPend',0); ssBad=1; save('ssBad',1); tlog('TV đóng app ngay sau lệnh tắt chế độ nghỉ: từ nay không gửi lệnh này'); } })();
 function ssCall(off){ if(ssBad) return; try{ var A=webapis.appcommon; if(!A||!A.setScreenSaver) return; save('ssPend',Date.now()); setTimeout(function(){ save('ssPend',0); },12000);
   A.setScreenSaver(off?A.AppCommonScreenSaverState.SCREEN_SAVER_OFF:A.AppCommonScreenSaverState.SCREEN_SAVER_ON,function(){},function(e){ if(!window.ssErr){ window.ssErr=1; tlog('chưa tắt được chế độ nghỉ của TV: '+((e&&e.message)||e)); } }); if(off&&!window.ssOk){ window.ssOk=1; tlog('tắt chế độ nghỉ của TV trong lúc chơi'); } }catch(e){ save('ssPend',0); } }
-function ssSet(off){ if(!off){ clearTimeout(window.ssT); if(window.ssOk) ssCall(false); return; } if(window.ssOk){ ssCall(true); return; }
+function ssSet(off){ if(window.picWay){ return; } if(!off){ clearTimeout(window.ssT); if(window.ssOk) ssCall(false); return; } if(window.ssOk){ ssCall(true); return; }
   clearTimeout(window.ssT); window.ssT=setTimeout(function(){ if(srcOk&&!document.hidden) ssCall(true); },15000); }
 setInterval(function(){ if(srcOk&&!document.hidden) ssSet(true); },300000);
 document.addEventListener('visibilitychange',function(){ if(document.hidden) ssSet(false); else if(srcOk) ssSet(true); });
