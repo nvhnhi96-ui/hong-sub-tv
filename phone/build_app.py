@@ -30,5 +30,11 @@ rep('<meta name="viewport" content="width=device-width,initial-scale=1">',
 # the settings chips sit right under the top bar, whatever its height
 rep('</body>', '<script>(function(){ function f(){ var t=document.querySelector(".dk-top"); if(t) document.documentElement.style.setProperty("--hs-topH",Math.round(t.getBoundingClientRect().bottom)+"px"); }'
     ' window.addEventListener("resize",f); setInterval(f,800); f(); })();</script>\n</body>')
+# "Bật nhanh" (the quick switches) right under the play buttons, not at the very bottom of the play screen where most
+# players never saw it (12/2026); the note about switching the screen off goes under it
+rep('</body>', '<script>(function(){ function mv(){ var q=document.getElementById("dkQSpeak"), card=q&&q.closest(".dk-card"), tools=document.querySelector("#p-choi .dk-tools");'
+    ' if(!card||!tools||!tools.parentNode) return false; if(tools.nextElementSibling!==card) tools.parentNode.insertBefore(card,tools.nextSibling);'
+    ' card.classList.add("ph-quick"); var n=document.getElementById("hsDarkNote"); if(n&&n.previousElementSibling!==card) card.parentNode.insertBefore(n,card.nextSibling); return true; }'
+    ' mv(); setTimeout(mv,500); setTimeout(mv,2000); })();</script>\n</body>')
 out.write_text(t, encoding='utf-8')
 print('wrote', out, len(t))
