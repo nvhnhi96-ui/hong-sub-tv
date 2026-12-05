@@ -436,6 +436,7 @@ static void stream_start(char **av, int ac)
 	ChiakiVideoResolutionPreset rp = res >= 1080 ? CHIAKI_VIDEO_RESOLUTION_PRESET_1080p : res >= 720 ? CHIAKI_VIDEO_RESOLUTION_PRESET_720p : res >= 540 ? CHIAKI_VIDEO_RESOLUTION_PRESET_540p : CHIAKI_VIDEO_RESOLUTION_PRESET_360p;
 	chiaki_connect_video_profile_preset(&ci.video_profile, rp, fps >= 60 ? CHIAKI_VIDEO_FPS_PRESET_60 : CHIAKI_VIDEO_FPS_PRESET_30);
 	ci.video_profile.codec = CHIAKI_CODEC_H264;
+	if(ac >= 9 && ci.ps5 && !strcmp(av[8], "h265")) ci.video_profile.codec = CHIAKI_CODEC_H265;   /* PS5 only, when the phone decodes it (12/2026) */
 	if(ac >= 8) { int br = atoi(av[7]); if(br >= 2000 && br <= 60000) ci.video_profile.bitrate = br; }
 	ci.video_profile_auto_downgrade = true;
 	ci.enable_keyboard = false;
