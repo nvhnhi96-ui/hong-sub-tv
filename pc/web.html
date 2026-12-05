@@ -3609,8 +3609,14 @@ function enLike(s){
 }
 function viLike(s){
   if(enLike(s)) return false;
-  var w=norm(String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[đĐ]/g,'d')).split(' ').filter(function(x){return x.length>1;}); if(w.length<4) return false;
-  return w.filter(function(x){ return VI_TALK.indexOf(' '+x+' ')>=0||VI_SYL.indexOf(' '+x+' ')>=0; }).length/w.length>=0.5;
+  var w=norm(String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[đĐ]/g,'d')).split(' ').filter(function(x){return x.length>1;});
+  var vi=function(x){ return VI_TALK.indexOf(' '+x+' ')>=0||VI_SYL.indexOf(' '+x+' ')>=0; };
+  /* 5/12/2026 ("chữ tiếng Việt thì không cần che, không cần dịch"): a short line read without its accents ("Di thoi",
+     "Tiep tuc", "Cai dat") was taken for English. 2-3 words: Vietnamese when every word is a Vietnamese syllable and
+     none is an English word */
+  if(w.length>=2&&w.length<4) return w.every(vi)&&!w.some(function(x){ return (DICT.common&&DICT.common[x])||EN_BASIC.indexOf(' '+x+' ')>=0; });
+  if(w.length<4) return false;
+  return w.filter(vi).length/w.length>=0.5;
 }
 /* letters only Vietnamese writes (not é, à, ñ... of French or Spanish names) */
 var VI_ONLY=/[ăđơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịĩọỏốồổỗộớờởỡợụủũứừửữựỳỵỷỹ]/i;
@@ -7660,7 +7666,7 @@ function flSkip(b,hud){
   var R=S.region; if(R&&!b.panel&&!S.fl.mic&&flIn({x:R.x-0.01,y:R.y-0.015,w:R.w+0.02,h:R.h+0.03},b)>0.6) return true;   /* a paragraph that only reaches into the subtitle area (a phone held low) is screen text */   /* the mic button: the player asked for the whole screen, so a message in the subtitle area is translated too (the line reader leaves it alone: flOwns) */
   if((S.zones||[]).some(function(z){ return z.on!==false&&fsOverlap(z,b)>0.3; })) return true;
   if(!b.panel&&S.lastRaw&&Date.now()-(S.lastShownAt||0)<15000&&(similar(b.en,S.lastRaw)||dice(b.en,S.lastRaw)>0.7)) return true;
-  if(notiLike(b.en)||viPlain(b.en)||rpBanner(b)) return true;
+  if(notiLike(b.en)||viPlain(b.en)||viLike(b.en)||rpBanner(b)) return true;   /* Vietnamese on the screen: left as it is, no box over it */
   if(!hud&&signLike(b)) return true;   /* hud: the same words at the same place while the picture under them moved on: text of the screen, not a sign */
   if(hintLow(b)) return true;
   return false;
