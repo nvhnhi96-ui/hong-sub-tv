@@ -28,6 +28,11 @@ rep('<script>\n', '<script src="$WEBAPIS/webapis/webapis.js"></script>\n<script 
 # preset.js: written by Hóng Sub on the computer when it installs the app, so the TV already knows its code and the computer
 # opened by Hóng Sub on a phone (POST to the TV's port 8001 with {code, pc}): that comes first, then preset.js
 rep("function launchParams(){ try{ var s=window.PalmSystem", "function launchParams(){ try{ var tl=tzLaunch(); if(tl) return tl; if(window.HS_PRESET&&typeof window.HS_PRESET==='object') return window.HS_PRESET; var s=window.PalmSystem")
+# report 2059 (5/12/2026, Samsung UA65AU7000, Tizen 6 = Chromium 76): the TV closed the app 20-60 s after the HDMI picture
+# came up, again and again, while subtitles came in. Tizen 6 is the first Samsung browser with backdrop-filter, and a blur
+# over the TV's own HDMI picture layer can bring the app down; it cannot blur that picture anyway (the game is on a layer
+# under the page). Samsung gets the plain patch, as every Tizen 5 TV already has.
+rep("var canBlur=false; try{ canBlur=", "var canBlur=false; if(!window.tizen) try{ canBlur=")
 rep("var packaged=location.protocol==='file:';", "var packaged=typeof tizen!=='undefined';   /* installed on a Samsung TV */")
 # keys: Back on a Samsung remote is 10009
 rep("if(k===461||k===27||k===8){ if($('home').className==='off'&&P.src)", "if(k===461||k===10009||k===27||k===8){ if($('home').className==='off'&&P.src)")
