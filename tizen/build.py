@@ -72,6 +72,7 @@ function setSource(n){
     if(window.srcTry<=12){ try{ $('hState').textContent+=' Hóng Sub tự thử lại sau 5 giây.'; }catch(x){} window.srcT=setTimeout(function(){ if(P.src===n&&!srcOk&&!document.hidden) setSource(n); },5000); } };
   var go=function(src){
     try{
+      save('picTry',Date.now());   /* a TV that kills the app while the picture opens (no answer yet) counts too */
       tizen.tvwindow.setSource(src,function(){
         /* three ways of opening the picture (12/2026, report 2059: a Samsung closed the app a few seconds after the picture
            came up, every time). A TV that closes the app after one way gets the next one at the next start, and keeps the
