@@ -45,8 +45,43 @@ function setup(opts) {
     const buf = Buffer.alloc(8); buf.writeBigUInt64LE(BigInt(j2.user_id));
     cfg.account = buf.toString('base64');
     cfg.onlineId = j2.online_id || '';
+    /* kept (12/2026) for playing away from home: PSN connects the two networks, it needs a fresh sign-in token */
+    if (j.refresh_token) cfg.psn = { refresh: j.refresh_token, token: j.access_token, exp: Date.now() + (+j.expires_in || 3600) * 1000 };
     saveCfg();
     return { ok: true, onlineId: cfg.onlineId };
+  }
+  async function psnToken() {
+    const t = cfg.psn;
+    if (!t || !t.refresh) return null;
+    if (t.token && t.exp - Date.now() > 120000) return t.token;
+    const body = 'grant_type=refresh_token&refresh_token=' + encodeURIComponent(t.refresh) + '&scope=' + encodeURIComponent(SCOPE) + '&redirect_uri=' + encodeURIComponent(REDIRECT) + '&';
+    const r = await net.fetch(TOKEN_URL, { method: 'POST', headers: { Authorization: basic, 'Content-Type': 'application/x-www-form-urlencoded' }, body });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.access_token) { if (log) log('psn: refresh failed ' + r.status + ' ' + (j.error || '')); if (r.status === 400 || r.status === 401) { delete cfg.psn; saveCfg(); } return null; }
+    cfg.psn = { refresh: j.refresh_token || t.refresh, token: j.access_token, exp: Date.now() + (+j.expires_in || 3600) * 1000 };
+    saveCfg();
+    return j.access_token;
+  }
+  function psnEnv(token) { return Object.assign({}, process.env, { HSRP_PSN_TOKEN: token, HSRP_PSN_ACCOUNT: cfg.account || '' }); }
+  /* the consoles on this PSN account, from Sony (works from any network) */
+  async function remoteList() {
+    if (!fs.existsSync(helperPath())) return { ok: false, err: 'missing' };
+    const tok = await psnToken().catch(() => null);
+    if (!tok) return { ok: false, err: 'login' };
+    return new Promise((resolve) => {
+      const p = spawn(helperPath(), ['psn-list'], { windowsHide: true, env: psnEnv(tok) });
+      let o = '', e = '';
+      p.stdout.on('data', (d) => { o += d; }); p.stderr.on('data', (d) => { e = (e + d).slice(-400); });
+      const t = setTimeout(() => { try { p.kill(); } catch (x) { /* ignore */ } }, 30000);
+      p.on('error', (x) => { clearTimeout(t); resolve({ ok: false, err: String(x) }); });
+      p.on('exit', () => {
+        clearTimeout(t);
+        let j = null; try { j = JSON.parse(o.trim().split(/\r?\n/).pop()); } catch (x) { /* ignore */ }
+        if (log) log('psn: list ' + (j && j.list ? j.list.length + ' máy' : 'lỗi') + (e ? ' ' + e.trim() : ''));
+        if (j && j.list) { cfg.remote = j.list; saveCfg(); }
+        resolve(j && j.ok ? j : { ok: false, err: e.trim() || 'list' });
+      });
+    });
   }
   /* the address Sony sends the browser to after signing in: .../remoteplay/redirect?code=... */
   function codeFrom(url) {
@@ -274,14 +309,22 @@ function setup(opts) {
     try { sp.stdin.write(sleep ? 's\n' : 'q\n'); } catch (e) { /* ignore */ }
     const p = sp; setTimeout(() => { try { p.kill(); } catch (e) { /* ignore */ } }, 3000);
   }
-  function connect(id, o) {
-    const h = cfg.hosts[id];
+  async function connect(id, o) {
+    let h = cfg.hosts[id], env = null;
+    if (o && o.remote) {   /* away from home: through PSN, the console id from remoteList */
+      const d = (cfg.remote || []).find((x) => x.duid === o.remote);
+      if (!d) return { ok: false, err: 'not registered' };
+      const tok = await psnToken().catch(() => null);
+      if (!tok) return { ok: false, err: 'login' };
+      h = { addr: 'psn:' + d.duid, ps5: d.ps5, regist_key: '-', morning: '-', name: d.name };
+      env = psnEnv(tok);
+    }
     if (!h) return { ok: false, err: 'not registered' };
     if (!fs.existsSync(helperPath())) return { ok: false, err: 'missing' };
     if (sp) { const old = sp; sp = null; try { old.stdin.write('q\n'); } catch (e) { /* ignore */ } setTimeout(() => { try { old.kill(); } catch (e) { /* ignore */ } }, 3000); }
     const res = String((o && o.res) || (h.ps5 ? 1080 : 720)), fps = String((o && o.fps) || 60);
     const br = String((o && o.br) || ''), codec = (o && o.codec === 'h265' && h.ps5) ? 'h265' : '';
-    const p = spawn(helperPath(), ['stream', h.addr, h.ps5 ? '1' : '0', h.regist_key, h.morning, res, fps].concat(br || codec ? [br || '0'] : []).concat(codec ? [codec] : []), { windowsHide: true });
+    const p = spawn(helperPath(), ['stream', h.addr, h.ps5 ? '1' : '0', h.regist_key, h.morning, res, fps].concat(br || codec ? [br || '0'] : []).concat(codec ? [codec] : []), env ? { windowsHide: true, env } : { windowsHide: true });
     sp = p; buf = Buffer.alloc(0);
     let errTail = '';
     if (log) log('rp: stream ' + h.addr + ' ps5=' + (h.ps5 ? 1 : 0) + ' ' + res + 'p' + fps + (br ? ' ' + br + 'kbps' : '') + (codec ? ' ' + codec : ''));
@@ -352,12 +395,13 @@ function setup(opts) {
   ipcMain.handle('ps-fw-check', () => fwCheck().catch(e => ({ ok: false, err: String(e) })));
   ipcMain.handle('ps-fw-fix', () => fwFix().catch(e => ({ ok: false, err: String(e) })));
 
-  ipcMain.handle('ps-state', () => ({ helper: fs.existsSync(helperPath()), loggedIn: !!cfg.account, onlineId: cfg.onlineId || '', hosts: Object.values(cfg.hosts).map(h => ({ id: h.id, name: h.name, ps5: h.ps5, addr: h.addr })) }));
+  ipcMain.handle('ps-remote-list', () => remoteList().catch(e => ({ ok: false, err: String(e) })));
+  ipcMain.handle('ps-state', () => ({ helper: fs.existsSync(helperPath()), loggedIn: !!cfg.account, remoteOk: !!(cfg.psn && cfg.psn.refresh), remote: cfg.remote || [], onlineId: cfg.onlineId || '', hosts: Object.values(cfg.hosts).map(h => ({ id: h.id, name: h.name, ps5: h.ps5, addr: h.addr })) }));
   ipcMain.handle('ps-login', () => login());
   ipcMain.handle('ps-login-browser', () => loginBrowser());
   ipcMain.handle('ps-login-cancel', () => { if (watch) { clearInterval(watch.t); watch.done({ ok: false, err: 'closed' }); watch = null; } if (real) real.stop({ ok: false, err: 'closed' }); return true; });
   ipcMain.handle('ps-login-url', (e, url) => { const c = codeFrom(url); return c ? exchange(c).catch(err => ({ ok: false, err: String(err.message || err) })) : { ok: false, err: 'url' }; });
-  ipcMain.handle('ps-logout', () => { delete cfg.account; delete cfg.onlineId; saveCfg(); return true; });
+  ipcMain.handle('ps-logout', () => { delete cfg.account; delete cfg.onlineId; delete cfg.psn; delete cfg.remote; saveCfg(); return true; });
   ipcMain.handle('ps-discover', (e, ip) => discover(ip));
   ipcMain.handle('ps-regist', (e, host, pin) => regist(host, pin));
   ipcMain.handle('ps-forget', (e, id) => { delete cfg.hosts[id]; saveCfg(); return true; });

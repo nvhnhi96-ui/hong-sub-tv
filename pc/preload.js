@@ -321,6 +321,7 @@ const api = {
     forget: (id) => ipcRenderer.invoke('ps-forget', id),
     wake: (id) => ipcRenderer.invoke('ps-wake', id),
     connect: (id, o) => ipcRenderer.invoke('ps-connect', id, o),
+    remoteList: () => ipcRenderer.invoke('ps-remote-list'),
     fwCheck: () => ipcRenderer.invoke('ps-fw-check'),
     fwFix: () => ipcRenderer.invoke('ps-fw-fix'),
     input: (line) => ipcRenderer.send('ps-input', line),

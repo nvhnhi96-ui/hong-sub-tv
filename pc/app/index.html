@@ -10237,7 +10237,33 @@ function psList(){
       else if(a==='play'){ psRunHost(h); }
     });
   });
+  psRemoteUi();
   psSteps();
+}
+/* ---------- 12/2026: playing away from home (Windows app) ----------
+   Through PlayStation Network, like Sony's own Remote Play app: the PS5 stays at home in rest mode with "Stay
+   connected to the Internet" and "Enable turning on PS5 from network" on; this computer can be on any network
+   (another house, 4G hotspot). Needs only the PSN sign-in, no router setup. */
+function psRemoteUi(){
+  if(!DPS||!DPS.remoteList) return;
+  var L=$('hsPsList'), B=$('hsPsRemote');
+  if(!B){ B=document.createElement('div'); B.id='hsPsRemote'; B.className='hs-psrm'; L.parentNode.insertBefore(B,L.nextSibling); }
+  var list=(PS.acc&&PS.acc.remote)||[];
+  B.innerHTML='<b class="hs-pslh">Chơi khi không ở nhà (khác mạng)</b>'+
+    '<p class="hs-note">Máy PS5 ở nhà để Chế độ nghỉ, bật "Duy trì kết nối Internet" và "Cho phép bật PS5 qua mạng" (Cài đặt › Hệ thống › Tiết kiệm điện › Tính năng có trong Chế độ nghỉ). Máy này dùng mạng nào cũng được: wifi nơi khác, 4G. Nên có mạng nhà tải lên từ 15 Mbps.</p>'+
+    list.map(function(d,i){ return '<div class="hs-ps"><div class="r"><div class="kn-h"><b>'+esc(d.name||'PS')+'</b><small>'+(d.ps5?'PS5':'PS4')+', qua PSN'+(d.rp?'':', chưa bật Remote Play trên máy')+'</small></div>'+
+      '<span class="kn-acts"><button class="hs-btn pri" data-rm="'+i+'" type="button">Kết nối từ xa</button></span></div></div>'; }).join('')+
+    '<div class="hs-row"><button class="hs-btn" id="hsPsRmFind" type="button">'+(list.length?'Tìm lại máy qua PSN':'Tìm máy PS qua PSN')+'</button></div>';
+  $('hsPsRmFind').onclick=async function(){
+    if(!PS.acc||!PS.acc.loggedIn){ psMsg('warn','Đăng nhập PSN trước (bước 1), rồi bấm Tìm máy PS qua PSN.'); return; }
+    this.disabled=true; psMsg('','Đang hỏi PSN các máy PS của tài khoản này...');
+    var r=await DPS.remoteList().catch(function(e){ return {ok:false,err:String(e)}; }); this.disabled=false;
+    if(r&&r.ok){ await psRefresh(); psList(); psMsg(r.list.length?'ok':'warn',r.list.length?'Thấy '+r.list.length+' máy. Bấm Kết nối từ xa ở máy muốn chơi.':'Tài khoản PSN này chưa có máy PS nào bật Chơi từ xa. Đăng nhập đúng tài khoản đang dùng trên PS5.'); }
+    else if(r&&r.err==='login') psMsg('warn','Đăng nhập PSN lại một lần (bước 1) để dùng Chơi khi không ở nhà.');
+    else { psMsg('err','Chưa hỏi được PSN: '+((r&&r.err)||'lỗi')+'. Thử lại sau.'); autoReport('ps-remote','Không lấy được danh sách máy qua PSN: '+((r&&r.err)||'')); }
+  };
+  [].forEach.call(B.querySelectorAll('[data-rm]'),function(b){ b.onclick=function(){ var d=list[+b.dataset.rm]; if(!d) return;
+    psRunHost({id:'psn:'+d.duid,name:d.name||'PS5',ps5:d.ps5,remote:d.duid,state:'ready',addr:'qua Internet',registered:true}); }; });
 }
 /* "Kết nối" on one machine of the list: the same care as the automatic connection (one at a time, the reason when it fails) */
 async function psRunHost(h){
@@ -10262,7 +10288,7 @@ async function psPlay(h,opt){
      starts. Two at once made the PS5 answer "Unknown Session Request Error" (report 1182) */
   clearTimeout(PS.inUseT);
   PS.last=h; PS.retrying=false; PS.appReason=''; PS.q=opt||null; PS.frz=0; PS.lastFr=0; PS.lastPk=0;
-  if(h.state!=='ready'){
+  if(!h.remote&&h.state!=='ready'){
     var st0=h.state;   /* standby: the PS5 answers but has to accept the wake; offline: it does not answer at all */
     psMsg('','Đang bật '+h.name+'...'); await DPS.wake(h.id);
     for(var i=0;i<20;i++){ await sleepMs(2500); var l=await DPS.discover(h.addr); var x=l.filter(function(y){return y.id===h.id;})[0]; if(x&&x.state==='ready'){ h=x; break; } if(i===2||i===5||i===8||i===12) DPS.wake(h.id); }
@@ -10274,14 +10300,19 @@ async function psPlay(h,opt){
       psMsg('err',wt); status('err',wt.split('. ')[0]+'. Bật máy bằng tay cầm rồi bấm Kết nối lại.'); tvNotice('Chưa bật được '+h.name+'. Hãy bật máy bằng tay cầm.'); return; }
   }
   var q=opt?[opt.res,opt.fps,opt.br]:($('hsPsQ').value||'1080/60/15000').split('/');
+  /* away from home the picture goes through the home's upload speed: at most 10 Mbps (the PS lowers it by itself
+     when the line is weaker); H.265 matters most here, the same picture in fewer bits */
+  if(h.remote&&+(q[2]||0)>10000) q=[q[0],q[1],10000];
   PS.want265=h.ps5!==false&&await hevcOk();
   log('PS: kết nối '+h.name+' '+h.addr+' '+q[0]+'p '+q[1]+' hình/giây'+(q[2]?' '+Math.round(q[2]/1000)+' Mbps':'')+(PS.want265?', nén H.265':''));
   psMsg('','Đang kết nối '+h.name+'...');
   var r=null;
   for(var tries=0;tries<3;tries++){
-    r=await DPS.connect(h.id,{res:+q[0],fps:+q[1],br:+(q[2]||0),codec:PS.want265?'h265':''});
+    r=await DPS.connect(h.id,{res:+q[0],fps:+q[1],br:+(q[2]||0),codec:PS.want265?'h265':'',remote:h.remote||''});
     if(r&&r.ok) break;
     log('kết nối PS lần '+(tries+1)+' lỗi: '+((r&&r.err)||''));
+    if(r&&r.err==='login'){ psMsg('err','Cần đăng nhập PSN lại để chơi khi không ở nhà: bấm Đăng nhập PSN ở bước 1.'); return; }
+    if(tries<2&&h.remote){ await sleepMs(2000); continue; }
     if(tries<2){ psMsg('','Kết nối chưa được, thử lại lần '+(tries+2)+'...'); await DPS.wake(h.id); await sleepMs(3000); }
   }
   if(!r||!r.ok){ PS.err=psErrText((r&&r.err)||''); autoReport('ps-connect','Không kết nối được '+h.name+': '+PS.err+' ['+((r&&r.err)||'')+']'); psMsg('err','Không kết nối được '+h.name+': '+PS.err); status('err','Không kết nối được '+h.name+': '+PS.err); tvNotice('Không kết nối được '+h.name+'.'); return; }
@@ -10308,7 +10339,7 @@ function psWatchTick(){
   psWaitDraw(s, PS.pk?'Đã nhận dữ liệu hình, đang giải hình':PS.conn?'Đã nối máy, đang chờ máy gửi hình':'Đang nối với máy');
   if(s===10&&PS.pk>0&&!PS.sw&&psSwOk()){ PS.sw=true; log('PS: 10 giây có '+PS.pk+' gói hình nhưng chưa giải được, đổi sang giải bằng phần mềm'); if(PS.dec){ try{PS.dec.close();}catch(e){} PS.dec=null; } PS.waitKey=true; psIdr(); }
   if(s===12&&!PS.pk){ log('PS: 12 giây chưa nhận gói hình nào (đã nối: '+(PS.conn?'có':'chưa')+')'); psFwCheck(true); }
-  if(s>=30) psRetry('30 giây chưa có hình ('+PS.pk+' gói)');
+  if(s>=(PS.host&&PS.host.remote?60:30)) psRetry(s+' giây chưa có hình ('+PS.pk+' gói)');
 }
 /* the picture froze while playing (the game goes on on the TV, the picture here stands still): ask the PS for a fresh
    whole picture, then start the picture decoder again, and if nothing comes back, connect again by itself */
@@ -10825,6 +10856,7 @@ function psEvent(ev){
   if(ev.ev==='log'){ if((PS.nlog=(PS.nlog||0)+1)<=200) log('PS máy: '+ev.msg); if(/regist/i.test(ev.msg||'')){ (PS.regLog=PS.regLog||[]).push(String(ev.msg)); if(PS.regLog.length>14) PS.regLog.shift(); } var ar=/Application Reason:\s*0x([0-9a-f]+)/i.exec(ev.msg||''); if(ar) PS.appReason=ar[1].toLowerCase(); return; }
   if(ev.ev!=='rumble') log('PS sự kiện: '+JSON.stringify(ev).slice(0,300));
   if(ev.ev==='connected'){ PS.conn=true; psMsg('','Đã kết nối, đang chờ hình...'); }
+  else if(ev.ev==='net'){ var NT={init:'Đang đăng nhập PSN',create:'Đang mở đường qua PSN',start:'Đang gọi máy PS ở nhà',punch:'Đang nối hai mạng với nhau (có thể mất 20 giây)',ok:'Đã nối qua Internet, đang vào máy'}; if(NT[ev.step]){ psMsg('',NT[ev.step]+'...'); PS.t0=Date.now(); } }
   else if(ev.ev==='pin'){
     PS.pinWait=true;
     psMsg('warn',ev.incorrect?'Mã khóa máy sai, nhập lại bên dưới.':'Máy có đặt mã khóa (passcode). Nhập mã bên dưới.');

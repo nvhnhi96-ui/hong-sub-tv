@@ -22,6 +22,7 @@
 #include <chiaki/base64.h>
 #include <chiaki/controller.h>
 #include <chiaki/thread.h>
+#include <chiaki/remote/holepunch.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -256,7 +257,25 @@ static int cmd_stream(int argc, char **argv)
 	memset(&ci, 0, sizeof(ci));
 	ci.ps5 = atoi(argv[3]) != 0;
 	ci.host = argv[2];
-	if(!b64_decode_exact(argv[4], (uint8_t *)ci.regist_key, sizeof(ci.regist_key)) || !b64_decode_exact(argv[5], ci.morning, sizeof(ci.morning)))
+	/* Playing away from home (12/2026): host "psn:<console id hex>" connects through PlayStation Network like the
+	   official Remote Play app (UDP hole punching), the PSN sign-in token and account id come in the environment
+	   (HSRP_PSN_TOKEN, HSRP_PSN_ACCOUNT) so they never show in the process list. The console registers itself
+	   over that connection: no keys needed. */
+	bool psn = strncmp(argv[2], "psn:", 4) == 0;
+	uint8_t duid[32]; size_t duid_len = 0;
+	const char *tok = getenv("HSRP_PSN_TOKEN"), *acc = getenv("HSRP_PSN_ACCOUNT");
+	if(psn)
+	{
+		const char *h = argv[2] + 4;
+		while(h[0] && h[1] && duid_len < sizeof(duid)) { unsigned v; if(sscanf(h, "%2x", &v) != 1) break; duid[duid_len++] = (uint8_t)v; h += 2; }
+		if(!duid_len || !tok || !*tok || !acc || !b64_decode_exact(acc, ci.psn_account_id, sizeof(ci.psn_account_id)))
+		{
+			emit_event("{\"ev\":\"quit\",\"reason\":-1,\"text\":\"psn: missing console id, token or account\",\"str\":\"\"}");
+			return 2;
+		}
+		ci.host = NULL;
+	}
+	else if(!b64_decode_exact(argv[4], (uint8_t *)ci.regist_key, sizeof(ci.regist_key)) || !b64_decode_exact(argv[5], ci.morning, sizeof(ci.morning)))
 	{
 		emit_event("{\"ev\":\"quit\",\"reason\":-1,\"text\":\"bad keys\",\"str\":\"\"}");
 		return 2;
@@ -274,6 +293,12 @@ static int cmd_stream(int argc, char **argv)
 	ci.holepunch_session = NULL;
 	ci.packet_loss_max = 0.05;
 	ci.enable_idr_on_fec_failure = true;
+	if(psn)
+	{
+		emit_event("{\"ev\":\"net\",\"step\":\"init\"}");
+		ci.holepunch_session = chiaki_holepunch_session_init(tok, &log);
+		if(!ci.holepunch_session) { emit_event("{\"ev\":\"quit\",\"reason\":-1,\"text\":\"psn: session init failed\",\"str\":\"\"}"); return 1; }
+	}
 
 	ChiakiErrorCode err = chiaki_session_init(&session, &ci, &log);
 	if(err != CHIAKI_ERR_SUCCESS)
@@ -290,6 +315,28 @@ static int cmd_stream(int argc, char **argv)
 	chiaki_session_set_audio_sink(&session, &sink);
 	chiaki_session_set_video_sample_cb(&session, video_cb, NULL);
 	chiaki_session_set_event_cb(&session, event_cb, NULL);
+
+	if(psn)
+	{
+		const char *step = "upnp";
+		ChiakiHolepunchSession hs = ci.holepunch_session;
+		err = chiaki_holepunch_upnp_discover(hs);   /* no UPnP on the router is fine: it only helps */
+		if(err != CHIAKI_ERR_SUCCESS) CHIAKI_LOGW(&log, "psn: upnp discover: %s", chiaki_error_string(err));
+		emit_event("{\"ev\":\"net\",\"step\":\"create\"}");
+		step = "create"; err = chiaki_holepunch_session_create(hs);
+		if(err == CHIAKI_ERR_SUCCESS) { step = "offer"; err = holepunch_session_create_offer(hs); }
+		if(err == CHIAKI_ERR_SUCCESS) { emit_event("{\"ev\":\"net\",\"step\":\"start\"}"); step = "start"; err = chiaki_holepunch_session_start(hs, duid, ci.ps5 ? CHIAKI_HOLEPUNCH_CONSOLE_TYPE_PS5 : CHIAKI_HOLEPUNCH_CONSOLE_TYPE_PS4); }
+		if(err == CHIAKI_ERR_SUCCESS) { emit_event("{\"ev\":\"net\",\"step\":\"punch\"}"); step = "punch"; err = chiaki_holepunch_session_punch_hole(hs, CHIAKI_HOLEPUNCH_PORT_TYPE_CTRL); }
+		if(err != CHIAKI_ERR_SUCCESS)
+		{
+			char buf[256];
+			snprintf(buf, sizeof(buf), "{\"ev\":\"quit\",\"reason\":-1,\"text\":\"psn %s: %s\",\"str\":\"%s\"}", step, chiaki_error_string(err), step);
+			emit_event(buf);
+			chiaki_session_fini(&session);
+			return 1;
+		}
+		emit_event("{\"ev\":\"net\",\"step\":\"ok\"}");
+	}
 
 	err = chiaki_session_start(&session);
 	if(err != CHIAKI_ERR_SUCCESS)
@@ -346,6 +393,34 @@ static int cmd_stream(int argc, char **argv)
 	return 0;
 }
 
+/* ---------------- consoles on the PSN account (for playing away from home) ---------------- */
+static int cmd_psn_list(void)
+{
+	ChiakiLog log;
+	chiaki_log_init(&log, CHIAKI_LOG_ERROR | CHIAKI_LOG_WARNING, log_cb, NULL);
+	const char *tok = getenv("HSRP_PSN_TOKEN");
+	if(!tok || !*tok) { printf("{\"ok\":false,\"err\":\"no token\"}\n"); return 2; }
+	printf("{\"ok\":true,\"list\":[");
+	int n_out = 0;
+	for(int t = 0; t < 2; t++)
+	{
+		ChiakiHolepunchDeviceInfo *dev = NULL; size_t n = 0;
+		ChiakiErrorCode err = chiaki_holepunch_list_devices(tok, t ? CHIAKI_HOLEPUNCH_CONSOLE_TYPE_PS4 : CHIAKI_HOLEPUNCH_CONSOLE_TYPE_PS5, &dev, &n, &log);
+		if(err != CHIAKI_ERR_SUCCESS) { fprintf(stderr, "list %s: %s\n", t ? "ps4" : "ps5", chiaki_error_string(err)); continue; }
+		for(size_t i = 0; i < n; i++)
+		{
+			char name[96], raw[33] = {0}, hex[65] = {0};
+			memcpy(raw, dev[i].device_name, 32); json_str(name, sizeof(name), raw);
+			for(int k = 0; k < 32; k++) snprintf(hex + k * 2, 3, "%02x", dev[i].device_uid[k]);
+			printf("%s{\"name\":\"%s\",\"duid\":\"%s\",\"ps5\":%s,\"rp\":%s}", n_out++ ? "," : "", name, hex, t ? "false" : "true", dev[i].remoteplay_enabled ? "true" : "false");
+		}
+		chiaki_holepunch_free_device_list(&dev);
+	}
+	printf("]}\n");
+	fflush(stdout);
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 #ifdef _WIN32
@@ -361,6 +436,8 @@ int main(int argc, char **argv)
 		return cmd_regist(argc, argv);
 	if(argc >= 2 && strcmp(argv[1], "stream") == 0)
 		return cmd_stream(argc, argv);
+	if(argc >= 2 && strcmp(argv[1], "psn-list") == 0)
+		return cmd_psn_list();
 	if(argc >= 2 && strcmp(argv[1], "version") == 0)
 	{
 		printf("{\"ok\":true,\"app\":\"hongsub-rp\",\"chiaki\":\"%s\"}\n", CHIAKI_VERSION);
