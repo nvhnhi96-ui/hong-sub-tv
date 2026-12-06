@@ -5083,13 +5083,13 @@ function show(res,quiet){
   }
   var lw=whoOn()||who?lineWho(res,pv,who):{who:'',guess:'',role:''};
   if(!who&&lw.who){ who=lw.who; res._who=who; }                /* the speaker worked out from the context: shown and voiced like a written name */
-  var mcol=lw.role==='main'&&mainOn()?mainCol():'';
+  var mcol=lw.role==='main'&&mainOn()&&!(who&&nameSeen(who))?mainCol():'';   /* the game's own colours measured for this name: the game's colours are used, not ours */
   var ch=who?castMeet(who,res.gender,res.age,pv):null;
   if(pv&&!quiet) log('giọng nghe được: '+pv.f0+' Hz ('+(pv.g==='male'?'nam':pv.g==='female'?'nữ':'chưa rõ')+')'+(who?' · '+who:''));
   if(!who&&pv&&pv.g){ var vk=pv.g==='male'?(pv.f0<118?'Giọng nam trầm':'Giọng nam'):(pv.f0<215?'Giọng nữ':'Giọng nữ cao'); castMeet(vk,pv.g,'',pv); res._vk=vk; res.gender=pv.g; }
   else if(ch&&ch.g) res.gender=ch.g;
   if(!quiet&&vi) fbCount();
-  var wcol=who?(gameNameCol(who)||(ch&&ch.c)||''):'';
+  var wcol=who?(gameNameCol(who)||(nameSeen(who)?'':(ch&&ch.c))||''):'';
   var html=(who?'<span class="who"'+(wcol?' style="color:'+wcol+'"':'')+'>'+esc(who)+':</span> ':'')+(mcol?'<span class="vi-main" style="color:'+mcol+'">':'')+esc(vi).replace(/\n/g,'<br>')+(mcol?'</span>':'');
   var pv2=partView(vi,res,who,ch,mcol), lcs=null;
   if(pv2){ vi=pv2.vi; html=pv2.html; lcs=pv2.cols; mcol=''; }
@@ -5589,7 +5589,7 @@ function partView(vi,res,who,ch,mcol){
     var col=pc[p]?liftCol(pc[p]):(p===0&&mcol?mcol:'');
     var dash=first&&!(i===0&&who)?'– ':'';
     outT.push(dash+(nm?nm+': ':'')+t); cols.push(col);
-    var nc=nm?gameNameCol(nm):'', wc=who?(gameNameCol(who)||(ch&&ch.c)||''):'';
+    var nc=nm?gameNameCol(nm):'', wc=who?(gameNameCol(who)||(nameSeen(who)?'':(ch&&ch.c))||''):'';
     var h=dash+(nm?'<span class="who"'+(nc?' style="color:'+nc+'"':'')+'>'+esc(nm)+':</span> ':'')+esc(t);
     if(i===0&&who) h='<span class="who"'+(wc?' style="color:'+wc+'"':'')+'>'+esc(who)+':</span> '+esc(t);
     outH.push(col?'<span style="color:'+col+'">'+h+'</span>':h);
@@ -6215,7 +6215,7 @@ function nameCols(L,ls){
     /* a tint of its own (often soft on a compressed picture: pale yellow, pale pink), clearly more coloured than the words after it */
     var sa=a?hexSat(a.hex):0, sb2=b?hexSat(b.hex):0;
     if(a&&sa>=0.17&&(sa-sb2>=0.1||(b&&Math.min(Math.abs(a.hue-b.hue),360-Math.abs(a.hue-b.hue))>40&&sb2>=0.17))){ S.nameCol[nm]={c:a.hex,at:Date.now()}; last[last.length-1]=a.hex; }
-    else { last[last.length-1]=''; if(a&&!a.col&&S.nameCol[nm]&&Date.now()-S.nameCol[nm].at>600000) delete S.nameCol[nm]; }
+    else { last[last.length-1]=''; if(a&&sa<0.12&&(!S.nameCol[nm]||!S.nameCol[nm].c||Date.now()-S.nameCol[nm].at>600000)) S.nameCol[nm]={c:'',at:Date.now()}; }   /* a name the game writes white: kept white (6/12/2026, not a colour of our own) */
   });
   S.nameLast={c:last.length===1?last[0]:'',at:Date.now()};   /* one name on screen now: its colour, even when the name is written in Vietnamese */
 }
@@ -6226,7 +6226,8 @@ function vividCol(h){ var c=[1,3,5].map(function(k){ return parseInt(String(h).s
   var S2=0.85, L2=0.66, q=L2<0.5?L2*(1+S2):L2+S2-L2*S2, p=2*L2-q;
   function f(t){ t=(t+1)%1; return t<1/6?p+(q-p)*6*t:t<1/2?q:t<2/3?p+(q-p)*(2/3-t)*6:p; }
   return '#'+[f(hu/360+1/3),f(hu/360),f(hu/360-1/3)].map(function(v){ return ('0'+Math.round(v*255).toString(16)).slice(-2); }).join(''); }
-function gameNameCol(nm){ var k=String(nm||'').trim().toLowerCase(), e=S.nameCol[k]||S.nameCol[k.split(' ')[0]]; if(e) return vividCol(e.c); var l=S.nameLast; return l&&l.c&&Date.now()-l.at<5000?vividCol(l.c):''; }
+function nameSeen(nm){ var k=String(nm||'').trim().toLowerCase(); return !!(S.nameCol[k]||S.nameCol[k.split(' ')[0]]); }
+function gameNameCol(nm){ var k=String(nm||'').trim().toLowerCase(), e=S.nameCol[k]||S.nameCol[k.split(' ')[0]]; if(e) return e.c?vividCol(e.c):''; var l=S.nameLast; return l&&l.c&&Date.now()-l.at<5000?vividCol(l.c):''; }
 /* several people talking at once (a crowd, a car with passengers): each one's words are a separate part, told apart
    by a "NAME:" at the start, by another colour (the player's characters are often coloured), or by a gap between
    the lines bigger than the space inside one subtitle */
@@ -6551,7 +6552,7 @@ function takeOne(res,seq,raw){
 }
 /* ---- translating one line of text (from the on-device reader) ---- */
 S.q=[]; S.qActive=0; S.ocrBusy=false; S.ocrMask=null; S.cand=null; S.forceOcr=false;
-var QMAX=3, ocv=document.createElement('canvas'), ocx2=ocv.getContext('2d');
+var QMAX=3, ocv=document.createElement('canvas'), ocx2=ocv.getContext('2d',{willReadFrequently:true});   /* read back every time: kept in memory, not on the graphics chip (each read stalled the page, and the PS picture with it) */
 function countFree(){ usePing('t'); if(S.use.d!==today()) S.use={d:today(),k:{}}; S.use.k.free=(S.use.k.free||0)+1; save('use',S.use); keyStats(); }
 S.busyTexts=[]; S.trCache={}; S.trCacheN=[]; S.emptyTx={};
 /* ---------- shared translation store: every line already translated for a game, by anyone using Hóng Sub ----------
@@ -7624,6 +7625,7 @@ function spkPick(txt){
   var fresh=sg.filter(function(x){ return !spkSeen(x.t); });
   if(!fresh.length){ spkPaint(spkBoxView()); return false; }
   if(fresh.length<sg.length||sg.length>=2){ if(fresh[0].t!==S.spkLastPick){ S.spkLastPick=fresh[0].t; log('nhiều người nói cùng lúc ('+sg.length+' dòng): dịch dòng mới "'+fresh[0].t.slice(0,60)+'"'+(fresh.length>1?', còn '+(fresh.length-1)+' dòng chờ':'')); } }
+  if(fresh.length>1){ S.forceOcr=true; clearTimeout(S.spkT); S.spkT=setTimeout(function(){ S.spkT=0; S.forceOcr=true; try{ tick(false); }catch(e){} },350); }   /* 6/12/2026: the next new line is read again at once; before, the picture did not change, so it was never read and lost */
   return fresh[0].t;
 }
 function ocrTake(txt,force,done){
@@ -7645,7 +7647,8 @@ function ocrTake(txt,force,done){
   if(!force&&!complete&&!done){
     /* still the line found from its first words, a little more of it written: nothing to do */
     if(S.early&&Date.now()-S.early.at<15000&&S.early.k.lastIndexOf(trKey(String(txt).replace(/^\s*[A-Z][A-Za-z0-9' .\-]{1,24}:\s+/,'')),0)===0){ S.cand=null; return; }
-    var ea=tmEarly(txt);
+    try{ var wk=trKey(String(txt).replace(/^\s*[A-Z][A-Za-z0-9' .\-]{1,24}:\s+/,'')), we=S.tm&&S.tm.map&&S.tm.map[wk]; if(we&&we.en&&we.vi&&!tmJunk(we)&&wk.length>=10) complete=true; }catch(e){}   /* 6/12/2026: a whole line from the store that ends in ',' or ':' ("you don't understand,") waited 3-7 s */
+    var ea=complete?null:tmEarly(txt);
     if(ea){ S.early={k:ea.k,at:Date.now()}; S.earlyN=(S.earlyN||0)+1; log('mấy chữ đầu khớp một câu trong kho, hiện và đọc ngay không chờ chữ hiện đủ: '+String(txt).replace(/\s+/g,' ').slice(0,50)); txt=(ea.pre||'')+ea.en; complete=true; }
   }
   if(!force&&!complete&&!done){                                                   /* maybe still typing out: confirm with one more reading */
@@ -11417,7 +11420,7 @@ function psPaint(){
    and lightly sharpened (contrast-adaptive, so edges get crisp without halos or noise). Only what is shown is changed:
    subtitle reading and the TV keep the original picture. */
 function psSmoothOn(){ return false; }   /* 6/12/2026 evening: off everywhere (Windows report 19:39: holding decoded pictures for the screen refresh made the PC stutter too, as on phones); each picture is drawn and freed at once */   /* 6/12/2026: not on phones. Holding up to 3 decoded pictures for the screen refresh left the phone's picture chip without free pictures, so it stopped (iPhone report 2165: picture stood 2.5 s, 8 times in 4 min, since 5/12 evening when this came in); each picture is drawn and freed at once there, as before */
-function psSharpOn(){ return !(PH||IOS); }   /* 12/2026: never on phones and tablets (iPhone pages closed by iOS while playing; the small screen gains little from it). Before: off only while translating */   /* always on where the machine can: no switches (12/2026); phones and tablets: off while translating, reading the picture and sharpening it together made the play lag (report 2124, Galaxy Tab: "bật dịch lên là giật lag") */
+function psSharpOn(){ return false; }   /* 6/12/2026 evening: off everywhere too (Windows report 20:36: the picture still stood 75 times; each sharpened picture is one more upload to the graphics chip on the page's own thread) */   /* 12/2026: never on phones and tablets (iPhone pages closed by iOS while playing; the small screen gains little from it). Before: off only while translating */   /* always on where the machine can: no switches (12/2026); phones and tablets: off while translating, reading the picture and sharpening it together made the play lag (report 2124, Galaxy Tab: "bật dịch lên là giật lag") */
 function psSharpStop(){ if(PS.gcv&&PS.gcv.parentNode) PS.gcv.parentNode.removeChild(PS.gcv); }
 function psSharpInit(){
   if(PS.gfail) return null; if(PS.gl&&!PS.gl.isContextLost()) return PS.gl;
@@ -11476,7 +11479,8 @@ function psStallHit(){
   if(PS.stall.length<4) return; PS.stall=[];
   if(!PS.gfail&&PS.gcv&&PS.gcv.parentNode){ PS.gfail=true; psSharpStop(); log('PS: hình khựng ('+PS.stallN+' lần, máy không theo kịp), tắt làm nét cho mượt'); return; }
   if(PS.hv){ log('PS: hình vẫn khựng ('+PS.stallN+' lần), đổi sang H.264 cho nhẹ máy'); hevcFail('hình khựng, máy giải không kịp'); save('noHevc',Date.now()-6*864e5); return; }   /* a busy machine, not one that cannot decode H.265: tried again the next day */
-  if(!PS.stallSaid){ PS.stallSaid=true; log('PS: hình vẫn khựng ('+PS.stallN+' lần): máy đang quá tải'); }
+  S.fsHold=Math.max(S.fsHold||0,n+30000);   /* still standing: the screen text (whole-picture reading, the heaviest work) waits 30 s, subtitles go on */
+  if(!PS.stallSaid){ PS.stallSaid=true; log('PS: hình vẫn khựng ('+PS.stallN+' lần): máy đang quá tải, chữ trên màn hình tạm nghỉ để hình chạy'); }
 }
 /* the picture keeps breaking up: the network is too weak for the chosen quality, say what helps (once) */
 function psJank(){
