@@ -7079,6 +7079,45 @@ function tmUi(){
 }
 
 function trKey(t){ return norm(t).replace(/ /g,''); }
+/* ---------- the wrong game chosen (12/2026, report: GTA VI played with "007 First Light" chosen; GTA VI is complete in
+   the shared store, yet every line went to the AI, ~1.4 s each instead of 0.1 s) ----------
+   Most of the last subtitle lines not in this game's store: the stores of the games translated in full are looked at
+   (each fetched once, only when this happens); when one of them holds most of those lines, Hóng Sub switches to it
+   by itself and says so. */
+var GD={miss:[],seen:0,busy:false,packs:{},tried:{}};
+function gdKey(t){ var m=/^([A-Z][A-Za-z0-9' .\-]{1,24}):\s+([\s\S]{4,})$/.exec(String(t).trim()); return trKey(m?m[2]:t); }
+function gdSee(text,hit){
+  if(!text||String(text).length<8) return;
+  GD.miss.push({k:gdKey(text),hit:!!hit}); if(GD.miss.length>10) GD.miss.shift();
+  var miss=GD.miss.filter(function(x){ return !x.hit; });
+  if(GD.busy||GD.miss.length<8||miss.length<6) return;
+  if(Date.now()-(GD.at||0)<120000) return; GD.at=Date.now();
+  gdCheck(miss.map(function(x){ return x.k; }));
+}
+async function gdPack(name){
+  if(GD.packs[name]) return GD.packs[name];
+  var set={}, since=0;
+  for(var page=0;page<((PH||IOS)?2:8);page++){   /* phones: the first 20,000 lines are enough to tell */
+    var r=await fetch(TMAPI+'pack?game='+encodeURIComponent(name)+'&since='+since,{cache:'no-store'}); if(!r.ok) break;
+    var d=await r.json(); (d.lines||[]).forEach(function(l){ if(l&&l[1]) set[gdKey(l[1])]=1; }); since=d.last||since; if(!d.more) break;
+  }
+  return GD.packs[name]=set;
+}
+async function gdCheck(keys){
+  var cur=tmGame($('hsGame').value), best=null, bestN=0; GD.busy=true;
+  try{
+    for(var i=0;i<FULL_GAMES.length;i++){ var n=FULL_GAMES[i].n; if(tmGame(n)===cur||GD.tried[n]>2) continue;
+      var set=await gdPack(n), c=keys.filter(function(k){ return set[k]; }).length;
+      if(c>bestN){ bestN=c; best=n; } }
+  }catch(e){ log('kiểm tra game đang chơi lỗi: '+e.message); }
+  GD.busy=false;
+  if(best&&bestN>=Math.max(3,Math.ceil(keys.length*0.5))){
+    log('đổi game: '+bestN+'/'+keys.length+' câu phụ đề gần đây có trong kho của '+best+' (đang chọn '+($('hsGame').value||'chưa chọn')+'), tự đổi sang '+best);
+    GD.tried[best]=(GD.tried[best]||0)+1; GD.miss=[];
+    tmPickGame(best);
+    status('ok','Phụ đề khớp game '+best+' nên Hóng Sub đã tự đổi game sang '+best+' (lấy câu dịch sẵn trong kho, hiện nhanh hơn).');
+  } else if(keys.length) log('kiểm tra game đang chơi: câu phụ đề không khớp kho game nào khác ('+(best?best+' '+bestN+'/'+keys.length:'0')+')');
+}
 /* ---------- dictionary: words with a fixed Vietnamese ----------
    Three lists, the first one that knows a word wins: the person's own (Từ điển riêng, per game), the game's (names
    and terms in the game list) and the screen words common to games (menus, buttons, mission messages).
@@ -7183,6 +7222,7 @@ async function translateText(j){
     else if(S.tm.loading&&S.tm.g&&await tmWait(5000)&&(res=tmFind(j.text))){ S.via='tm'; log('có sẵn trong kho dịch chung, không tốn lượt AI'); tmUi(); res=await tmFit(j,res); }
     else if((res=tmFind(j.text))){ S.via='tm'; log('có sẵn trong kho dịch chung, không tốn lượt AI (0ms)'); tmUi(); res=await tmFit(j,res); }
     else if((res=nearRecent(j.text))){ log('giống câu vừa dịch (chữ trên hình đọc lệch), không gửi AI'); }
+    gdSee(j.text,S.via==='tm'||!!gx);
     if(!res&&!gx){   /* not in the store, or a stored line that could not be brought to this machine's settings */
       S.via='';
       log('chưa có trong kho, gửi AI: '+String(j.text).replace(/\s+/g,' ').slice(0,120));
