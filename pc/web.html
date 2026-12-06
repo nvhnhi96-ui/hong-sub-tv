@@ -7534,14 +7534,16 @@ async function fsFrames(g,sx,sy,sw,sh,W,H){
   }
   g.globalAlpha=1; return n;
 }
+function fsPhoneMax(){ return load('outN',0)>0&&Date.now()-load('outAt',0)<864e5?0.45:0.6; }   /* after iOS / Android closed the page during the last day: 720 px */
 async function fsRead(sx,sy,sw,sh,maxW){
   var big=maxW>=1400&&sw*sh>=(video.videoWidth*video.videoHeight||1)*0.5;
-  if(big){ if(S.fsScale==null&&(PH||IOS)) S.fsScale=0.6; maxW=Math.round(maxW*(S.fsScale||1)); }   /* phones start at 960 (report 2165, iPhone: picture stood still while the whole screen was read) */   /* a slow machine reads the whole screen smaller (12/2026) */
+  if(big){ if(S.fsScale==null&&(PH||IOS)) S.fsScale=fsPhoneMax(); maxW=Math.round(maxW*(S.fsScale||1)); }   /* phones start at 960 (report 2165, iPhone: picture stood still while the whole screen was read) */   /* a slow machine reads the whole screen smaller (12/2026) */
   var sc=Math.min(2,maxW/sw); fsv.width=Math.round(sw*sc); fsv.height=Math.round(sh*sc);
   var g=fsv.getContext('2d'); g.imageSmoothingQuality='high'; await fsFrames(g,sx,sy,sw,sh,fsv.width,fsv.height);
   var rt0=Date.now(), o=await HsOcr.read(fsv,{blocks:true,icons:true,pause:ocrYield(Date.now())}), vw=video.videoWidth, vh=video.videoHeight, out=[];
   if(big){ var ms=Date.now()-rt0; S.fsMs=S.fsMs==null?ms:S.fsMs*0.7+ms*0.3; var f0=S.fsScale||1;
     if(S.fsMs>1600&&f0>0.6) S.fsScale=Math.round((f0-0.2)*10)/10; else if(S.fsMs<500&&f0<1) S.fsScale=Math.round((f0+0.2)*10)/10;
+    if((PH||IOS)&&(S.fsScale||1)>fsPhoneMax()) S.fsScale=fsPhoneMax();   /* phones never read the whole screen above 960 px (12/2026: iPhones read it at 1600 px when idle, the next busy screen - a phone in the game full of text - took ~2.6 s, the picture stood still and iOS closed the app's page) */
     if((S.fsScale||1)!==f0){ S.fsMs=null; log('chữ trên màn hình: đọc cả màn hình mất '+ms+'ms, '+((S.fsScale||1)<f0?'đọc nhỏ lại cho nhẹ máy':'máy rảnh, đọc to lại')+' ('+Math.round(1600*(S.fsScale||1))+' điểm ảnh)'); } }
   function px(v){ return (sx+v/o.W*sw)/vw; } function py(v){ return (sy+v/o.H*sh)/vh; } function pw(v){ return (v/o.W*sw)/vw; } function ph(v){ return (v/o.H*sh)/vh; }
   (o.blocks||[]).forEach(function(b){
@@ -8346,7 +8348,7 @@ function reportVer(){ return (D&&S.appVer)?((MAC?'Phần mềm Mac ':'Phần m�
 function reportText(){
   var ver=reportVer();
   var info=['Hóng Sub - báo lỗi', 'Thời gian: '+new Date().toLocaleString('vi-VN'), 'Bản: '+ver, 'Trình duyệt: '+navigator.userAgent,
-    'Game: '+$('hsGame').value, 'Tốc độ dịch (từ lúc thấy chữ tới lúc hiện): '+speedSum(), 'Mã Gemini: '+gKeys().length+' mã'+(vipOn()?' + VIP':'')+', mã Groq: '+groqKeys().length+' mã (đã che)', 'Cách đọc: '+readMode()+(ocrOn()?' (bộ đọc chữ sẵn sàng, chạy '+(HsOcr.where?HsOcr.where():'?')+')':''),
+    'Game: '+$('hsGame').value, 'App bị tắt ngang: '+(load('outN',0)?load('outN',0)+' lần, gần nhất '+load('outLast',''):'chưa lần nào'), 'Tốc độ dịch (từ lúc thấy chữ tới lúc hiện): '+speedSum(), 'Mã Gemini: '+gKeys().length+' mã'+(vipOn()?' + VIP':'')+', mã Groq: '+groqKeys().length+' mã (đã che)', 'Cách đọc: '+readMode()+(ocrOn()?' (bộ đọc chữ sẵn sàng, chạy '+(HsOcr.where?HsOcr.where():'?')+')':''),
     'Nguồn hình: '+(!S.stream?'chưa có':PS.stream&&S.stream===PS.stream?'PS chơi trong Hóng Sub':S.demo?'chạy thử':(S.stream.getVideoTracks()[0]||{}).label),
     'PS: '+(typeof PS==='undefined'||!DPS?'không có':JSON.stringify({psn:!!(PS.acc&&PS.acc.loggedIn),helper:PS.acc&&PS.acc.helper,may:(Array.isArray(PS.hosts)?PS.hosts:[]).map(function(h){return h.name+' '+h.addr+' '+h.state+(h.registered?' ghép':'');}),dang:PS.host?PS.host.name:'',goi:PS.pk||0,khung:PS.frames||0,hinhKhung:PS.stallN||0,giai:PS.codec||'',lan:PS.retry||0,loi:PS.err||'',tuongLua:!!PS.fwNeed})), 'Giọng: '+voiceMode()+', số giọng Việt: '+viVoices().length+(D&&!MAC?', giọng Windows: '+((winVoices||[]).filter(function(v){ return /^win:/.test(v.id||''); }).map(function(v){ return v.name+' ('+(v.lang||'?')+')'; }).join('; ')||'không có'):'')+', đọc phụ đề: '+($('hsSpeak').checked?'bật':'TẮT')+', đọc ở: '+speakWhere()+', giọng dùng: '+(D?devPick(voiceMode()==='ai'?'auto':voiceMode(),'',''):'trình duyệt')+(D&&D.speakState?', lần đọc gần nhất: '+JSON.stringify(D.speakState()):''),
     'TV: '+JSON.stringify({loai:S.tvType,ban:S.tvVer||'',lan:S.tvOk===true?'co':'khong',ma:tvCode(),ip:tvIp(),dt:S.lanPc||'',thayQuaMang:S.tvSeen?Math.round((Date.now()-S.tvSeen)/1000)+'s':'chua',thayThang:S.tvLanSeen?Math.round((Date.now()-S.tvLanSeen)/1000)+'s':'chua',relayLoi:S.relayBad?Math.round((Date.now()-S.relayBad)/1000)+'s':'khong',lgIp:load('mpLgIp',''),tzIp:load('mpTzIp','')}),
@@ -8393,7 +8395,7 @@ function beatClose(){ try{ localStorage.removeItem(BEAT_K); }catch(e){} }
 (function beatStart(){
   S.t0=Date.now(); var old=null; try{ old=JSON.parse(localStorage.getItem(BEAT_K)||'null'); }catch(e){}
   if(old&&old.t&&Date.now()-old.t<180000){
-    var n=load('outN',0)+1; save('outN',n);
+    var n=load('outN',0)+1; save('outN',n); save('outAt',Date.now()); save('outLast',new Date().toLocaleString('vi-VN')+', đã chạy '+old.up+' giây'+(old.ps?', đang chơi '+old.ps:''));
     log('LẦN TRƯỚC APP BỊ TẮT NGANG khi đang mở (lần '+n+'): '+Math.round((Date.now()-old.t)/1000)+' giây trước, đã chạy '+old.up+' giây'+(old.ps?', đang chơi '+old.ps:'')+(old.mem?', bộ nhớ trang '+old.mem:'')+'. Thường do máy hết bộ nhớ nên hệ điều hành tắt trang.');
     (old.log||[]).forEach(function(l){ LOG.push('  [lần trước] '+l); });
     setTimeout(function(){ autoReport('app-out','App bị tắt ngang khi đang mở (lần '+n+'), đã chạy '+old.up+' giây'+(old.ps?', đang chơi '+old.ps:'')+' | '+(old.log||[]).slice(-3).join(' | ').slice(0,300)); },8000);
