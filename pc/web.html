@@ -5303,6 +5303,7 @@ function tmFind0(text,strict){
    A wrong guess corrects itself: the reading that follows no longer fits, and is translated as a new line. */
 function tmEarly(txt){
   try{
+    var pre=(/^\s*[A-Z][A-Za-z0-9' .\-]{1,24}:\s+/.exec(String(txt))||[''])[0]; txt=String(txt).slice(pre.length);   /* "Jason: Where are...": the speaker name on screen is not part of the line in the store (06/12/2026) */
     var T=S.tm; if(!T||!T.n||!T.seq||!T.seq.length) return null;
     var k=trKey(txt), nw=wordsOf(txt); if(k.length<14||nw<3) return null;
     var ok=function(sk){ var e=T.map[sk]; return e&&e.en&&e.vi&&!tmJunk(e)&&sk.length>=k.length+4&&sk.lastIndexOf(k,0)===0; };
@@ -5311,7 +5312,7 @@ function tmEarly(txt){
     if(n!==1){ hit=null; n=0; if(k.length<24||nw<4) return null;
       for(i=0;i<T.seq.length&&n<2;i++) if(ok(T.seq[i])){ n++; hit=T.seq[i]; } }
     if(n!==1||!hit) return null;
-    return {k:hit,en:T.map[hit].en};
+    return {k:hit,en:T.map[hit].en,pre:pre};
   }catch(e){ return null; }
 }
 function tmJunk(e){ return junkPair(e.en,e.vi); }
@@ -6099,9 +6100,9 @@ function ocrTake(txt,force,done){
   var complete=/[.!?…"”'’)\]]\s*$/.test(txt);
   if(!force&&!complete&&!done){
     /* still the line found from its first words, a little more of it written: nothing to do */
-    if(S.early&&Date.now()-S.early.at<15000&&S.early.k.lastIndexOf(trKey(txt),0)===0){ S.cand=null; return; }
+    if(S.early&&Date.now()-S.early.at<15000&&S.early.k.lastIndexOf(trKey(String(txt).replace(/^\s*[A-Z][A-Za-z0-9' .\-]{1,24}:\s+/,'')),0)===0){ S.cand=null; return; }
     var ea=tmEarly(txt);
-    if(ea){ S.early={k:ea.k,at:Date.now()}; S.earlyN=(S.earlyN||0)+1; log('mấy chữ đầu khớp một câu trong kho, hiện và đọc ngay không chờ chữ hiện đủ: '+String(txt).replace(/\s+/g,' ').slice(0,50)); txt=ea.en; complete=true; }
+    if(ea){ S.early={k:ea.k,at:Date.now()}; S.earlyN=(S.earlyN||0)+1; log('mấy chữ đầu khớp một câu trong kho, hiện và đọc ngay không chờ chữ hiện đủ: '+String(txt).replace(/\s+/g,' ').slice(0,50)); txt=(ea.pre||'')+ea.en; complete=true; }
   }
   if(!force&&!complete&&!done){                                                   /* maybe still typing out: confirm with one more reading */
     var stable=S.cand&&similar(S.cand.t,txt), tooLong=S.cand&&Date.now()-S.cand.at>S.wait;
