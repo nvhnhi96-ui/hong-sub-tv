@@ -3826,7 +3826,7 @@ function ctxFixed(text,full){
     'General rules'+(gr?' (when the game rules above say otherwise, follow the game rules)':'')+': keep the pronoun pair already used between the same two characters in the recent lines; if you cannot tell who is listening, use neutral forms; keep the swearing level of the original (do not add or remove swearing); never invent words that are not in the text; for "we" use "chúng tôi" when the listener is not included and "chúng ta" when they are; speak politely to elders, leaders and strangers.\n';
 }
 function ctxRecent(){
-  var recent=S.hist.slice(0,4).map(function(h){return (h.who?h.who+(h.role==='main'?' (main)':'')+': ':'')+h.en+' => '+h.vi;}).join('\n');
+  var recent=S.hist.slice(0,vipOn()?8:4).map(function(h){return (h.who?h.who+(h.role==='main'?' (main)':'')+': ':'')+h.en+' => '+h.vi;}).join('\n');
   return (recent?'Recent lines (for consistency):\n'+recent+'\n':'');
 }
 function context(text){ return ctxFixed(text,false)+ctxRecent(); }
@@ -7065,14 +7065,18 @@ function askText(prompt,text,schema,shape,plain,prefer,upgrade,part){
     }
     function startNext(){ if(hasG&&!started.g) run('g'); else if(hasO&&!started.o) run('o'); else if(hasQ&&!started.q) run('q'); else if(hasL&&!started.l) run('l'); else if(S.allowFree&&!started.f) run('f'); }
     if(!hasG&&!hasQ&&!hasO&&!hasL&&!S.allowFree){ reject(new Error('Cần nhập mã Gemini hoặc Groq')); return; }
+    /* VIP (12/2026, the owner: VIP members get the fastest and most correct translation): a new line goes to the shop's
+       VIP server first. The member's own Groq / OpenRouter / free translator are only a backup when the VIP server has
+       not answered in 2.5 s: before, Groq (faster by ~0.3 s, weaker) won most of their lines */
+    var vipFirst=hasG&&vipOn()&&Date.now()>=S.vipOut&&Date.now()>=S.vipDown, VIPW=2500;
     if(hasG) run('g');
-    if(hasO) run('o');
+    if(hasO){ if(vipFirst) tms.push(later(function(){ if(!held||holdFree()) run('o'); },VIPW)); else run('o'); }
     if(!hasG&&!hasO) startNext();
     /* Groq answers text in ~0.3s; start it at once when Gemini is missing or usually slow here */
-    if(hasQ&&(hasG||hasO)){ var gx=gExpect(); var qd=(prefer==='fast'||!hasG||!gx||gx>1600)?0:Math.round(Math.min(1200,gx+250)); if(qd) tms.push(later(function(){ if(!held||holdFree()) run('q'); },qd)); else run('q'); }
+    if(hasQ&&(hasG||hasO)){ var gx=gExpect(); var qd=vipFirst?VIPW:(prefer==='fast'||!hasG||!gx||gx>1600)?0:Math.round(Math.min(1200,gx+250)); if(qd) tms.push(later(function(){ if(!held||holdFree()) run('q'); },qd)); else run('q'); }
     /* AI on this computer: no quota; the first choice without keys, and a safety net when the online AI is slow */
     if(hasL&&(hasG||hasQ||hasO)) tms.push(later(function(){ if(!held||holdFree()) run('l'); },2500));
-    if(S.allowFree&&(hasG||hasQ||hasO||hasL)){ var fd=upgrade&&prefer==='fast'?(hasQ?450:0):3500; if(fd) tms.push(later(function(){ if(!held) run('f'); },fd)); else run('f'); }   /* "Nhanh nhất": the free translator (~0.6s) races the AI (Gemini ~1.2s); Groq (~0.35s) gets a head start */
+    if(S.allowFree&&(hasG||hasQ||hasO||hasL)){ var fd=vipFirst?VIPW:upgrade&&prefer==='fast'?(hasQ?450:0):3500; if(fd) tms.push(later(function(){ if(!held) run('f'); },fd)); else run('f'); }   /* "Nhanh nhất": the free translator (~0.6s) races the AI (Gemini ~1.2s); Groq (~0.35s) gets a head start */
   });
 }
 /* picture of the subtitle area sent to the AI (when the on-device reader is off or sees nothing) */
