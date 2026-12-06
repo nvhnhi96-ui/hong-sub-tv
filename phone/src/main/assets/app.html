@@ -6627,10 +6627,14 @@ async function tmLoad(name){
      number, so a machine that already had it never got the fixed wording (it only asked for lines after its last one) */
   /* a store kept from before the mark "translated with the game's own settings" existed: fetched again once, so
      the lines that carry the mark can be shown without asking the AI */
-  var stale=!!kept&&(!kept.at||Date.now()-kept.at>20*36e5||!(kept.lines[0]&&kept.lines[0].length>6));
+  /* a big store (over 100,000 lines) is fetched whole once a week, not once a day (73 MB for GTA VI), and its lines are
+     not held a second time in memory after they were taken in (7/12/2026) */
+  var big=!!kept&&kept.lines.length>100000;
+  var stale=!!kept&&(!kept.at||Date.now()-kept.at>(big?7*24:20)*36e5||!(kept.lines[0]&&kept.lines[0].length>6));
   if(stale) raw=[];
+  var light=big&&!stale, rows0=light?kept.lines.length:0; if(light){ raw=[]; kept.lines=[]; }
   var since=kept&&!stale?(kept.last||0):0, got=0, fails=0;
-  my.rows=raw.length;
+  my.rows=rows0+raw.length;
   var keep=function(){ return kvSet('tmpack',{g:g,last:since,total:my.total,at:stale||!kept?Date.now():(kept.at||Date.now()),lines:raw}); };
   try{
     for(var page=0;page<80;page++){
@@ -6643,15 +6647,15 @@ async function tmLoad(name){
       my.err='';
       if(d.total!=null) my.total=d.total;
       (d.lines||[]).forEach(function(l){ tmPutLocal(l[0],l[1],l[2],l[3],l[4],l[5],l[6]); raw.push(l); got++; });
-      since=d.last||since; my.rows=raw.length; tmUi();
+      since=d.last||since; my.rows=rows0+raw.length; tmUi();
       if(!d.more) break;
       /* a big store fetched from the start (GTA VI: 600.000 lines): saved every 20 pages, so an app closed midway goes on from there next time */
-      if((stale||!kept)&&page%20===19){ my.last=since; await keep(); }
+      if(!light&&(stale||!kept)&&page%20===19){ my.last=since; await keep(); }
     }
     my.last=since;
     log('kho dịch chung: '+my.n+' câu có sẵn cho '+my.name+(kept&&!stale?' (lấy thêm '+got+' câu mới)':kept?' (tải lại cả kho, có cả các câu đã được sửa)':''));
     tmWarm(my);
-    if(got||!kept||stale) keep().then(function(ok){ if(!ok) log('kho dịch chung: chưa lưu được vào máy, lần mở sau sẽ tải lại'); });
+    if(!light&&(got||!kept||stale)) keep().then(function(ok){ if(!ok) log('kho dịch chung: chưa lưu được vào máy, lần mở sau sẽ tải lại'); raw=[]; });   /* light: the few new lines are simply fetched again next time */
   }catch(e){
     my.err=e.message; log('kho dịch chung chưa tải hết: '+e.message+' (được '+my.n+' câu)');
     /* what was received is kept: the next start goes on from there */
@@ -6753,7 +6757,11 @@ function nearRecent(text){
 /* the store of the game is still coming down: wait for it (a few seconds) rather than spend an AI call */
 function tmWait(ms){ return new Promise(function(ok){ var t0=Date.now(); (function w(){ if(!S.tm.loading||Date.now()-t0>ms) ok(true); else setTimeout(w,150); })(); }); }
 /* the letter pairs of every stored line counted while nothing else runs, so the first near match is quick too */
-function tmWarm(my){ var ks=my.seq.slice(), i=0; (function step(){ if(S.tm!==my) return; var t0=performance.now(); while(i<ks.length&&performance.now()-t0<8){ var s=ks[i++]; if(!my.bg[s]) my.bg[s]=tmBg(s); } if(i<ks.length) setTimeout(step,30); })(); }
+/* 7/12/2026: NOT for a big store. GTA VI's store went from 78,000 to 610,000 lines on 6/12 (the shop's own file): the
+   letter pairs of every line took 600 MB on top of the store's 190 MB within 15 s of opening (measured). iPhones closed
+   the page 15-20 s after every start, again and again ("app tự tắt rồi tự kết nối"), computers stuttered. A big store's
+   lines are found exactly; near matches count their pairs when asked, in a cache that is emptied when it grows */
+function tmWarm(my){ if(my.seq.length>40000) return; var ks=my.seq.slice(), i=0; (function step(){ if(S.tm!==my) return; var t0=performance.now(); while(i<ks.length&&performance.now()-t0<8){ var s=ks[i++]; if(!my.bg[s]) my.bg[s]=tmBg(s); } if(i<ks.length) setTimeout(step,30); })(); }
 function tmBg(s){ var o={}; for(var i=0;i<s.length-1;i++){ var x=s.substr(i,2); o[x]=(o[x]||0)+1; } return o; }
 function tmFind1(text,strict){
   var k=trKey(text), e=S.tm.map[k], ek=k, fz=0;
@@ -6765,7 +6773,7 @@ function tmFind1(text,strict){
     for(var d=-2;d<=2;d++){ var list=S.tm.bk[b+d]||[]; if(list.length>12000) continue;
       for(var i=0;i<list.length;i++){ var s=list[i], lb=s.length; if(lb<2) continue;
         var tot=la+lb-2, top=2*(Math.min(la,lb)-1)/tot; if(top<need||top<=best) continue;
-        var cb=S.tm.bg[s]||(S.tm.bg[s]=tmBg(s)), h=0; for(var j=0;j<qk.length;j++){ var y=cb[qk[j]]; if(y) h+=Math.min(y,qb[qk[j]]); }
+        var cb=S.tm.bg[s]; if(!cb){ if((S.tm.bgN=(S.tm.bgN||0)+1)>40000){ S.tm.bg={}; S.tm.bgN=1; } cb=S.tm.bg[s]=tmBg(s); } var h=0; for(var j=0;j<qk.length;j++){ var y=cb[qk[j]]; if(y) h+=Math.min(y,qb[qk[j]]); }
         var sc=2*h/tot; if(sc>best){ best=sc; if(sc>=need){ var c=S.tm.map[s]; if(c){ e=c; ek=s; fz=sc; } } } } }
   }
   if(!e||tmJunk(e)) return null;
