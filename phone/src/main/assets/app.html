@@ -10198,8 +10198,17 @@ function hsMobilePs(){
   function signedIn(r){ if(r&&r.ok&&r.account){
       /* another account than before: the PS consoles were paired for the old one, they are paired again (step 3) */
       var changed=!!(cfg.was&&cfg.was!==r.account); if(changed) cfg.hosts={}; delete cfg.was;
-      cfg.account=r.account; cfg.onlineId=r.onlineId||''; keep(); return {ok:true,onlineId:cfg.onlineId,changed:changed}; }
+      cfg.account=r.account; cfg.onlineId=r.onlineId||'';
+      if(r.refresh) cfg.psn={refresh:r.refresh,token:r.token||'',exp:+r.exp||0};   /* playing away from home (12/2026) */
+      keep(); return {ok:true,onlineId:cfg.onlineId,changed:changed}; }
     return r&&r.ok?{ok:false,err:'account'}:(r||{ok:false}); }
+  function psnTok(){
+    var p=cfg.psn; if(!p||!p.refresh) return Promise.resolve(null);
+    if(p.token&&p.exp-Date.now()>120000) return Promise.resolve(p.token);
+    return Promise.race([callNat('psnRefresh:'+p.refresh),new Promise(function(r){ setTimeout(function(){ r({ok:false,err:'old app'}); },20000); })]).then(function(r){
+      if(r&&r.ok&&r.token){ cfg.psn={refresh:r.refresh||p.refresh,token:r.token,exp:+r.exp||Date.now()+3600000}; keep(); return r.token; }
+      log('PSN: làm mới đăng nhập lỗi: '+((r&&r.err)||'')); if(/invalid|expired|400|401/i.test((r&&r.err)||'')){ delete cfg.psn; keep(); } return null; });
+  }
   var brw=null;
   document.addEventListener('visibilitychange',function(){
     if(!brw||document.hidden||!navigator.clipboard||!navigator.clipboard.readText) return;
@@ -10214,7 +10223,7 @@ function hsMobilePs(){
     raw:{ call:callNat, ask:ask,
       on:function(f){ H.ev.push(f); return function(){ var i=H.ev.indexOf(f); if(i>=0) H.ev.splice(i,1); }; },
       send:function(line){ return open().then(function(w){ w.send(line); return true; },function(){ return false; }); } },
-    state:function(){ return Promise.resolve({helper:true,loggedIn:!!cfg.account,onlineId:cfg.onlineId||'',hosts:Object.keys(cfg.hosts).map(function(k){ var h=cfg.hosts[k]; return {id:h.id,name:h.name,ps5:h.ps5,addr:h.addr}; })}); },
+    state:function(){ return Promise.resolve({helper:true,loggedIn:!!cfg.account,onlineId:cfg.onlineId||'',remoteOk:!!(cfg.psn&&cfg.psn.refresh),remote:cfg.remote||[],hosts:Object.keys(cfg.hosts).map(function(k){ var h=cfg.hosts[k]; return {id:h.id,name:h.name,ps5:h.ps5,addr:h.addr}; })}); },
     login:function(){ return callNat('psnLogin').then(signedIn); },
     loginCancel:function(){ callNat('psnCancel'); if(brw){ var f=brw; brw=null; f({ok:false,err:'again'}); } return Promise.resolve(true); },
     /* sign in with the phone's own browser (Safari / Chrome) when Sony refuses or times out in the app's window
@@ -10225,7 +10234,7 @@ function hsMobilePs(){
     loginUrl:function(u){ return callNat('psnCode:'+String(u||'').trim()).then(signedIn); },
     /* "Đổi tài khoản": the app also forgets Sony's sign-in (its page went straight back into the old account, 11/2026).
        An app older than this page does not know the command and never answers: go on after 2.5 s */
-    logout:function(){ if(cfg.account) cfg.was=cfg.account; delete cfg.account; delete cfg.onlineId; keep();
+    logout:function(){ if(cfg.account) cfg.was=cfg.account; delete cfg.account; delete cfg.onlineId; delete cfg.psn; delete cfg.remote; keep();
       return Promise.race([callNat('psnForget'),new Promise(function(r){ setTimeout(r,2500); })]).then(function(){ return true; }); },
     discover:function(ip){
       return ask('discover 1600'+(ip?' '+ip:''),'discover',6000).then(function(r){
@@ -10249,7 +10258,16 @@ function hsMobilePs(){
       var cred; try{ cred=BigInt('0x'+key).toString(10); }catch(e){ return Promise.resolve({ok:false,err:'bad key'}); }
       return ask('wake '+h.addr+' '+(h.ps5?1:0)+' '+cred,'wake',3000);
     },
+    /* playing away from home (12/2026): the consoles on the PSN account, and a fresh PSN token for connecting */
+    remoteList:function(){ return psnTok().then(function(t){ if(!t) return {ok:false,err:'login'};
+      return ask('psnlist '+t,'psnlist',40000).then(function(r){ if(r&&r.ok){ cfg.remote=r.list||[]; keep(); } else if(r&&r.err==='closed') r.err='missing'; return r||{ok:false}; }); }); },
     connect:function(id,o){
+      if(o&&o.remote){
+        var d=(cfg.remote||[]).filter(function(x){ return x.duid===o.remote; })[0]; if(!d) return Promise.resolve({ok:false,err:'not registered'});
+        var rs=String(o.res||720), fp=String(o.fps||30), c2=(o.codec==='h265'&&d.ps5)?' h265':'';
+        return psnTok().then(function(t){ if(!t) return {ok:false,err:'login'};
+          return openTry().then(function(w){ streaming=true; w.send('stream psn:'+d.duid+' '+(d.ps5?1:0)+' '+t+' '+cfg.account+' '+rs+' '+fp+' '+(o.br||0)+c2); return {ok:true,name:d.name}; },function(){ return {ok:false,err:'missing'}; }); });
+      }
       var h=cfg.hosts[id]; if(!h) return Promise.resolve({ok:false,err:'not registered'});
       var res=String((o&&o.res)||720), fps=String((o&&o.fps)||30), cd=(o&&o.codec==='h265'&&h.ps5)?' h265':'', br=(o&&o.br)?' '+o.br:(cd?' 0':'');
       return openTry().then(function(w){ streaming=true; w.send('stream '+h.addr+' '+(h.ps5?1:0)+' '+h.regist_key+' '+h.morning+' '+res+' '+fps+br+cd); return {ok:true,name:h.name}; },function(){ return {ok:false,err:'missing'}; });

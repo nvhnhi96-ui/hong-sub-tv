@@ -135,7 +135,9 @@ final class MainViewController: UIViewController, WKScriptMessageHandler, WKNavi
             reply(id, ["ok": true])
         default:
             /* TV Samsung: the account sign-in window, and requests to Samsung's certificate service */
-            if cmd.hasPrefix("psnCode:") {
+            if cmd.hasPrefix("psnRefresh:") {
+                PsnLogin.refresh(String(cmd.dropFirst(11))) { [weak self] res in self?.reply(id, res) }
+            } else if cmd.hasPrefix("psnCode:") {
                 PsnLogin.fromUrl(String(cmd.dropFirst(8))) { [weak self] res in self?.reply(id, res) }
             } else if cmd.hasPrefix("samsungLogin:") {
                 SamsungLogin.present(from: self, url: String(cmd.dropFirst(13))) { [weak self] res in self?.reply(id, res) }

@@ -17,7 +17,7 @@ cmake -S "$HERE/../rp/mobile" -B "$B" -G "Unix Makefiles" \
   -DCHIAKI_DIR="$HERE/../rp/chiaki-ng" $EXTRA
 cmake --build "$B" --target hsrp -j 4
 mkdir -p "$OUT"
-LIBS="$(find "$B" -name '*.a' | grep -E '/(libhsrp|libhs_chiaki|libhs_jerasure|libhs_gf|libprotobuf-nanopb(-static)?|libmbedtls|libmbedx509|libmbedcrypto)\.a$')"
+LIBS="$(find "$B" -name '*.a' | grep -E '/(libhsrp|libhs_chiaki|libhs_jerasure|libhs_gf|libprotobuf-nanopb(-static)?|libmbedtls|libmbedx509|libmbedcrypto|libcurl|libjson-c|libminiupnpc)\.a$')"
 echo "$LIBS"
 libtool -static -o "$OUT/libhsrp_all.a" $LIBS
 ls -la "$OUT"

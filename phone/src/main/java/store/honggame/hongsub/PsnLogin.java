@@ -243,6 +243,30 @@ final class PsnLogin {
             r.put("ok", true);
             r.put("account", Base64.encodeToString(le, Base64.NO_WRAP));
             r.put("onlineId", me.optString("online_id", ""));
+            /* kept by the page (12/2026) for playing away from home: PSN connects the two networks with a fresh token */
+            r.put("token", at);
+            r.put("refresh", tok.optString("refresh_token", ""));
+            r.put("exp", System.currentTimeMillis() + 1000L * tok.optLong("expires_in", 3600));
+            return r.toString();
+        } catch (Exception e) {
+            JSONObject r = new JSONObject();
+            try { r.put("ok", false); r.put("err", String.valueOf(e.getMessage())); } catch (Exception ignored) { }
+            return r.toString();
+        }
+    }
+
+    /** a fresh sign-in token from the saved refresh token (playing away from home) */
+    static String refresh(String refreshToken) {
+        try {
+            String body = "grant_type=refresh_token&refresh_token=" + URLEncoder.encode(refreshToken, "UTF-8") + "&scope=" + URLEncoder.encode(SCOPE, "UTF-8")
+                    + "&redirect_uri=" + URLEncoder.encode(REDIRECT, "UTF-8") + "&";
+            JSONObject tok = new JSONObject(http(TOKEN_URL, "POST", body));
+            String at = tok.optString("access_token", "");
+            JSONObject r = new JSONObject();
+            r.put("ok", !at.isEmpty());
+            r.put("token", at);
+            r.put("refresh", tok.optString("refresh_token", refreshToken));
+            r.put("exp", System.currentTimeMillis() + 1000L * tok.optLong("expires_in", 3600));
             return r.toString();
         } catch (Exception e) {
             JSONObject r = new JSONObject();

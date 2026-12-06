@@ -12,6 +12,9 @@
 #include <chiaki/regist.h>
 #include <chiaki/base64.h>
 #include <chiaki/controller.h>
+#ifdef HSRP_REMOTE
+#include <chiaki/remote/holepunch.h>
+#endif
 
 #include <mbedtls/sha1.h>
 
@@ -409,7 +412,54 @@ static void stream_stop(bool sleep)
 	pthread_mutex_lock(&s->mx); s->stop = true; s->sleep = sleep; pthread_cond_signal(&s->cv); pthread_mutex_unlock(&s->mx);
 }
 
+static void stream_start_now(char **av, int ac);
+/* Playing away from home (12/2026): "stream psn:<console id hex> <ps5> <PSN token> <account_b64> res fps kbps codec".
+   Connecting through PSN takes up to half a minute, so it runs on its own thread (the page can still say "q"). */
+typedef struct { int ac; char *av[12]; char buf[2048]; } StartJob;
+static void *start_thread(void *arg) { StartJob *j = (StartJob *)arg; stream_start_now(j->av, j->ac); free(j); return NULL; }
 static void stream_start(char **av, int ac)
+{
+	if(ac >= 2 && !strncmp(av[1], "psn:", 4))
+	{
+		StartJob *j = (StartJob *)calloc(1, sizeof(StartJob)); if(!j) return;
+		size_t off = 0; j->ac = ac > 12 ? 12 : ac;
+		for(int i = 0; i < j->ac; i++) { size_t n = strlen(av[i]) + 1; if(off + n > sizeof(j->buf)) { j->ac = i; break; } memcpy(j->buf + off, av[i], n); j->av[i] = j->buf + off; off += n; }
+		pthread_t th; if(pthread_create(&th, NULL, start_thread, j) == 0) pthread_detach(th); else free(j);
+		return;
+	}
+	stream_start_now(av, ac);
+}
+#ifdef HSRP_REMOTE
+/* "psnlist <token>": the consoles on the PSN account (for playing away from home) */
+static void *psnlist_thread(void *arg)
+{
+	char *tok = (char *)arg;
+	ChiakiLog log; chiaki_log_init(&log, CHIAKI_LOG_ERROR | CHIAKI_LOG_WARNING, log_cb, NULL);
+	size_t cap = 4096, len = 0; char *out = (char *)malloc(cap); if(!out) { free(tok); return NULL; }
+	len += (size_t)snprintf(out, cap, "{\"ev\":\"psnlist\",\"ok\":true,\"list\":[");
+	int n_out = 0, fails = 0; char err[128] = "";
+	for(int t = 0; t < 2; t++)
+	{
+		ChiakiHolepunchDeviceInfo *dev = NULL; size_t n = 0;
+		ChiakiErrorCode e = chiaki_holepunch_list_devices(tok, t ? CHIAKI_HOLEPUNCH_CONSOLE_TYPE_PS4 : CHIAKI_HOLEPUNCH_CONSOLE_TYPE_PS5, &dev, &n, &log);
+		if(e != CHIAKI_ERR_SUCCESS) { fails++; snprintf(err, sizeof(err), "%s", chiaki_error_string(e)); continue; }
+		for(size_t i = 0; i < n && len + 300 < cap; i++)
+		{
+			char name[96], raw[33] = {0}, hex[65] = {0};
+			memcpy(raw, dev[i].device_name, 32); json_str(name, sizeof(name), raw);
+			for(int k = 0; k < 32; k++) snprintf(hex + k * 2, 3, "%02x", dev[i].device_uid[k]);
+			len += (size_t)snprintf(out + len, cap - len, "%s{\"name\":\"%s\",\"duid\":\"%s\",\"ps5\":%s,\"rp\":%s}", n_out++ ? "," : "", name, hex, t ? "false" : "true", dev[i].remoteplay_enabled ? "true" : "false");
+		}
+		chiaki_holepunch_free_device_list(&dev);
+	}
+	if(fails == 2) snprintf(out, cap, "{\"ev\":\"psnlist\",\"ok\":false,\"err\":\"%s\"}", err);
+	else snprintf(out + len, cap - len, "]}");
+	emit_event(out);
+	free(out); free(tok);
+	return NULL;
+}
+#endif
+static void stream_start_now(char **av, int ac)
 {
 	char buf[256];
 	if(ac < 7) { emit_event("{\"ev\":\"quit\",\"reason\":-1,\"text\":\"usage\",\"str\":\"\"}"); return; }
@@ -426,7 +476,25 @@ static void stream_start(char **av, int ac)
 	memset(&ci, 0, sizeof(ci));
 	ci.ps5 = atoi(av[2]) != 0;
 	ci.host = host;
-	if(!b64_decode_exact(av[3], (uint8_t *)ci.regist_key, sizeof(ci.regist_key)) || !b64_decode_exact(av[4], ci.morning, sizeof(ci.morning)))
+	bool psn = !strncmp(av[1], "psn:", 4);
+	uint8_t duid[32]; size_t duid_len = 0;
+	if(psn)
+	{
+#ifdef HSRP_REMOTE
+		const char *h = av[1] + 4;
+		while(h[0] && h[1] && duid_len < sizeof(duid)) { unsigned v; if(sscanf(h, "%2x", &v) != 1) break; duid[duid_len++] = (uint8_t)v; h += 2; }
+		if(!duid_len || !b64_decode_exact(av[4], ci.psn_account_id, sizeof(ci.psn_account_id)))
+		{
+			emit_event("{\"ev\":\"quit\",\"reason\":-1,\"text\":\"psn: missing console id or account\",\"str\":\"\"}");
+			emit_event("{\"ev\":\"closed\"}"); free(s); return;
+		}
+		ci.host = NULL;
+#else
+		emit_event("{\"ev\":\"quit\",\"reason\":-1,\"text\":\"psn: not in this build\",\"str\":\"\"}");
+		emit_event("{\"ev\":\"closed\"}"); free(s); return;
+#endif
+	}
+	else if(!b64_decode_exact(av[3], (uint8_t *)ci.regist_key, sizeof(ci.regist_key)) || !b64_decode_exact(av[4], ci.morning, sizeof(ci.morning)))
 	{
 		emit_event("{\"ev\":\"quit\",\"reason\":-1,\"text\":\"bad keys\",\"str\":\"\"}");
 		emit_event("{\"ev\":\"closed\"}");
@@ -445,6 +513,14 @@ static void stream_start(char **av, int ac)
 	ci.holepunch_session = NULL;
 	ci.packet_loss_max = 0.05;
 	ci.enable_idr_on_fec_failure = true;
+#ifdef HSRP_REMOTE
+	if(psn)
+	{
+		emit_event("{\"ev\":\"net\",\"step\":\"init\"}");
+		ci.holepunch_session = chiaki_holepunch_session_init(av[3], &s->log);
+		if(!ci.holepunch_session) { emit_event("{\"ev\":\"quit\",\"reason\":-1,\"text\":\"psn: session init failed\",\"str\":\"init\"}"); emit_event("{\"ev\":\"closed\"}"); free(s); return; }
+	}
+#endif
 
 	ChiakiErrorCode err = chiaki_session_init(&s->session, &ci, &s->log);
 	if(err != CHIAKI_ERR_SUCCESS)
@@ -461,6 +537,28 @@ static void stream_start(char **av, int ac)
 	chiaki_session_set_video_sample_cb(&s->session, video_cb, s);
 	chiaki_session_set_event_cb(&s->session, event_cb, s);
 	pthread_mutex_lock(&q_mx); drop_video = false; pthread_mutex_unlock(&q_mx);
+#ifdef HSRP_REMOTE
+	if(psn)
+	{
+		const char *step = "create";
+		ChiakiHolepunchSession hs = ci.holepunch_session;
+		err = chiaki_holepunch_upnp_discover(hs);   /* no UPnP on the router is fine */
+		if(err != CHIAKI_ERR_SUCCESS) hlog("psn: upnp: %s", chiaki_error_string(err));
+		emit_event("{\"ev\":\"net\",\"step\":\"create\"}");
+		err = chiaki_holepunch_session_create(hs);
+		if(err == CHIAKI_ERR_SUCCESS) { step = "offer"; err = holepunch_session_create_offer(hs); }
+		if(err == CHIAKI_ERR_SUCCESS) { emit_event("{\"ev\":\"net\",\"step\":\"start\"}"); step = "start"; err = chiaki_holepunch_session_start(hs, duid, ci.ps5 ? CHIAKI_HOLEPUNCH_CONSOLE_TYPE_PS5 : CHIAKI_HOLEPUNCH_CONSOLE_TYPE_PS4); }
+		if(err == CHIAKI_ERR_SUCCESS) { emit_event("{\"ev\":\"net\",\"step\":\"punch\"}"); step = "punch"; err = chiaki_holepunch_session_punch_hole(hs, CHIAKI_HOLEPUNCH_PORT_TYPE_CTRL); }
+		if(err != CHIAKI_ERR_SUCCESS)
+		{
+			snprintf(buf, sizeof(buf), "{\"ev\":\"quit\",\"reason\":-1,\"text\":\"psn %s: %s\",\"str\":\"%s\"}", step, chiaki_error_string(err), step);
+			emit_event(buf); emit_event("{\"ev\":\"closed\"}");
+			chiaki_session_fini(&s->session);   /* also ends the PSN session */
+			free(s); return;
+		}
+		emit_event("{\"ev\":\"net\",\"step\":\"ok\"}");
+	}
+#endif
 	err = chiaki_session_start(&s->session);
 	if(err != CHIAKI_ERR_SUCCESS)
 	{
@@ -471,7 +569,7 @@ static void stream_start(char **av, int ac)
 	}
 	pthread_mutex_lock(&st_mx); cur = s; s->started = true; pthread_mutex_unlock(&st_mx);
 	if(pthread_create(&s->th, NULL, stream_thread, s) == 0) pthread_detach(s->th);
-	hlog("stream %s ps5=%d %dp%d", host, ci.ps5 ? 1 : 0, res, fps);
+	hlog("stream %s ps5=%d %dp%d", psn ? "psn" : host, ci.ps5 ? 1 : 0, res, fps);
 }
 
 /* ================= finding and waking the console (same packets as chiaki-ng) ================= */
@@ -808,6 +906,10 @@ static void command(char *line)
 	else if(!strcmp(c, "s")) stream_stop(true);
 	else if(!strcmp(c, "q")) stream_stop(false);
 	else if(!strcmp(c, "stream")) stream_start(av, ac);
+#ifdef HSRP_REMOTE
+	else if(!strcmp(c, "psnlist") && ac >= 2) { char *t = strdup(av[1]); pthread_t th; if(t && pthread_create(&th, NULL, psnlist_thread, t) == 0) pthread_detach(th); else free(t); }
+	else if(!strcmp(c, "psnok")) emit_event("{\"ev\":\"psnok\"}");
+#endif
 	else if(!strcmp(c, "regist") && ac >= 5)
 	{
 		pthread_mutex_lock(&reg_mx);

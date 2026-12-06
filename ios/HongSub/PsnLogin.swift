@@ -178,6 +178,16 @@ final class PsnLogin: UIViewController, WKNavigationDelegate {
         return s.addingPercentEncoding(withAllowedCharacters: a) ?? s
     }
 
+    /// a fresh sign-in token from the saved refresh token (playing away from home, 12/2026)
+    static func refresh(_ rt: String, done: @escaping ([String: Any]) -> Void) {
+        let body = "grant_type=refresh_token&refresh_token=\(form(rt))&scope=\(form(scope))&redirect_uri=\(form(redirect))&"
+        request(tokenUrl, body: body) { tok, err in
+            guard let at = tok?["access_token"] as? String, !at.isEmpty else { done(["ok": false, "err": err ?? "token"]); return }
+            let exp = Date().timeIntervalSince1970 * 1000 + 1000 * ((tok?["expires_in"] as? NSNumber)?.doubleValue ?? 3600)
+            done(["ok": true, "token": at, "refresh": (tok?["refresh_token"] as? String) ?? rt, "exp": exp])
+        }
+    }
+
     /// the code from Sony's page -> the account id (8 bytes, little endian, base64) that pairing needs
     private static func exchange(_ code: String, done: @escaping ([String: Any]) -> Void) {
         let body = "grant_type=authorization_code&code=\(form(code))&scope=\(form(scope))&redirect_uri=\(form(redirect))&"
@@ -189,7 +199,9 @@ final class PsnLogin: UIViewController, WKNavigationDelegate {
                 guard let uid = UInt64(uidStr) else { done(["ok": false, "err": err2 ?? "account"]); return }
                 var le = uid.littleEndian
                 let acc = withUnsafeBytes(of: &le) { Data($0) }.base64EncodedString()
-                done(["ok": true, "account": acc, "onlineId": (me?["online_id"] as? String) ?? ""])
+                let exp = Date().timeIntervalSince1970 * 1000 + 1000 * ((tok?["expires_in"] as? NSNumber)?.doubleValue ?? 3600)
+                done(["ok": true, "account": acc, "onlineId": (me?["online_id"] as? String) ?? "",
+                      "token": at, "refresh": (tok?["refresh_token"] as? String) ?? "", "exp": exp])
             }
         }
     }
