@@ -3312,7 +3312,7 @@ function tvBody(o){ o=tvIcons(o); if(lanTv()&&S.lanPc) o.pc=S.lanPc; if(S.appVer
   /* not over the English: the Vietnamese sits right above the game's own subtitle (like on the computer), not at the
      TV's fixed place where the two lines ran over each other */
   if(!o.cov){ var ar=S.region&&S.stream?subAbove():null; o.abv=ar?camRect(ar):null; var sb=S.subBox; if(o.abv&&sb&&sb.xb>0&&Date.now()-sb.at<60000){ o.axb=+(sb.xb*S.region.h*(o.abv.h/ar.h)).toFixed(5); o.acap=sb.caps?1:0; } }   /* above the English: as tall as the English letters too */
-  if(o.cov){ if(coverBand()){ o.cband=1; } else { o.bg=Math.max(o.bg,88); var gcb=coverBg(); if(gcb) o.cbg=gcb; } } o.pos=$('hsTvPos').value; o.sen=!!($('hsTvEn')&&$('hsTvEn').checked); if(lanTv()&&$('hsTvHdmi')&&+$('hsTvHdmi').value>0) o.hdmi=+$('hsTvHdmi').value;   /* 0: the TV finds the port the PS5 is on itself (every message used to force HDMI 1) */ if(!o.sen&&o.kind!=='notice') o.en=''; var clipV=tvClipOn(); if(o.speak===undefined) o.speak=$('hsSpeak').checked&&speakWhere()!=='pc'&&!clipV; if(clipV){ o.speak=false; o.pcv=1; }   /* this computer's voice plays on the TV: the TV's own voice stays quiet */ o.rd=!!$('hsSpeak').checked; if(!o.rd) o.speak=false; o.mid=Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+  if(o.cov){ if(coverBand()){ o.cband=1; } else { o.bg=Math.max(o.bg,88); var gcb=coverBg(); if(gcb) o.cbg=gcb; } } o.pos=$('hsTvPos').value; o.sen=!!($('hsTvEn')&&$('hsTvEn').checked); if(lanTv()&&$('hsTvHdmi')&&+$('hsTvHdmi').value>0) o.hdmi=+$('hsTvHdmi').value;   /* 0: the TV finds the port the PS5 is on itself (every message used to force HDMI 1) */ if(!o.sen&&o.kind!=='notice') o.en=''; var clipV=tvClipOn(); if(o.speak===undefined) o.speak=$('hsSpeak').checked&&speakWhere()!=='pc'&&!clipV&&!spDup(o.vi,'tv'); if(clipV){ o.speak=false; o.pcv=1; }   /* this computer's voice plays on the TV: the TV's own voice stays quiet */ o.rd=!!$('hsSpeak').checked; if(!o.rd) o.speak=false; o.mid=Date.now().toString(36)+Math.random().toString(36).slice(2,6);
   if(o.vo){ var v=o.vo; o.size=Math.max(10,Math.min(90,Math.round(v.size*30/28))); o.col=v.color; o.bg=v.bg; o.font=v.font; o.cov=null; delete o.cbg; delete o.cband; delete o.cspot; delete o.cal; delete o.cfs; delete o.cn; o.pos=v.pos==='top'?'top':'bottom'; o.voice=1; }   /* a spoken line: its own look, at the top or bottom of the TV */
   if(o.mcol) o.col=o.mcol; delete o.mcol;   /* a line of the main character: its own colour */
   delete o.vo; return o; }   /* mid: the TV shows a line once even if it arrives both ways */
@@ -4473,8 +4473,23 @@ function fitRate(vi,src,voice){
   var r=Math.max(base,Math.min(2,need));
   return Math.round(r*20)/20;
 }
+/* the same line twice in a row (12/2026, the owner: "2 câu giống nhau xuất hiện liên tiếp thì chỉ cần đọc 1 lần"):
+   a game often shows a line again a moment later (the box closes and opens, the subtitle is re-drawn), or two players'
+   readers send it twice. Read once: the same words (letters only, no marks or case) within 12 s of the last reading,
+   or nearly the same (one holds the other, at least 80 % as long). Separate for this device and for the TV's voice. */
+function spNorm(t){ return String(t||'').toLowerCase().normalize('NFC').replace(/[^\p{L}\p{N}]+/gu,''); }
+function spDup(t,ch){
+  var n=spNorm(t), now=Date.now(); S.spD=S.spD||{}; var l=S.spD[ch];
+  if(n&&l&&now-l.at<12000){
+    var a=n.length<l.n.length?n:l.n, b=n.length<l.n.length?l.n:n;
+    if(a===b||(a.length>=6&&b.indexOf(a)>=0&&a.length/b.length>=0.8)){ l.at=now; return true; }
+  }
+  if(n) S.spD[ch]={n:n,at:now};
+  return false;
+}
 function speak(t,res){
   if(!t) return;
+  if($('hsSpeak').checked&&spDup(t,'dev')){ log('không đọc lại: câu giống câu vừa đọc'); return; }
   if(!$('hsSpeak').checked){ if(!S.speakOffLog||Date.now()-S.speakOffLog>60000){ S.speakOffLog=Date.now(); log('không đọc: mục Đọc phụ đề đang tắt'); } return; }
   log('đọc ('+speakWhere()+'): '+String(t).replace(/\s+/g,' ').slice(0,60));
   voAhead(res);
