@@ -2512,7 +2512,10 @@ async function zoneTick(force,only){
   if(!S.stream||!S.zones.length) return;
   if(viMode()&&!force) return;                     /* the game is in Vietnamese already */
   if(S.zBusy){ if(force) later(function(){ zoneTick(force,only); },300); return; }   /* a press or a new area waits its turn instead of being dropped */
-  if(!force&&Date.now()-S.zLast<400) return;
+  if(!force&&Date.now()-S.zLast<((PH||IOS)?1200:400)) return;   /* phones: every 1.2 s, not every 0.4 s */
+  /* the machine is overloaded (the PS picture stalls, subtitles wait): the extra areas rest too, like the screen text
+     (6/12/2026, iPhone closed by iOS 3 times in 15 min: the areas kept reading after "máy đang quá tải") */
+  if(!force&&Date.now()<(S.fsHold||0)){ if(!S.zHoldSaid||Date.now()-S.zHoldSaid>60000){ S.zHoldSaid=Date.now(); log('vùng dịch thêm: máy đang quá tải, tạm nghỉ để hình và phụ đề chạy'); } return; }
   S.zLast=Date.now(); S.zBusy=true;
   try{
     for(var i=0;i<S.zones.length;i++){
@@ -8541,6 +8544,7 @@ function beatClose(){ try{ localStorage.removeItem(BEAT_K); }catch(e){} }
 (function beatStart(){
   S.t0=Date.now(); var old=null; try{ old=JSON.parse(localStorage.getItem(BEAT_K)||'null'); }catch(e){}
   if(old&&old.t&&Date.now()-old.t<180000){
+    if(old.ps) S.killedPlay=Date.now();   /* it was playing: the PS still holds that session a little while (80108b10) */
     var n=load('outN',0)+1; save('outN',n); save('outAt',Date.now()); save('outLast',new Date().toLocaleString('vi-VN')+', đã chạy '+old.up+' giây'+(old.ps?', đang chơi '+old.ps:''));
     log('LẦN TRƯỚC APP BỊ TẮT NGANG khi đang mở (lần '+n+'): '+Math.round((Date.now()-old.t)/1000)+' giây trước, đã chạy '+old.up+' giây'+(old.ps?', đang chơi '+old.ps:'')+(old.mem?', bộ nhớ trang '+old.mem:'')+'. Thường do máy hết bộ nhớ nên hệ điều hành tắt trang.');
     (old.log||[]).forEach(function(l){ LOG.push('  [lần trước] '+l); });
@@ -9946,6 +9950,9 @@ function playQSync(){ var a=$('hsPsQ'), b=$('hsPlayQ'); if(!a||!b) return; if(b.
    80108b13: the PS refused this user / is not ready (another user signed in, user picker on screen) */
 function psRefused(code){
   var h=PS.last||{}, name=h.name||'máy PS', ps5=h.ps5!==false, now=Date.now();
+  /* the app was closed by the phone's system while playing and has just opened again: "in use" is the session of the
+     page that was closed, which the PS lets go of shortly. Tried again by itself, quietly, like a session Hóng Sub ended */
+  if(code==='80108b10'&&S.killedPlay&&now-S.killedPlay<90000&&!(PS.selfStopAt>S.killedPlay)){ PS.selfStopAt=now; log('PS: app vừa bị hệ điều hành tắt khi đang chơi, máy PS còn giữ kết nối cũ, tự kết nối lại'); }
   var path=ps5?'Cài đặt › Hệ thống › Chơi từ xa':'Cài đặt › Cài đặt kết nối Chơi từ xa';
   var t='', act=null, actTxt='', again=false;
   if(code==='80108b12'){ t=name+' đang tắt Chơi từ xa. Trên PS5 vào '+path+', bật "Bật Chơi từ xa", rồi bấm Kết nối lại.'; again=true; }
@@ -10050,7 +10057,7 @@ function hex2(n){return ('0'+n.toString(16)).slice(-2).toUpperCase();}
 /* ---------- H.265 (HEVC), 12/2026: the same PS5 picture, sharper at the same speed of the network (what makes apps such
    as PXPlay look better). Asked for only when this machine decodes it (with its chip) and the switch is on; a machine
    that fails on it goes back to H.264 by itself and remembers it. */
-function hevcOn(){ return true; }   /* always tried: a machine that cannot is found out by itself (no switch, 12/2026) */
+function hevcOn(){ return false; }   /* 6/12/2026 (shop's choice): H.264 on every platform again, as before 5/12. H.265 made phones heavier (iPhones closed by iOS for memory) and the fall back to H.264 only came after the picture had stalled */
 async function hevcOk(){
   if(!load('hevcAgain1',0)){ save('hevcAgain1',1); if(PH||IOS) save('noHevc',0); }   /* 6/12/2026: phones that dropped H.265 for the stalls of the picture queue (not H.265's fault) try it again once */
   var nh=load('noHevc',0); if(nh&&(nh===true||Date.now()-nh<7*864e5)) return false; if(nh) save('noHevc',0);   /* tried again after a week: drivers and the app get updates */
