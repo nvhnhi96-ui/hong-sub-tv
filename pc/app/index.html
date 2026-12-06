@@ -7413,16 +7413,22 @@ function spkMark(raw){ var n=Date.now(); S.spkDone=(S.spkDone||[]).filter(functi
    each with its speaker's name, for as long as the game shows them; a line the game takes away goes from the
    Vietnamese too. Before, each new line replaced the one before, so a line was gone before it could be read. ---------- */
 function spkNote(en,vi,who,col){ var k=spkKey(en); if(!k||!vi) return; var n=Date.now();
-  S.spkVi=(S.spkVi||[]).filter(function(d){ return n-d.at<60000&&d.k!==k; }); S.spkVi.push({k:k,vi:String(vi).replace(/\s*\n\s*/g,' '),who:who||'',col:col||'',at:n}); }
+  var o=(S.spkVi||[]).filter(function(d){ return d.k===k; })[0];
+  S.spkVi=(S.spkVi||[]).filter(function(d){ return n-d.at<60000&&d.k!==k; }); S.spkVi.push({k:k,vi:String(vi).replace(/\s*\n\s*/g,' '),who:who||'',col:col||'',at:n,first:o&&n-o.at<60000?o.first:n}); }
 function spkFind(t){ var k=spkKey(t); if(!k) return null; var a=S.spkVi||[];
   for(var i=a.length-1;i>=0;i--){ var d=a[i]; if(d.k===k||(k.length>=8&&d.k.length>=8&&dice(k,d.k)>=0.8)) return d; } return null; }
 function spkBoxView(){
   var b=S.spkBox; if(!b||Date.now()-b.at>15000) return null;
-  var vis=[], html=[], cols=[];
-  b.segs.forEach(function(t){ var d=spkFind(t); if(!d) return;
+  var vis=[], html=[], cols=[], ds=[];
+  b.segs.forEach(function(t){ var d=spkFind(t); if(d) ds.push({t:t,d:d}); });
+  /* the line that came up last is bright, the ones shown before it are dimmed (6/12/2026: "câu nào vừa xuất hiện thì
+     sáng hơn, câu xuất hiện trước thì tối lại") */
+  var newest=ds.reduce(function(a,x){ return Math.max(a,x.d.first||0); },0);
+  ds.forEach(function(x){ var t=x.t, d=x.d, old=ds.length>1&&(d.first||0)<newest;
     var m=/^([^:]{1,40}):\s/.exec(t), nm=m&&SPK_LAB.test(t)?m[1].trim():(d.who||''), nc=nm?(gameNameCol(nm)||d.col||''):'';
-    vis.push((nm?nm+': ':'')+d.vi); cols.push(nc||'');
-    html.push((nm?'<span class="who"'+(nc?' style="color:'+nc+'"':'')+'>'+esc(nm)+':</span> ':'')+esc(d.vi)); });
+    vis.push((nm?nm+': ':'')+d.vi); cols.push(old?'#8f949c':(nc||''));
+    var h=(nm?'<span class="who"'+(nc?' style="color:'+nc+'"':'')+'>'+esc(nm)+':</span> ':'')+esc(d.vi);
+    html.push(old?'<span class="hs-old" style="opacity:.5">'+h+'</span>':h); });
   return vis.length?{n:vis.length,vi:vis.join('\n'),html:html.join('<br>'),cols:cols.some(Boolean)?cols:null}:null;
 }
 /* the box changed with nothing new to translate (a line went away): the Vietnamese follows it */
