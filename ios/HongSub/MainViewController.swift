@@ -66,7 +66,7 @@ final class MainViewController: UIViewController, WKScriptMessageHandler, WKNavi
         let build = (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? ""
         // "1.0.1 (1036)": reports say which TestFlight build the customer is on
         let ver = build.isEmpty ? short : "\(short) (\(build))"
-        let js = "window.HSIOS={port:\(port),token:'\(token)',ver:'\(ver)'};"
+        let js = "window.HSIOS={port:\(port),token:'\(token)',ver:'\(ver)',ocr:1};"
         cfg.userContentController.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         cfg.userContentController.add(self, name: "hs")
 
@@ -111,6 +111,13 @@ final class MainViewController: UIViewController, WKScriptMessageHandler, WKNavi
     func userContentController(_ uc: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let d = message.body as? [String: Any], let cmd = d["cmd"] as? String, let id = d["id"] as? String else { return }
         switch cmd {
+        case "ocr":
+            /* the page's text reader on the iPhone's own chip (NatOcr) */
+            NatOcr.read(d["img"] as? String ?? "", langs: d["langs"] as? [String] ?? [], fast: (d["fast"] as? Bool) ?? false) { [weak self] res in
+                guard let self = self, let data = try? JSONSerialization.data(withJSONObject: res), let s = String(data: data, encoding: .utf8),
+                      let idData = try? JSONSerialization.data(withJSONObject: [id]), let ids = String(data: idData, encoding: .utf8) else { return }
+                DispatchQueue.main.async { self.web.evaluateJavaScript("window.hsOcrNat&&window.hsOcrNat(\(ids)[0],\(s))", completionHandler: nil) }
+            }
         case "psnLogin":
             PsnLogin.present(from: self) { [weak self] res in self?.reply(id, res) }
         case "psnForget":

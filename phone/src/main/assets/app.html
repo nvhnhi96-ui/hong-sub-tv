@@ -2053,7 +2053,58 @@ function owStart(ortUrl){
   return call({c:'init',ort:ortUrl}).then(function(){ return me; });
 }
 function script(src){ return new Promise(function(ok,bad){ var s=document.createElement('script'); s.src=src; s.async=true; s.onload=ok; s.onerror=function(){bad(new Error('Không tải được '+src));}; document.head.appendChild(s); }); }
+/* ---- iPhone (12/2026): the phone's own reader (Apple Vision, NatOcr.swift) instead of the two networks above ----
+   Reading a screen full of text with the networks took ~2.6 s and a lot of memory on iPhones: the PS picture stood
+   still and iOS closed the app's page. Vision reads on the phone's own chip; its lines come back as the same text boxes
+   the networks make (place, words, where the words start and end, turned lines), so everything after is unchanged. */
+var NAT=!!(window.HSIOS&&window.HSIOS.ocr&&window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.hs&&!window.HS_OCR_WASM);
+var natCb={}, natN=0, vLang='en';
+window.hsOcrNat=function(id,res){ var f=natCb[id]; if(!f) return; delete natCb[id]; f(res||{}); };
+var VLANGS={en:['en-US'],ja:['ja-JP','en-US'],zh:['zh-Hans','zh-Hant','en-US'],ko:['ko-KR','en-US'],fr:['fr-FR','en-US'],de:['de-DE','en-US'],es:['es-ES','en-US'],pt:['pt-BR','en-US'],it:['it-IT','en-US'],ru:['ru-RU','uk-UA','en-US']};
+function natJpeg(src){
+  if(src&&src.toDataURL) return src.toDataURL('image/jpeg',0.9);
+  cv.width=src.width; cv.height=src.height; cx.drawImage(src,0,0); return cv.toDataURL('image/jpeg',0.9);
+}
+function natCall(src,fast){
+  return new Promise(function(ok,bad){
+    var id='o'+(++natN), t=setTimeout(function(){ if(natCb[id]){ delete natCb[id]; bad(new Error('đọc chữ (iPhone) quá 6 giây')); } },6000);
+    natCb[id]=function(r){ clearTimeout(t); if(r&&r.ok) ok(r); else bad(new Error('đọc chữ (iPhone): '+((r&&r.err)||'lỗi'))); };
+    try{ window.webkit.messageHandlers.hs.postMessage({cmd:'ocr',id:id,img:natJpeg(src).split(',')[1],langs:VLANGS[vLang]||VLANGS.en,fast:!!fast}); }
+    catch(e){ delete natCb[id]; clearTimeout(t); bad(e); }
+  });
+}
+async function natItems(src,W,H,fast){
+  var r=await natCall(src,fast), items=[];
+  (r.lines||[]).forEach(function(l){
+    var tl=[l.tl[0]*W,l.tl[1]*H], tr=[l.tr[0]*W,l.tr[1]*H], bl=[l.bl[0]*W,l.bl[1]*H], br=[l.br[0]*W,l.br[1]*H];
+    var a=Math.atan2(tr[1]-tl[1],tr[0]-tl[0]), deg=Math.abs(a*180/Math.PI), b;
+    var len=Math.hypot(tr[0]-tl[0],tr[1]-tl[1]), th=Math.hypot(bl[0]-tl[0],bl[1]-tl[1]);
+    var x0=Math.min(tl[0],bl[0]), x1=Math.max(tr[0],br[0]), y0=Math.min(tl[1],tr[1]), y1=Math.max(bl[1],br[1]);
+    var pad=th*0.15;
+    if(deg>=2&&deg<=35){ var ccx=(tl[0]+tr[0]+bl[0]+br[0])/4, ccy=(tl[1]+tr[1]+bl[1]+br[1])/4, rw=len+2*pad, rh=th+2*pad;
+      b={x:ccx-rw/2,y:ccy-rh/2,w:rw,h:rh,rot:{a:a,cx:ccx,cy:ccy,w:rw,h:rh}}; }
+    else b={x:Math.max(0,x0-pad),y:Math.max(0,y0-pad),w:Math.min(W,x1+pad)-Math.max(0,x0-pad),h:Math.min(H,y1+pad)-Math.max(0,y0-pad)};
+    if(b.w<4||b.h<4) return;
+    var s=String(l.t||''), cut=0, wx0=null, wx1=null, ws=l.w||[];
+    if(!b.rot){
+      /* a button icon before the words is read as a stray letter or sign ("O Hold to Charge", "@ Move"): left out,
+         the text starts at the first real word; and where the last real word ends (an icon may follow it) */
+      for(var i=0;i<ws.length;i++){ var w=s.slice(ws[i][0],ws[i][1]);
+        if(w.length>=2&&/[A-Za-zÀ-ỹ]{2}|\d/.test(w)&&!/^([LR][123]|[LR][BTS]|Z[LR]|OK)$/i.test(w)){
+          var pre=s.slice(0,ws[i][0]).trim();
+          if(pre&&pre.split(/\s+/).every(function(q){ return !/[A-Za-zÀ-ỹ0-9]/.test(q)||/^[OXBY]$/.test(q); })) cut=ws[i][0];
+          wx0=Math.max(b.x,ws[i][2]*W-b.h*0.22); break; } }
+      for(var k=ws.length-1;k>=0;k--){ var w2=s.slice(ws[k][0],ws[k][1]);
+        if(w2.length>=2&&/[A-Za-zÀ-ỹ]{2}|\d/.test(w2)&&!/^\(?([LR][123]|[LR][BTS]|Z[LR])\)?$/i.test(w2)){ wx1=Math.min(b.x+b.w,ws[k][3]*W+b.h*0.42); break; } }
+    }
+    b.text=s.slice(cut).trim(); b.conf=l.c==null?0.9:l.c; b.x0=wx0; b.x1=wx1; b.slots=[];
+    if(b.text) items.push(b);
+  });
+  items.sort(function(p,q){ return (p.y-q.y)||(p.x-q.x); });
+  return {items:items, ms:r.ms};
+}
 async function init(base,ortBase){
+  if(NAT){ det=rec='nat'; base0={rec:rec,chars:chars}; return true; }
   if(det&&rec) return true;
   if(loading) return loading;
   BASE=new URL(base.replace(/\/?$/,'/'),location.href).href; ORT=new URL((ortBase||BASE).replace(/\/?$/,'/'),location.href).href;
@@ -2087,6 +2138,7 @@ async function init(base,ortBase){
 var base0=null, recCache={}, recLang='';
 async function setLang(code,url){
   if(!det||!rec) throw new Error('OCR chưa sẵn sàng');
+  if(NAT){ recLang=code; return true; }   /* the iPhone's reader: the language goes with each reading (vLang) */
   if(code===recLang) return true;
   if(!code){ rec=base0.rec; chars=base0.chars; recLang=''; return true; }
   if(!recCache[code]){
@@ -2378,10 +2430,15 @@ function rotUnion(lines){
 async function read(src,opts){
   if(!det||!rec) throw new Error('OCR chưa sẵn sàng');
   var t0=performance.now(), W=src.width, H=src.height;
+  if(NAT){ var nr=await natItems(src,W,H,opts&&opts.fast), items=nr.items; if(opts&&opts.maxBoxes) items=items.slice(0,opts.maxBoxes); return readOut(src,items,opts,t0); }
   var boxes=await detect(src,W,H), items=[], pz=opts&&opts.pause;   /* pause: a longer reading (the whole screen) steps aside between its boxes for a subtitle line */
   if(opts&&opts.maxBoxes) boxes=boxes.slice(0,opts.maxBoxes);
   var ic=!!(opts&&opts.icons);
   for(var i=0;i<boxes.length;i++){ if(pz) await pz(); var r=await recognize(src,boxes[i],ic); if(r.text){ boxes[i].text=r.text; boxes[i].conf=r.conf; boxes[i].x0=r.x0; boxes[i].x1=r.x1; boxes[i].slots=r.slots||[]; items.push(boxes[i]); } }
+  return readOut(src,items,opts,t0);
+}
+function readOut(src,items,opts,t0){
+  var W=src.width, H=src.height, ic=!!(opts&&opts.icons);
   if(ic) iconsFind(src,items);
   if(opts&&opts.raw) return {items:items, W:W, H:H, ms:Math.round(performance.now()-t0)};   /* every text box on its own (button hints, menu words) */
   if(opts&&opts.blocks) return {blocks:blockUp(items.slice(),!!opts.icons,src), lines:lineUp(items.slice()), W:W, H:H, ms:Math.round(performance.now()-t0)};
@@ -2424,7 +2481,7 @@ function iconsFind(src,items){
     it.icons=icons;
   });
 }
-window.HsOcr={init:init, read:read, setLang:setLang, lang:function(){return recLang;}, ready:function(){return !!(det&&rec);}, where:function(){ return OW?'worker riêng':(ort&&ort.env&&ort.env.wasm&&ort.env.wasm.proxy?'worker':'trên trang'); }};
+window.HsOcr={init:init, read:read, setLang:setLang, vlang:function(l){ vLang=l||'en'; }, native:function(){ return NAT; }, lang:function(){return recLang;}, ready:function(){return !!(det&&rec);}, where:function(){ return NAT?'bộ đọc chữ của iPhone (Apple)':OW?'worker riêng':(ort&&ort.env&&ort.env.wasm&&ort.env.wasm.proxy?'worker':'trên trang'); }};
 })();
 </script>
 <script>
@@ -6049,6 +6106,7 @@ function langOk(t,minLetters,minWordy){
 async function ocrLang(){
   if(!ocrOn()) return;
   var want=LANGS[LG()].ocr;
+  if(HsOcr.vlang) HsOcr.vlang(LG());   /* iPhone: the language the phone's own reader reads */
   if(HsOcr.lang()===want) return;
   status('busy','Đang tải bộ đọc chữ '+LANGS[LG()].n.toLowerCase()+' (khoảng 10 MB, chỉ lần đầu)...');
   var w0=Date.now(); while(S.ocrBusy&&Date.now()-w0<3000) await new Promise(function(r){setTimeout(r,40);});
