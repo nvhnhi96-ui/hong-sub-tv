@@ -857,10 +857,12 @@ public class OverlayService extends Service {
     // the colour of each line's "Name:" and of the speaker's name: only the name, the words keep the subtitle colour
     private volatile JSONArray nameCols = null;
     private volatile String whoCol = "";
+    // only this part is read aloud (the new line); the line before, kept above in grey, is not read again (6/12/2026)
+    private volatile String spkTxt = null;
     private static boolean okCol(String c) { return c != null && c.matches("#[0-9A-Fa-f]{6}"); }
 
     private void showLine(String who, String vi, String en, long holdMs, boolean speakIt) {
-        final JSONArray lc = lineCols, nc = nameCols; final String wc = whoCol; lineCols = null; nameCols = null; whoCol = "";
+        final JSONArray lc = lineCols, nc = nameCols; final String wc = whoCol, sp = spkTxt; lineCols = null; nameCols = null; whoCol = ""; spkTxt = null;
         safePost(() -> {
             if (box == null) return;
             SpannableStringBuilder sb = new SpannableStringBuilder();
@@ -894,7 +896,7 @@ public class OverlayService extends Service {
                 long now = System.currentTimeMillis(), lag;
                 synchronized (ttsAt) { if (wait == 0) ttsAt.clear(); lag = Math.max(wait > 0 ? ttsLate : 0, ttsAt.isEmpty() ? 0 : now - ttsAt.peekFirst()); ttsAt.addLast(now); }
                 try { tts.setSpeechRate(1.2f * boost(lag)); } catch (Exception ignored) { }   // the TV's own voice: 1.2, a little faster only when over 5 s late
-                tts.speak(vi, TextToSpeech.QUEUE_ADD, ttsParams(), "line" + (++ttsSeq));
+                tts.speak(sp != null ? sp : vi, TextToSpeech.QUEUE_ADD, ttsParams(), "line" + (++ttsSeq));
             }
         });
     }
@@ -1014,7 +1016,7 @@ public class OverlayService extends Service {
         boolean clipLive = android.os.SystemClock.elapsedRealtime() - sayAt < 60000;
         boolean read = !pcOff && !j.optBoolean("pcv", false) && (j.has("speak") ? j.optBoolean("speak", false) : (prefs.speak() && !clipLive));
         // an area translation or a notice never cuts the line being read; only a subtitle or a setting change does
-        boolean stops = pcOff || (j.has("speak") && !read && (kind.equals("sub") || kind.equals("ctl")));
+        boolean stops = pcOff || (j.has("speak") && !read && kind.equals("ctl"));   // 6/12/2026: a line shown but not read (the same line again, a box of several people redrawn) no longer cuts the line being read
         if (stops && tts != null) { tts.stop(); ttsPending.set(0); }
         if (pcOff) clipStop();
         if (kind.equals("say")) {   // only the sound of a line, in the voice chosen on the computer
@@ -1040,7 +1042,8 @@ public class OverlayService extends Service {
             subAt = android.os.SystemClock.elapsedRealtime();
             long hold = Math.max(4500, Math.min(12000, vi.length() * 110L));
             lineCols = j.optJSONArray("lc"); nameCols = j.optJSONArray("nc"); whoCol = j.optString("wc", "");
-            showLine(j.optString("who", ""), vi, j.optString("en", ""), hold, read);
+            spkTxt = j.has("spk") ? j.optString("spk", "") : null; boolean rd = read && !(spkTxt != null && spkTxt.isEmpty());
+            showLine(j.optString("who", ""), vi, j.optString("en", ""), hold, rd);
         }
     }
 
