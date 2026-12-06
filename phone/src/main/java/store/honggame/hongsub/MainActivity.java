@@ -188,7 +188,6 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(s); else startService(s);
     }
 
-    @Override
     private android.os.PowerManager.WakeLock prox;
     private void setDark(boolean on) {
         try {
@@ -210,6 +209,7 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) { }
     }
 
+    @Override
     protected void onResume() {
         super.onResume();
         CaptureService.front(true);
