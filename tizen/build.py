@@ -192,7 +192,7 @@ UPD = r"""
       if(!/^\d+\.\d+\.\d+$/.test(v)) return;
       if(vn(v)<=vn(VERSION)){ $('hVer').textContent='Bản '+VERSION+' · đang dùng bản mới nhất, app tự cập nhật'; return; }
       $('hVer').textContent='Bản '+VERSION+' · có bản mới '+v+', app tự chuyển sang khi đang rảnh';
-      var idle=$('home').className!=='off'||Date.now()-last>20*60e3;
+      var idle=$('home').className!=='off';   /* 6/12/2026: only on the TV's start screen, never during a game (20 min without a subtitle restarted the app mid-game on busy update days, "văng, mất kết nối"); the next start opens the newest anyway */
       if(!idle) return;
       /* switched over once already and still the old page (the internet copy not refreshed yet): no reopening in a loop */
       var tr=load('updTry',{}); if(tr&&tr.v===v&&Date.now()-tr.t<6*3600e3) return; save('updTry',{v:v,t:Date.now()});

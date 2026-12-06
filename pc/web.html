@@ -9840,7 +9840,10 @@ function psSharpDraw(f){
 function psStallSee(){
   var n=Date.now(), last=PS.lastOut||0; PS.lastOut=n; if(!last||psBgLately()||PS.frames<60) return;
   var g=n-last; if(g<250||(PS.lastPk||0)<last+120) return;   /* a gap with packets arriving in it: the machine, not the network */
-  PS.stallN=(PS.stallN||0)+1; PS.stall=(PS.stall||[]).filter(function(t){ return n-t<30000; }); PS.stall.push(n);
+  psStallHit();
+}
+function psStallHit(){
+  var n=Date.now(); PS.stallN=(PS.stallN||0)+1; PS.stall=(PS.stall||[]).filter(function(t){ return n-t<30000; }); PS.stall.push(n);
   if(PS.stall.length<4) return; PS.stall=[];
   if(!PS.gfail&&PS.gcv&&PS.gcv.parentNode){ PS.gfail=true; psSharpStop(); log('PS: hình khựng ('+PS.stallN+' lần, máy không theo kịp), tắt làm nét cho mượt'); return; }
   if(PS.hv){ log('PS: hình vẫn khựng ('+PS.stallN+' lần), đổi sang H.264 cho nhẹ máy'); hevcFail('hình khựng, máy giải không kịp'); return; }
@@ -9875,7 +9878,7 @@ function psVideo(payload){
   if(!PS.dec||PS.dec.state!=='configured'){ psIdr(); return; }
   if(PS.waitKey){ if(!key){ psIdr(); return; } PS.waitKey=false; }
   if(key&&info.sps<0&&PS.hdr){ var full=new Uint8Array(PS.hdr.length+data.length); full.set(PS.hdr,0); full.set(data,PS.hdr.length); data=full; }
-  if(PS.dec.decodeQueueSize>30&&!key){ PS.waitKey=true; psJank(); psIdr(); return; } /* falling behind: skip to the next key frame instead of showing broken picture */
+  if(PS.dec.decodeQueueSize>30&&!key){ PS.waitKey=true; if(PS.frames>60&&!psBgLately()) psStallHit(); else psJank(); psIdr(); return; }   /* the decoder cannot keep up: the machine, not the network (12/2026) */ /* falling behind: skip to the next key frame instead of showing broken picture */
   try{ PS.dec.decode(new EncodedVideoChunk({type:key?'key':'delta',timestamp:(PS.ts+=16667),data:data})); }
   catch(e){ PS.waitKey=true; psIdr(); }
 }
