@@ -5084,7 +5084,7 @@ S.live={}; S.ready=[]; S.gate=0; S.readyT=null;
 function liveAdd(seq){ S.live[seq]=Date.now(); }
 function liveDone(seq){ if(S.live[seq]){ delete S.live[seq]; flushReady(); } }
 function takeResult(res,seq,raw){
-  delete S.live[seq];
+  delete S.live[seq]; try{ if(raw) spkMark(raw); }catch(e){}
   S.ready.push({res:res,seq:seq,raw:raw,at:Date.now()}); S.ready.sort(function(a,b){ return a.seq-b.seq; });
   /* its voice is made now, also while the line waits its turn to show */
   try{ if(D&&D.voiceWarm&&res&&res.vi&&$('hsSpeak').checked){ var w0=splitSpeaker(JSON.parse(JSON.stringify(res)),raw); if(w0&&w0.vi) voWarm(punctFix(w0.en||raw,w0.vi),w0.speaker,w0.gender,true); } }catch(e){}
@@ -6204,8 +6204,38 @@ function promptOnly(t){
    in mixed case are not part of what the character says */
 function hudTail(t){ var s=String(t||''); if(!/[a-z]/.test(s)) return s; return s.split('\n').map(function(l){ return l.replace(/([.!?…"”])(?:\s+[A-Za-z]\b)?(?:\s+[A-Z][A-Z0-9]{2,}){1,2}\s*$/,'$1'); }).filter(function(l){ return !/^\s*(?:[A-Za-z]\s+)?[A-Z][A-Z0-9]{2,}\s*$/.test(l)||!/[a-z]/.test(s.replace(l,'')); }).join('\n'); }
 function skipLog(why,t){ var k=why+'|'+norm(t); S.skipL=S.skipL||[]; if(S.skipL.indexOf(k)>=0) return; S.skipL.push(k); if(S.skipL.length>60) S.skipL.shift(); log(why+': '+String(t).replace(/\s+/g,' ').slice(0,90)); }
+/* ---------- several people talking at once (6/12/2026, GTA VI report: "Kingfishers: ..." with "Donnie: ..." stacked
+   under it, 2-3 lines in the box). The box was taken as one line: a new line added under the one on screen was read
+   as "the line on screen, read badly" and dropped (5 lines in 3 minutes), several lines went to the AI as one with a
+   stray scrap, lines waited their turn until gone. Now the box is cut into its speakers' lines, a line already
+   translated is not taken again, and the new ones are translated one by one (most come from the shared store at once);
+   on screen the line before stays above the new one, as for any two lines in a row. ---------- */
+var SPK_LAB=/^[A-Z][A-Za-z'’.\-]{1,20}(?: [A-Z][A-Za-z'’.\-]{1,20}){0,2}:\s/;
+function spkSegs(t){
+  var x=String(t||'').replace(/\r/g,'').replace(/[ \t]+(?=[A-Z][A-Za-z'’.\-]{1,20}(?: [A-Z][A-Za-z'’.\-]{1,20}){0,2}:\s)/g,'\n');
+  var out=[]; x.split('\n').map(function(l){ return l.trim(); }).filter(Boolean).forEach(function(l){
+    var lab=SPK_LAB.test(l)&&!/^(press|hold|tap|objective|quest|mission|tip|hint|note)\b/i.test(l);
+    if(lab||!out.length) out.push({t:l,lab:lab}); else out[out.length-1].t+=' '+l; });   /* a line without a name continues the one above (wrapped) */
+  return out;
+}
+function spkKey(t){ return norm(String(t||'').replace(SPK_LAB,'')); }
+function spkSeen(t){ var k=spkKey(t), n=Date.now(); S.spkDone=(S.spkDone||[]).filter(function(d){ return n-d.at<40000; });
+  return S.spkDone.some(function(d){ return d.k===k||(k.length>=8&&d.k.length>=8&&dice(k,d.k)>=0.8); }); }
+function spkMark(raw){ var n=Date.now(); S.spkDone=(S.spkDone||[]).filter(function(d){ return n-d.at<40000; });
+  spkSegs(raw).forEach(function(x){ var k=spkKey(x.t); if(k&&!S.spkDone.some(function(d){ return d.k===k; })) S.spkDone.push({k:k,at:n}); }); }
+/* the stacked box: false = every line in it is translated already; text = the first new line; null = not a stacked box */
+function spkPick(txt){
+  var sg=spkSegs(txt), labN=sg.filter(function(x){ return x.lab; }).length;
+  if(sg.length<2||labN<1) return null;
+  if(!sg[0].lab&&labN>=1&&wordsOf(sg[0].t)<=4) sg.shift();   /* the scrap of the line above, read badly ("ingtisnel o see") */
+  var fresh=sg.filter(function(x){ return !spkSeen(x.t); });
+  if(!fresh.length) return false;
+  if(fresh.length<sg.length||sg.length>=2){ if(fresh[0].t!==S.spkLastPick){ S.spkLastPick=fresh[0].t; log('nhiều người nói cùng lúc ('+sg.length+' dòng): dịch dòng mới "'+fresh[0].t.slice(0,60)+'"'+(fresh.length>1?', còn '+(fresh.length-1)+' dòng chờ':'')); } }
+  return fresh[0].t;
+}
 function ocrTake(txt,force,done){
   OCR.miss=0; txt=hudTail(txt);
+  if(!force){ var sk=spkPick(txt); if(sk===false){ S.cand=null; S.lastOcr=txt; return; } if(sk) txt=sk; }
   if(!force&&similar(txt,S.lastOcr)){ S.cand=null; return; }                        /* same subtitle, only the picture behind it moved */
   if(!force&&S.lastShownAt&&Date.now()-S.lastShownAt<12000&&sameLine(txt,S.lastRaw)){ S.cand=null; S.lastOcr=txt; S.saved++; if(!similar(txt,S.lastRaw)) skipLog('coi là câu đang hiện (đọc lệch), không dịch lại',txt); return; }   /* the line on screen, read again */
   if(!viMode()&&(viPlain(txt)||viLike(txt))){ S.cand=null; S.lastOcr=txt; return; }   /* Vietnamese: the console's own menus, or a game already in Vietnamese */

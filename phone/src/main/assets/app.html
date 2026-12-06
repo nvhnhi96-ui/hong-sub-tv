@@ -6366,7 +6366,7 @@ S.live={}; S.ready=[]; S.gate=0; S.readyT=null;
 function liveAdd(seq){ S.live[seq]=Date.now(); }
 function liveDone(seq){ if(S.live[seq]){ delete S.live[seq]; flushReady(); } }
 function takeResult(res,seq,raw){
-  delete S.live[seq];
+  delete S.live[seq]; try{ if(raw) spkMark(raw); }catch(e){}
   S.ready.push({res:res,seq:seq,raw:raw,at:Date.now()}); S.ready.sort(function(a,b){ return a.seq-b.seq; });
   /* its voice is made now, also while the line waits its turn to show */
   try{ if(D&&D.voiceWarm&&res&&res.vi&&$('hsSpeak').checked){ var w0=splitSpeaker(JSON.parse(JSON.stringify(res)),raw); if(w0&&w0.vi) voWarm(punctFix(w0.en||raw,w0.vi),w0.speaker,w0.gender,true); } }catch(e){}
@@ -6526,7 +6526,11 @@ async function tmLoad(name){
   if(S.tm!==my) return;
   if(!kept){ try{ kept=JSON.parse(localStorage.getItem('hst.tmpack')||'null'); }catch(e){ kept=null; } }
   try{ localStorage.removeItem('hst.tmpack'); }catch(e){}
-  if(kept&&kept.g===g&&Array.isArray(kept.lines)){ raw=kept.lines; raw.forEach(function(l){ tmPutLocal(l[0],l[1],l[2],l[3],l[4],l[5],l[6]); }); my.total=Math.max(my.total,kept.total||0); tmUi(); }
+  if(kept&&kept.g===g&&Array.isArray(kept.lines)){
+    /* a copy kept from before the shop's own lines were in the store (no lock mark, 06/12/2026) is not used at all: its
+       old wording showed while the new store was still downloading (an iPhone showed 122 old lines of GTA VI out of 157) */
+    if(kept.lines[0]&&kept.lines[0].length>6){ raw=kept.lines; raw.forEach(function(l){ tmPutLocal(l[0],l[1],l[2],l[3],l[4],l[5],l[6]); }); }
+    my.total=Math.max(my.total,kept.total||0); tmUi(); }
   else kept=null;
   /* once a day the whole store is fetched again, not only the new lines: a line that was fixed in the store keeps its
      number, so a machine that already had it never got the fixed wording (it only asked for lines after its last one) */
@@ -6550,6 +6554,8 @@ async function tmLoad(name){
       (d.lines||[]).forEach(function(l){ tmPutLocal(l[0],l[1],l[2],l[3],l[4],l[5],l[6]); raw.push(l); got++; });
       since=d.last||since; my.rows=raw.length; tmUi();
       if(!d.more) break;
+      /* a big store fetched from the start (GTA VI: 600.000 lines): saved every 20 pages, so an app closed midway goes on from there next time */
+      if((stale||!kept)&&page%20===19){ my.last=since; await keep(); }
     }
     my.last=since;
     log('kho dịch chung: '+my.n+' câu có sẵn cho '+my.name+(kept&&!stale?' (lấy thêm '+got+' câu mới)':kept?' (tải lại cả kho, có cả các câu đã được sửa)':''));
@@ -6558,7 +6564,7 @@ async function tmLoad(name){
   }catch(e){
     my.err=e.message; log('kho dịch chung chưa tải hết: '+e.message+' (được '+my.n+' câu)');
     /* what was received is kept: the next start goes on from there */
-    if(got&&!stale){ my.last=since; keep(); }
+    if(got){ my.last=since; keep(); }
     my.part=true;
   }
   finally{ my.loading=false; if(S.tm===my) tmUi(); }
@@ -6621,7 +6627,28 @@ function tmJunk(e){ return junkPair(e.en,e.vi); }
 function junkPair(en,vi){ var a=deTone(en), b=deTone(vi); return !b||a===b||creditPair(en,vi); }   /* not translated, or a modder's credit put in place of a line */
 function creditPair(en,vi){ var a=deTone(en), b=deTone(vi); return /viet ?hoa|red team|nhom dich|ban dich boi|dich boi/.test(b)&&!/viet ?hoa|red team|translat/.test(a); }   /* not translated, or a modder's credit put in place of a line */
 function deTone(x){ return String(x).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/gi,'d').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(); }
-function tmHit(r){ S.tm.hits++; return r; }
+function tmHit(r){ S.tm.hits++; S.miss=[]; return r; }
+/* playing one game with another one chosen (06/12/2026: GTA VI played with "007 First Light" chosen, 72 lines sent to the
+   AI with the wrong game's notes): long lines missing from this game's store are looked up in the other games' stores;
+   when most of them belong to one other game, that game is chosen (once per game and session) */
+S.miss=[];
+function tmMiss(text){
+  try{
+    var t=String(text||'').replace(/^\s*[A-Z][A-Za-z0-9' .\-]{1,24}:\s+/,'').trim(), now=Date.now();
+    if(wordsOf(t)<4||trKey(t).length<16) return;
+    S.miss=S.miss.filter(function(m){ return now-m.at<180000; }); S.miss.push({t:t,at:now});
+    if(S.miss.length<3||S.whichBusy||now-(S.whichAt||0)<60000) return;
+    S.whichBusy=true; S.whichAt=now; var ls=S.miss.slice(-5).map(function(m){ return m.t; }), cur=S.tm&&S.tm.g;
+    fetch(TMAPI+'which',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({lines:ls})}).then(function(r){ return r.ok?r.json():null; }).then(function(d){
+      S.whichBusy=false; var b=d&&d.games&&d.games[0]; S.whichNo=S.whichNo||{};
+      var b2=d&&d.games&&d.games[1];   /* a tie with another game (its store also has these lines): nothing is changed */
+      if(!b||!b.name||b.g===cur||S.whichNo[b.g]||b.hits<Math.max(2,Math.ceil(ls.length*0.6))||b2&&(b2.lk||0)===(b.lk||0)&&b2.hits>=b.hits) return;
+      S.whichNo[b.g]=1; S.miss=[];
+      log('đang chọn '+($('hsGame').value||'chưa chọn game')+' nhưng '+b.hits+'/'+ls.length+' câu vừa rồi là của '+b.name+': tự đổi sang '+b.name);
+      tmPickGame(b.name); status('warn','Hình như bạn đang chơi '+b.name+', đã tự đổi sang game này (đổi lại ở ô Game nếu sai).');
+    }).catch(function(){ S.whichBusy=false; });
+  }catch(e){}
+}
 /* the reader may read the same words a little differently each time (stylised fonts, titles): a line this close to one
    translated in the last 2 minutes is that line again, so it reuses that translation instead of a new AI call */
 S.recent=[];
@@ -7226,6 +7253,7 @@ async function translateText(j){
     if(!res&&!gx){   /* not in the store, or a stored line that could not be brought to this machine's settings */
       S.via='';
       log('chưa có trong kho, gửi AI: '+String(j.text).replace(/\s+/g,' ').slice(0,120));
+      tmMiss(j.text);
       res=await specOr(j,ck,function(){ return askText(textPrompt(j.text,j.nl,j.enl),j.text,null,null,false,speakPrefer(),function(r2,via2){ aiUpgrade(j,ck,r2,via2); },function(pv,via){ partShow(j,pv,via); }); });
       if(res&&j.spoke) res._spoken=j.spoke;
       if(!res||!String(res.vi||'').trim()){ S.emptyTx[ck]=Date.now(); }
@@ -7458,8 +7486,38 @@ function promptOnly(t){
    in mixed case are not part of what the character says */
 function hudTail(t){ var s=String(t||''); if(!/[a-z]/.test(s)) return s; return s.split('\n').map(function(l){ return l.replace(/([.!?…"”])(?:\s+[A-Za-z]\b)?(?:\s+[A-Z][A-Z0-9]{2,}){1,2}\s*$/,'$1'); }).filter(function(l){ return !/^\s*(?:[A-Za-z]\s+)?[A-Z][A-Z0-9]{2,}\s*$/.test(l)||!/[a-z]/.test(s.replace(l,'')); }).join('\n'); }
 function skipLog(why,t){ var k=why+'|'+norm(t); S.skipL=S.skipL||[]; if(S.skipL.indexOf(k)>=0) return; S.skipL.push(k); if(S.skipL.length>60) S.skipL.shift(); log(why+': '+String(t).replace(/\s+/g,' ').slice(0,90)); }
+/* ---------- several people talking at once (6/12/2026, GTA VI report: "Kingfishers: ..." with "Donnie: ..." stacked
+   under it, 2-3 lines in the box). The box was taken as one line: a new line added under the one on screen was read
+   as "the line on screen, read badly" and dropped (5 lines in 3 minutes), several lines went to the AI as one with a
+   stray scrap, lines waited their turn until gone. Now the box is cut into its speakers' lines, a line already
+   translated is not taken again, and the new ones are translated one by one (most come from the shared store at once);
+   on screen the line before stays above the new one, as for any two lines in a row. ---------- */
+var SPK_LAB=/^[A-Z][A-Za-z'’.\-]{1,20}(?: [A-Z][A-Za-z'’.\-]{1,20}){0,2}:\s/;
+function spkSegs(t){
+  var x=String(t||'').replace(/\r/g,'').replace(/[ \t]+(?=[A-Z][A-Za-z'’.\-]{1,20}(?: [A-Z][A-Za-z'’.\-]{1,20}){0,2}:\s)/g,'\n');
+  var out=[]; x.split('\n').map(function(l){ return l.trim(); }).filter(Boolean).forEach(function(l){
+    var lab=SPK_LAB.test(l)&&!/^(press|hold|tap|objective|quest|mission|tip|hint|note)\b/i.test(l);
+    if(lab||!out.length) out.push({t:l,lab:lab}); else out[out.length-1].t+=' '+l; });   /* a line without a name continues the one above (wrapped) */
+  return out;
+}
+function spkKey(t){ return norm(String(t||'').replace(SPK_LAB,'')); }
+function spkSeen(t){ var k=spkKey(t), n=Date.now(); S.spkDone=(S.spkDone||[]).filter(function(d){ return n-d.at<40000; });
+  return S.spkDone.some(function(d){ return d.k===k||(k.length>=8&&d.k.length>=8&&dice(k,d.k)>=0.8); }); }
+function spkMark(raw){ var n=Date.now(); S.spkDone=(S.spkDone||[]).filter(function(d){ return n-d.at<40000; });
+  spkSegs(raw).forEach(function(x){ var k=spkKey(x.t); if(k&&!S.spkDone.some(function(d){ return d.k===k; })) S.spkDone.push({k:k,at:n}); }); }
+/* the stacked box: false = every line in it is translated already; text = the first new line; null = not a stacked box */
+function spkPick(txt){
+  var sg=spkSegs(txt), labN=sg.filter(function(x){ return x.lab; }).length;
+  if(sg.length<2||labN<1) return null;
+  if(!sg[0].lab&&labN>=1&&wordsOf(sg[0].t)<=4) sg.shift();   /* the scrap of the line above, read badly ("ingtisnel o see") */
+  var fresh=sg.filter(function(x){ return !spkSeen(x.t); });
+  if(!fresh.length) return false;
+  if(fresh.length<sg.length||sg.length>=2){ if(fresh[0].t!==S.spkLastPick){ S.spkLastPick=fresh[0].t; log('nhiều người nói cùng lúc ('+sg.length+' dòng): dịch dòng mới "'+fresh[0].t.slice(0,60)+'"'+(fresh.length>1?', còn '+(fresh.length-1)+' dòng chờ':'')); } }
+  return fresh[0].t;
+}
 function ocrTake(txt,force,done){
   OCR.miss=0; txt=hudTail(txt);
+  if(!force){ var sk=spkPick(txt); if(sk===false){ S.cand=null; S.lastOcr=txt; return; } if(sk) txt=sk; }
   if(!force&&similar(txt,S.lastOcr)){ S.cand=null; return; }                        /* same subtitle, only the picture behind it moved */
   if(!force&&S.lastShownAt&&Date.now()-S.lastShownAt<12000&&sameLine(txt,S.lastRaw)){ S.cand=null; S.lastOcr=txt; S.saved++; if(!similar(txt,S.lastRaw)) skipLog('coi là câu đang hiện (đọc lệch), không dịch lại',txt); return; }   /* the line on screen, read again */
   if(!viMode()&&(viPlain(txt)||viLike(txt))){ S.cand=null; S.lastOcr=txt; return; }   /* Vietnamese: the console's own menus, or a game already in Vietnamese */
