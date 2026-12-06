@@ -126,6 +126,28 @@ function gameSound(){}
 /* report 2059 (UA65AU7000, Tizen 6): the TV closed the app within seconds of the game picture, again and again. The
    screen-saver call was made at that same moment; it now waits 15 s with the picture up, and a TV that closes the app
    while that call is in the air (the mark left from before the call is still there at the next start) never gets it again */
+/* 6/12/2026 (reports 2139-2142, Samsung Tizen 6, TV CDTEBR): the newest app was closed by the TV a second after the game
+   picture every time, while 1.0.400 ran for hours on the same TV. Two such closes in a row: the TV opens the stable copy
+   1.0.400 from now on (for 3 days, then the newest is tried again). Nothing is opened here meanwhile. */
+(function(){
+  var n=+load('picDieN',0); n=window.picDied?n+1:n; save('picDieN',n);
+  var us=+load('useStable',0); if(us&&Date.now()-us>3*864e5){ us=0; save('useStable',0); save('picDieN',0); n=0; }
+  if(n<2&&!us) return;
+  if(!us){ save('useStable',Date.now()); tlog('TV đóng app ngay sau hình game 2 lần liền: mở bản ổn định 1.0.400'); }
+  window.stableBoot=true; var SV='var VERSION=\''+'1.0.400\'';   /* split: the build stamps every "var VERSION=" it finds */
+  var x=new XMLHttpRequest(), done=false, fin=function(h){ if(done) return; done=true; if(!h||h.indexOf(SV)<0){ window.stableBoot=false; tlog('không tải được bản ổn định ('+(x.status||'không mạng')+'), dùng bản mới'); if(P.src&&!srcOk) setSource(P.src); return; }
+    try{ localStorage.setItem('hs.stable.html',h); }catch(e){}
+    /* this copy stops everything it started (timers, relay connections) before the stable one takes the page */
+    try{ var top=setTimeout(function(){},0); for(var i=1;i<=top+50;i++){ clearTimeout(i); clearInterval(i); } }catch(e){}
+    try{ if(NR.rx){ NR.rx.close(); } if(NR.tx){ NR.tx.close(); } NR.rx=NR.tx=null; NR.code='~'; }catch(e){}
+    document.open(); document.write(h); document.close(); };
+  var keep=null; try{ keep=localStorage.getItem('hs.stable.html'); }catch(e){}
+  if(keep&&keep.indexOf(SV)>0){ setTimeout(function(){ fin(keep); },0); return; }
+  setTimeout(function(){ fin(null); },10000);
+  x.onreadystatechange=function(){ if(x.readyState===4) fin(x.status===200?x.responseText:null); };
+  try{ x.open('GET','https://raw.githubusercontent.com/nvhnhi96-ui/hong-sub-tv/main/tizen/stable-1.0.400.html?t='+Date.now(),true); x.send(); }catch(e){ fin(null); }
+})();
+setInterval(function(){ var pa=+load('picAt',0); if(srcOk&&pa&&Date.now()-pa>60000&&+load('picDieN',0)) save('picDieN',0); },15000);
 window.picWay=+load('picWay',0); if(!(window.picWay>=0&&window.picWay<=2)) window.picWay=0;
 if(window.picDied){ window.picWay=(window.picWay+1)%3; save('picWay',window.picWay); }
 tlog('cách mở hình: '+(window.picWay+1)+(+load('picWayOk',-1)===window.picWay?' (đã chạy ổn trên TV này)':''));
