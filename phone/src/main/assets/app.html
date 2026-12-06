@@ -7661,6 +7661,31 @@ function awakeSync(){
   c.checked=load('awake',true);
   c.addEventListener('change',function(){ save('awake',c.checked); awakeSync(); status(S.running?'run':'idle',c.checked?'Tắt màn hình điện thoại vẫn dịch tiếp':'Tắt màn hình là ngừng dịch'); });
 })();
+/* "Tắt màn hình, vẫn dịch" on the Android phone (12/2026, as on the iPhone): turning the screen off with the power key
+   lets the phone slow or stop the app on many makes (battery savers), so the sure way is a dark screen with Hóng Sub
+   still in front: a black page, the brightness at its lowest, the screen fully off when the phone lies face down.
+   Two taps bring it back. ("Dịch khi tắt màn hình" stays for those whose phone keeps running with the screen off.) */
+(function(){
+  if(!(PH&&PH.dark)) return;
+  var ov=document.createElement('div'); ov.id='hsDark';
+  ov.style.cssText='position:fixed;inset:0;z-index:2147483000;background:#000;color:#6b7280;display:none;align-items:center;justify-content:center;text-align:center;padding:32px;font-size:16px;line-height:1.6;touch-action:none;-webkit-user-select:none;user-select:none';
+  ov.innerHTML='<div id="hsDarkTx"><b style="color:#9ca3af">Màn hình đang tối, Hóng Sub vẫn dịch</b><br>Úp điện thoại xuống bàn: màn hình tắt hẳn.<br>Chạm 2 lần để mở lại.</div>';
+  document.body.appendChild(ov);
+  var last=0, hideT=0;
+  function hint(){ var t=document.getElementById('hsDarkTx'); t.style.transition=''; t.style.opacity='1'; clearTimeout(hideT); hideT=setTimeout(function(){ t.style.transition='opacity 1.5s'; t.style.opacity='0'; },6000); }
+  function on(){ ov.style.display='flex'; hint(); try{ PH.dark(true); }catch(e){} log('Android: màn hình tối, vẫn dịch'); }
+  function off(){ if(ov.style.display==='none') return; ov.style.display='none'; try{ PH.dark(false); }catch(e){} log('Android: mở lại màn hình'); }
+  window.hsDarkOff=function(){ ov.style.display='none'; };
+  ov.addEventListener('touchend',function(e){ e.preventDefault(); var n=Date.now(); if(n-last<600) off(); else { last=n; hint(); } });
+  ov.addEventListener('click',function(e){ e.preventDefault(); });
+  var d=$('hsDraw'); if(!d||!d.parentNode||$('hsDarkBtn')) return;
+  var b=document.createElement('button'); b.type='button'; b.className='hs-btn'; b.id='hsDarkBtn'; b.title='Màn hình tối để đỡ hao pin, Hóng Sub vẫn dịch và đọc';
+  b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><span>Tắt màn hình</span>';
+  b.addEventListener('click',on); d.parentNode.appendChild(b);
+  var row=d.parentNode; if(row.parentNode&&!$('hsDarkNote')){ var n=document.createElement('p'); n.className='hs-note'; n.id='hsDarkNote'; n.style.cssText='margin:8px 2px 0;grid-column:1/-1';
+    n.innerHTML='Muốn tắt màn hình mà vẫn dịch chắc chắn: bấm <b>Tắt màn hình</b>, màn hình tối lại, úp điện thoại xuống là tắt hẳn. Chạm 2 lần để mở lại. Bấm nút nguồn thì tuỳ điện thoại: nhiều máy sẽ làm chậm hoặc dừng Hóng Sub.';
+    var tgs=row.parentNode.querySelectorAll(':scope>.dk-tg'), lastTg=tgs[tgs.length-1]||row; row.parentNode.insertBefore(n,lastTg.nextSibling); }
+})();
 $('hsRun').addEventListener('click',function(){S.running?stopRun():startRun();});
 
 /* ---------- full-screen translate ---------- */
@@ -10521,7 +10546,7 @@ function psFreezeTick(){
   if(typeof PS==='undefined'||!PS.host||!PS.cvs||!(PS.frames>0)||PS.retrying||(D&&D.selftest)){ if(typeof PS!=='undefined') PS.frz=0; return; }
   /* behind another app / screen locked, or just back (this timer then runs before the page hears it is visible again,
      12/2026 reports: "hình đứng 159 giây" right after 175 s away): not a frozen picture, coming back is handled below */
-  if(document.hidden||gap>3000||psBgLately()){ PS.frz=0; PS.lastFr=Date.now(); return; }
+  if((document.hidden&&!S.awakeOn)||gap>3000||psBgLately()){ PS.frz=0; PS.lastFr=Date.now(); return; }
   var now=Date.now(), fr=now-(PS.lastFr||now), pk=now-(PS.lastPk||now);
   if(fr<2500){ if(PS.frz) log('PS: hình chạy lại'); PS.frz=0; return; }
   PS.frz=(PS.frz||0)+1;
@@ -10551,7 +10576,7 @@ function psFreezeTick(){
     clearTimeout(PS.inUseT); PS.inUseT=setTimeout(function(){ psPlay(h,PS.q||null); },4000);   /* the PS5 needs a few seconds to let go of the frozen session */
   }
 }
-setInterval(psFreezeTick,1000);
+if(WT) WT.set(psFreezeTick,1000,true); else setInterval(psFreezeTick,1000);   /* a worker's timer: not slowed with the screen off */
 /* "Tắt tiếng game" (back 25/11/2026, off unless turned on): the game's sound goes through one volume knob, turned to 0
    or back; reading aloud is not affected. Also quiet with a capture card while the TV plays the sound (camOnTv). */
 if(!load('gameMute2',false)){ save('gameMute2',true); save('gameMute',false); }   /* whoever had it on before it was taken out starts with sound */
@@ -10816,7 +10841,7 @@ function psSwOk(){ return !IOS&&!PS.noSw; }
 /* the iPhone takes the picture decoder away while Hóng Sub is behind another app or the screen is locked ("Decoder
    failure"), and stops the connection for those seconds. Coming back: a new decoder and a fresh whole picture at once,
    and such a failure does not count as the decoder being bad */
-function psBgLately(){ return document.hidden||Date.now()-(S.psVisAt||0)<4000; }
+function psBgLately(){ return (document.hidden&&!S.awakeOn)||Date.now()-(S.psVisAt||0)<4000; }   /* Android "Dịch khi tắt màn hình": a frozen picture with the screen off is still noticed and reconnected */
 document.addEventListener('visibilitychange',function(){
   if(typeof PS==='undefined'||!PS.host) return;
   if(document.hidden){ S.psHidAt=Date.now(); return; }

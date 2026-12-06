@@ -189,6 +189,27 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    private android.os.PowerManager.WakeLock prox;
+    private void setDark(boolean on) {
+        try {
+            WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.screenBrightness = on ? 0.01f : WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+            getWindow().setAttributes(lp);
+            if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } catch (Exception ignored) { }
+        try {
+            android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+            if (on) {
+                if (prox == null && pm.isWakeLockLevelSupported(android.os.PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) {
+                    prox = pm.newWakeLock(android.os.PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "HongSub:up");
+                    prox.setReferenceCounted(false);
+                }
+                if (prox != null && !prox.isHeld()) prox.acquire(6 * 60 * 60 * 1000L);
+            } else if (prox != null && prox.isHeld()) prox.release();
+        } catch (Exception ignored) { }
+    }
+
     protected void onResume() {
         super.onResume();
         CaptureService.front(true);
@@ -199,6 +220,13 @@ public class MainActivity extends Activity {
     protected void onPause() {
         super.onPause();
         CaptureService.front(false);   // note: the page keeps running (no web.onPause), it translates while PS Remote Play is in front
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        /* the app went behind (Home, power key): the dark screen ends, the page is told */
+        if (prox != null && prox.isHeld()) { setDark(false); try { web.evaluateJavascript("window.hsDarkOff&&window.hsDarkOff()", null); } catch (Exception ignored) { } }
     }
 
     @Override
@@ -294,6 +322,9 @@ public class MainActivity extends Activity {
         /* the update check's last step ({"t":..,"busy":..} or "") */
         @JavascriptInterface public String updState() { return Updater.state(); }
         /* "Dịch khi tắt màn hình": on while translating, off when it stops */
+        /* "Tắt màn hình, vẫn dịch" (12/2026, as on the iPhone): the screen black and at its lowest, Hóng Sub stays in front
+           (so nothing of it is slowed or stopped), the screen fully off when the phone lies face down */
+        @JavascriptInterface public void dark(boolean on) { main.post(() -> setDark(on)); }
         @JavascriptInterface public void awake(boolean on) { AwakeService.set(MainActivity.this, on); if (on) main.post(MainActivity.this::askBattery); }
         /* PS5 / PS4 inside Hóng Sub: where the Remote Play core listens, and the Sony sign-in */
         @JavascriptInterface public String rp() { return Hsrp.info(); }
