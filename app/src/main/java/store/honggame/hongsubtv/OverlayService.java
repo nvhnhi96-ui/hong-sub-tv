@@ -676,8 +676,8 @@ public class OverlayService extends Service {
     private void applyStyle() {
         if (box == null) return;
         int size = prefs.textSize();
-        viView.setTextSize(TypedValue.COMPLEX_UNIT_SP, size);
-        enView.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(14, size * 0.55f));
+        viView.setTextSize(TypedValue.COMPLEX_UNIT_PX, size * unitPx());
+        enView.setTextSize(TypedValue.COMPLEX_UNIT_PX, Math.max(14, size * 0.55f) * unitPx());
         int screenW = getResources().getDisplayMetrics().widthPixels;
         float w = prefs.width() / 100f;
         viView.setMaxWidth((int) (screenW * w));
@@ -747,12 +747,21 @@ public class OverlayService extends Service {
         fitLines();
     }
 
+    /* "Cỡ chữ" as the computer draws it on its picture: one unit = the screen's height / 540, on every TV. Before, the
+       TV's own "sp" was used: a TV with another screen density or a bigger font chosen in its settings showed other
+       letter sizes than the computer (12/2026: "chênh lệch cỡ chữ") */
+    private float unitPx() {
+        DisplayMetrics dm = new DisplayMetrics();
+        try { wm.getDefaultDisplay().getRealMetrics(dm); } catch (Exception e) { dm = getResources().getDisplayMetrics(); }
+        return Math.max(1f, Math.min(dm.heightPixels, dm.widthPixels) / 540f);
+    }
+
     /* "same lines as the original": no extra wrapping, the letters get smaller until the longest line fits */
     private void fitLines() {
         int size = prefs.textSize();
         boolean lm = prefs.lines() || (cov != null && covSpot);
         viView.setHorizontallyScrolling(false);   // never: with centred text it draws the words off screen
-        viView.setTextSize(TypedValue.COMPLEX_UNIT_SP, size);
+        viView.setTextSize(TypedValue.COMPLEX_UNIT_PX, size * unitPx());
         if (cov == null && abv != null && abvXb > 0 && !prefs.top()) {   // right above the English: as tall as its letters, "Cỡ chữ" 30 = the same
             DisplayMetrics dm = new DisplayMetrics();
             wm.getDefaultDisplay().getRealMetrics(dm);
@@ -845,24 +854,30 @@ public class OverlayService extends Service {
 
     /* several people talking at once: the colour of each line (the game's own colour of that person's words) */
     private volatile JSONArray lineCols = null;
+    // the colour of each line's "Name:" and of the speaker's name: only the name, the words keep the subtitle colour
+    private volatile JSONArray nameCols = null;
+    private volatile String whoCol = "";
+    private static boolean okCol(String c) { return c != null && c.matches("#[0-9A-Fa-f]{6}"); }
 
     private void showLine(String who, String vi, String en, long holdMs, boolean speakIt) {
-        final JSONArray lc = lineCols; lineCols = null;
+        final JSONArray lc = lineCols, nc = nameCols; final String wc = whoCol; lineCols = null; nameCols = null; whoCol = "";
         safePost(() -> {
             if (box == null) return;
             SpannableStringBuilder sb = new SpannableStringBuilder();
             if (who != null && !who.isEmpty()) {
                 sb.append(who).append(": ");
-                sb.setSpan(new ForegroundColorSpan(Color.rgb(255, 196, 0)), 0, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                sb.setSpan(new ForegroundColorSpan(okCol(wc) ? Color.parseColor(wc) : Color.rgb(255, 196, 0)), 0, sb.length() - 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
             int at = sb.length();
             sb.append(vi);
-            if (lc != null) {
+            if (lc != null || nc != null) {
                 String[] ls = vi.split("\n", -1);
                 int p = at;
                 for (int i = 0; i < ls.length; i++) {
-                    String c = i < lc.length() ? lc.optString(i, "") : "";
-                    if (c.matches("#[0-9A-Fa-f]{6}")) sb.setSpan(new ForegroundColorSpan(Color.parseColor(c)), p, p + ls[i].length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    String c = lc != null && i < lc.length() ? lc.optString(i, "") : "";
+                    String n = nc != null && i < nc.length() ? nc.optString(i, "") : "";
+                    if (okCol(c)) sb.setSpan(new ForegroundColorSpan(Color.parseColor(c)), p, p + ls[i].length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    else if (okCol(n)) { int k = ls[i].indexOf(": "); if (k > 0 && k <= 40) sb.setSpan(new ForegroundColorSpan(Color.parseColor(n)), p, p + k + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE); }
                     p += ls[i].length() + 1;
                 }
             }
@@ -1024,7 +1039,7 @@ public class OverlayService extends Service {
             if (j.has("sid")) subSid = j.optLong("sid", 0);
             subAt = android.os.SystemClock.elapsedRealtime();
             long hold = Math.max(4500, Math.min(12000, vi.length() * 110L));
-            lineCols = j.optJSONArray("lc");
+            lineCols = j.optJSONArray("lc"); nameCols = j.optJSONArray("nc"); whoCol = j.optString("wc", "");
             showLine(j.optString("who", ""), vi, j.optString("en", ""), hold, read);
         }
     }

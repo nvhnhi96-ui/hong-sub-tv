@@ -3524,10 +3524,10 @@ function tvSend(o){
 /* short messages to the TV (Hóng Sub opened, PS5 waking up...), shown there but not read aloud */
 function tvNotice(text){ if((!D&&!TVD())||(!tvIp()&&tvCode().length<4)) return; tvSend({vi:text,who:'Hóng Sub',kind:'notice'}).catch(function(){}); }
 var tvFails=0;
-function tvPush(vi,en,who,manual,vl,mcol,lcs){
+function tvPush(vi,en,who,manual,vl,mcol,lcs,ex){
   if(!tvIp()&&tvCode().length<4){ if(manual) tvMsg('err',S.tvType==='android'?(D?'Bấm "Tìm TV", hoặc nhập IP (hay mã) đang hiện trên app Hóng Sub TV.':'Nhập mã đang hiện trên app Hóng Sub TV trước.'):'Nhập mã đang hiện trên TV vào ô Mã TV trước.'); return; }
   if(vi) S.tvSid=(S.tvSid||0)+1;
-  tvSend({vi:vi,en:en||'',who:who||'',vo:vl||undefined,mcol:mcol||undefined,lc:lcs||undefined,sid:vi?S.tvSid:undefined})
+  tvSend({vi:vi,en:en||'',who:who||'',vo:vl||undefined,mcol:mcol||undefined,lc:lcs||undefined,wc:ex&&/^#[0-9A-Fa-f]{6}$/.test(ex.wc||'')?ex.wc:undefined,nc:ex&&ex.nc&&ex.nc.some(Boolean)?ex.nc:undefined,sid:vi?S.tvSid:undefined})
     .then(function(){ tvFails=0; if(manual) tvMsg('ok','Đã gửi. Nếu TV chưa hiện chữ: '+(lanTv()?'trên TV mở app Hóng Sub, kiểm tra mã trên TV đúng là '+tvCode()+'.':S.tvType==='web'?'trên TV mở honggame.store/lg, kiểm tra mã trên TV đúng là '+tvCode()+'.':'trên TV mở app Hóng Sub TV và bấm "Bật phụ đề".')); })
     .catch(function(){ tvFails++; if(manual||tvFails===3) tvMsg('err',tvIp()?'TV không trả lời. Kiểm tra TV đã mở app Hóng Sub TV, và '+(PH||IOS?'điện thoại':''+(PH||IOS?'điện thoại':'máy tính')+'')+' với TV dùng chung một mạng.':'Không gửi được lên TV. Kiểm tra mạng rồi thử lại.'); });
 }
@@ -3801,13 +3801,15 @@ function show(res,quiet){
   }
   var lw=whoOn()||who?lineWho(res,pv,who):{who:'',guess:'',role:''};
   if(!who&&lw.who){ who=lw.who; res._who=who; }                /* the speaker worked out from the context: shown and voiced like a written name */
-  var mcol=lw.role==='main'&&mainOn()&&!(who&&nameSeen(who))?mainCol():'';   /* the game's own colours measured for this name: the game's colours are used, not ours */
+  /* the main character's colour: on the name only, the words in the subtitle colour like everyone's (6/12/2026: "màu chữ của tên
+     nhân vật kéo dài luôn cho cả câu thoại"), the same on the computer, the phone and the TV */
+  var mainC=lw.role==='main'&&mainOn()&&!(who&&nameSeen(who))?mainCol():'', mcol='';   /* the game's own colours measured for this name: the game's colours are used, not ours */
   var ch=who?castMeet(who,res.gender,res.age,pv):null;
   if(pv&&!quiet) log('giọng nghe được: '+pv.f0+' Hz ('+(pv.g==='male'?'nam':pv.g==='female'?'nữ':'chưa rõ')+')'+(who?' · '+who:''));
   if(!who&&pv&&pv.g){ var vk=pv.g==='male'?(pv.f0<118?'Giọng nam trầm':'Giọng nam'):(pv.f0<215?'Giọng nữ':'Giọng nữ cao'); castMeet(vk,pv.g,'',pv); res._vk=vk; res.gender=pv.g; }
   else if(ch&&ch.g) res.gender=ch.g;
   if(!quiet&&vi) fbCount();
-  var wcol=who?(gameNameCol(who)||(nameSeen(who)?'':(ch&&ch.c))||''):'';
+  var wcol=who?(mainC||gameNameCol(who)||(nameSeen(who)?'':(ch&&ch.c))||''):'';
   var html=(who?'<span class="who"'+(wcol?' style="color:'+wcol+'"':'')+'>'+esc(who)+':</span> ':'')+(mcol?'<span class="vi-main" style="color:'+mcol+'">':'')+esc(vi).replace(/\n/g,'<br>')+(mcol?'</span>':'');
   var pv2=partView(vi,res,who,ch,mcol), lcs=null;
   if(pv2){ vi=pv2.vi; html=pv2.html; lcs=pv2.cols; mcol=''; }
@@ -3826,19 +3828,19 @@ function show(res,quiet){
   $('hsEn').textContent=$('hsShowEn').checked?(res._voice?'🔊 ':'')+en:'';
   if((quiet||res._spoken)&&S.hist.length) S.hist[0]={en:en,vi:vi,who:who,role:lw.role,voice:!!res._voice}; else S.hist.unshift({en:en,vi:vi,who:who,role:lw.role,voice:!!res._voice}); S.hist=S.hist.slice(0,40);
   $('hsHistN').textContent=S.hist.length;
-  $('hsHist').innerHTML=S.hist.slice(1).map(function(h){ var mc=h.role==='main'&&mainOn()?mainCol():''; return '<li>'+(h.who?'<b>'+esc(h.who)+(h.role==='main'?' ★':'')+':</b> ':'')+(mc?'<span style="color:'+mc+'">'+esc(h.vi)+'</span>':esc(h.vi))+'<small>'+(h.voice?'🔊 ':'')+esc(h.en)+'</small></li>';}).join('');
+  $('hsHist').innerHTML=S.hist.slice(1).map(function(h){ var mc=h.role==='main'&&mainOn()?mainCol():''; return '<li>'+(h.who?'<b'+(mc?' style="color:'+mc+'"':'')+'>'+esc(h.who)+(h.role==='main'?' ★':'')+':</b> ':'')+esc(h.vi)+'<small>'+(h.voice?'🔊 ':'')+esc(h.en)+'</small></li>';}).join('');
   pipRender(vl?voWrap(html):html,$('hsEn').textContent,vl);
   S.lastHtml=html; S.voHtml=vl?html:''; S.voCur=vl; coverShow(html0,vl);   /* over the original subtitle: only the line said now */
   var viT=lcs?vi:viSame(vi,who,html0), htmlT=html0;
-  if(viT!==vi) htmlT=(who?'<span class="who"'+(ch&&ch.c?' style="color:'+ch.c+'"':'')+'>'+esc(who)+':</span> ':'')+(mcol?'<span class="vi-main" style="color:'+mcol+'">':'')+esc(viT).replace(/\n/g,'<br>')+(mcol?'</span>':'');
+  if(viT!==vi) htmlT=(who?'<span class="who"'+(wcol?' style="color:'+wcol+'"':'')+'>'+esc(who)+':</span> ':'')+(mcol?'<span class="vi-main" style="color:'+mcol+'">':'')+esc(viT).replace(/\n/g,'<br>')+(mcol?'</span>':'');
   if(bx){ viT=bx.vi; htmlT=bx.html; }
   if(D) D.sub(stageFs()?{html:'',en:''}:{html:coverOn()?htmlT:(pr?html:htmlT),en:$('hsEn').textContent,size:vl?vl.size:+$('hsSize').value,vo:vl?{color:vl.color,bg:vl.bg/100,family:FONTS[vl.font].css,fontUrl:fontUrl(vl.font)}:null});
-  phSub(bx?{who:'',c:'',vi:viT,en:$('hsEn').textContent}:{who:who,c:ch&&ch.c||'',vi:viT,en:$('hsEn').textContent,vo:vl,mcol:mcol});
+  phSub(bx?{who:'',c:'',vi:viT,en:$('hsEn').textContent}:{who:who,c:wcol||'',vi:viT,en:$('hsEn').textContent,vo:vl,mcol:mcol});
   if(pr&&!coverOn()&&!lcs){   /* the TV: the line before on top in grey, the new one under it */
     var pl=(pr.who?pr.who+': ':'')+String(pr.vi||'').replace(/\n/g,' '), cl=String(viT||'').split('\n');
     tvPush(pl+'\n'+(who?who+': ':'')+viT,en,'',false,vl,mcol,['#8f949c'].concat(cl.map(function(){ return mcol||''; })));
-  } else if(bx) tvPush(viT,en,'',false,null,'',bx.cols);
-  else tvPush(viT,en,who,false,vl,mcol,lcs);
+  } else if(bx) tvPush(viT,en,'',false,null,'',bx.cols,{nc:bx.ncs});
+  else tvPush(viT,en,who,false,vl,mcol,lcs,{wc:wcol});
 
   if(quiet){ if(S.voLastT&&!res._spoken){ voFix(S.voLastT,vi); S.voLastT=vi; } return; }   /* a corrected line: already given to the voice (the corrected words are read if its voice has not started), its time on screen goes on */
   if($('hsSpeak').checked&&vi) VO.muteUntil=Date.now()+Math.min(15000,900+vi.length*80/(parseFloat($('hsRate').value)||1));
@@ -6309,17 +6311,17 @@ function spkFind(t){ var k=spkKey(t); if(!k) return null; var a=S.spkVi||[];
   for(var i=a.length-1;i>=0;i--){ var d=a[i]; if(d.k===k||(k.length>=8&&d.k.length>=8&&dice(k,d.k)>=0.8)) return d; } return null; }
 function spkBoxView(){
   var b=S.spkBox; if(!b||Date.now()-b.at>15000) return null;
-  var vis=[], html=[], cols=[], ds=[];
+  var vis=[], html=[], cols=[], ncs=[], ds=[];
   b.segs.forEach(function(t){ var d=spkFind(t); if(d) ds.push({t:t,d:d}); });
   /* the line that came up last is bright, the ones shown before it are dimmed (6/12/2026: "câu nào vừa xuất hiện thì
      sáng hơn, câu xuất hiện trước thì tối lại") */
   var newest=ds.reduce(function(a,x){ return Math.max(a,x.d.first||0); },0);
   ds.forEach(function(x){ var t=x.t, d=x.d, old=ds.length>1&&(d.first||0)<newest;
     var m=/^([^:]{1,40}):\s/.exec(t), nm=m&&SPK_LAB.test(t)?m[1].trim():(d.who||''), nc=nm?(gameNameCol(nm)||d.col||''):'';
-    vis.push((nm?nm+': ':'')+d.vi); cols.push(old?'#8f949c':(nc||''));
+    vis.push((nm?nm+': ':'')+d.vi); cols.push(old?'#8f949c':''); ncs.push(nc||'');
     var h=(nm?'<span class="who"'+(nc?' style="color:'+nc+'"':'')+'>'+esc(nm)+':</span> ':'')+esc(d.vi);
     html.push(old?'<span class="hs-old" style="opacity:.5">'+h+'</span>':h); });
-  return vis.length?{n:vis.length,vi:vis.join('\n'),html:html.join('<br>'),cols:cols.some(Boolean)?cols:null}:null;
+  return vis.length?{n:vis.length,vi:vis.join('\n'),html:html.join('<br>'),cols:cols.some(Boolean)?cols:null,ncs:ncs}:null;
 }
 /* the box changed with nothing new to translate (a line went away): the Vietnamese follows it */
 function spkPaint(bx){
@@ -6327,7 +6329,7 @@ function spkPaint(bx){
   var h=bx.html, en=$('hsEn').textContent;
   $('hsVi').innerHTML=h; pipRender(h,en,null); S.lastHtml=h; coverShow(h,null);
   if(D) D.sub(stageFs()?{html:'',en:''}:{html:h,en:en,size:+$('hsSize').value,vo:null});
-  phSub({who:'',c:'',vi:bx.vi,en:en}); tvPush(bx.vi,en,'',false,null,'',bx.cols);
+  phSub({who:'',c:'',vi:bx.vi,en:en}); tvPush(bx.vi,en,'',false,null,'',bx.cols,{nc:bx.ncs});
 }
 /* the stacked box: false = every line in it is translated already; text = the first new line; null = not a stacked box */
 function spkPick(txt){
@@ -8152,7 +8154,9 @@ function flTick(my){
   /* a small change (the line of text under a menu entry, one label) used to wait 6 s for its turn: 40 changed points
      were needed to read at once. Now 16, and a smaller change is read after 2.5 s (only the changed part is read) */
   if(fresh<(S.fl.mic?8:16)&&!S.fl.mic&&!talk&&dirtyN>=12&&S.tm&&S.tm.g&&S.fl.chgAt&&now-S.fl.chgAt>=350&&(S.fl.eMiss||0)<3&&now-(S.fl.eAt||0)>(dirtyN>N*0.5?2500:1200)){ S.fl.eAt=now; flRead(my,'e'); return; }   /* not again and again while driving: 3 early looks with nothing known, then it waits for the usual read */   /* the early look: text already translated shows before the picture stands still */
-  if(fresh>=(S.fl.mic?8:16)||(fresh>0&&now-S.fl.last>(S.fl.mic?1500:2500))) flRead(my,S.fl.mic?'m':false);
+  /* a small change that stood still (an objective, "Call Ended", a label): read after 1.6 s, 2.5 s while characters talk
+     (it waited 2.5 s always: lines already in the store came up 2-3 s after the screen changed, report 6/12/2026 21:16) */
+  if(fresh>=(S.fl.mic?8:16)||(fresh>0&&now-S.fl.last>(S.fl.mic?1500:talk?2500:1600))) flRead(my,S.fl.mic?'m':false);
   else if(S.fl.mic&&dirtyN>=8&&now-S.fl.last>1200) flRead(my,'m');
   /* text drawn straight over moving scenery (an objective, a button hint while the player runs): nothing under it
      ever stands still, so it was never read. Seen once, it is looked at again a moment later (same text at the same
