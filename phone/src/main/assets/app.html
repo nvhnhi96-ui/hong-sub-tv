@@ -2049,7 +2049,7 @@ function owStart(ortUrl){
   w.onerror=function(e){ var k; for(k in cb){ cb[k][1](new Error('worker '+(e&&e.message||'lỗi'))); } cb={}; };
   function call(m,tr){ return new Promise(function(ok,bad){ m.id=++n; cb[m.id]=[ok,bad]; w.postMessage(m,tr||[]); }); }
   var me={call:call, session:function(key,buf){ return call({c:'load',k:key,buf:buf},[buf]).then(function(r){
-    return {outputNames:r.outs||[], run:function(feeds){ var nm=Object.keys(feeds)[0], t=feeds[nm]; return call({c:'run',k:key,name:nm,data:t.data,dims:t.dims}).then(function(x){ return x.out; }); }}; }); }};
+    return {outputNames:r.outs||[], run:function(feeds){ var nm=Object.keys(feeds)[0], t=feeds[nm]; var dt=t.data; return call({c:'run',k:key,name:nm,data:dt,dims:t.dims},dt&&dt.buffer?[dt.buffer]:[]).then(function(x){ return x.out; }); }}; }); }};   /* the picture handed over, not copied (a whole screen is ~17 MB) */
   return call({c:'init',ort:ortUrl}).then(function(){ return me; });
 }
 function script(src){ return new Promise(function(ok,bad){ var s=document.createElement('script'); s.src=src; s.async=true; s.onload=ok; s.onerror=function(){bad(new Error('Không tải được '+src));}; document.head.appendChild(s); }); }
@@ -8720,7 +8720,7 @@ async function fsFrames(g,sx,sy,sw,sh,W,H){
 }
 async function fsRead(sx,sy,sw,sh,maxW){
   var big=maxW>=1400&&sw*sh>=(video.videoWidth*video.videoHeight||1)*0.5;
-  if(big) maxW=Math.round(maxW*(S.fsScale||1));   /* a slow machine reads the whole screen smaller (12/2026) */
+  if(big){ if(S.fsScale==null&&(PH||IOS)) S.fsScale=0.6; maxW=Math.round(maxW*(S.fsScale||1)); }   /* phones start at 960 (report 2165, iPhone: picture stood still while the whole screen was read) */   /* a slow machine reads the whole screen smaller (12/2026) */
   var sc=Math.min(2,maxW/sw); fsv.width=Math.round(sw*sc); fsv.height=Math.round(sh*sc);
   var g=fsv.getContext('2d'); g.imageSmoothingQuality='high'; await fsFrames(g,sx,sy,sw,sh,fsv.width,fsv.height);
   var rt0=Date.now(), o=await HsOcr.read(fsv,{blocks:true,icons:true,pause:ocrYield(Date.now())}), vw=video.videoWidth, vh=video.videoHeight, out=[];
