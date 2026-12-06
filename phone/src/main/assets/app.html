@@ -9561,6 +9561,32 @@ function autoReport(kind,head){
   }catch(e){ return false; }
 }
 window.hsRep={send:autoReport,text:reportText,tv:tvInstallRep};
+/* ---------- 12/2026 (shop: "iphone bị out liên tục"): the app closing by itself ----------
+   iOS / Android end the page of an app on their own (mostly when the phone runs short of memory); the app then starts
+   again from the beginning and the old diary is gone, so the report said nothing. Now the page notes every 3 s that it
+   is open and in front, with the last lines of the diary. When it starts and finds such a note from less than 3 minutes
+   ago that was never closed properly (the app sent behind, the page left), the previous run was ended in front of the
+   player: that is logged with the old diary's last lines and sent to the shop. */
+var BEAT_K='hs_beat';
+function beatSave(){
+  try{ if(document.hidden) return; var ps=(typeof PS!=='undefined'&&PS.host)?(PS.host.name||'PS')+' '+(PS.frames||0)+' khung':'';
+    var m=performance&&performance.memory?Math.round(performance.memory.usedJSHeapSize/1048576)+' MB':'';
+    localStorage.setItem(BEAT_K,JSON.stringify({t:Date.now(),ver:reportVer(),ps:ps,mem:m,up:Math.round((Date.now()-(S.t0||Date.now()))/1000),log:LOG.slice(-60)})); }catch(e){}
+}
+function beatClose(){ try{ localStorage.removeItem(BEAT_K); }catch(e){} }
+(function beatStart(){
+  S.t0=Date.now(); var old=null; try{ old=JSON.parse(localStorage.getItem(BEAT_K)||'null'); }catch(e){}
+  if(old&&old.t&&Date.now()-old.t<180000){
+    var n=load('outN',0)+1; save('outN',n);
+    log('LẦN TRƯỚC APP BỊ TẮT NGANG khi đang mở (lần '+n+'): '+Math.round((Date.now()-old.t)/1000)+' giây trước, đã chạy '+old.up+' giây'+(old.ps?', đang chơi '+old.ps:'')+(old.mem?', bộ nhớ trang '+old.mem:'')+'. Thường do máy hết bộ nhớ nên hệ điều hành tắt trang.');
+    (old.log||[]).forEach(function(l){ LOG.push('  [lần trước] '+l); });
+    setTimeout(function(){ autoReport('app-out','App bị tắt ngang khi đang mở (lần '+n+'), đã chạy '+old.up+' giây'+(old.ps?', đang chơi '+old.ps:'')+' | '+(old.log||[]).slice(-3).join(' | ').slice(0,300)); },8000);
+  }
+  beatClose();
+  setInterval(beatSave,3000); beatSave();
+  document.addEventListener('visibilitychange',function(){ if(document.hidden) beatClose(); else beatSave(); });
+  window.addEventListener('pagehide',beatClose);
+})();
 /* how many people use Hóng Sub each day (free and VIP): once a day each machine tells the shop it opened Hóng Sub ('o'),
    and once more when it first translates a line that day ('t'). Only the random machine id, the platform, the version and
    whether VIP is on: no AI keys, no game, nothing about the person. Counted on the admin page Hóng Sub VIP › Khách dùng app. */
