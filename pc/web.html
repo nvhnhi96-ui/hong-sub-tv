@@ -5744,11 +5744,44 @@ function tmPlayedUi(){
 async function tmGamesUi(){
   var box=$('hsTmGames'); if(!box) return;
   try{ var r=await fetch(TMAPI+'games',{cache:'no-store'}); var d=await r.json();
-    S.tmNames=(d||[]).map(function(x){ return {n:x.name||x.g,c:x.n}; });
+    S.tmNames=(d||[]).map(function(x){ return {n:x.name||x.g,c:x.n}; }); fullGamesUi();
     var list=(d||[]).filter(function(x){return x.n>=20;}).slice(0,24).map(function(x){ return {n:x.name||x.g,c:x.n}; });
     if(!list.length){ box.innerHTML='<p class="hs-note">Kho đang được góp dần, chưa có game nào nhiều câu.</p>'; return; }
     tmChips(box,list,function(x){ return x.c>=1000?Math.round(x.c/100)/10+'k câu':x.c+' câu'; });
   }catch(e){ box.innerHTML='<p class="hs-note">Chưa tải được danh sách. Kiểm tra mạng.</p>'; }
+}
+/* ---------- games translated in full by the shop (whole script in the kho dịch chung), shown as cards on the game page.
+   To add a game: one line here, its name as in the game list (PRESETS); a/b are the card colours, m the big word on it, t the kind of game. ---------- */
+var FULL_GAMES=[
+  {n:"007 First Light",m:"007",t:"Điệp viên, hành động",a:"#1f3b4d",b:"#c9a227"},
+  {n:"Marvel's Wolverine",m:"Wolverine",t:"Siêu anh hùng, hành động",a:"#f2b705",b:"#1c3f94"},
+  {n:"Ghost of Yōtei",m:"Yōtei",t:"Samurai, thế giới mở",a:"#b3122e",b:"#2a0a10"},
+  {n:"Grand Theft Auto VI",m:"VI",t:"Thế giới mở, tội phạm",a:"#ff4f8b",b:"#ff9b3d"}
+];
+function fullGameOf(n){ var k=akaKey(n); if(!k) return null; var p=presetOf(n), pk=p?akaKey(p.name):''; for(var i=0;i<FULL_GAMES.length;i++){ var f=akaKey(FULL_GAMES[i].n); if(f===k||f===pk) return FULL_GAMES[i]; } return null; }
+function fullGamesUi(){
+  var box=$('hsFullGames'), now=$('hsGameNow'); if(!box&&!now) return;
+  var cur=($('hsGame')||{}).value||'', cf=fullGameOf(cur), tm={};
+  (S.tmNames||[]).forEach(function(x){ tm[akaKey(x.n)]=x.c; });
+  var cnt=function(n){ var c=tm[akaKey(n)]; return c>=1000?(Math.round(c/100)/10).toLocaleString('vi-VN')+'k câu':''; };
+  var ck='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  if(box){
+    box.innerHTML=FULL_GAMES.map(function(f,i){ var p=presetOf(f.n), on=cf===f, c=cnt(f.n);
+      return '<button type="button" class="gf-card'+(on?' on':'')+'" data-i="'+i+'" aria-pressed="'+on+'">'
+        +'<span class="gf-art" style="--a:'+f.a+';--b:'+f.b+'"><span class="gf-mono">'+esc(f.m)+'</span><em class="gf-badge">'+ck+'Dịch sẵn 100%</em></span>'
+        +'<span class="gf-body"><b>'+esc(f.n)+'</b><small>'+esc(f.t||p&&p.group||'Dịch sẵn toàn bộ thoại')+'</small>'
+        +'<span class="gf-meta">'+(c?'<strong>'+c+'</strong> · ':'')+'Hiện ngay, không tốn lượt mã</span>'
+        +'<span class="gf-cta">'+(on?ck.replace('<svg','<svg style="width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:3"')+'Đang chơi game này':'Chơi game này →')+'</span></span></button>';
+    }).join('');
+    box.querySelectorAll('.gf-card').forEach(function(b){ b.addEventListener('click',function(){ var f=FULL_GAMES[+b.dataset.i]; tmPickGame(f.n); setTimeout(fullGamesUi,50); var c=$('hsGame'); if(c&&c.scrollIntoView) setTimeout(function(){ var n=$('hsGameNow'); if(n) n.scrollIntoView({block:'nearest',behavior:'smooth'}); },80); }); });
+  }
+  if(now){
+    var p=presetOf(cur), nm=cur.trim()?(p?p.name:cur.trim()):'', T=S.tm||{}, tag='';
+    if(cf) tag='<span class="gp-tag">Dịch sẵn 100%</span>';
+    else if(nm&&T.n&&akaKey(T.name||'')===akaKey(nm)) tag='<span class="gp-tag kho">'+(T.n>=1000?(Math.round(T.n/100)/10).toLocaleString('vi-VN')+'k':T.n.toLocaleString('vi-VN'))+' câu dịch sẵn</span>';
+    var ini=cf?(cf.m.length<=3?cf.m:cf.m[0]):(nm?nm.replace(/[^A-Za-z0-9 ]/g,'').split(/\s+/).filter(Boolean).slice(0,2).map(function(w){ return w[0]; }).join('').toUpperCase():'?');
+    now.innerHTML='<span class="gp-dot"'+(cf?' style="--a:'+cf.a+';--b:'+cf.b+'"':'')+'>'+esc(String(ini).slice(0,3))+'</span><span class="gp-t"><span>Đang chọn</span>'+(nm?'<b>'+esc(nm)+'</b>':'<b class="no">Chưa chọn game</b>')+'</span>'+tag;
+  }
 }
 function tmUi(){
   var el=$('hsTmState'); if(!el) return;
@@ -5760,7 +5793,7 @@ function tmUi(){
   else if(T.n&&T.part) txt=T.name+': mới tải được '+T.n.toLocaleString('vi-VN')+' câu, chưa hết kho (mạng lỗi). Mở lại app để tải tiếp; câu đã tải vẫn dùng được.';
   else if(T.n) txt=T.name+': có sẵn '+T.n.toLocaleString('vi-VN')+' câu đã dịch. Câu nào có sẵn hiện ngay, không tốn lượt mã'+(T.hits?' (đã dùng '+T.hits+' câu)':'')+'.';
   else txt=T.name+': chưa có câu nào. Bạn chơi trước, những câu bạn dịch sẽ giúp người chơi sau dịch nhanh hơn.';
-  el.textContent=txt;
+  el.textContent=txt; fullGamesUi();
 }
 
 function trKey(t){ return norm(t).replace(/ /g,''); }
@@ -8317,6 +8350,7 @@ function glossUi(){ var g=$('hsGloss'); if(!g) return; g.value=load('gloss_'+gam
   if(el) el.textContent='Có sẵn: '+Object.keys(GLOSS_UI).length+' từ chung của game'+(n?', '+n+' tên và từ riêng của '+$('hsGame').value.trim():'')+(m?'; của bạn: '+m+' từ':'')+'.'; }
 if($('hsGloss')) $('hsGloss').addEventListener('change',function(){ save('gloss_'+gameKey($('hsGame').value),this.value.replace(/\r/g,'')); setsChanged(); S.fs.cache&&S.fs.cache.clear&&S.fs.cache.clear(); glossUi(); });
 $('hsGame').addEventListener('change',glossUi); $('hsPreset').addEventListener('change',glossUi); glossUi();
+$('hsGame').addEventListener('change',function(){ setTimeout(fullGamesUi,0); }); $('hsPreset').addEventListener('change',function(){ setTimeout(fullGamesUi,0); }); fullGamesUi();
 (function(){ var f=$('hsTmFit'); if(f){ f.checked=load('tmFit',true); f.addEventListener('change',function(){ save('tmFit',this.checked); }); } })();
 (function(){ var c=$('hsTmShare'); if(c){ var v=load('tmShare',null); if(v!==null) c.checked=v; c.addEventListener('change',function(){ save('tmShare',this.checked); }); }
   tmLoad($('hsGame').value); tmPlayedUi(); tmGamesUi(); })();
