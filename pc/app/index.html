@@ -10663,6 +10663,7 @@ function hex2(n){return ('0'+n.toString(16)).slice(-2).toUpperCase();}
 function hevcOn(){ return true; }   /* always tried: a machine that cannot is found out by itself (no switch, 12/2026) */
 async function hevcOk(){
   var nh=load('noHevc',0); if(nh&&(nh===true||Date.now()-nh<7*864e5)) return false; if(nh) save('noHevc',0);   /* tried again after a week: drivers and the app get updates */
+  if(Date.now()<(S.no265Until||0)) return false;
   if(!hevcOn()||typeof VideoDecoder==='undefined'||!VideoDecoder.isConfigSupported) return false;
   if(S.hevcOk!=null) return S.hevcOk;
   S.hevcOk=false;   /* Chrome/Android name it hev1, Safari (iPhone) may only take hvc1 */
@@ -10700,10 +10701,12 @@ function psStartView(){
   if(window.hsGo&&!(D&&D.selftest)) hsGo('choi');
   S.offlineDemo=false; setStream(PS.stream,null);
   ['hsPsFull','hsPsEnd','hsPlayQW','hsPsMute','hsPsVpad'].forEach(function(id){ if($(id)) $(id).classList.remove('hs-off');}); playQSync(); vpAuto();
+  try{ if(window.PH&&PH.netLock) PH.netLock(true); }catch(e){}   /* Android: Wi-Fi awake and low-latency while the picture plays */
   psPadStart();
 }
 function psStopView(){
   psWatchStop(); psPadStop(); vpShow(false,true);
+  try{ if(window.PH&&PH.netLock) PH.netLock(false); }catch(e){}
   if(PS.dec){ try{PS.dec.close();}catch(e){} PS.dec=null; }
   (PS.fq||[]).forEach(function(f){ try{f.close();}catch(e){} }); PS.fq=[]; psSharpStop();
   if(PS.adec){ try{PS.adec.close();}catch(e){} PS.adec=null; } PS.lastAh=null;
@@ -10956,7 +10959,7 @@ function vpRealPad(){ var g=navigator.getGamepads?navigator.getGamepads():[]; fo
 function vpAuto(){
   var want=load('vpad',null);   /* what the player last chose; first time: on for touch screens without a controller */
   if(want==null) want=vpTouchDev()&&!vpRealPad();
-  vpShow(!!want&&!($('hsPsWatch')&&$('hsPsWatch').checked));
+  vpShow(!!want&&!($('hsPsWatch')&&$('hsPsWatch').checked),true);
 }
 function vpSync(){ var b=$('hsPsVpad'); if(b){ b.classList.toggle('on',VP.on); b.setAttribute('aria-pressed',VP.on?'true':'false'); b.textContent=VP.on?'Ẩn tay cầm ảo':'Tay cầm ảo'; } }
 function vpShow(on,quiet){
@@ -11049,6 +11052,9 @@ function psEvent(ev){
     if(PS.host&&!PS.frames&&PS.appReason&&psRefused(PS.appReason)) return;   /* the PS said why it refused: say it, do not try lower quality */
     /* "Unknown Session Request Error" a few seconds after Hóng Sub itself ended the session (picture froze, quality
        changed): the PS5 has not let go of that session yet (reports 1462, 1567). Same quality, wait longer, no report */
+    /* asked for H.265 and the PS refused the session before any picture, twice: the next tries ask for H.264
+       (12/2026: an Android tablet got "Unknown Session Request Error" again and again) */
+    if(PS.host&&!PS.frames&&PS.want265&&!/already in use/i.test(t)&&ev.reason!==1){ PS.rej265=(PS.rej265||0)+1; if(PS.rej265>=2){ S.no265Until=Date.now()+600000; PS.rej265=0; log('PS: máy PS từ chối phiên H.265 2 lần, các lần sau dùng H.264'); } }
     if(PS.host&&!PS.frames&&/Unknown Session Request/i.test(t)&&PS.selfStopAt&&Date.now()-PS.selfStopAt<45000){
       if(PS.selfAt!==PS.selfStopAt){ PS.selfN=0; PS.selfAt=PS.selfStopAt; }
       if((PS.selfN=(PS.selfN||0)+1)<=4){ var hq=PS.last, qq=PS.q||null; psWatchStop(); PS.retrying=true; try{ DPS.stop(false); }catch(e){} psStopView(); PS.retrying=true;

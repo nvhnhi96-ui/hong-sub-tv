@@ -6263,19 +6263,20 @@ function tmGame(n){ return String(n||'').toLowerCase().normalize('NFD').replace(
 function tmShare(){ var c=$('hsTmShare'); return !c||c.checked; }
 /* std: this line was translated with the game's OWN settings (its style, its character notes, its rules), not with
    one player's personal ones. A player who also uses the game's settings shows it as it is, with no AI at all. */
-function tmPutLocal(kind,en,vi,who,gd,std){
+function tmPutLocal(kind,en,vi,who,gd,std,lk){
   var k=trKey(en); if(k.length<2||!vi) return;
   if(creditPair(en,vi)||viLeak(en,vi)) return;   /* a line with the app's instructions in it (an AI slip) is never taken */
   if(kind==='z'){ S.tm.zmap[k]=vi; return; }
+  if(S.tm.map[k]&&S.tm.map[k].lk&&!lk) return;   /* a locked line of the store is never replaced on this machine either */
   if(!S.tm.map[k]){ S.tm.n++; var b=Math.round(k.length/6); (S.tm.bk[b]=S.tm.bk[b]||[]).push(k); S.tm.ix[k]=S.tm.seq.length; S.tm.seq.push(k); }   /* the order players met the lines: what usually comes next */
-  S.tm.map[k]={en:en,vi:vi,who:who||'',gd:gd||'',std:std?1:0};
+  S.tm.map[k]={en:en,vi:vi,who:who||'',gd:gd||'',std:std?1:0,lk:lk?1:0};   /* lk: a line the shop locked (its own translation file, 06/12/2026): shown word for word, the moment it is recognised, never rewritten by AI */
 }
 /* while translating: the lines other players of the same game added in the last minutes, every 3 minutes */
 async function tmTop(){
   var my=S.tm; if(!S.running||!my||!my.g||my.loading||my.last==null) return;
   try{ var r=await fetch(TMAPI+'pack?game='+encodeURIComponent(my.g)+'&since='+my.last,{cache:'no-store'}); if(!r.ok) return;
     var d=await r.json(); if(S.tm!==my) return; var got=0;
-    (d.lines||[]).forEach(function(l){ tmPutLocal(l[0],l[1],l[2],l[3],l[4],l[5]); got++; });
+    (d.lines||[]).forEach(function(l){ tmPutLocal(l[0],l[1],l[2],l[3],l[4],l[5],l[6]); got++; });
     if(d.last) my.last=d.last; if(d.total!=null) my.total=d.total; if(got){ log('kho dịch chung: thêm '+got+' câu người khác vừa dịch'); tmUi(); }
   }catch(e){}
 }
@@ -6298,13 +6299,13 @@ async function tmLoad(name){
   if(S.tm!==my) return;
   if(!kept){ try{ kept=JSON.parse(localStorage.getItem('hst.tmpack')||'null'); }catch(e){ kept=null; } }
   try{ localStorage.removeItem('hst.tmpack'); }catch(e){}
-  if(kept&&kept.g===g&&Array.isArray(kept.lines)){ raw=kept.lines; raw.forEach(function(l){ tmPutLocal(l[0],l[1],l[2],l[3],l[4],l[5]); }); my.total=Math.max(my.total,kept.total||0); tmUi(); }
+  if(kept&&kept.g===g&&Array.isArray(kept.lines)){ raw=kept.lines; raw.forEach(function(l){ tmPutLocal(l[0],l[1],l[2],l[3],l[4],l[5],l[6]); }); my.total=Math.max(my.total,kept.total||0); tmUi(); }
   else kept=null;
   /* once a day the whole store is fetched again, not only the new lines: a line that was fixed in the store keeps its
      number, so a machine that already had it never got the fixed wording (it only asked for lines after its last one) */
   /* a store kept from before the mark "translated with the game's own settings" existed: fetched again once, so
      the lines that carry the mark can be shown without asking the AI */
-  var stale=!!kept&&(!kept.at||Date.now()-kept.at>20*36e5||!(kept.lines[0]&&kept.lines[0].length>5));
+  var stale=!!kept&&(!kept.at||Date.now()-kept.at>20*36e5||!(kept.lines[0]&&kept.lines[0].length>6));
   if(stale) raw=[];
   var since=kept&&!stale?(kept.last||0):0, got=0, fails=0;
   my.rows=raw.length;
@@ -6319,7 +6320,7 @@ async function tmLoad(name){
       if(S.tm!==my) return;   /* the game was changed meanwhile */
       my.err='';
       if(d.total!=null) my.total=d.total;
-      (d.lines||[]).forEach(function(l){ tmPutLocal(l[0],l[1],l[2],l[3],l[4],l[5]); raw.push(l); got++; });
+      (d.lines||[]).forEach(function(l){ tmPutLocal(l[0],l[1],l[2],l[3],l[4],l[5],l[6]); raw.push(l); got++; });
       since=d.last||since; my.rows=raw.length; tmUi();
       if(!d.more) break;
     }
@@ -6349,14 +6350,14 @@ function tmFind(text,strict){
 function tmFind0(text,strict){
   var m=/^([A-Z][A-Za-z0-9' .\-]{1,24}):\s+([\s\S]{4,})$/.exec(String(text).trim());   /* "NAME: line": the name on screen wins */
   var ex=tmExact(text)||(m&&tmExact(m[2]));
-  if(ex) return tmHit({en:text,vi:ex.vi,speaker:m?m[1]:ex.who,gender:ex.gd,_tm:true,_k:trKey(m&&!tmExact(text)?m[2]:text),_fz:0,_std:ex.std||0});
+  if(ex) return tmHit({en:text,vi:ex.vi,speaker:m?m[1]:ex.who,gender:ex.gd,_tm:true,_k:trKey(m&&!tmExact(text)?m[2]:text),_fz:0,_std:ex.std||0,_lk:ex.lk||0});
   /* a line and the mission's objective under it ("... I am not diving in there!" / "Collect the package"): each line is
      its own line in the store; found exactly, not as one near match that needs a fix */
   var L=String(text).split('\n').map(function(s){ return s.trim(); }).filter(Boolean);
-  if(L.length>=2&&L.length<=4){ var ev=[], ek='', ew='', eg='';
+  if(L.length>=2&&L.length<=4){ var ev=[], ek='', ew='', eg='', lkAll=1;
     var FF=tmFitOn()?tmFitStore().m:{};
-    for(var j=0;j<L.length;j++){ var e1=tmExact(L[j]); if(!e1){ ev=null; break; } ev.push(String(FF[trKey(L[j])]||e1.vi).replace(/\s*\n\s*/g,' '));   /* each line as already fixed for this player, if it was */ if(!ek){ ek=trKey(L[j]); ew=e1.who; eg=e1.gd; } }
-    if(ev) return tmHit({en:text,vi:ev.join('\n'),speaker:ew,gender:eg,_tm:true,_k:ek,_fz:0,_ml:1}); }
+    for(var j=0;j<L.length;j++){ var e1=tmExact(L[j]); if(!e1){ ev=null; break; } if(!e1.lk) lkAll=0; ev.push(String((!e1.lk&&FF[trKey(L[j])])||e1.vi).replace(/\s*\n\s*/g,' '));   /* each line as already fixed for this player, if it was */ if(!ek){ ek=trKey(L[j]); ew=e1.who; eg=e1.gd; } }
+    if(ev) return tmHit({en:text,vi:ev.join('\n'),speaker:ew,gender:eg,_tm:true,_k:ek,_fz:0,_ml:1,_lk:lkAll}); }
   var r=tmFind1(text,strict); if(r){ if(m) r.speaker=m[1]; return tmHit(r); }
   if(m&&(r=tmFind1(m[2],strict))){ r.speaker=m[1]; r.en=text; return tmHit(r); }
   if(strict) return null;
@@ -6541,6 +6542,7 @@ function tmSwap(j,v,r0){
 }
 async function tmFit(j,res){
   if(!res||!res.vi||!tmFitOn()) return res;
+  if(res._lk&&!res._fz&&!res._parts){ if(res._k) tmPos(res._k); log('câu trong kho đã khóa (bản dịch của shop), hiện nguyên văn (0ms)'); return res; }   /* 06/12/2026 */
   var m=/^([A-Z][A-Za-z0-9' .\-]{1,24}):\s+([\s\S]{2,})$/.exec(String(j.text).trim()), en=m?m[2]:String(j.text).trim(), ck=trKey(j.text);
   var F=tmFitStore(), ai=groqKeys().length||keys().length||orReady();
   var kept=F.m[ck]||(!res._fz&&!res._ml&&res._k&&F.m[res._k]);
@@ -6623,7 +6625,7 @@ async function tmAhead(k,j,r0,self){
   try{
     for(var rd=0;rd<rounds;rd++){
       var pick=[];
-      for(var i=(self&&rd===0)?i0+1:i0;i<T.seq.length&&i<i0+span&&pick.length<per;i++){ var s=T.seq[i], e=T.map[s]; if(!e||F.m[s]||S.tmAh.done[s]||tmJunk(e)) continue; if(T.zmap[s]) continue; pick.push(s); }
+      for(var i=(self&&rd===0)?i0+1:i0;i<T.seq.length&&i<i0+span&&pick.length<per;i++){ var s=T.seq[i], e=T.map[s]; if(!e||e.lk||F.m[s]||S.tmAh.done[s]||tmJunk(e)) continue; if(T.zmap[s]) continue; pick.push(s); }
       if(!pick.length) break;
       var cur={}; pick.forEach(function(s){ S.tmAh.done[s]=1; cur[s]=1; });
       var ok=false, pr=tmAheadAsk(T,pick).then(function(v){ ok=v; },function(){ ok=false; });
@@ -10799,6 +10801,7 @@ function hex2(n){return ('0'+n.toString(16)).slice(-2).toUpperCase();}
 function hevcOn(){ return true; }   /* always tried: a machine that cannot is found out by itself (no switch, 12/2026) */
 async function hevcOk(){
   var nh=load('noHevc',0); if(nh&&(nh===true||Date.now()-nh<7*864e5)) return false; if(nh) save('noHevc',0);   /* tried again after a week: drivers and the app get updates */
+  if(Date.now()<(S.no265Until||0)) return false;
   if(!hevcOn()||typeof VideoDecoder==='undefined'||!VideoDecoder.isConfigSupported) return false;
   if(S.hevcOk!=null) return S.hevcOk;
   S.hevcOk=false;   /* Chrome/Android name it hev1, Safari (iPhone) may only take hvc1 */
@@ -10836,10 +10839,12 @@ function psStartView(){
   if(window.hsGo&&!(D&&D.selftest)) hsGo('choi');
   S.offlineDemo=false; setStream(PS.stream,null);
   ['hsPsFull','hsPsEnd','hsPlayQW','hsPsMute','hsPsVpad'].forEach(function(id){ if($(id)) $(id).classList.remove('hs-off');}); playQSync(); vpAuto();
+  try{ if(window.PH&&PH.netLock) PH.netLock(true); }catch(e){}   /* Android: Wi-Fi awake and low-latency while the picture plays */
   psPadStart();
 }
 function psStopView(){
   psWatchStop(); psPadStop(); vpShow(false,true);
+  try{ if(window.PH&&PH.netLock) PH.netLock(false); }catch(e){}
   if(PS.dec){ try{PS.dec.close();}catch(e){} PS.dec=null; }
   (PS.fq||[]).forEach(function(f){ try{f.close();}catch(e){} }); PS.fq=[]; psSharpStop();
   if(PS.adec){ try{PS.adec.close();}catch(e){} PS.adec=null; } PS.lastAh=null;
@@ -11092,7 +11097,7 @@ function vpRealPad(){ var g=navigator.getGamepads?navigator.getGamepads():[]; fo
 function vpAuto(){
   var want=load('vpad',null);   /* what the player last chose; first time: on for touch screens without a controller */
   if(want==null) want=vpTouchDev()&&!vpRealPad();
-  vpShow(!!want&&!($('hsPsWatch')&&$('hsPsWatch').checked));
+  vpShow(!!want&&!($('hsPsWatch')&&$('hsPsWatch').checked),true);
 }
 function vpSync(){ var b=$('hsPsVpad'); if(b){ b.classList.toggle('on',VP.on); b.setAttribute('aria-pressed',VP.on?'true':'false'); b.textContent=VP.on?'Ẩn tay cầm ảo':'Tay cầm ảo'; } }
 function vpShow(on,quiet){
@@ -11185,6 +11190,9 @@ function psEvent(ev){
     if(PS.host&&!PS.frames&&PS.appReason&&psRefused(PS.appReason)) return;   /* the PS said why it refused: say it, do not try lower quality */
     /* "Unknown Session Request Error" a few seconds after Hóng Sub itself ended the session (picture froze, quality
        changed): the PS5 has not let go of that session yet (reports 1462, 1567). Same quality, wait longer, no report */
+    /* asked for H.265 and the PS refused the session before any picture, twice: the next tries ask for H.264
+       (12/2026: an Android tablet got "Unknown Session Request Error" again and again) */
+    if(PS.host&&!PS.frames&&PS.want265&&!/already in use/i.test(t)&&ev.reason!==1){ PS.rej265=(PS.rej265||0)+1; if(PS.rej265>=2){ S.no265Until=Date.now()+600000; PS.rej265=0; log('PS: máy PS từ chối phiên H.265 2 lần, các lần sau dùng H.264'); } }
     if(PS.host&&!PS.frames&&/Unknown Session Request/i.test(t)&&PS.selfStopAt&&Date.now()-PS.selfStopAt<45000){
       if(PS.selfAt!==PS.selfStopAt){ PS.selfN=0; PS.selfAt=PS.selfStopAt; }
       if((PS.selfN=(PS.selfN||0)+1)<=4){ var hq=PS.last, qq=PS.q||null; psWatchStop(); PS.retrying=true; try{ DPS.stop(false); }catch(e){} psStopView(); PS.retrying=true;

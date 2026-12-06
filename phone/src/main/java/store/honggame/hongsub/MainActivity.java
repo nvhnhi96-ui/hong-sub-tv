@@ -188,6 +188,20 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(s); else startService(s);
     }
 
+    private android.net.wifi.WifiManager.WifiLock netLock;
+    private void setNetLock(boolean on) {
+        try {
+            if (on) {
+                if (netLock == null) {
+                    android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+                    @SuppressWarnings("deprecation") int mode = Build.VERSION.SDK_INT >= 29 ? android.net.wifi.WifiManager.WIFI_MODE_FULL_LOW_LATENCY : android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF;
+                    netLock = wm.createWifiLock(mode, "HongSub:ps");
+                    netLock.setReferenceCounted(false);
+                }
+                if (!netLock.isHeld()) netLock.acquire();
+            } else if (netLock != null && netLock.isHeld()) netLock.release();
+        } catch (Exception ignored) { }
+    }
     private android.os.PowerManager.WakeLock prox;
     private void setDark(boolean on) {
         try {
@@ -325,6 +339,10 @@ public class MainActivity extends Activity {
         /* "Tắt màn hình, vẫn dịch" (12/2026, as on the iPhone): the screen black and at its lowest, Hóng Sub stays in front
            (so nothing of it is slowed or stopped), the screen fully off when the phone lies face down */
         @JavascriptInterface public void dark(boolean on) { main.post(() -> setDark(on)); }
+        /* while the PS picture plays (12/2026): Wi-Fi kept awake and in low-latency mode. Without it Android's Wi-Fi power
+           saving held packets back in bursts, the picture froze ("hình đứng, gói hình gần nhất 2-8 giây trước") and the
+           app reconnected over and over, mostly on tablets */
+        @JavascriptInterface public void netLock(boolean on) { main.post(() -> setNetLock(on)); }
         @JavascriptInterface public void awake(boolean on) { AwakeService.set(MainActivity.this, on); if (on) main.post(MainActivity.this::askBattery); }
         /* PS5 / PS4 inside Hóng Sub: where the Remote Play core listens, and the Sony sign-in */
         @JavascriptInterface public String rp() { return Hsrp.info(); }
