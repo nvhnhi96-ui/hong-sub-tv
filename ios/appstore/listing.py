@@ -215,8 +215,13 @@ def do_no_china():
 def latest_build():
     """the newest uploaded build, once Apple has processed it (waits up to 40 min; an older processed build is not taken
     while the newest is still processing, or customers would get the old one)"""
-    for i in range(80):
+    want = os.environ.get('WANT_BUILD', '')   # this run's build number: Apple lists a new upload only after a few minutes,
+    for i in range(80):                       # before that the newest listed was the previous build (customers got it, 12/2026)
         bs = call('GET', '/v1/builds', params={'filter[app]': APP, 'sort': '-uploadedDate', 'limit': 5})['data']
+        if want and not (bs and bs[0]['attributes']['version'] == want):
+            print('   waiting for build', want, 'to appear (newest listed:', bs[0]['attributes']['version'] if bs else '-', ')')
+            time.sleep(30)
+            continue
         if bs and bs[0]['attributes']['processingState'] == 'VALID':
             return bs[0]
         if bs and bs[0]['attributes']['processingState'] in ('FAILED', 'INVALID'):
