@@ -192,6 +192,37 @@ add_action('rest_api_init', function () {
     register_rest_route('hgs-sub/v1', '/tm/games', array('methods' => 'GET', 'permission_callback' => '__return_true', 'callback' => 'hgs_tm_games'));
 });
 
+// Hong Sub: cau nay cua game nao (may dang chon nham game, 06/12/2026). Chi tra ten game, khong tra cau dich.
+if (!function_exists('hgs_tm_which')) {
+    function hgs_tm_which($req) {
+        global $wpdb; $t = hgs_tm_table();
+        $ls = $req->get_param('lines'); if (!is_array($ls)) return array('games' => array());
+        $ip = isset($_SERVER['REMOTE_ADDR']) ? $_SERVER['REMOTE_ADDR'] : '';
+        $rk = 'hgs_tm_wh_' . md5($ip); $used = (int) get_transient($rk);
+        if ($used > 60) return array('games' => array());
+        set_transient($rk, $used + 1, HOUR_IN_SECONDS);
+        $games = hgs_tm_games(); $keys = array(); $names = array();
+        foreach ((array) $games as $gm) $names[$gm['g']] = $gm['name'];
+        foreach (array_slice($ls, 0, 6) as $en) {
+            $nm = hgs_tm_norm(hgs_tm_clean(is_string($en) ? $en : '', 500)); if (mb_strlen($nm) < 12) continue;
+            foreach ((array) $games as $gm) $keys[sha1($gm['g'] . '|s|' . $nm)] = $gm['g'];
+        }
+        if (!$keys) return array('games' => array());
+        $in = implode(',', array_fill(0, count($keys), '%s'));
+        $rows = $wpdb->get_results($wpdb->prepare("SELECT k,q FROM $t WHERE ok=1 AND k IN ($in)", array_keys($keys)), ARRAY_N);
+        $hit = array(); $lk = array();
+        foreach ((array) $rows as $r) { $g = $keys[$r[0]]; $hit[$g] = isset($hit[$g]) ? $hit[$g] + 1 : 1; $lk[$g] = (isset($lk[$g]) ? $lk[$g] : 0) + ((int) $r[1] >= 3 ? 1 : 0); }
+        $out = array();
+        foreach ($hit as $g => $n) $out[] = array('g' => $g, 'name' => $names[$g], 'hits' => $n, 'lk' => $lk[$g]);
+        // lines the shop locked in a game count first: a line some player translated with the wrong game chosen also sits in that game
+        usort($out, function ($a, $b) { return ($b['lk'] - $a['lk']) ?: ($b['hits'] - $a['hits']); });
+        return array('games' => $out);
+    }
+}
+add_action('rest_api_init', function () {
+    register_rest_route('hgs-sub/v1', '/tm/which', array('methods' => 'POST', 'permission_callback' => '__return_true', 'callback' => 'hgs_tm_which'));
+});
+
 // Hong Sub: nap ban dich co san (vd ban Viet hoa cua mot game) vao kho dich chung. Chi quan tri vien.
 if (!function_exists('hgs_tm_import')) {
     function hgs_tm_markall($req) {

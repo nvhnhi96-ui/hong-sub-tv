@@ -6366,7 +6366,11 @@ async function tmLoad(name){
   if(S.tm!==my) return;
   if(!kept){ try{ kept=JSON.parse(localStorage.getItem('hst.tmpack')||'null'); }catch(e){ kept=null; } }
   try{ localStorage.removeItem('hst.tmpack'); }catch(e){}
-  if(kept&&kept.g===g&&Array.isArray(kept.lines)){ raw=kept.lines; raw.forEach(function(l){ tmPutLocal(l[0],l[1],l[2],l[3],l[4],l[5],l[6]); }); my.total=Math.max(my.total,kept.total||0); tmUi(); }
+  if(kept&&kept.g===g&&Array.isArray(kept.lines)){
+    /* a copy kept from before the shop's own lines were in the store (no lock mark, 06/12/2026) is not used at all: its
+       old wording showed while the new store was still downloading (an iPhone showed 122 old lines of GTA VI out of 157) */
+    if(kept.lines[0]&&kept.lines[0].length>6){ raw=kept.lines; raw.forEach(function(l){ tmPutLocal(l[0],l[1],l[2],l[3],l[4],l[5],l[6]); }); }
+    my.total=Math.max(my.total,kept.total||0); tmUi(); }
   else kept=null;
   /* once a day the whole store is fetched again, not only the new lines: a line that was fixed in the store keeps its
      number, so a machine that already had it never got the fixed wording (it only asked for lines after its last one) */
@@ -6390,6 +6394,8 @@ async function tmLoad(name){
       (d.lines||[]).forEach(function(l){ tmPutLocal(l[0],l[1],l[2],l[3],l[4],l[5],l[6]); raw.push(l); got++; });
       since=d.last||since; my.rows=raw.length; tmUi();
       if(!d.more) break;
+      /* a big store fetched from the start (GTA VI: 600.000 lines): saved every 20 pages, so an app closed midway goes on from there next time */
+      if((stale||!kept)&&page%20===19){ my.last=since; await keep(); }
     }
     my.last=since;
     log('kho dịch chung: '+my.n+' câu có sẵn cho '+my.name+(kept&&!stale?' (lấy thêm '+got+' câu mới)':kept?' (tải lại cả kho, có cả các câu đã được sửa)':''));
@@ -6398,7 +6404,7 @@ async function tmLoad(name){
   }catch(e){
     my.err=e.message; log('kho dịch chung chưa tải hết: '+e.message+' (được '+my.n+' câu)');
     /* what was received is kept: the next start goes on from there */
-    if(got&&!stale){ my.last=since; keep(); }
+    if(got){ my.last=since; keep(); }
     my.part=true;
   }
   finally{ my.loading=false; if(S.tm===my) tmUi(); }
@@ -6461,7 +6467,28 @@ function tmJunk(e){ return junkPair(e.en,e.vi); }
 function junkPair(en,vi){ var a=deTone(en), b=deTone(vi); return !b||a===b||creditPair(en,vi); }   /* not translated, or a modder's credit put in place of a line */
 function creditPair(en,vi){ var a=deTone(en), b=deTone(vi); return /viet ?hoa|red team|nhom dich|ban dich boi|dich boi/.test(b)&&!/viet ?hoa|red team|translat/.test(a); }   /* not translated, or a modder's credit put in place of a line */
 function deTone(x){ return String(x).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/gi,'d').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(); }
-function tmHit(r){ S.tm.hits++; return r; }
+function tmHit(r){ S.tm.hits++; S.miss=[]; return r; }
+/* playing one game with another one chosen (06/12/2026: GTA VI played with "007 First Light" chosen, 72 lines sent to the
+   AI with the wrong game's notes): long lines missing from this game's store are looked up in the other games' stores;
+   when most of them belong to one other game, that game is chosen (once per game and session) */
+S.miss=[];
+function tmMiss(text){
+  try{
+    var t=String(text||'').replace(/^\s*[A-Z][A-Za-z0-9' .\-]{1,24}:\s+/,'').trim(), now=Date.now();
+    if(wordsOf(t)<4||trKey(t).length<16) return;
+    S.miss=S.miss.filter(function(m){ return now-m.at<180000; }); S.miss.push({t:t,at:now});
+    if(S.miss.length<3||S.whichBusy||now-(S.whichAt||0)<60000) return;
+    S.whichBusy=true; S.whichAt=now; var ls=S.miss.slice(-5).map(function(m){ return m.t; }), cur=S.tm&&S.tm.g;
+    fetch(TMAPI+'which',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({lines:ls})}).then(function(r){ return r.ok?r.json():null; }).then(function(d){
+      S.whichBusy=false; var b=d&&d.games&&d.games[0]; S.whichNo=S.whichNo||{};
+      var b2=d&&d.games&&d.games[1];   /* a tie with another game (its store also has these lines): nothing is changed */
+      if(!b||!b.name||b.g===cur||S.whichNo[b.g]||b.hits<Math.max(2,Math.ceil(ls.length*0.6))||b2&&(b2.lk||0)===(b.lk||0)&&b2.hits>=b.hits) return;
+      S.whichNo[b.g]=1; S.miss=[];
+      log('đang chọn '+($('hsGame').value||'chưa chọn game')+' nhưng '+b.hits+'/'+ls.length+' câu vừa rồi là của '+b.name+': tự đổi sang '+b.name);
+      tmPickGame(b.name); status('warn','Hình như bạn đang chơi '+b.name+', đã tự đổi sang game này (đổi lại ở ô Game nếu sai).');
+    }).catch(function(){ S.whichBusy=false; });
+  }catch(e){}
+}
 /* the reader may read the same words a little differently each time (stylised fonts, titles): a line this close to one
    translated in the last 2 minutes is that line again, so it reuses that translation instead of a new AI call */
 S.recent=[];
@@ -7066,6 +7093,7 @@ async function translateText(j){
     if(!res&&!gx){   /* not in the store, or a stored line that could not be brought to this machine's settings */
       S.via='';
       log('chưa có trong kho, gửi AI: '+String(j.text).replace(/\s+/g,' ').slice(0,120));
+      tmMiss(j.text);
       res=await specOr(j,ck,function(){ return askText(textPrompt(j.text,j.nl,j.enl),j.text,null,null,false,speakPrefer(),function(r2,via2){ aiUpgrade(j,ck,r2,via2); },function(pv,via){ partShow(j,pv,via); }); });
       if(res&&j.spoke) res._spoken=j.spoke;
       if(!res||!String(res.vi||'').trim()){ S.emptyTx[ck]=Date.now(); }
