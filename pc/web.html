@@ -9806,6 +9806,7 @@ function hex2(n){return ('0'+n.toString(16)).slice(-2).toUpperCase();}
    that fails on it goes back to H.264 by itself and remembers it. */
 function hevcOn(){ return true; }   /* always tried: a machine that cannot is found out by itself (no switch, 12/2026) */
 async function hevcOk(){
+  if(!load('hevcAgain1',0)){ save('hevcAgain1',1); if(PH||IOS) save('noHevc',0); }   /* 6/12/2026: phones that dropped H.265 for the stalls of the picture queue (not H.265's fault) try it again once */
   var nh=load('noHevc',0); if(nh&&(nh===true||Date.now()-nh<7*864e5)) return false; if(nh) save('noHevc',0);   /* tried again after a week: drivers and the app get updates */
   if(Date.now()<(S.no265Until||0)) return false;
   if(!hevcOn()||typeof VideoDecoder==='undefined'||!VideoDecoder.isConfigSupported) return false;
@@ -9892,7 +9893,7 @@ function psDecoder(codec){
     output:function(f){
       /* show at the screen's own pace: keep only the newest frame and draw it on the next refresh (no bunching, no backlog) */
       psStallSee(); var fq=PS.fq||(PS.fq=[]); fq.push(f); while(fq.length>(psSmoothOn()&&!document.hidden?3:1)) fq.shift().close(); PS.lastFr=Date.now(); if(PS.decErr||PS.decTry){ PS.decErr=0; PS.decTry=0; }
-      if(document.hidden){ psPaint(); }   /* screen off / behind another app: no screen refresh to wait for */
+      if(document.hidden||!psSmoothOn()){ psPaint(); }   /* screen off / behind another app: no screen refresh to wait for; phones: drawn at once, as before 5/12 */
       else if(!PS.raf){ PS.raf=requestAnimationFrame(psPaint); PS.rafT=setTimeout(psPaint,50); }   /* timer: still drawn if the window is covered */
       if(++PS.frames===1){ PS.vAt=Date.now(); psWatchStop(); log('PS: có hình '+PS.cvs.width+'x'+PS.cvs.height+' sau '+Math.round((Date.now()-PS.t0)/100)/10+' giây'); psMsg('ok','Đã vào máy. Chúc chơi vui!'); PS.err=''; PS.retry=0; if(PS.host) tvNotice('Đã kết nối '+PS.host.name+'. Phụ đề tiếng Việt sẽ hiện ở đây.'); if(!S.running&&!(D&&D.selftest)) startRun(); }
     },
@@ -9921,7 +9922,7 @@ function psPaint(){
    Chơi mượt: see psPaint. Làm nét: the PS sends at most 1080p; on a bigger screen the picture is enlarged by the GPU
    and lightly sharpened (contrast-adaptive, so edges get crisp without halos or noise). Only what is shown is changed:
    subtitle reading and the TV keep the original picture. */
-function psSmoothOn(){ return true; }
+function psSmoothOn(){ return !(PH||IOS); }   /* 6/12/2026: not on phones. Holding up to 3 decoded pictures for the screen refresh left the phone's picture chip without free pictures, so it stopped (iPhone report 2165: picture stood 2.5 s, 8 times in 4 min, since 5/12 evening when this came in); each picture is drawn and freed at once there, as before */
 function psSharpOn(){ return !(PH||IOS); }   /* 12/2026: never on phones and tablets (iPhone pages closed by iOS while playing; the small screen gains little from it). Before: off only while translating */   /* always on where the machine can: no switches (12/2026); phones and tablets: off while translating, reading the picture and sharpening it together made the play lag (report 2124, Galaxy Tab: "bật dịch lên là giật lag") */
 function psSharpStop(){ if(PS.gcv&&PS.gcv.parentNode) PS.gcv.parentNode.removeChild(PS.gcv); }
 function psSharpInit(){
@@ -9980,7 +9981,7 @@ function psStallHit(){
   var n=Date.now(); PS.stallN=(PS.stallN||0)+1; PS.stall=(PS.stall||[]).filter(function(t){ return n-t<30000; }); PS.stall.push(n);
   if(PS.stall.length<4) return; PS.stall=[];
   if(!PS.gfail&&PS.gcv&&PS.gcv.parentNode){ PS.gfail=true; psSharpStop(); log('PS: hình khựng ('+PS.stallN+' lần, máy không theo kịp), tắt làm nét cho mượt'); return; }
-  if(PS.hv){ log('PS: hình vẫn khựng ('+PS.stallN+' lần), đổi sang H.264 cho nhẹ máy'); hevcFail('hình khựng, máy giải không kịp'); return; }
+  if(PS.hv){ log('PS: hình vẫn khựng ('+PS.stallN+' lần), đổi sang H.264 cho nhẹ máy'); hevcFail('hình khựng, máy giải không kịp'); save('noHevc',Date.now()-6*864e5); return; }   /* a busy machine, not one that cannot decode H.265: tried again the next day */
   if(!PS.stallSaid){ PS.stallSaid=true; log('PS: hình vẫn khựng ('+PS.stallN+' lần): máy đang quá tải'); }
 }
 /* the picture keeps breaking up: the network is too weak for the chosen quality, say what helps (once) */
