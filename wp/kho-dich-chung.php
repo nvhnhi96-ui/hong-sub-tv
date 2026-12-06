@@ -5,7 +5,7 @@ if (!function_exists('hgs_tm_table')) {
     function hgs_tm_table() {
         global $wpdb;
         $t = $wpdb->prefix . 'hgs_tm';
-        if (get_option('hgs_tm_db') !== '3') {
+        if (get_option('hgs_tm_db') !== '4') {
             require_once ABSPATH . 'wp-admin/includes/upgrade.php';
             $c = $wpdb->get_charset_collate();
             dbDelta("CREATE TABLE $t (
@@ -28,7 +28,23 @@ if (!function_exists('hgs_tm_table')) {
   UNIQUE KEY k (k),
   KEY g (g,id)
 ) $c;");
-            update_option('hgs_tm_db', '3', false);
+            // cau de xuat sua mot cau da khoa (q>=3: ban dich chu shop da duyet). Chi chu shop duyet moi thay. 06/12/2026
+            $p = $wpdb->prefix . 'hgs_tm_prop';
+            dbDelta("CREATE TABLE $p (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  k char(40) NOT NULL,
+  h char(12) NOT NULL,
+  g varchar(80) NOT NULL,
+  en text NOT NULL,
+  vi_old text NOT NULL,
+  vi_new text NOT NULL,
+  n int(10) unsigned NOT NULL DEFAULT 1,
+  t datetime NOT NULL,
+  PRIMARY KEY  (id),
+  UNIQUE KEY kh (k,h),
+  KEY g (g,id)
+) $c;");
+            update_option('hgs_tm_db', '4', false);
         }
         return $t;
     }
@@ -44,13 +60,27 @@ if (!function_exists('hgs_tm_table')) {
         $s = trim(wp_strip_all_tags(wp_check_invalid_utf8((string) $s)));
         return mb_substr(preg_replace('/[ \t]+/u', ' ', $s), 0, $max);
     }
+    // a line locked by the shop owner (q>=3): a different translation is kept as a proposal, never written over it
+    function hgs_tm_propose($k, $g, $en, $vold, $vnew, $now) {
+        global $wpdb;
+        if (hgs_tm_norm($vnew) === hgs_tm_norm($vold)) return;
+        $p = $wpdb->prefix . 'hgs_tm_prop';
+        $wpdb->query($wpdb->prepare("INSERT INTO $p (k,h,g,en,vi_old,vi_new,n,t) VALUES (%s,%s,%s,%s,%s,%s,1,%s)
+            ON DUPLICATE KEY UPDATE n=n+1, vi_old=VALUES(vi_old), t=VALUES(t)",
+            $k, substr(md5(hgs_tm_norm($vnew)), 0, 12), $g, $en, $vold, $vnew, $now));
+    }
     // a short label of the screen (menu, button, HUD: "Give Up", "Multiplier", "Age NUM"): shared with everyone
     // once 2 machines have translated it the same way. Until then only the machine that translated it uses it (a
     // misreading or a bad translation from one machine stays with that machine). 27/11/2026
     function hgs_tm_label($t, $g, $gn, $k, $en, $vi, $q, $std, $now, $fx, $dev) {
         global $wpdb;
         $vh = substr(md5(hgs_tm_norm($vi)), 0, 6);
-        $row = $wpdb->get_row($wpdb->prepare("SELECT id,ok,dv,q FROM $t WHERE k=%s", $k), ARRAY_A);
+        $row = $wpdb->get_row($wpdb->prepare("SELECT id,ok,dv,q,vi FROM $t WHERE k=%s", $k), ARRAY_A);
+        if ($row && (int) $row['q'] >= 3) {
+            hgs_tm_propose($k, $g, $en, $row['vi'], $vi, $now);
+            $wpdb->query($wpdb->prepare("UPDATE $t SET n=n+1 WHERE id=%d", $row['id']));
+            return;
+        }
         if (!$row) {
             $wpdb->query($wpdb->prepare("INSERT INTO $t (g,gn,k,kind,en,vi,who,gd,q,std,n,t,ok,dv) VALUES (%s,%s,%s,'z',%s,%s,'','',%d,%d,1,%s,0,%s)", $g, $gn, $k, $en, $vi, $q, $std, $now, $vh . ':' . $dev));
             return;
@@ -116,6 +146,12 @@ if (!function_exists('hgs_tm_table')) {
             if ($kind === 'z' && $q === 2 && strpos($en, "\n") === false && count(preg_split('/\s+/u', trim($en))) <= 6 && !preg_match('/[.!?…]["”’)]*$/u', $en)) {
                 hgs_tm_label($t, $g, $gn, $k, $en, $vi, $q, $std, $now, $fx, $dev); $ok++; continue;
             }
+            $lk = $wpdb->get_row($wpdb->prepare("SELECT id,q,vi FROM $t WHERE k=%s", $k), ARRAY_A);
+            if ($lk && (int) $lk['q'] >= 3) {
+                hgs_tm_propose($k, $g, $en, $lk['vi'], $vi, $now);
+                $wpdb->query($wpdb->prepare("UPDATE $t SET n=n+1 WHERE id=%d", $lk['id']));
+                $ok++; continue;
+            }
             $wpdb->query($wpdb->prepare(
                 "INSERT INTO $t (g,gn,k,kind,en,vi,who,gd,q,std,n,t) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%d,%d,1,%s)
                  ON DUPLICATE KEY UPDATE n=n+1, std=IF(VALUES(q)>q OR (%d=1 AND q<=2),VALUES(std),std), vi=IF(VALUES(q)>q OR (%d=1 AND q<=2),VALUES(vi),vi), who=IF(VALUES(q)>q,VALUES(who),who), gd=IF(VALUES(q)>q AND VALUES(gd)<>'',VALUES(gd),gd), q=GREATEST(q,VALUES(q))",
@@ -131,10 +167,10 @@ if (!function_exists('hgs_tm_table')) {
         $g = hgs_tm_game($req->get_param('game'));
         if (strlen($g) < 2) return array('lines' => array(), 'last' => 0, 'more' => false, 'total' => 0);
         $since = max(0, (int) $req->get_param('since'));
-        $rows = $wpdb->get_results($wpdb->prepare("SELECT id,kind,en,vi,who,gd,std FROM $t WHERE g=%s AND id>%d AND ok=1 ORDER BY id LIMIT 3000", $g, $since), ARRAY_N);
+        $rows = $wpdb->get_results($wpdb->prepare("SELECT id,kind,en,vi,who,gd,std,q FROM $t WHERE g=%s AND id>%d AND ok=1 ORDER BY id LIMIT 10000", $g, $since), ARRAY_N);
         $last = $since; $lines = array();
-        foreach ((array) $rows as $r) { $last = (int) $r[0]; $lines[] = array($r[1], $r[2], $r[3], $r[4], $r[5], (int) $r[6]); }
-        $out = array('lines' => $lines, 'last' => $last, 'more' => count($lines) === 3000);
+        foreach ((array) $rows as $r) { $last = (int) $r[0]; $lines[] = array($r[1], $r[2], $r[3], $r[4], $r[5], (int) $r[6], (int) $r[7] >= 3 ? 1 : 0); }   // 7th: locked by the shop (06/12/2026)
+        $out = array('lines' => $lines, 'last' => $last, 'more' => count($lines) === 10000);
         if ($since === 0) $out['total'] = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM $t WHERE g=%s AND ok=1", $g));
         return $out;
     }
@@ -185,8 +221,8 @@ function hgs_tm_import($req) {
             $kind = (isset($it['kind']) && $it['kind'] === 'z') ? 'z' : 's';
             $k = sha1($g . '|' . $kind . '|' . $nm);
             $wpdb->query($wpdb->prepare(
-                "INSERT INTO $t (g,gn,k,kind,en,vi,who,gd,q,n,t) VALUES (%s,%s,%s,%s,%s,%s,'','',3,1,%s)
-                 ON DUPLICATE KEY UPDATE vi=VALUES(vi), q=3, n=n+1",
+                "INSERT INTO $t (g,gn,k,kind,en,vi,who,gd,q,std,n,t,ok,dv) VALUES (%s,%s,%s,%s,%s,%s,'','',3,1,1,%s,1,'')
+                 ON DUPLICATE KEY UPDATE en=VALUES(en), vi=VALUES(vi), q=3, std=1, ok=1, dv='', n=n+1",
                 $g, $gn, $k, $kind, $en, $vi, $now));
             $ok++;
         }
@@ -204,6 +240,49 @@ add_action('rest_api_init', function () {
     register_rest_route('hgs-sub/v1', '/tm/markall', array('methods' => 'POST', 'callback' => 'hgs_tm_markall',
         'permission_callback' => function () { return current_user_can('manage_options'); }));
 });
+
+// Hong Sub: duyet cau de xuat cho cac cau da khoa trong kho dich chung (Cong cu > Kho dich - duyet cau). 06/12/2026
+// Cau do chu shop nap vao (q=3) khong bi ai thay. Ban dich khac cua may nguoi choi/AI chi nam o day cho toi khi duyet.
+add_action('admin_menu', function () {
+    add_management_page('Kho dịch – duyệt câu', 'Kho dịch – duyệt câu', 'manage_options', 'hgs-tm-prop', 'hgs_tm_prop_page');
+});
+add_action('admin_post_hgs_tm_prop', function () {
+    if (!current_user_can('manage_options')) wp_die('no');
+    check_admin_referer('hgs_tm_prop');
+    global $wpdb; hgs_tm_table();
+    $t = $wpdb->prefix . 'hgs_tm'; $p = $wpdb->prefix . 'hgs_tm_prop';
+    $id = (int) (isset($_POST['id']) ? $_POST['id'] : 0); $act = isset($_POST['act']) ? $_POST['act'] : '';
+    $row = $wpdb->get_row($wpdb->prepare("SELECT * FROM $p WHERE id=%d", $id), ARRAY_A);
+    if ($row && $act === 'ok') {
+        $vi = isset($_POST['vi']) ? hgs_tm_clean(wp_unslash($_POST['vi']), 800) : $row['vi_new'];
+        if ($vi !== '') $wpdb->query($wpdb->prepare("UPDATE $t SET vi=%s, std=1 WHERE k=%s", $vi, $row['k']));
+        $wpdb->query($wpdb->prepare("DELETE FROM $p WHERE k=%s", $row['k']));
+    } elseif ($row && $act === 'no') {
+        $wpdb->query($wpdb->prepare("DELETE FROM $p WHERE id=%d", $id));
+    }
+    wp_safe_redirect(admin_url('tools.php?page=hgs-tm-prop')); exit;
+});
+if (!function_exists('hgs_tm_prop_page')) {
+function hgs_tm_prop_page() {
+    if (!current_user_can('manage_options')) return;
+    global $wpdb; hgs_tm_table();
+    $p = $wpdb->prefix . 'hgs_tm_prop';
+    $rows = $wpdb->get_results("SELECT * FROM $p ORDER BY n DESC, id DESC LIMIT 200", ARRAY_A);
+    $all = (int) $wpdb->get_var("SELECT COUNT(*) FROM $p");
+    echo '<div class="wrap"><h1>Kho dịch chung – câu đề xuất chờ duyệt</h1>';
+    echo '<p>Các câu shop đã nạp vào kho được khóa: máy người chơi và AI không thay được. Khi có bản dịch khác cho một câu đã khóa, bản đó nằm ở đây chờ bạn duyệt. Đang có <b>' . $all . '</b> đề xuất (hiện 200 đề xuất được gửi nhiều nhất).</p>';
+    if (!$rows) { echo '<p><i>Chưa có đề xuất nào.</i></p></div>'; return; }
+    echo '<table class="widefat striped"><thead><tr><th>Game</th><th>Tiếng Anh</th><th>Đang dùng (đã khóa)</th><th>Đề xuất (sửa được trước khi duyệt)</th><th>Lần</th><th></th></tr></thead><tbody>';
+    foreach ($rows as $r) {
+        $f = '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field('hgs_tm_prop', '_wpnonce', true, false)
+           . '<input type="hidden" name="action" value="hgs_tm_prop"><input type="hidden" name="id" value="' . (int) $r['id'] . '">';
+        echo '<tr><td>' . esc_html($r['g']) . '</td><td>' . esc_html($r['en']) . '</td><td>' . esc_html($r['vi_old']) . '</td><td>' . $f
+           . '<textarea name="vi" rows="2" style="width:100%">' . esc_textarea($r['vi_new']) . '</textarea></td><td>' . (int) $r['n'] . '</td><td style="white-space:nowrap">'
+           . '<button class="button button-primary" name="act" value="ok">Duyệt</button> <button class="button" name="act" value="no">Bỏ</button></form></td></tr>';
+    }
+    echo '</tbody></table></div>';
+}
+}
 
 // Hong Sub: duong dan ngan de go tren TV (Downloader tren Android TV, trinh duyet TV)
 add_action('template_redirect', function () {
