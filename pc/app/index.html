@@ -6976,6 +6976,10 @@ async function ocrStep(m,force){
   ocv.width=cap.width; ocv.height=cap.height; ocx2.drawImage(cap,0,0);             /* the next tick redraws cap while we read */
   var o;
   S.readT0=Date.now();   /* when this reading of the subtitle area began: a new line was first seen about then */
+  /* 12/2026 (report "giật máy", GTA VI on Windows: subtitles read 6.8-7 s late while the whole screen was being read on a
+     busy machine): a subtitle that waited over 1.2 s for the reader pushes the screen text back 8 s, so the subtitles,
+     which matter most, come first; the screen text goes on after */
+  var sw0=S.subChgAt&&S.subChgAt>(S.subReadEnd||0)&&S.readT0-S.subChgAt; if(sw0>1200&&sw0<30000&&S.fl&&S.fl.on){ S.fsHold=S.readT0+8000; if(Date.now()-(S.fsHoldSaid||0)>60000){ S.fsHoldSaid=Date.now(); log('máy bận: phụ đề chờ '+(sw0/1000).toFixed(1)+' giây, chữ trên màn hình tạm nhường 8 giây'); } }
   try{ o=await HsOcr.read(ocv); }catch(e){ OCR.fails++; log('đọc chữ lỗi: '+e.message); S.ocrBusy=false; return; }
   S.ocrBusy=false; S.subReadEnd=Date.now(); S.perf.o=o.ms; S.ocrMask=m;
   var txt=capsSpeaker(dictFix(ocrText(o)));
@@ -8314,9 +8318,14 @@ async function fsFrames(g,sx,sy,sw,sh,W,H){
   g.globalAlpha=1; return n;
 }
 async function fsRead(sx,sy,sw,sh,maxW){
+  var big=maxW>=1400&&sw*sh>=(video.videoWidth*video.videoHeight||1)*0.5;
+  if(big) maxW=Math.round(maxW*(S.fsScale||1));   /* a slow machine reads the whole screen smaller (12/2026) */
   var sc=Math.min(2,maxW/sw); fsv.width=Math.round(sw*sc); fsv.height=Math.round(sh*sc);
   var g=fsv.getContext('2d'); g.imageSmoothingQuality='high'; await fsFrames(g,sx,sy,sw,sh,fsv.width,fsv.height);
-  var o=await HsOcr.read(fsv,{blocks:true,icons:true,pause:ocrYield(Date.now())}), vw=video.videoWidth, vh=video.videoHeight, out=[];
+  var rt0=Date.now(), o=await HsOcr.read(fsv,{blocks:true,icons:true,pause:ocrYield(Date.now())}), vw=video.videoWidth, vh=video.videoHeight, out=[];
+  if(big){ var ms=Date.now()-rt0; S.fsMs=S.fsMs==null?ms:S.fsMs*0.7+ms*0.3; var f0=S.fsScale||1;
+    if(S.fsMs>1600&&f0>0.6) S.fsScale=Math.round((f0-0.2)*10)/10; else if(S.fsMs<500&&f0<1) S.fsScale=Math.round((f0+0.2)*10)/10;
+    if((S.fsScale||1)!==f0){ S.fsMs=null; log('chữ trên màn hình: đọc cả màn hình mất '+ms+'ms, '+((S.fsScale||1)<f0?'đọc nhỏ lại cho nhẹ máy':'máy rảnh, đọc to lại')+' ('+Math.round(1600*(S.fsScale||1))+' điểm ảnh)'); } }
   function px(v){ return (sx+v/o.W*sw)/vw; } function py(v){ return (sy+v/o.H*sh)/vh; } function pw(v){ return (v/o.W*sw)/vw; } function ph(v){ return (v/o.H*sh)/vh; }
   (o.blocks||[]).forEach(function(b){
     var raw=String(b.text||'').split('\n'), icA=b.icons||[], off=[], k=0;
@@ -8778,6 +8787,7 @@ function flTick(my){
      turn so that look can run (it could not while the screen text kept the letter reader busy: the map then "stayed
      open" long after it was closed and no subtitle was translated) */
   if(GUARD.kind&&!S.fl.busy&&Date.now()-(GUARD.at||0)>4500){ S.fl.why='nhường lượt cho việc xem màn hình đã đóng bản đồ chưa'; return; }
+  if(!S.fl.busy&&Date.now()<(S.fsHold||0)){ S.fl.why='máy bận, nhường phụ đề'; return; }
   if(S.fl.busy||S.ocrBusy||!ocrOn()||viMode()||(GUARD.kind&&GUARD.kind!=='map')){ S.fl.why=S.fl.busy?'đang đọc dở':S.ocrBusy?'bộ đọc chữ đang bận đọc phụ đề':!ocrOn()?'bộ đọc chữ chưa sẵn sàng (cách đọc: '+readMode()+')':viMode()?'game đang để tiếng Việt':'màn hình của máy PS ('+GUARD.kind+')'; return; }   /* the game map: its text is translated (not the place names) */
   var now=Date.now(), talk=!S.fl.mic&&subTalk();
   /* a subtitle line is coming: it is read first. But with scenery moving under the subtitle area and no line in it,
