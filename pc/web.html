@@ -791,7 +791,7 @@ function natCall(src,fast){
     catch(e){ delete natCb[id]; clearTimeout(t); bad(e); }
   });
 }
-async function natItems(src,W,H,fast){
+async function natItems(src,W,H,fast,ico){
   var r=await natCall(src,fast), items=[];
   (r.lines||[]).forEach(function(l){
     var tl=[l.tl[0]*W,l.tl[1]*H], tr=[l.tr[0]*W,l.tr[1]*H], bl=[l.bl[0]*W,l.bl[1]*H], br=[l.br[0]*W,l.br[1]*H];
@@ -815,7 +815,18 @@ async function natItems(src,W,H,fast){
       for(var k=ws.length-1;k>=0;k--){ var w2=s.slice(ws[k][0],ws[k][1]);
         if(w2.length>=2&&/[A-Za-zÀ-ỹ]{2}|\d/.test(w2)&&!/^\(?([LR][123]|[LR][BTS]|Z[LR])\)?$/i.test(w2)){ wx1=Math.min(b.x+b.w,ws[k][3]*W+b.h*0.42); break; } }
     }
-    b.text=s.slice(cut).trim(); b.conf=l.c==null?0.9:l.c; b.x0=wx0; b.x1=wx1; b.slots=[];
+    /* a controller button icon in the middle of a line ("Press ◉ to toggle"): Vision leaves it out, so a gap much wider
+       than a space between two words marks it; the marker and the place go to iconsFind like the networks' ones (a gap
+       over plain background is taken out there) */
+    var slots=[];
+    if(!b.rot&&ico&&ws.length>1){
+      var ins=[];
+      for(var g=1;g<ws.length;g++){ if(ws[g-1][0]<cut) continue; var gx0=ws[g-1][3]*W, gx1=ws[g][2]*W, gw=gx1-gx0;
+        if(gw>b.h*0.9&&gw<b.h*4){ var side=Math.min(b.h*0.92,gw-b.h*0.2), ccx=(gx0+gx1)/2; ins.push({i:ws[g-1][1],slot:{x:ccx-side/2,y:b.y+b.h/2-side/2,w:side,h:side,why:'vision gap '+(gw/b.h).toFixed(2)}}); } }
+      for(var q=ins.length-1;q>=0;q--) s=s.slice(0,ins[q].i)+' \uE000'+s.slice(ins[q].i);
+      slots=ins.map(function(x){ return x.slot; });
+    }
+    b.text=s.slice(cut).trim(); b.conf=l.c==null?0.9:l.c; b.x0=wx0; b.x1=wx1; b.slots=slots;
     if(b.text) items.push(b);
   });
   items.sort(function(p,q){ return (p.y-q.y)||(p.x-q.x); });
@@ -1148,7 +1159,7 @@ function rotUnion(lines){
 async function read(src,opts){
   if(!det||!rec) throw new Error('OCR chưa sẵn sàng');
   var t0=performance.now(), W=src.width, H=src.height;
-  if(NAT){ var nr=await natItems(src,W,H,opts&&opts.fast), items=nr.items; if(opts&&opts.maxBoxes) items=items.slice(0,opts.maxBoxes); return readOut(src,items,opts,t0); }
+  if(NAT){ var nr=await natItems(src,W,H,opts&&opts.fast,!!(opts&&opts.icons)), items=nr.items; if(opts&&opts.maxBoxes) items=items.slice(0,opts.maxBoxes); return readOut(src,items,opts,t0); }
   var boxes=await detect(src,W,H), items=[], pz=opts&&opts.pause;   /* pause: a longer reading (the whole screen) steps aside between its boxes for a subtitle line */
   if(opts&&opts.maxBoxes) boxes=boxes.slice(0,opts.maxBoxes);
   var ic=!!(opts&&opts.icons);
