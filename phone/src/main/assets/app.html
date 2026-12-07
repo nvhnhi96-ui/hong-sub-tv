@@ -7626,7 +7626,8 @@ async function translateText(j){
       if(res&&res.vi){ S.trCache[ck]=res; S.trCacheN.push(ck); if(S.trCacheN.length>300) delete S.trCache[S.trCacheN.shift()];
         tmAdd('s',j.text,res.vi,res.speaker||'',(res.gender||'').toLowerCase(),S.via); }
     }
-    if(res&&res.vi){ tmPlayed(); S.recent.push({raw:j.text,res:res,at:Date.now()}); if(S.recent.length>40) S.recent.shift(); }
+    if(res&&res.vi){ usePing('t');   /* 7/12/2026: a line from the shared store, this machine's memory or the word list is a translated line too. Only AI and free-translator calls were counted, so on a day the store answered nearly everything the shop's page showed 13 machines reading text and 1 translating */
+      tmPlayed(); S.recent.push({raw:j.text,res:res,at:Date.now()}); if(S.recent.length>40) S.recent.shift(); }
     S.perf.t=Math.round(performance.now()-t1);
     if(S.via==='free') countFree();
     rememberSents(j.text);
@@ -11624,6 +11625,18 @@ function psRepair(h){
     if(box) box.scrollIntoView({behavior:'smooth',block:'center'});
   });
 }
+function psRemoteFail(step,t){
+  psWatchStop(); log('PS: kết nối qua Internet hỏng ở bước '+(step||'?')+': '+t);
+  var h=PS.last||PS.host, nm=(h&&h.name)||'máy PS';
+  var why=step==='start'?'PSN chưa gọi được '+nm+' ở nhà. Máy PS phải đang bật hoặc ở Chế độ nghỉ có bật "Duy trì kết nối Internet" và "Cho phép bật PS5 qua mạng", và đang đăng nhập đúng tài khoản PSN này.'
+    :step==='punch'?'mạng đang dùng và mạng ở nhà chưa nối thẳng được với nhau. Thử đổi mạng (4G thay cho Wi-Fi hoặc ngược lại), hoặc bật UPnP trên modem ở nhà.'
+    :'chưa mở được đường qua PSN (máy chủ PlayStation không trả lời hoặc mạng đang dùng chặn). Thử lại sau ít phút, hoặc đổi mạng (4G thay cho Wi-Fi hoặc ngược lại).';
+  var msg='Chưa kết nối được '+nm+' qua Internet: '+why;
+  PS.retrying=false; try{ DPS.stop(false); }catch(e){} psStopView();
+  PS.err='chưa mở được đường qua Internet ('+(step||'psn')+')';
+  if(autoReport('ps-connect','Kết nối qua Internet hỏng ở bước '+(step||'?')+': '+t)) msg+=' (Đã tự gửi nhật ký lỗi cho shop Hóng Game để kiểm tra.)';
+  psMsg('err',msg); status('err',msg); tvNotice('Chưa kết nối được máy PS qua Internet.');
+}
 function psRetry(why){
   psWatchStop(); log('PS: '+why);
   var h=PS.last; if(PS.retrying) return;
@@ -12076,6 +12089,10 @@ function psEvent(ev){
         psMsg('','Máy PS đang nhả kết nối vừa đóng, Hóng Sub kết nối lại sau vài giây...'); status('busy','Máy PS đang nhả kết nối vừa đóng, đang kết nối lại...');
         clearTimeout(PS.inUseT); PS.inUseT=setTimeout(function(){ PS.retrying=false; if(hq) psPlay(hq,qq); },4000*PS.selfN); return; }
     }
+    /* away from home, the way through PSN could not be opened (7/12/2026: report 2256 and five more, iPhone and Android,
+       all "psn create: Network error"). That is not "connected but no picture": a lower quality cannot help, and
+       "turn the PS5 off and on, same network" sent players to the wrong place. Say which step failed, once */
+    if(PS.host&&PS.host.remote&&!PS.frames&&/^psn\b/i.test(t)){ psRemoteFail(ev.str||'',t); return; }
     if(PS.host&&!PS.frames&&!/already in use/i.test(t)&&ev.reason!==1){ psRetry('máy ngắt khi chưa có hình: '+t+' '+(ev.str||'')); return; }
     PS.err=QUIT_TXT[t]||t||''; psMsg(ev.reason===1||ev.reason===12?'':'err',msg); if(ev.reason!==1&&ev.reason!==12) status('err',msg);
   }
