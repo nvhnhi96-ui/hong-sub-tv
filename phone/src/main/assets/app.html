@@ -12426,8 +12426,10 @@ function psVideo(payload){
 function psAudioHeader(h){
   var first=!PS.lastAh; PS.lastAh=h;
   if(first||PS.aSaid!==JSON.stringify(h)){ PS.aSaid=JSON.stringify(h); log('PS: âm thanh '+(h.channels||2)+' kênh '+(h.rate||48000)+' Hz, '+(h.frame_size||480)+' mẫu/gói'); }
-  var quiet=DPS&&typeof DPS.mobile==='string'&&$('hsPsWatch')&&$('hsPsWatch').checked;   /* phone only watching: the sound stays on the TV */
-  if(quiet&&!voOn()) return;
+  /* 7/12/2026 (Nhi: "chơi remote bằng điện thoại không có tiếng game"): a phone with "Chỉ xem để dịch" on played no game
+     sound at all, on the idea that the sound stays on the TV. That switch turns on by itself on every phone that has a TV
+     code (reports of the shop's iPhone: chiXem true), so most phones played silent. The phone now plays the game's sound
+     in every case; only "Tắt tiếng game" makes it quiet. */
   try{
     if(PS.actx&&PS.actx.state==='closed') PS.actx=null;
     if(!PS.actx) PS.actx=new AudioContext({sampleRate:h.rate||48000,latencyHint:'interactive'});
@@ -12440,7 +12442,7 @@ function psAudioHeader(h){
         for(var c=0;c<ch;c++){ var tmp=new Float32Array(n); ad.copyTo(tmp,{planeIndex:c,format:'f32-planar'}); buf.copyToChannel(tmp,c); }
         ad.close(); if(++PS.aOut===1) log('PS: đã có tiếng game ('+PS.actx.state+')');
         if(PS.actx.state==='suspended') PS.actx.resume().catch(function(){});
-        var src=PS.actx.createBufferSource(); src.buffer=buf; if(!(DPS&&typeof DPS.mobile==='string'&&$('hsPsWatch')&&$('hsPsWatch').checked)) src.connect(psOut()); if(PS.vtap) src.connect(PS.vtap);
+        var src=PS.actx.createBufferSource(); src.buffer=buf; src.connect(psOut()); if(PS.vtap) src.connect(PS.vtap);
         var now=PS.actx.currentTime; if(PS.anext<now+0.02||PS.anext>now+psLeadCap()){ PS.anext=now+0.05; PS.lmA=0; PS.lmB=0; PS.lmAt=Date.now(); }
         psLead(PS.anext-now);
         src.start(PS.anext); PS.anext+=buf.duration;
@@ -12462,7 +12464,6 @@ function psAudio(pkt){
 setInterval(function(){
   if(typeof PS==='undefined'||!PS.host||!(PS.frames>0)||PS.aChecked||Date.now()-(PS.vAt||Date.now())<15000) return;
   if((PS.host&&PS.host.name==='test')||(D&&D.selftest)) return;   /* the built-in test picture has no sound */
-  if(DPS&&typeof DPS.mobile==='string'&&$('hsPsWatch')&&$('hsPsWatch').checked) return;
   PS.aChecked=true;
   if(PS.aOut>0) return;
   var why=!PS.lastAh?'máy PS chưa gửi thông tin tiếng':!PS.aIn?'chưa nhận gói tiếng nào':!PS.adec?'bộ giải tiếng không mở được':'có gói tiếng nhưng chưa giải ra tiếng';
