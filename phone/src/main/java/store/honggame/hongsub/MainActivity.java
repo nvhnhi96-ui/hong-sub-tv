@@ -376,6 +376,8 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void stopCapture() { main.post(() -> startService(new Intent(MainActivity.this, CaptureService.class).setAction(CaptureService.ACTION_STOP))); }
         @JavascriptInterface public String voices() { return Voice.list(); }
         @JavascriptInterface public void speak(String text, String voice, double rate, double pitch, boolean queue) { Voice.speak(text, voice, (float) rate, (float) pitch, queue); }
+        /* G2: the line as a sound file for the TV (answer: phone event "clip") */
+        @JavascriptInterface public void voiceClip(String id, String text, String voice, double pitch) { Voice.clip(id, text, voice, (float) pitch); }
         @JavascriptInterface public void stopSpeak() { Voice.stop(); }
         @JavascriptInterface public void sub(String json) { CaptureService.post("sub", json); }
         @JavascriptInterface public void place(String json) { CaptureService.post("place", json); }
