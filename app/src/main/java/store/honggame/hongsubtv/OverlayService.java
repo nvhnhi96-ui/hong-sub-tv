@@ -463,7 +463,7 @@ public class OverlayService extends Service {
                 return;
             }
             if (zgrow) {   // "Đúng chỗ": one paragraph right over its own original
-                spotBox(tv, vi, face, zal, zbg, zpx, zauto, x, y, w, h, zx, zw, zmaxw, zbgc, zfgc);
+                spotBox(tv, vi, face, zal, zbg, zpx, zauto, x, y, w, h, zx, zw, zmaxw, zbgc, zfgc, j.optDouble("zink", 0), j.optString("zit", ""));
                 if (icons) tv.setText(iconText(zv, zic, tv.getTextSize()));
                 final TextView vs = tv;
                 Runnable offS = () -> { zoneLayer.removeView(vs); zoneViews.remove(id); zoneOff.remove(id); };
@@ -537,7 +537,8 @@ public class OverlayService extends Service {
          letters get smaller.
        Every size is worked out here and set exactly, so no TV draws it differently. */
     private void spotBox(TextView tv, String vi, Typeface face, String zal, int zbg, int zpx, boolean auto,
-                         double x, double y, double w, double h, double zx, double zw, double zmaxw, String bgc, String fgc) {
+                         double x, double y, double w, double h, double zx, double zw, double zmaxw, String bgc, String fgc,
+                         double zink, String zit) {
         DisplayMetrics dm = new DisplayMetrics();
         wm.getDefaultDisplay().getRealMetrics(dm);
         int W = dm.widthPixels, H = dm.heightPixels;
@@ -560,14 +561,25 @@ public class OverlayService extends Service {
         int padH = dp(4), slack = dp(4);
         float padK = 0.12f;   // room above and below the lines, per pixel of letter size
         float f = Math.max(6f, (zpx > 0 ? zpx : 22) * H / 1080f);
+        /* 7/12/2026 ("chữ khác trên màn hình" smaller than the English): the English line drawn in this TV's own font
+           as tall as the English letters measured on the picture; then no shrinking to the measured box for one line */
+        boolean exact = false;
+        if (zink > 0 && zit != null && zit.length() >= 2 && zit.length() <= 80) {
+            android.text.TextPaint q = new android.text.TextPaint(tv.getPaint());
+            q.setTypeface(face); q.setTextSize(100f);
+            android.graphics.Rect rb = new android.graphics.Rect();
+            q.getTextBounds(zit, 0, zit.length(), rb);
+            float r = rb.height() / 100f;
+            if (r > 0.2f) { float fe = (float) (zink * H / 1080f) / r; if (fe > f * 0.6f && fe < f * 2f) { f = fe; exact = true; } }
+        }
         final float f0 = f;
         android.text.TextPaint p = new android.text.TextPaint(tv.getPaint());
         p.setTypeface(face);
         p.setTextSize(f);
         android.graphics.Paint.FontMetrics fm = p.getFontMetrics();
         float lineK = (fm.descent - fm.ascent) / f;
-        if (auto) {
-            float maxH = bh * 1.1f, need = f * (n * lineK + 2 * padK);
+        if (auto && !(exact && n == 1)) {
+            float maxH = bh * (exact ? 1.35f : 1.1f), need = f * (n * lineK + 2 * padK);
             if (need > maxH) f = Math.max(6f, maxH / (n * lineK + 2 * padK));
         }
         for (int i = 0; i < 3; i++) {
