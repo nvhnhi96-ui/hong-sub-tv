@@ -6565,7 +6565,7 @@ async function tmPart(u){
 }
 async function tmLoad(name){
   tmcLoad();
-  var g=tmGame(name); if(g===S.tm.g&&(S.tm.loading||S.tm.n||S.tm.total===0&&S.tm.g)) return;
+  var g=tmGame(name); seqLoad(g); if(g===S.tm.g&&(S.tm.loading||S.tm.n||S.tm.total===0&&S.tm.g)) return;
   S.tm={g:g,name:String(name||'').trim(),map:{},zmap:{},bk:{},bg:{},seq:[],ix:{},n:0,total:-1,loading:false,hits:0,out:S.tm.out,outT:S.tm.outT,err:''};
   tmUi(); if(g.length<2) return;
   var my=S.tm; my.loading=true; tmUi();
@@ -6692,7 +6692,9 @@ function tmEarly(txt){
   try{
     var pre=(/^\s*[A-Z][A-Za-z0-9' .\-]{1,24}:\s+/.exec(String(txt))||[''])[0]; txt=String(txt).slice(pre.length);   /* "Jason: Where are...": the speaker name on screen is not part of the line in the store (06/12/2026) */
     var T=S.tm; if(!T||!T.n||!T.seq||!T.seq.length) return null;
-    var k=trKey(txt), nw=wordsOf(txt); if(k.length<14||nw<3) return null;
+    var k=trKey(txt), nw=wordsOf(txt);
+    if(k.length>=8&&nw>=2){ var sq=seqNext().filter(function(o){ return o.k.length>=k.length+4&&o.k.lastIndexOf(k,0)===0; }); if(sq.length===1){ SEQ.early++; return {k:sq[0].k,en:sq[0].en,pre:pre}; } }   /* 7/12/2026: the game's own order says which lines can come now */
+    if(k.length<14||nw<3) return null;
     var ok=function(sk){ var e=T.map[sk]; return e&&e.en&&e.vi&&!tmJunk(e)&&sk.length>=k.length+4&&sk.lastIndexOf(k,0)===0; };
     var i0=T.pos!=null?T.ix[T.pos]:null, hit=null, n=0, i;
     if(i0!=null) for(i=i0+1;i<=i0+8&&i<T.seq.length;i++) if(ok(T.seq[i])){ if(hit!==T.seq[i]) n++; hit=T.seq[i]; }
@@ -6945,7 +6947,97 @@ async function tmFit(j,res){
    When the game gets there they show at once, already fixed. */
 S.tmAh={busy:false,done:{},last:-1,calls:0,cur:null,p:null,rest:0};
 /* where the player is in the store, kept for the next time the game is played: its lines are fixed before the first one shows */
-function tmPos(k){ S.tm.pos=k; clearTimeout(S.tmPosT); S.tmPosT=setTimeout(function(){ save('tmpos',{g:S.tm.g,k:k}); },5000); }
+/* ---------- the game's own order of lines, taken from its files (7/12/2026) ----------
+   The store knows the lines but not which one follows which (S.tm.seq is only the order players happened to meet
+   them). For a game whose files give the conversations (presets/seq/<game>.json, made by tools/seq_build.js: a
+   fingerprint of each line, the lines that can follow it, the length of its voice; no text of the game), the app
+   knows the next line before it reads it:
+   1. the first words of a line are matched against the one or two lines that can come now (tmEarly), with fewer
+      letters than before;
+   2. a line read with a mistake is taken as the expected line when it is nearly the same (seqFix);
+   3. when exactly one line can follow and the subtitle area has just changed, that line is shown at once, while the
+      reader is still reading (seqGuess). The reading then confirms it, or the real line takes its place. Not while
+      "Đọc phụ đề" is on: a wrong guess must never be spoken. Guesses that keep failing switch this off for the session. */
+var SEQ={g:'',h:null,x:null,d:null,by:null,pos:[],curAt:0,h2k:{},h2kN:-1,h2kAt:0,pred:null,ok:0,bad:0,off:false,early:0,fix:0}, SEQ_IX=null;
+var SEQURL=['https://raw.githubusercontent.com/nvhnhi96-ui/hong-sub-tv/main/presets/seq/','https://cdn.jsdelivr.net/gh/nvhnhi96-ui/hong-sub-tv@main/presets/seq/'];
+function seqHash(k){ var a=0x811c9dc5|0, b=0x9747b28c|0; for(var i=0;i<k.length;i++){ var c=k.charCodeAt(i); a=Math.imul(a^c,0x01000193); b=Math.imul(b^c,0x5bd1e995); b^=b>>>13; } return (a>>>0).toString(36)+'.'+(b>>>0).toString(36); }   /* the same in tools/seq_build.js */
+async function seqGet(f){ for(var i=0;i<SEQURL.length;i++){ try{ var r=await fetch(SEQURL[i]+f+'?t='+Math.floor(Date.now()/3600000),{cache:'no-store'}); if(r.ok){ var j=await r.json(); if(j&&typeof j==='object') return j; } }catch(e){} } return null; }
+async function seqLoad(g){
+  if(SEQ.g===g) return;
+  SEQ={g:g,h:null,x:null,d:null,by:null,pos:[],curAt:0,h2k:{},h2kN:-1,h2kAt:0,pred:null,ok:0,bad:0,off:false,early:0,fix:0};
+  if(!g) return;
+  try{
+    if(!SEQ_IX) SEQ_IX=await seqGet('index.json'); var e=SEQ_IX&&SEQ_IX[g]; if(!e||!e.f||SEQ.g!==g) return;
+    var j=await seqGet(e.f); if(SEQ.g!==g||!j||!Array.isArray(j.h)||!Array.isArray(j.x)||j.h.length!==j.x.length) return;
+    var by={}; j.h.forEach(function(hh,i){ (by[hh]=by[hh]||[]).push(i); });
+    SEQ.h=j.h; SEQ.x=j.x; SEQ.d=j.d||[]; SEQ.by=by; log('thứ tự câu của game: đã nạp '+j.h.length+' câu');
+  }catch(e){}
+}
+function seqOn(){ return !!(SEQ.by&&SEQ.g&&SEQ.g===S.tm.g); }
+/* a line of the store was recognised: where are we in the game's conversations */
+function seqAt(k){
+  if(!seqOn()||!k) return;
+  var c=SEQ.by[seqHash(k)]; if(!c){ SEQ.pos=[]; return; }
+  var nx={}; SEQ.pos.forEach(function(i){ (SEQ.x[i]||[]).forEach(function(n){ nx[n]=1; }); });
+  var inter=c.filter(function(i){ return nx[i]; });
+  SEQ.pos=inter.length?inter:c.slice(0,24); SEQ.curAt=Date.now();
+}
+/* the lines that can come right after the current one, as keys of the store (at most 6; none when unknown) */
+function seqNext(){
+  if(!seqOn()||!SEQ.pos.length||Date.now()-SEQ.curAt>90000) return [];
+  var T=S.tm, hs={}, n=0;
+  SEQ.pos.forEach(function(i){ (SEQ.x[i]||[]).forEach(function(j){ if(!hs[SEQ.h[j]]){ hs[SEQ.h[j]]=j; n++; } }); });
+  if(!n||n>6) return [];
+  var miss=Object.keys(hs).some(function(hh){ return !SEQ.h2k[hh]; });
+  if(miss&&SEQ.h2kN!==T.n&&Date.now()-SEQ.h2kAt>4000&&T.seq.length<=250000){   /* fingerprints of the store's lines, made when first needed and again when the store has grown */
+    SEQ.h2kN=T.n; SEQ.h2kAt=Date.now(); var m={}; for(var q=0;q<T.seq.length;q++){ var hh=seqHash(T.seq[q]); if(SEQ.by[hh]) m[hh]=T.seq[q]; } SEQ.h2k=m; }
+  var out=[]; Object.keys(hs).forEach(function(hh){ var k=SEQ.h2k[hh], e=k&&T.map[k]; if(e&&e.en&&e.vi&&!tmJunk(e)) out.push({k:k,en:e.en,i:hs[hh]}); });
+  return out.length===n?out:[];   /* a possible next line that is not in the store: nothing is said about what comes next */
+}
+function seqBody(t){ return String(t||'').replace(/^\s*[A-Z][A-Za-z0-9' .\-]{1,24}:\s+/,''); }
+/* a reading that is nearly, but not exactly, one of the lines that can come now: that line (the reader's small mistakes) */
+function seqFix(txt){
+  try{
+    var nx=seqNext(); if(!nx.length) return null;
+    var pre=(/^\s*[A-Z][A-Za-z0-9' .\-]{1,24}:\s+/.exec(String(txt))||[''])[0], body=String(txt).slice(pre.length), k=trKey(body);
+    if(k.length<10||(S.tm.map[k]&&S.tm.map[k].vi)) return null;
+    var hit=null, n=0; nx.forEach(function(o){ var r=k.length/Math.max(1,o.k.length); if(r>0.8&&r<1.25&&dice(o.en,body)>=0.84){ hit=o; n++; } });
+    if(n!==1) return null;
+    SEQ.fix++; log('đọc lệch vài chữ, khớp câu kế tiếp theo thứ tự của game: '+String(txt).replace(/\s+/g,' ').slice(0,50));
+    return pre+hit.en;
+  }catch(e){ return null; }
+}
+function seqSpeakOn(){ var c=$('hsSpeak'); return !!(c&&c.checked); }
+/* the subtitle area has just changed and exactly one line can follow: it is shown now, the reading comes after */
+function seqGuess(m){
+  try{
+    if(SEQ.off||SEQ.pred||!S.running||!seqOn()||seqSpeakOn()||S.cand||S.micMenu||viMode()||GUARD.kind) return;
+    if(!S.ocrMask||!S.maskShown||maskDiff(m,S.maskShown)<0.25) return;                    /* still the line that is showing */
+    var now=Date.now(), nx=seqNext(); if(nx.length!==1||SEQ.pos.length!==1) return;
+    var cur=SEQ.pos[0], d=(SEQ.d[cur]||0)*100, since=now-SEQ.curAt;
+    if(since<Math.max(500,d*0.6)||since>(d||6000)+12000) return;                           /* too early to be the next line, or the conversation moved on long ago */
+    var o=nx[0]; if(trKey(o.en)===trKey(S.lastEn||'')) return;
+    SEQ.pred={k:o.k,en:o.en,at:now,pos:SEQ.pos.slice(),curAt:SEQ.curAt,raw:S.lastRaw,lastEn:S.lastEn,shownAt:S.lastShownAt,ocr:S.lastOcr};
+    log('đoán trước câu kế tiếp theo thứ tự của game (hiện ngay, đọc chữ kiểm tra sau)');
+    S.readT0=now; ocrTake(o.en,false,true);
+  }catch(e){ SEQ.pred=null; }
+}
+/* the reading that follows a guess. true: the guess was right, nothing more to do with this reading */
+function seqCheck(txt){
+  var P=SEQ.pred; if(!P) return false; SEQ.pred=null;
+  var body=trKey(seqBody(txt)), pk=trKey(P.en);
+  var right=!!body&&(body===pk||similar(seqBody(txt),P.en)||(body.length>=8&&pk.lastIndexOf(body,0)===0)||dice(seqBody(txt),P.en)>=0.8);
+  if(right){ SEQ.ok++; S.lastOcr=txt; log('đoán trước: đúng (sớm hơn '+((Date.now()-P.at)/1000).toFixed(2)+' giây)'); return true; }
+  SEQ.bad++; SEQ.pos=P.pos; SEQ.curAt=P.curAt;
+  /* forget the guessed line, so that it shows normally when it does come */
+  S.sents=(S.sents||[]).filter(function(x){ return x.t<P.at-50; }); S.lastOcr=P.ocr||''; S.lastRaw=P.raw||''; S.lastEn=P.lastEn||''; S.lastShownAt=P.shownAt||0;
+  S.q=(S.q||[]).filter(function(j){ return trKey(j.text)!==pk; });
+  { clearTimeout(S.holdT); clearTimeout(S.goneT); S.goneT=null; $('hsVi').innerHTML=''; $('hsEn').textContent=''; pipRender('',''); coverHide(); S.lastHtml=''; S.spkBox=null; S.spkPainted=''; if(D) D.sub({html:'',en:''}); phSub({vi:''}); if(tvIp()||tvCode().length>=4) tvSend({kind:'clr',vi:''}).catch(function(){}); }
+  log('đoán trước: sai, '+(txt?'câu thật khác':'chưa có câu mới')+' (đúng '+SEQ.ok+', sai '+SEQ.bad+')');
+  if(SEQ.bad>=3&&SEQ.bad>SEQ.ok*0.34){ SEQ.off=true; log('đoán trước: sai nhiều, tắt trong lần chơi này (khớp sớm theo thứ tự vẫn dùng)'); }
+  return false;
+}
+function tmPos(k){ S.tm.pos=k; try{ seqAt(k); }catch(e){} clearTimeout(S.tmPosT); S.tmPosT=setTimeout(function(){ save('tmpos',{g:S.tm.g,k:k}); },5000); }
 function tmPre(n){
   var T=S.tm; if(!S.running||!tmFitOn()||!(groqKeys().length||keys().length)||tmVipSkip()) return;
   if(!T.n||!T.seq||!T.seq.length){ if((n||0)<3) setTimeout(function(){ tmPre((n||0)+1); },4000); return; }
@@ -7552,6 +7644,7 @@ async function ocrStep(m,force){
      never got the reader: in a game it was then slow (8-10 s) and its boxes stayed after the text was gone. When the
      last readings found the same line and the screen text is waiting, the subtitle area takes a short break (0.45 s) */
   if(!force&&!again&&subScenery()&&S.fl&&S.fl.on&&Date.now()-(S.fl.last||0)>1200&&Date.now()-(S.subReadEnd||0)<450){ if(!S.quick) S.quick=later(function(){ S.quick=null; tick(false); },460); return; }
+  if(!force) seqGuess(m);
   S.ocrBusy=true;
   ocv.width=cap.width; ocv.height=cap.height; ocx2.drawImage(cap,0,0);             /* the next tick redraws cap while we read */
   var o;
@@ -7560,9 +7653,10 @@ async function ocrStep(m,force){
      busy machine): a subtitle that waited over 1.2 s for the reader pushes the screen text back 8 s, so the subtitles,
      which matter most, come first; the screen text goes on after */
   var sw0=S.subChgAt&&S.subChgAt>(S.subReadEnd||0)&&S.readT0-S.subChgAt; if(sw0>1200&&sw0<30000&&S.fl&&S.fl.on){ S.fsHold=S.readT0+8000; if(Date.now()-(S.fsHoldSaid||0)>60000){ S.fsHoldSaid=Date.now(); log('máy bận: phụ đề chờ '+(sw0/1000).toFixed(1)+' giây, chữ trên màn hình tạm nhường 8 giây'); } }
-  try{ o=await HsOcr.read(ocv); }catch(e){ OCR.fails++; log('đọc chữ lỗi: '+e.message); S.ocrBusy=false; return; }
+  try{ o=await HsOcr.read(ocv); }catch(e){ OCR.fails++; log('đọc chữ lỗi: '+e.message); S.ocrBusy=false; if(SEQ.pred) seqCheck(''); return; }
   S.ocrBusy=false; S.subReadEnd=Date.now(); S.perf.o=o.ms; S.ocrMask=m;
   var txt=capsSpeaker(dictFix(ocrText(o)));
+  if(SEQ.pred&&seqCheck(txt)){ S.subLive=true; S.subMiss=0; subBoxFrom(o,ocv.width,ocv.height); return; }
   var tk=String(txt||'').toLowerCase().replace(/[^a-z0-9]+/g,''); S.subSame=tk===S.subLastK?(S.subSame||0)+1:0; S.subLastK=tk;
   S.subLive=!!(txt&&subLike(txt));
   if(txt){ subBoxFrom(o,ocv.width,ocv.height); if(S.subLive) subSeen(txt); }
@@ -7676,6 +7770,7 @@ function ocrTake(txt,force,done){
     if(!(GUARD.st>S.hintAt&&GUARD.at>GUARD.st)){ S.cand=null; GUARD.next=0; S.forceOcr=true; return; }
   }
   S.hintAt=0;
+  if(!force&&!done){ var sqf=seqFix(txt); if(sqf) txt=sqf; }
   var complete=/[.!?…"”'’)\]]\s*$/.test(txt);
   if(!force&&!complete&&!done){
     /* still the line found from its first words, a little more of it written: nothing to do */
@@ -9804,7 +9899,7 @@ function reportText(){
     'PS: '+(typeof PS==='undefined'||!DPS?'không có':JSON.stringify({psn:!!(PS.acc&&PS.acc.loggedIn),helper:PS.acc&&PS.acc.helper,may:(Array.isArray(PS.hosts)?PS.hosts:[]).map(function(h){return h.name+' '+h.addr+' '+h.state+(h.registered?' ghép':'');}),dang:PS.host?PS.host.name:'',goi:PS.pk||0,khung:PS.frames||0,hinhKhung:PS.stallN||0,giai:PS.codec||'',lan:PS.retry||0,loi:PS.err||'',tuongLua:!!PS.fwNeed})), 'Giọng: '+voiceMode()+', số giọng Việt: '+viVoices().length+(D&&!MAC?', giọng Windows: '+((winVoices||[]).filter(function(v){ return /^win:/.test(v.id||''); }).map(function(v){ return v.name+' ('+(v.lang||'?')+')'; }).join('; ')||'không có'):'')+', đọc phụ đề: '+($('hsSpeak').checked?'bật':'TẮT')+', đọc ở: '+speakWhere()+', giọng dùng: '+(D?devPick(voiceMode()==='ai'?'auto':voiceMode(),'',''):'trình duyệt')+(D&&D.speakState?', lần đọc gần nhất: '+JSON.stringify(D.speakState()):''),
     'TV: '+JSON.stringify({loai:S.tvType,ban:S.tvVer||'',lan:S.tvOk===true?'co':'khong',ma:tvCode(),ip:tvIp(),dt:S.lanPc||'',thayQuaMang:S.tvSeen?Math.round((Date.now()-S.tvSeen)/1000)+'s':'chua',thayThang:S.tvLanSeen?Math.round((Date.now()-S.tvLanSeen)/1000)+'s':'chua',relayLoi:S.relayBad?Math.round((Date.now()-S.relayBad)/1000)+'s':'khong',lgIp:load('mpLgIp',''),tzIp:load('mpTzIp',''),khacMau:S.tvDiffN||0,cauGui:S.tvSid||0,guiGanNhat:S.tvLookSent?S.tvLookSent.sid+' '+S.tvLookSent.col+' cỡ '+S.tvLookSent.size:'',quaMa10s:RB.t.filter(function(t){ return Date.now()-t<10000; }).length,dangCho:RQ.q.length,biTuChoi:Object.keys(RB.again).length,oChu:S.fsTvStat?S.fsTvStat.sent+'/'+S.fsTvStat.all:''}),
     'Nhật ký TV'+(S.tvTl?' (nhận lúc '+new Date(S.tvTlAt).toLocaleTimeString('vi-VN')+'):\n  '+String(S.tvTl).split(' | ').join('\n  '):': chưa nhận được'),
-    'Cài đặt: '+JSON.stringify({docTruocCauDau:S.partN||0,khopSomTuKho:S.earlyN||0,nhinNhanh:S.lookN||0,tuDichChuKhac:!!fsLiveOn(),cheDoChuManHinh:fsMode(),choiMuot:psSmoothOn(),lamNet:psSharpOn()&&!PS.gfail,hinhPs:(PS.hv?'H.265':(PS.want265?'H.264 (máy PS không gửi H.265)':'H.264'))+(load('noHevc',0)?', máy không giải được H.265':''),chuManHinhDocSom:(S.fl&&S.fl.eHits)||0,nhoChoHud:(function(){ try{ return hudMap().r.length; }catch(e){ return 0; } })(),chuManHinhChoPhuDe:(S.fl&&S.fl.subWaitN)||0,micDichMenu:micMenuOn(),tocDoChuManHinh:(function(){ var a=(S.fl&&S.fl.spd||[]).slice().sort(function(x,y){ return x-y; }); return a.length?'giữa '+(a[a.length>>1]/1000).toFixed(1)+'s, chậm nhất '+(a[a.length-1]/1000).toFixed(1)+'s ('+a.length+' lần)':'chưa có'; })(),dangChay:!!(S.fl&&S.fl.on),soLanDoc:(S.fl&&S.fl.reads)||0,choVi:(S.fl&&S.fl.why)||'',dichBanDo:!!mapTrOn(),deChuViet:!!coverOn(),khungOmSat:!!($('hsSubSpot')&&$('hsSubSpot').checked),phuDeNoi:!!($('dkOvl')&&$('dkOvl').checked),coChu:+($('hsSize')&&$('hsSize').value||0),chinhCauKho:!!tmFitOn(),gopKho:!!($('hsTmShare')&&$('hsTmShare').checked),docKipLoi:!!fitOn(),tocDoDoc:+($('hsRate')&&$('hsRate').value||1),giongTv:tvVoiceSel(),phongCach:styleKey(),luatRieng:(gameRules()||'').length+' chữ',ghiChu:($('hsNotes').value||'').length+' chữ'}),
+    'Cài đặt: '+JSON.stringify({docTruocCauDau:S.partN||0,khopSomTuKho:S.earlyN||0,thuTuGame:seqOn()?{cau:SEQ.h.length,khopSom:SEQ.early,suaDocLech:SEQ.fix,doanDung:SEQ.ok,doanSai:SEQ.bad,tat:SEQ.off}:'không có',nhinNhanh:S.lookN||0,tuDichChuKhac:!!fsLiveOn(),cheDoChuManHinh:fsMode(),choiMuot:psSmoothOn(),lamNet:psSharpOn()&&!PS.gfail,hinhPs:(PS.hv?'H.265':(PS.want265?'H.264 (máy PS không gửi H.265)':'H.264'))+(load('noHevc',0)?', máy không giải được H.265':''),chuManHinhDocSom:(S.fl&&S.fl.eHits)||0,nhoChoHud:(function(){ try{ return hudMap().r.length; }catch(e){ return 0; } })(),chuManHinhChoPhuDe:(S.fl&&S.fl.subWaitN)||0,micDichMenu:micMenuOn(),tocDoChuManHinh:(function(){ var a=(S.fl&&S.fl.spd||[]).slice().sort(function(x,y){ return x-y; }); return a.length?'giữa '+(a[a.length>>1]/1000).toFixed(1)+'s, chậm nhất '+(a[a.length-1]/1000).toFixed(1)+'s ('+a.length+' lần)':'chưa có'; })(),dangChay:!!(S.fl&&S.fl.on),soLanDoc:(S.fl&&S.fl.reads)||0,choVi:(S.fl&&S.fl.why)||'',dichBanDo:!!mapTrOn(),deChuViet:!!coverOn(),khungOmSat:!!($('hsSubSpot')&&$('hsSubSpot').checked),phuDeNoi:!!($('dkOvl')&&$('dkOvl').checked),coChu:+($('hsSize')&&$('hsSize').value||0),chinhCauKho:!!tmFitOn(),gopKho:!!($('hsTmShare')&&$('hsTmShare').checked),docKipLoi:!!fitOn(),tocDoDoc:+($('hsRate')&&$('hsRate').value||1),giongTv:tvVoiceSel(),phongCach:styleKey(),luatRieng:(gameRules()||'').length+' chữ',ghiChu:($('hsNotes').value||'').length+' chữ'}),
     'Lượt hôm nay: '+JSON.stringify(S.use.k), '', 'Nhật ký:'].concat(LOG).join('\n');
   return info.replace(/AIza[\w-]{20,}|AQ\.[\w.-]{20,}|gsk_\w{20,}/g,'[mã]');
 }
