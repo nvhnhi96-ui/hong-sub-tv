@@ -6161,8 +6161,26 @@ function wordy(line){
 }
 /* "Đè đúng chỗ từng dòng": the box of the original subtitle text (not the whole area that was drawn) */
 function subSpot(){ var c=document.getElementById('hsSubSpot'); return c?c.checked:load('subspot',true); }
+/* only the subtitle's own lines: the longest line read and the lines stacked right above / below it that share its
+   width. Other text in the subtitle area is left out: GTA VI's phone call box ("Kirk 00:06", bottom right, next to the
+   subtitle) was taken as part of the subtitle, so the Vietnamese was put right-aligned over the call box instead of
+   over the English (LG TV photo, 7/12/2026) */
+function subCluster(L){
+  if(L.length<2) return L;
+  var m=L.reduce(function(a,l){ return l.w>a.w?l:a; },L[0]), lh=Math.max(4,m.h), box={x1:m.x,x2:m.x+m.w,y1:m.y,y2:m.y+m.h}, out=[m], rest=L.filter(function(l){ return l!==m; }), grew=true;
+  while(grew){ grew=false;
+    for(var i=rest.length-1;i>=0;i--){ var l=rest[i], gap=Math.max(box.y1-(l.y+l.h),l.y-box.y2,0);
+      var ov=Math.min(box.x2,l.x+l.w)-Math.max(box.x1,l.x), cx=l.x+l.w/2;
+      /* stacked (gap under about a line) and under the subtitle's own width: shares a good part of it, or is centred
+         inside it (a short second line, "radiation.") */
+      if(gap<=lh*1.3&&(ov>=Math.min(l.w,box.x2-box.x1)*0.5||(cx>box.x1&&cx<box.x2&&ov>0))){
+        out.push(l); rest.splice(i,1); grew=true;
+        box.x1=Math.min(box.x1,l.x); box.x2=Math.max(box.x2,l.x+l.w); box.y1=Math.min(box.y1,l.y); box.y2=Math.max(box.y2,l.y+l.h); } } }
+  return out.sort(function(a,b){ return a.y-b.y; });
+}
 function subBoxFrom(o,W,H){
   var L=o.lines.filter(function(l){ return l.conf>=0.6&&langOk(l.text,3,0.6); }); if(!L.length||!W||!H) return;
+  L=subCluster(L);
   var x1=Math.min.apply(null,L.map(function(l){return l.x;})), y1=Math.min.apply(null,L.map(function(l){return l.y;}));
   var x2=Math.max.apply(null,L.map(function(l){return l.x+l.w;})), y2=Math.max.apply(null,L.map(function(l){return l.y+l.h;}));
   var lh=L.reduce(function(a,l){return a+l.h;},0)/L.length;
