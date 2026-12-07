@@ -51,9 +51,13 @@ ok(tv.msgs[tv.msgs.length - 1] === 'pong', 'ping answered with pong');
 const bad = await fetch(base + '/push', { method: 'POST', body: JSON.stringify({ room: 'ab', vi: 'x' }) });
 ok(bad.status === 400, 'bad room refused');
 
-// rate limit: 40 per 10 s
-let last;
-for (let i = 0; i < 45; i++) last = await fetch(base + '/push', { method: 'POST', body: JSON.stringify({ room, vi: 'spam ' + i }) });
+// rate limit: 120 per 10 s (40 until 7/12/2026)
+ok(pc.msgs.some((m) => JSON.parse(m).rl === 120), 'sender is told the limit (rl)');
+let last, at40;
+for (let i = 0; i < 130; i++) { last = await fetch(base + '/push', { method: 'POST', body: JSON.stringify({ room, vi: 'spam ' + i }) }); if (i === 60) at40 = last.status; }
+ok(at40 === 200, '60 pushes in a row still go through');
+const pmany = await (await fetch(base + '/pull?room=' + room + '&since=0')).json();
+ok(pmany.items && pmany.items.length === 40, 'pull since: the last 40 are kept');
 ok(last.status === 429, 'too many pushes slowed down (429)');
 
 tv.close();

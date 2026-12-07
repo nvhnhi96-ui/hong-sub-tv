@@ -4451,7 +4451,7 @@ function nrSync(){
   var c=tvCode(); if(c===NR.code) return;
   NR.code=c; NR.tv=0; if(NR.tx) NR.tx.close(); if(NR.rx) NR.rx.close(); NR.tx=NR.rx=null;
   if(c.length<4||typeof WebSocket==='undefined') return;
-  NR.tx=nrSock(c,false,function(j){ if(j.ack!==undefined&&j.ok===false&&j.error==='slow'){ relaySlow(String(j.ack||'')); return; } if(typeof j.listeners==='number'){ var was=NR.tv; NR.tv=j.listeners; if(NR.tv>0) S.tvSeen=Date.now(); if((NR.tv>0)!==(was>0)) log(NR.tv>0?'TV đang nhận qua máy chủ trung chuyển mới':'TV rời máy chủ trung chuyển mới'); tvState(); } });
+  NR.tx=nrSock(c,false,function(j){ if(+j.rl>0) RB.lim=+j.rl; if(j.ack!==undefined&&j.ok===false&&j.error==='slow'){ relaySlow(String(j.ack||'')); return; } if(typeof j.listeners==='number'){ var was=NR.tv; NR.tv=j.listeners; if(NR.tv>0) S.tvSeen=Date.now(); if((NR.tv>0)!==(was>0)) log(NR.tv>0?'TV đang nhận qua máy chủ trung chuyển mới':'TV rời máy chủ trung chuyển mới'); tvState(); } });
   NR.rx=nrSock(c+'T',true,function(j){ (j.items||[]).forEach(function(it){ var x=relayUnpack(it); if(x.kind==='hello'||x.kind==='alive') tvBack(x,false); }); });
 }
 /* the TV app listens on the new relay right now: honggame.store is not needed to reach it */
@@ -4610,8 +4610,11 @@ var RQ={q:[],busy:false};
    replaced by its newer version, so nothing piles up. */
 var RB={t:[],timer:0,hold:0,sent:{},ids:[],zlast:{},again:{},saidAt:0};
 function relayBox(o){ return o.kind==='zone'&&!!o.zid&&!o.zclr; }
-function relayRoom(box){ var now=Date.now(); while(RB.t.length&&now-RB.t[0]>=10500) RB.t.shift(); return now>=RB.hold&&RB.t.length<(box?28:36); }
-function relayWait(box){ var L=box?28:36, now=Date.now(), w=RB.hold>now?RB.hold-now:0; if(RB.t.length>=L) w=Math.max(w,RB.t[RB.t.length-L]+10500-now); return Math.max(60,w); }
+/* the relay says how many it takes in 10 s ("rl" in its hello: 120 since 7/12/2026); this side keeps a tenth under it.
+   A relay that says nothing, or lines going through honggame.store: the old 40 */
+function relayLim(box){ var all=RB.lim>0&&nrTv()?Math.floor(RB.lim*0.9):36; return box?all-8:all; }
+function relayRoom(box){ var now=Date.now(); while(RB.t.length&&now-RB.t[0]>=10500) RB.t.shift(); return now>=RB.hold&&RB.t.length<relayLim(box); }
+function relayWait(box){ var L=relayLim(box), now=Date.now(), w=RB.hold>now?RB.hold-now:0; if(RB.t.length>=L) w=Math.max(w,RB.t[RB.t.length-L]+10500-now); return Math.max(60,w); }
 function tvRelay(o){
   if(tvCode().length<4) return Promise.reject(new Error('code'));
   return new Promise(function(res,rej){
@@ -5654,7 +5657,10 @@ function stopSpeak(){
 }
 /* the Google voice on the web page: honggame.store passes it on (at most ~200 letters a request) */
 var GQ=[], gAud=null;
-function ggUrl(c){ return (location.hostname==='honggame.store'?'':'https://honggame.store')+'/wp-json/hgs-sub/v1/tts?q='+encodeURIComponent(c); }
+/* 7/12/2026: from the relay at Cloudflare (about half the wait: on honggame.store every sentence started WordPress), and
+   from honggame.store as before when Cloudflare does not answer */
+S.ggCfOff=0;
+function ggUrl(c,wp){ var q=encodeURIComponent(c); return !wp&&Date.now()>=S.ggCfOff?'https://'+NR_HOST+'/tts?q='+q:(location.hostname==='honggame.store'?'':'https://honggame.store')+'/wp-json/hgs-sub/v1/tts?q='+q; }
 function ggChunks(t){ var out=[], s=String(t).replace(/\s+/g,' ').trim(); while(s.length>190){ var cut=Math.max(s.lastIndexOf('. ',190),s.lastIndexOf(', ',190),s.lastIndexOf('? ',190),s.lastIndexOf('! ',190)); if(cut<80) cut=s.lastIndexOf(' ',190); if(cut<=0) cut=190; out.push(s.slice(0,cut+1).trim()); s=s.slice(cut+1).trim(); } if(s) out.push(s); return out; }
 /* a line corrected on screen after it was handed to the voice (the shared store's line rewritten, the AI's better
    answer): if its voice has not started yet, the corrected words are read instead (12/2026: "giọng Google đọc khác
@@ -5671,11 +5677,14 @@ function voFix(oldVi,newVi){
 function ggStop(){ GQ.length=0; if(gAud){ try{ gAud.pause(); }catch(e){} gAud=null; } }
 function ggNext(){
   var it=GQ.shift(); if(!it){ gAud=null; return; }
-  var a=it.a||new Audio(ggUrl(it.t)); a.playbackRate=Math.min(3,it.r*voBoost(it.at?Date.now()-it.at:0)); try{ a.preservesPitch=true; }catch(e){} gAud=a;
+  var a=it.a||new Audio(ggUrl(it.t,it.wp)); a.playbackRate=Math.min(3,it.r*voBoost(it.at?Date.now()-it.at:0)); try{ a.preservesPitch=true; }catch(e){} gAud=a;
   var next=function(){ if(gAud===a){ gAud=null; ggNext(); } };
-  a.onended=next; a.onerror=next; a.play().catch(next);
+  var bad=function(){   /* Cloudflare did not give the sound: this piece once more from honggame.store, and the next ones for 10 minutes */
+    if(!it.wp&&String(a.src||'').indexOf(NR_HOST)>=0){ if(Date.now()>=S.ggCfOff) log('giọng Google: Cloudflare không trả lời, dùng honggame.store 10 phút'); S.ggCfOff=Date.now()+10*60e3; it.wp=1; it.a=null; a.onended=a.onerror=null; if(gAud===a){ gAud=null; GQ.unshift(it); ggNext(); } return; }
+    next(); };
+  a.onended=next; a.onerror=bad; a.play().catch(function(e){ if(e&&e.name==='NotSupportedError') bad(); else next(); });
   /* the next piece is fetched while this one plays: no wait for the server between two lines */
-  if(GQ[0]&&!GQ[0].a){ try{ GQ[0].a=new Audio(ggUrl(GQ[0].t)); GQ[0].a.preload='auto'; GQ[0].a.load(); }catch(e){} }
+  if(GQ[0]&&!GQ[0].a){ try{ GQ[0].a=new Audio(ggUrl(GQ[0].t,GQ[0].wp)); GQ[0].a.preload='auto'; GQ[0].a.load(); }catch(e){} }
 }
 /* catching up (25/11/2026): the speed set in the app, and only when the voice is over 5 s late it reads a little
    faster (1.2x, up to 1.5x at 20 s late) until it has caught up (under 2 s late), then the speed set again. Every line
@@ -5698,7 +5707,7 @@ function ggWeb(t,rate,queue){
   var r=Math.max(0.5,Math.min(3,rate||1));           /* the speed set in the app, also when lines wait (25/11/2026: no catching up) */
   var at=Date.now(); ggChunks(t).forEach(function(c){ GQ.push({t:c,r:r,at:at,src:String(t)}); });
   if(!gAud) ggNext();
-  else if(GQ[0]&&!GQ[0].a){ try{ GQ[0].a=new Audio(ggUrl(GQ[0].t)); GQ[0].a.preload='auto'; GQ[0].a.load(); }catch(e){} }
+  else if(GQ[0]&&!GQ[0].a){ try{ GQ[0].a=new Audio(ggUrl(GQ[0].t,GQ[0].wp)); GQ[0].a.preload='auto'; GQ[0].a.load(); }catch(e){} }
 }
 function playUrl(url){ spAudio=new Audio(url); spAudio.playbackRate=parseFloat($('hsRate').value)||1; spAudio.play().catch(function(){}); }
 function speakAi(t,voice,fallbackG){

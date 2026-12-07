@@ -15,6 +15,10 @@
 import { DurableObject } from 'cloudflare:workers';
 
 const KINDS = { notice: 1, hello: 1, alive: 1, ctl: 1, zone: 1 };
+/* how many messages one TV code takes in 10 s. 40 until 7/12/2026: a menu or the in-game phone (one message per box of
+   screen text) went over it and subtitle lines were dropped. The apps are told the number ("rl" in the hello), so they
+   can keep under it by themselves. */
+const RL = 120;
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
@@ -90,6 +94,29 @@ export default {
       return json(r, r.ok ? 200 : 429);
     }
 
+    /* the Google voice for phones and TVs without a Vietnamese voice of their own (was honggame.store/wp-json/.../tts,
+       where every sentence started WordPress: about 0.7 s before the sound). The sound of a sentence is kept at
+       Cloudflare, so the same sentence asked again never goes to Google twice. */
+    if (path === '/tts' && req.method === 'GET') {
+      const q = Array.from(String(url.searchParams.get('q') || '').replace(/\s+/g, ' ').trim()).slice(0, 200).join('');
+      if (!q) return json({ ok: false, error: 'empty' }, 400);
+      const key = new Request('https://tts.hongsub.invalid/vi?q=' + encodeURIComponent(q));
+      const cache = caches.default;
+      let hit = await cache.match(key);
+      if (!hit) {
+        let r;
+        try {
+          r = await fetch('https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=vi&q=' + encodeURIComponent(q), { headers: { 'User-Agent': 'Mozilla/5.0' } });
+        } catch (e) { return json({ ok: false, error: 'google' }, 502); }
+        if (r.status !== 200) return json({ ok: false, error: 'google ' + r.status }, 502);
+        const body = await r.arrayBuffer();
+        if (body.byteLength < 200) return json({ ok: false, error: 'google empty' }, 502);
+        hit = new Response(body, { status: 200, headers: { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'public, max-age=2592000', ...CORS } });
+        try { await cache.put(key, hit.clone()); } catch (e) { /* not kept: still answered */ }
+      }
+      return hit;
+    }
+
     if (path === '/pull') {
       const room = roomOf(url.searchParams.get('room'));
       if (!room) return json({ ok: false, error: 'room' }, 400);
@@ -105,7 +132,7 @@ export class Room extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.seq = 0;
-    this.items = [];       /* the last 12 messages, for /pull?since= (kept while the room is awake) */
+    this.items = [];       /* the last 40 messages, for /pull?since= (kept while the room is awake) */
     this.rl = { b: 0, n: 0 };
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
   }
@@ -132,7 +159,7 @@ export class Room extends DurableObject {
       server.send(JSON.stringify({ seq: this.seq, hello: 1 }));
       this.tellSenders(null);
     } else {
-      server.send(JSON.stringify({ seq: this.seq, hello: 1, listeners: this.listeners(null).length }));
+      server.send(JSON.stringify({ seq: this.seq, hello: 1, listeners: this.listeners(null).length, rl: RL }));
     }
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -140,11 +167,11 @@ export class Room extends DurableObject {
   push(room, d, from) {
     const b = Math.floor(Date.now() / 10000);
     if (this.rl.b !== b) this.rl = { b, n: 0 };
-    if (++this.rl.n > 40) return { ok: false, error: 'slow' };
+    if (++this.rl.n > RL) return { ok: false, error: 'slow' };
     this.seq = Math.max(this.seq + 1, Date.now());
     d.seq = this.seq;
     this.items.push(d);
-    if (this.items.length > 12) this.items = this.items.slice(-12);
+    if (this.items.length > 40) this.items = this.items.slice(-40);
     const out = JSON.stringify(Object.assign({}, d, { items: [d] }));
     let n = 0;
     for (const w of this.listeners(from)) { try { w.send(out); n++; } catch (e) { /* gone */ } }
