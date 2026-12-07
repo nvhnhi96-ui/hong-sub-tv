@@ -219,7 +219,7 @@ html.see,html.see body{background:transparent!important}
 <script>
 (function(){
 'use strict';
-var VERSION='1.0.521';
+var VERSION='1.0.522';
 var RELAY='https://honggame.store/wp-json/hgs-sub/v1/';
 var ALPHA='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 var $=function(id){ return document.getElementById(id); };
@@ -994,14 +994,17 @@ function selfFront(why){ backLog.push(Date.now()); tlog('tự quay lại app: '+
   try{ var b=new PalmServiceBridge(); pbs.push(b); b.onservicecallback=function(m){ try{ var j=JSON.parse(m); if(j.returnValue===false) tlog('chưa tự quay lại được: '+(j.errorText||j.errorCode||'')); }catch(e){} };
     b.call('luna://com.webos.applicationManager/launch',JSON.stringify({id:'store.honggame.hongsubtv'})); }catch(e){ tlog('chưa tự quay lại được: '+e.message); } }
 document.addEventListener('visibilitychange',function(){
-  if(!document.hidden||window.tizen||!packaged||!window.PalmServiceBridge) return;
-  var had=srcOk||window.srcOpen===P.src;
-  if(!had||!P.src||!backOk()) return;
+  if(!document.hidden||window.tizen||!window.PalmServiceBridge) return;
+  /* 7/12/2026 (the shop's LG TV, report 2267: "TV ẩn app" 9 s after the TV asked for its screen saver, nothing else in the
+     diary): every time, what the TV now shows and whether the remote was pressed just before, so a report says whether
+     the person left, the PS5 took the TV over HDMI, or the TV's own screen saver / power saving came up */
+  var had=srcOk||window.srcOpen===P.src, kAgo=window.keyAt?Math.round((Date.now()-window.keyAt)/1000):-1;
+  var back=packaged&&had&&P.src&&backOk();
   setTimeout(function(){ if(!document.hidden) return;
     try{ var b=new PalmServiceBridge(); pbs.push(b);
       b.onservicecallback=function(m){ try{ var j=JSON.parse(m), id=String(j.appId||j.foregroundAppInfo&&j.foregroundAppInfo[0]&&j.foregroundAppInfo[0].appId||'');
-        tlog('TV đang mở: '+(id||'không rõ'));
-        if(document.hidden&&/hdmi|externalinput|inputcommon|livetv/i.test(id)) selfFront('TV tự chuyển sang '+id); }catch(e){} };
+        tlog('TV đang mở: '+(id||'không rõ')+(kAgo>=0?', bấm remote '+kAgo+' giây trước':', chưa bấm remote')+(had?'':', chưa có hình game'));
+        if(back&&document.hidden&&/hdmi|externalinput|inputcommon|livetv/i.test(id)) selfFront('TV tự chuyển sang '+id); }catch(e){} };
       b.call('luna://com.webos.applicationManager/getForegroundAppInfo','{}'); }catch(e){}
   },1200);
 });
@@ -1020,6 +1023,7 @@ codeDraw(); applyLook(); hello(); poll(); lanPoll();
     b.onservicecallback=function(m){ try{ var j=JSON.parse(m); if(j.timestamp==null) return;
       var play=!document.hidden&&!!P.src&&(srcOk||window.srcOpen===P.src);
       var r=new PalmServiceBridge(); pbs.push(r); if(pbs.length>40) pbs.splice(0,10);
+      r.onservicecallback=function(m2){ try{ var k=JSON.parse(m2); if(k.returnValue===false) tlog('TV không nhận trả lời chế độ nghỉ: '+(k.errorText||k.errorCode||'')); }catch(e){} };
       r.call('luna://com.webos.service.tvpower/power/responseScreenSaverRequest',JSON.stringify({clientName:cn,ack:!play,timestamp:j.timestamp}));
       tlog(play?'TV định vào chế độ nghỉ: giữ màn hình sáng vì đang chơi':'TV vào chế độ nghỉ (không có hình game)'); }catch(e){} };
     b.call('luna://com.webos.service.tvpower/power/registerScreenSaverRequest',JSON.stringify({subscribe:true,clientName:cn})); }catch(e){ tlog('chưa đăng ký được chế độ nghỉ: '+e.message); }
@@ -1030,7 +1034,7 @@ codeDraw(); applyLook(); hello(); poll(); lanPoll();
    Tizen 4.0, reports 1172/1179) showed nothing else */
 tlog(P.src?'cổng HDMI đã chọn: '+P.src:'chưa chọn cổng HDMI, đang ở màn hình chính');
 setTimeout(function(){ try{ var m=performance&&performance.memory; tlog('sau 20 giây: '+(m?'bộ nhớ '+Math.round(m.usedJSHeapSize/1048576)+'/'+Math.round(m.jsHeapSizeLimit/1048576)+' MB, ':'')+(srcOk?'đang hiện hình':'chưa có hình')+(document.hidden?', app đang ẩn':'')+', đã bấm remote '+(window.keyN||0)+' lần'); }catch(e){} },20000);
-document.addEventListener('keydown',function(){ window.keyN=(window.keyN||0)+1; },true);
+document.addEventListener('keydown',function(){ window.keyN=(window.keyN||0)+1; window.keyAt=Date.now(); },true);
 /* a TV that keeps opening on the home screen and closing: what the person did there */
 setInterval(function(){ if(!P.src&&!document.hidden) tlog('vẫn ở màn hình chính, đã bấm remote '+(window.keyN||0)+' lần'); },120000);
 /* ---------- chiếu từ máy tính ---------- */
