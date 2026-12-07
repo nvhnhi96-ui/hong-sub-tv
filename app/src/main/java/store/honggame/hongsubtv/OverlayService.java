@@ -941,14 +941,20 @@ public class OverlayService extends Service {
        computer no longer shows, or a screen-text box past the computer's count, comes off. A taking-off message lost on
        the way no longer leaves old Vietnamese on the TV. */
     private volatile long subSid = 0, subAt = 0;
+    /* 7/12/2026 (the shop's test, two devices on one TV): who sent the line that is up (each run of the app counts its
+       lines from 1), and the words of that line (the same line come again after its id left the list of 400 is not
+       shown and read a second time: "đọc 2 lần") */
+    private volatile String subSnd = "", subVi = "";
+    private final java.util.HashMap<String, long[]> sndLast = new java.util.HashMap<>();   // each sender's last line number and when
+    private boolean sameSnd(JSONObject j) { String sd = j.optString("snd", ""); return sd.isEmpty() || subSnd.isEmpty() || sd.equals(subSnd); }
     private volatile boolean subCleared = false;
     private void syncState(JSONObject j) {
-        if (j.has("sv") && j.optInt("sv", 1) == 0 && j.optLong("sid", 0) >= subSid
+        if (j.has("sv") && sameSnd(j) && j.optInt("sv", 1) == 0 && j.optLong("sid", 0) >= subSid
                 && android.os.SystemClock.elapsedRealtime() - subAt > 1200) { main.removeCallbacks(hideRunnable); safePost(hideRunnable); }
         /* 7/12/2026 ("mất câu trên tivi"): a line stayed on the game's screen longer than the TV's own timer (4.5 s for a
            short line): the TV took it off while the English was still there. While the computer says this very line is
            still up, the TV keeps it (and puts it back if its timer took it off) */
-        if (j.has("sv") && j.optInt("sv", 0) == 1 && subSid > 0 && j.optLong("sid", -1) == subSid && !subCleared) {
+        if (j.has("sv") && sameSnd(j) && j.optInt("sv", 0) == 1 && subSid > 0 && j.optLong("sid", -1) == subSid && !subCleared) {
             main.removeCallbacks(hideRunnable); main.postDelayed(hideRunnable, 9000);
             safePost(() -> { if (box != null && box.getVisibility() != View.VISIBLE && viView != null && viView.length() > 0) box.setVisibility(View.VISIBLE); });
         }
@@ -987,8 +993,8 @@ public class OverlayService extends Service {
                 // the copy through honggame.store (text only) may come first: the picture of the same box still
                 // replaces it, and a text copy after the picture is dropped
                 if (mids.contains(mid)) { if (!img || midsImg.contains(mid)) { Diag.dup++; return; } }
-                else { mids.add(mid); if (mids.size() > 60) mids.poll(); }
-                if (img) { midsImg.add(mid); if (midsImg.size() > 60) midsImg.poll(); }
+                else { mids.add(mid); if (mids.size() > 400) mids.poll(); }   // 60 went by in under a minute with the screen text on (905 messages in 12 min): the copy through honggame.store came after its id was gone
+                if (img) { midsImg.add(mid); if (midsImg.size() > 400) midsImg.poll(); }
             }
         }
         String vi = j.optString("vi", "");
@@ -1064,7 +1070,7 @@ public class OverlayService extends Service {
             /* 7/12/2026: the "take off" of the line before can come after the next line (two ways at once, the home
                network and honggame.store, in no set order): it took the new line off. It says which line it is for */
             long cs = j.optLong("sid", -1), ago = android.os.SystemClock.elapsedRealtime() - subAt;
-            boolean stale = cs >= 0 ? cs < subSid : ago < 700;
+            boolean stale = !sameSnd(j) || (cs >= 0 ? cs < subSid : ago < 700);   // another device's "take off" never takes this line off
             if (!stale) { subCleared = true; main.removeCallbacks(hideRunnable); safePost(hideRunnable); } else Diag.dup++;
         }   // the game's own subtitle is gone: so is the Vietnamese
         else if (kind.equals("zone") && j.optInt("zclr", 0) == 1) zonesClear();   // Hóng Sub stopped: every area box off
@@ -1078,17 +1084,26 @@ public class OverlayService extends Service {
             if (!vi.isEmpty()) showLine(j.optString("who", "Hóng Sub"), vi, "", 6000, false);
         }
         else if (!vi.isEmpty()) {
+            boolean again = false;
             if (j.has("sid")) {
-                long ns = j.optLong("sid", 0);
-                if (ns > 0 && ns < subSid && subSid - ns < 40 && android.os.SystemClock.elapsedRealtime() - subAt < 20000) { Diag.dup++; return; }   // an older line arriving late
-                subSid = ns;
+                long ns = j.optLong("sid", 0); boolean same = sameSnd(j);
+                if (same && ns > 0 && ns < subSid && subSid - ns < 40 && android.os.SystemClock.elapsedRealtime() - subAt < 20000) { Diag.dup++; return; }   // an older line arriving late
+                long[] mine = sndLast.get(j.optString("snd", ""));
+                if (!same && mine != null && ns > 0 && ns < mine[0] && mine[0] - ns < 40 && android.os.SystemClock.elapsedRealtime() - mine[1] < 20000) { Diag.dup++; return; }   // the same, from a device whose line is not the one up
+                if (same && ns > 0 && ns == subSid && android.os.SystemClock.elapsedRealtime() - subAt < 30000) {
+                    if (vi.equals(subVi)) { Diag.dup++; return; }   // this very line again: not shown nor read a second time
+                    again = true;   // the same line with better words: shown, not read again
+                }
+                subSid = ns; String sd = j.optString("snd", "");
+                if (!sd.isEmpty()) { subSnd = sd; if (sndLast.size() > 20) sndLast.clear(); sndLast.put(sd, new long[]{ns, android.os.SystemClock.elapsedRealtime()}); }
             }
+            subVi = vi;
             subCleared = false;
             Diag.subs++;
             subAt = android.os.SystemClock.elapsedRealtime();
             long hold = Math.max(4500, Math.min(12000, vi.length() * 110L));
             lineCols = j.optJSONArray("lc"); nameCols = j.optJSONArray("nc"); whoCol = j.optString("wc", "");
-            spkTxt = j.has("spk") ? j.optString("spk", "") : null; boolean rd = read && !(spkTxt != null && spkTxt.isEmpty());
+            spkTxt = j.has("spk") ? j.optString("spk", "") : null; boolean rd = read && !again && !(spkTxt != null && spkTxt.isEmpty());
             showLine(j.optString("who", ""), vi, j.optString("en", ""), hold, rd);
         }
     }

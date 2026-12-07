@@ -553,10 +553,14 @@ setInterval(function(){ if(hbOn&&Date.now()-pcAt>32000){ for(var id in zones){ i
 /* what the computer says should be on the TV now (every few seconds while something is up): a subtitle the computer
    no longer shows, or a screen-text box past its count, comes off; a lost "take it off" no longer leaves old text */
 var subSid=0, subAt=0, subCleared=false;
+/* 7/12/2026 (the shop's test, two devices on one TV): who sent the line that is up (each run of the app counts its lines
+   from 1) and its words (the same line come again after its id left the list of 400 is not shown and read twice) */
+var subSnd='', subVi='', sndLast={};   /* sndLast: each sender's last line number and when, so a late copy is known even after another device sent */
+function sameSnd(j){ var sd=String(j.snd||''); return !sd||!subSnd||sd===subSnd; }
 function syncState(j){
-  if(j.hasOwnProperty('sv')&&+j.sv===0&&(+j.sid||0)>=subSid&&Date.now()-subAt>1200){ clearTimeout(hideT); $('sub').className=(P.pos==='top'?'top':'')+(cov?' cov':''); }
+  if(j.hasOwnProperty('sv')&&sameSnd(j)&&+j.sv===0&&(+j.sid||0)>=subSid&&Date.now()-subAt>1200){ clearTimeout(hideT); $('sub').className=(P.pos==='top'?'top':'')+(cov?' cov':''); }
   /* 7/12/2026: the line the computer still shows stays here too (the TV's own timer took short lines off while the English was still up) */
-  if(j.hasOwnProperty('sv')&&+j.sv===1&&subSid>0&&(+j.sid||0)===subSid&&!subCleared&&$('vi').innerHTML){ clearTimeout(hideT); $('sub').className='on'+(P.pos==='top'?' top':'')+(cov?' cov':''); hideT=setTimeout(function(){ $('sub').className=(P.pos==='top'?'top':'')+(cov?' cov':''); },9000); }
+  if(j.hasOwnProperty('sv')&&sameSnd(j)&&+j.sv===1&&subSid>0&&(+j.sid||0)===subSid&&!subCleared&&$('vi').innerHTML){ clearTimeout(hideT); $('sub').className='on'+(P.pos==='top'?' top':'')+(cov?' cov':''); hideT=setTimeout(function(){ $('sub').className=(P.pos==='top'?'top':'')+(cov?' cov':''); },9000); }
   if(j.hasOwnProperty('fsn')){ var n=+j.fsn||0; for(var id in zones) if(zones.hasOwnProperty(id)&&/^fs_\d+$/.test(id)&&+id.slice(3)>=n) zoneOff(id); }
 }
 function zoneOff(id){ var z=zones[id]; if(!z) return; clearTimeout(z.t); if(z.el.parentNode) z.el.parentNode.removeChild(z.el); delete zones[id]; }
@@ -681,7 +685,8 @@ var sayRt=1.1;
 function sayK(){ return Math.max(0.7,Math.min(2.4,sayRt/1.1)); }
 /* 12/2026 (the owner's choice: "đọc nhanh hơn, vẫn đọc đủ"): faster from 2.5 s late (1.15x, up to 1.6x at 12 s late), every line read */
 function boost(lag){ if(lag>2500) catchOn=true; else if(lag<1200) catchOn=false; return catchOn?1.15+0.45*Math.min(1,Math.max(0,lag-2500)/9500):1; }
-function say(t){
+var saidN=0, saidLast='';   /* for tests: how many lines were read aloud */
+function say(t){ saidN++; saidLast=String(t||'');
   if(!t) return;
   if(window.speechSynthesis&&viVoice){
     var ss=window.speechSynthesis;
@@ -781,7 +786,7 @@ function handle(j){
   /* came both ways: show it once. A box as the computer drew it (its picture, home network only) still replaces the
      text copy of the same box that came first through the internet; a text copy after the picture is dropped */
   if(j.mid){ var seenM=mids.indexOf(j.mid)>=0, picM=!!j.zimg; if(seenM&&!(picM&&midsPic.indexOf(j.mid)<0)){ RX.dup++; return; }
-    if(!seenM){ mids.push(j.mid); if(mids.length>60) mids.shift(); } if(picM){ midsPic.push(j.mid); if(midsPic.length>60) midsPic.shift(); } }
+    if(!seenM){ mids.push(j.mid); if(mids.length>400) mids.shift(); } if(picM){ midsPic.push(j.mid); if(midsPic.length>400) midsPic.shift(); } }   /* 60 went by in under a minute with the screen text on (7/12/2026) */
   var kind=j.kind||'sub', vi=String(j.vi||'').trim();
   /* "Đọc phụ đề" turned off on the computer (rd:false) wins over every TV setting, "Luôn đọc" included */
   var pcOff=j.rd===false;
@@ -811,7 +816,7 @@ function handle(j){
   if(kind==='say'){ sayAt=Date.now(); try{ if(window.speechSynthesis) speechSynthesis.cancel(); }catch(e){} if(!pcOff&&packaged) sayClip(j.clip,j.rate); return; }   /* never shown: it is only the sound of a line */
   if(kind==='hb'){ syncState(j); return; }   /* "still here", with what should be on the TV now */
   if(kind==='hello'||kind==='ctl') return;
-  if(kind==='clr'){ var cs=j.hasOwnProperty('sid')?(+j.sid||0):-1; if(cs>=0?cs<subSid:Date.now()-subAt<700) return;   /* the take-off of the line before, come after the next line (7/12/2026) */
+  if(kind==='clr'){ var cs=j.hasOwnProperty('sid')?(+j.sid||0):-1; if(!sameSnd(j)||(cs>=0?cs<subSid:Date.now()-subAt<700)) return;   /* another device's take-off never takes this line off */   /* the take-off of the line before, come after the next line (7/12/2026) */
     subCleared=true; clearTimeout(hideT); $('sub').className=(P.pos==='top'?'top':'')+(cov?' cov':''); return; }   /* the game's own subtitle is gone: so is the Vietnamese */
   if(kind==='zone'&&+j.zclr===1){ zonesClear(); return; }   /* Hóng Sub stopped: every area box off */
   if(kind==='notice'){ if(vi) showLine(j.who||'Hóng Sub',vi,'',6000,false); return; }
@@ -821,8 +826,13 @@ function handle(j){
     var na=j.abv&&typeof j.abv==='object'&&+j.abv.w>0&&+j.abv.y>0&&+j.abv.y<1?{x:+j.abv.x||0,y:+j.abv.y,w:+j.abv.w,h:+j.abv.h||0}:null;
     /* a new place only when it really moved (each reading measures the English a little differently): no jumping about */
     if(!na||!abvR||Math.abs(na.y-abvR.y)>0.015||Math.abs((na.x+na.w/2)-(abvR.x+abvR.w/2))>0.03) abvR=na; }
-  if(vi&&kind!=='zone'&&kind!=='notice'&&j.hasOwnProperty('sid')){ var ns=+j.sid||0; if(ns>0&&ns<subSid&&subSid-ns<40&&Date.now()-subAt<20000) return; }   /* an older line arriving late (7/12/2026) */
-  if(vi){ if(j.hasOwnProperty('sid')) subSid=+j.sid||0; subAt=Date.now(); subCleared=false; RX.subs++; }
+  var again=false;
+  if(vi&&kind!=='zone'&&kind!=='notice'&&j.hasOwnProperty('sid')){ var ns=+j.sid||0, same=sameSnd(j), mine=j.snd&&sndLast[j.snd];
+    if(same&&ns>0&&ns<subSid&&subSid-ns<40&&Date.now()-subAt<20000) return;   /* an older line arriving late (7/12/2026) */
+    if(!same&&mine&&ns>0&&ns<mine.sid&&mine.sid-ns<40&&Date.now()-mine.at<20000) return;   /* the same, from a device whose line is not the one up */
+    if(same&&ns>0&&ns===subSid&&Date.now()-subAt<30000){ if(vi===subVi){ RX.dup++; return; } again=true; } }   /* this very line again: not shown nor read twice; with better words: shown, not read again */
+  if(vi){ if(j.hasOwnProperty('sid')){ subSid=+j.sid||0; if(j.snd){ subSnd=String(j.snd); sndLast[subSnd]={sid:subSid,at:Date.now()}; } } if(kind!=='notice') subVi=vi; subAt=Date.now(); subCleared=false; RX.subs++; }
+  if(again) readIt=false;
   spkTxt=typeof j.spk==='string'?j.spk:null; if(spkTxt==='') readIt=false;   /* 6/12/2026: only the new line is read (the line before, kept above in grey, and a box of several people were read again) */
   if(vi) showLine(j.who||'',vi,j.en||'',Math.max(4500,Math.min(12000,vi.length*110)),readIt);
 }
@@ -1109,7 +1119,7 @@ if(packaged&&!window.tizen) (function(){
   }
   setTimeout(check,5000); setInterval(check,30*60e3);
 })();
-window.hsTv={handle:handle,P:P,version:VERSION};
+window.hsTv={handle:handle,P:P,version:VERSION,said:function(){ return {n:saidN,last:saidLast,dup:RX.dup}; }};
 })();
 </script>
 </body>

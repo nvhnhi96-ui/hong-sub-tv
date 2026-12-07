@@ -226,7 +226,7 @@ UPD = r"""
   setTimeout(check,5000); setInterval(check,30*60e3);
 })();
 """
-rep("window.hsTv={handle:handle,P:P,version:VERSION};", TIZEN + UPD + "window.hsTv={handle:handle,P:P,version:VERSION};")
+rep("window.hsTv={handle:handle,P:P,version:VERSION,said:function(){ return {n:saidN,last:saidLast,dup:RX.dup}; }};", TIZEN + UPD + "window.hsTv={handle:handle,P:P,version:VERSION,said:function(){ return {n:saidN,last:saidLast,dup:RX.dup}; }};")
 rep("var TVNAME=packaged?'TV LG':", "var TVNAME=packaged?'TV Samsung':")
 # see-through page while the game shows
 rep("</style>", "html.see,html.see body{background:transparent!important}\n</style>", 1)

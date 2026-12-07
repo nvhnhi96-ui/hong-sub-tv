@@ -3456,7 +3456,12 @@ function tvIcons(o){
   o.vi=String(o.vi).replace(/[✕×⨯]/g,'X').replace(/[○◯]/g,'O').replace(/□/g,'[]').replace(/△/g,'/\\');   /* the plain-letter version, for the store's relay */
   return o;
 }
-function tvBody(o){ o=tvIcons(o); if(lanTv()&&S.lanPc) o.pc=S.lanPc; if(S.appVer) o.appv=S.appVer;   /* the Android TV app updates itself when the computer runs a newer build */ o.vol=tvVol(); var lk=tvLook(); o.size=lk.size; o.col=lk.col; o.bg=lk.bg; o.wid=lk.wid; o.font=lk.font; var sr=coverOn()&&S.region?subRect():null; o.cov=sr?camRect(sr):null; if(o.cov&&sr.spot){ o.cspot=1; o.cal=sr.al; var tk=o.cov.h/sr.h; o.cfs=Math.max(8,Math.round(viFz(sr.lh,sr.xb,sr.caps)*tk*1080)); if(sr.xb>0){ o.cxb=+(sr.xb*tk).toFixed(5); o.ccap=sr.caps?1:0; } o.cn=sr.n; }   /* the letters' own height on the TV's screen: the TV sizes its own font to it (older TV apps: cfs) */
+/* 7/12/2026 (the shop's test: a Windows computer and an iPhone both on the same Android TV): each device counts its
+   lines from 1 and the TV took a line with a smaller number than the one up as "an older line arriving late", so the
+   second device's lines were dropped, and the heartbeat of one took the other's line off. Every message now says
+   which run of which app sent it; the TV keeps each sender's order apart */
+var TV_SND=(Date.now().toString(36)+Math.random().toString(36).slice(2,6)).slice(-8);
+function tvBody(o){ o=tvIcons(o); o.snd=TV_SND; if(lanTv()&&S.lanPc) o.pc=S.lanPc; if(S.appVer) o.appv=S.appVer;   /* the Android TV app updates itself when the computer runs a newer build */ o.vol=tvVol(); var lk=tvLook(); o.size=lk.size; o.col=lk.col; o.bg=lk.bg; o.wid=lk.wid; o.font=lk.font; var sr=coverOn()&&S.region?subRect():null; o.cov=sr?camRect(sr):null; if(o.cov&&sr.spot){ o.cspot=1; o.cal=sr.al; var tk=o.cov.h/sr.h; o.cfs=Math.max(8,Math.round(viFz(sr.lh,sr.xb,sr.caps)*tk*1080)); if(sr.xb>0){ o.cxb=+(sr.xb*tk).toFixed(5); o.ccap=sr.caps?1:0; } o.cn=sr.n; }   /* the letters' own height on the TV's screen: the TV sizes its own font to it (older TV apps: cfs) */
   /* over the whole subtitle area (no line found yet): letters measured on the picture like on the phone/computer
      (Cỡ chữ 28 = 1.7% of the picture's height... x size/30 on the TV), not the TV's own text size, and a box that
      hides the English like the dark box on the picture */
@@ -3538,7 +3543,7 @@ function relayPack(o,lim){
   if(s.length>lim&&x.zgrow&&x.zmaxw!=null&&x.zx===x.x&&x.zw===x.w){ ['zx','zy','zw','zh'].forEach(function(k){ delete x[k]; }); s='HSX1:'+b64u(JSON.stringify(x)); }   /* the box's own place as its room: the TV gets the same from zmaxw */
   /* still too long (a long line with its look): what decides the reading and the line's number always goes, so the
      TV never falls back to its own voice because the rest of the message did not fit */
-  if(s.length>lim){ var y={}; ['speak','pcv','rd','rt','sid','k','vol','pos','col','bg','size','cov','cspot','cal','cfs','cband','cxb','ccap','abv','axb','acap','lc','nc','wc','spk','lm'].forEach(function(k){ if(x[k]!==undefined){ y[k]=x[k]; var t='HSX1:'+b64u(JSON.stringify(y)); if(t.length>lim) delete y[k]; } }); s='HSX1:'+b64u(JSON.stringify(y)); log('TV qua mã TV: tin dài, chỉ gửi phần chính ('+Object.keys(y).join(',')+')'); }
+  if(s.length>lim){ var y={}; ['speak','pcv','rd','rt','sid','snd','k','vol','pos','col','bg','size','cov','cspot','cal','cfs','cband','cxb','ccap','abv','axb','acap','lc','nc','wc','spk','lm'].forEach(function(k){ if(x[k]!==undefined){ y[k]=x[k]; var t='HSX1:'+b64u(JSON.stringify(y)); if(t.length>lim) delete y[k]; } }); s='HSX1:'+b64u(JSON.stringify(y)); log('TV qua mã TV: tin dài, chỉ gửi phần chính ('+Object.keys(y).join(',')+')'); }
   if(s.length<=lim) b.en=s;
   return b;
 }
@@ -10512,6 +10517,7 @@ function psSwOk(){ return !IOS&&!PS.noSw; }
    and such a failure does not count as the decoder being bad */
 function psBgLately(){ return (document.hidden&&!S.awakeOn)||Date.now()-(S.psVisAt||0)<4000; }   /* Android "Dịch khi tắt màn hình": a frozen picture with the screen off is still noticed and reconnected */
 document.addEventListener('visibilitychange',function(){
+  if(PH||IOS) log(document.hidden?'app vào nền (màn hình tắt hoặc mở app khác)':'app hiện lại');   /* 7/12/2026: a disconnect in a report could not be told from the phone hiding the app */
   if(typeof PS==='undefined'||!PS.host) return;
   if(document.hidden){ S.psHidAt=Date.now(); return; }
   var away=S.psHidAt?Date.now()-S.psHidAt:0;
@@ -10876,7 +10882,7 @@ function psInit(){
   $('hsPsIpGo').onclick=function(){ var ip=$('hsPsIp').value.trim(); if(ip) psFind(ip); };
   $('hsPsGo').onclick=function(){ $('hsPsSec').scrollIntoView({behavior:'smooth',block:'start'}); psAutoRun(); };
   $('hsPsFull').onclick=function(){ $('hsStage').requestFullscreen().then(function(){ if(PS.cvs) PS.cvs.focus(); }).catch(function(){}); };
-  $('hsPsEnd').onclick=function(){ clearTimeout(PS.inUseT); PS.retrying=true; DPS.stop(false); psStopView(); PS.retrying=false; };
+  $('hsPsEnd').onclick=function(){ log('PS: bấm Ngắt kết nối'); clearTimeout(PS.inUseT); PS.retrying=true; DPS.stop(false); psStopView(); PS.retrying=false; };
   /* "Chất lượng hình" on the play page: the same list as on the PS page; a change while playing connects again with it */
   $('hsPlayQ').addEventListener('change',function(){
     var v=this.value, q=$('hsPsQ'); if(!v||!q) return; q.value=v; save('psq',v);
