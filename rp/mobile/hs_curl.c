@@ -173,10 +173,11 @@ static int hs_bio_recv(void *ctx, unsigned char *buf, size_t len)
 }
 
 /* the certificates the server sends, its own first, added to *out. Read only: this connection checks nothing. */
-static int hs_peek(const char *host, const char *port, mbedtls_x509_crt *out)
+static int hs_peek(const char *host, const char *port, mbedtls_x509_crt *out, int *why)
 {
 	mbedtls_ssl_context ssl; mbedtls_ssl_config conf; mbedtls_ctr_drbg_context drbg; mbedtls_entropy_context ent;
 	int ok = 0, fd = hs_connect(host, port, 6000);
+	*why = 1;   /* 1: no connection, otherwise the handshake's Mbed TLS code */
 	if(fd < 0) return 0;
 	mbedtls_ssl_init(&ssl); mbedtls_ssl_config_init(&conf); mbedtls_ctr_drbg_init(&drbg); mbedtls_entropy_init(&ent);
 	if(!mbedtls_ctr_drbg_seed(&drbg, mbedtls_entropy_func, &ent, (const unsigned char *)"hs-chain", 8)
@@ -189,6 +190,7 @@ static int hs_peek(const char *host, const char *port, mbedtls_x509_crt *out)
 			const mbedtls_x509_crt *c; int r, n = 0;
 			mbedtls_ssl_set_bio(&ssl, &fd, hs_bio_send, hs_bio_recv, NULL);
 			do r = mbedtls_ssl_handshake(&ssl); while(r == MBEDTLS_ERR_SSL_WANT_READ || r == MBEDTLS_ERR_SSL_WANT_WRITE);
+			*why = r;
 			for(c = mbedtls_ssl_get_peer_cert(&ssl); c && n < 6; c = c->next, n++)
 				if(c->raw.p && c->raw.len && !mbedtls_x509_crt_parse_der(out, c->raw.p, c->raw.len)) ok = 1;
 			if(!r) mbedtls_ssl_close_notify(&ssl);
@@ -346,7 +348,7 @@ static int hs_keep(const unsigned char *der, size_t len)
 /* ---- 2 + 3. complete the chain and check it; 1 = it now verifies with downloaded issuers, try the transfer again ---- */
 static int hs_repair(const char *host, const char *port)
 {
-	mbedtls_x509_crt trust, chain, *last; uint32_t flags = 0; int ok = 0, served = 0, got = 0, hop, added = 0, n;
+	mbedtls_x509_crt trust, chain, *last; uint32_t flags = 0; int ok = 0, served = 0, got = 0, hop, added = 0, n, why = 0;
 	time_t now = time(NULL);
 	pthread_mutex_lock(&hs_mx);
 	n = !strcmp(hs_bad_host, host) && now < hs_bad_until;
@@ -355,7 +357,7 @@ static int hs_repair(const char *host, const char *port)
 	mbedtls_x509_crt_init(&trust); mbedtls_x509_crt_init(&chain);
 	/* the built-in list only: what is downloaded below counts only if it leads to one of these */
 	if(mbedtls_x509_crt_parse(&trust, (const unsigned char *)hs_cacert, sizeof(hs_cacert)) < 0 || !trust.raw.p) goto out;
-	if(!hs_peek(host, port, &chain) || !chain.raw.p) { hs_say("chain: %s sent no certificate to start from", host); goto out; }
+	if(!hs_peek(host, port, &chain, &why) || !chain.raw.p) { hs_say("chain: could not read the certificate %s sends (%s%04x)", host, why < 0 ? "-0x" : "", (unsigned)(why < 0 ? -why : why)); goto out; }
 	for(last = &chain; last; last = last->next) served++;
 	for(hop = 0; hop <= 3; hop++)
 	{
