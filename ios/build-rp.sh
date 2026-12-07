@@ -7,7 +7,8 @@ SDK="${1:-iphoneos}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 B="$HERE/build-rp/cmake-$SDK"
 OUT="$HERE/build-rp/$SDK"
-if [ "$SDK" = "iphonesimulator" ]; then ARCH="arm64;x86_64"; else ARCH="arm64"; fi
+# HSRP_SIM_ARCHS=arm64: only the simulator of an Apple-chip Mac (half the build time; the launch test in CI)
+if [ "$SDK" = "iphonesimulator" ]; then ARCH="${HSRP_SIM_ARCHS:-arm64;x86_64}"; else ARCH="arm64"; fi
 EXTRA=""
 [ -n "$HSRP_MBEDTLS_DIR" ] && EXTRA="-DFETCHCONTENT_SOURCE_DIR_MBEDTLS=$HSRP_MBEDTLS_DIR"
 [ -n "$HSRP_PYTHON" ] && EXTRA="$EXTRA -DPython3_EXECUTABLE=$HSRP_PYTHON"

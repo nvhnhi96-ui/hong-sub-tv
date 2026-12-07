@@ -6,16 +6,19 @@ import AVFoundation
 /// AGPL-3.0, which also serves the page on 127.0.0.1) and the PlayStation Network sign-in.
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {
-    var window: UIWindow?
-
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         /* the Vietnamese voice plays even with the silent switch on, mixed with other sound */
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: [.mixWithOthers])
         try? AVAudioSession.sharedInstance().setActive(true)
-        let w = UIWindow(frame: UIScreen.main.bounds)
-        w.rootViewController = MainViewController()
-        w.makeKeyAndVisible()
-        window = w
         return true
+    }
+
+    /* the window is opened by SceneDelegate (required by iOS 27 for apps built with its SDK, see there); said here in
+       code as well as in Info.plist (UIApplicationSceneManifest), so a slip in one of the two cannot stop the app */
+    func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession,
+                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        let c = UISceneConfiguration(name: "Default Configuration", sessionRole: connectingSceneSession.role)
+        c.delegateClass = SceneDelegate.self
+        return c
     }
 }

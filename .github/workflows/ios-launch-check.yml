@@ -1,0 +1,45 @@
+# Branch check (not on main): the iPhone app started in an iOS 27 simulator, with the fix (must stay open) and as
+# shipped in build 1115 (must stop, which proves the test sees the customers' crash). Nothing is released.
+name: iPhone launch check
+on:
+  push:
+    branches: [ 'claude/ios-scene-lifecycle' ]
+permissions:
+  contents: read
+jobs:
+  launch:
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools, chiaki-ng and Mbed TLS for the Remote Play core
+        run: |
+          set -e
+          xcodebuild -version; xcrun simctl list runtimes
+          brew install xcodegen protobuf >/dev/null
+          python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" install -q protobuf
+          echo "HSRP_PYTHON=$RUNNER_TEMP/py/bin/python3" >> "$GITHUB_ENV"
+          git clone -q --depth 1 --branch v1.10.1 https://github.com/streetpea/chiaki-ng.git rp/chiaki-ng
+          (cd rp/chiaki-ng && git submodule update -q --init --depth 1 third-party/nanopb third-party/jerasure third-party/gf-complete)
+          git clone -q --depth 1 --branch v2.28.9 https://github.com/Mbed-TLS/mbedtls.git "$RUNNER_TEMP/mbedtls"
+          echo "HSRP_MBEDTLS_DIR=$RUNNER_TEMP/mbedtls" >> "$GITHUB_ENV"
+      - name: The page (same as the Android app)
+        run: python3 pc/sync_web.py && python3 phone/build_app.py && cp phone/src/main/assets/app.html ios/web/index.html
+      - name: Remote Play core for the simulator
+        working-directory: ios
+        run: HSRP_SIM_ARCHS=arm64 ./build-rp.sh iphonesimulator | tail -3
+      - name: With the fix - the app must stay open
+        working-directory: ios
+        run: test/launch_test.sh up build-sim-new
+      - name: As shipped in build 1115 (main) - the app must stop at launch
+        if: always()
+        run: |
+          set -e
+          git fetch -q --depth 1 origin main
+          git checkout -q FETCH_HEAD -- ios/HongSub ios/project.yml
+          rm -f ios/HongSub/SceneDelegate.swift
+          cd ios && test/launch_test.sh crash build-sim-old
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: launch
+          path: ios/launch-*.png
