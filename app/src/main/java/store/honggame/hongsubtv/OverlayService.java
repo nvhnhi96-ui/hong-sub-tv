@@ -186,6 +186,7 @@ public class OverlayService extends Service {
     public void onCreate() {
         super.onCreate();
         Crash.install(this);
+        Diag.start(this);
         alive = true;
         prefs = new Prefs(this);
         startAsForeground();
@@ -211,7 +212,7 @@ public class OverlayService extends Service {
         });
         startPolling();
         main.postDelayed(watch, 4000);
-        lan = new LanServer(this, prefs, this::handle);
+        lan = new LanServer(this, prefs, j -> { Diag.rxLan++; handle(j); });
         lan.start();
         sound = new GameSound();   // the game's sound from the computer while the PS plays through Hóng Sub
         sound.start();
@@ -237,7 +238,14 @@ public class OverlayService extends Service {
     }
 
     @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level >= 10 && level != 20) Diag.log("Android báo TV thiếu bộ nhớ (mức " + level + ")");   // 20: only "the app is not on screen"
+    }
+
+    @Override
     public void onDestroy() {
+        Diag.log("dịch vụ phụ đề dừng");
         alive = false;
         polling = false;
         nr.close();
@@ -892,6 +900,8 @@ public class OverlayService extends Service {
             enView.setVisibility(en1 ? View.VISIBLE : View.GONE);
             fitLines();
             box.setVisibility(View.VISIBLE);
+            final long sidNow = subSid;
+            box.post(() -> Diag.drew = drewNow(sidNow));   // after the layout: what is really on the screen
             main.removeCallbacks(hideRunnable);
             main.postDelayed(hideRunnable, holdMs);
             if (speakIt && ttsReady) {   // every line read in full: it waits for the one being read, faster when lines wait
@@ -902,6 +912,17 @@ public class OverlayService extends Service {
                 tts.speak(sp != null ? sp : vi, TextToSpeech.QUEUE_ADD, ttsParams(), "line" + (++ttsSeq));
             }
         });
+    }
+
+    /** the subtitle as it stands on the screen, for Hóng Sub to compare with what it sent: colour, letter size, place */
+    private String drewNow(long sid) {
+        try {
+            int[] xy = new int[2];
+            box.getLocationOnScreen(xy);
+            android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+            return "ve sid " + sid + " mau " + String.format(java.util.Locale.US, "#%06x", viView.getCurrentTextColor() & 0xFFFFFF) + " co " + Math.round(viView.getTextSize())
+                    + "px o " + xy[0] + "," + xy[1] + " " + box.getWidth() + "x" + box.getHeight() + " dong " + viView.getLineCount() + " man " + m.widthPixels + "x" + m.heightPixels;
+        } catch (Throwable e) { return ""; }
     }
 
     /* Hóng Sub on the computer says "still here" every 10 s while area boxes are on the TV (hb). When that stops
@@ -957,7 +978,7 @@ public class OverlayService extends Service {
             synchronized (mids) {
                 // the copy through honggame.store (text only) may come first: the picture of the same box still
                 // replaces it, and a text copy after the picture is dropped
-                if (mids.contains(mid)) { if (!img || midsImg.contains(mid)) return; }
+                if (mids.contains(mid)) { if (!img || midsImg.contains(mid)) { Diag.dup++; return; } }
                 else { mids.add(mid); if (mids.size() > 60) mids.poll(); }
                 if (img) { midsImg.add(mid); if (midsImg.size() > 60) midsImg.poll(); }
             }
@@ -1035,6 +1056,7 @@ public class OverlayService extends Service {
         else if (kind.equals("zone") && j.optInt("zclr", 0) == 1) zonesClear();   // Hóng Sub stopped: every area box off
         else if (kind.equals("zone")) {
             zoneShow(j, vi);   // read aloud only when the area asks for it on the computer
+            Diag.boxes = zoneViews.size();
             if (!vi.isEmpty() && read && ttsReady) { ttsPending.incrementAndGet(); tts.speak(vi.replace("\n", ". ").replace("●", ""), TextToSpeech.QUEUE_ADD, ttsParams(), "zone" + (++ttsSeq)); }
         }
         else if (kind.equals("notice")) {
@@ -1043,6 +1065,7 @@ public class OverlayService extends Service {
         }
         else if (!vi.isEmpty()) {
             if (j.has("sid")) subSid = j.optLong("sid", 0);
+            Diag.subs++;
             subAt = android.os.SystemClock.elapsedRealtime();
             long hold = Math.max(4500, Math.min(12000, vi.length() * 110L));
             lineCols = j.optJSONArray("lc"); nameCols = j.optJSONArray("nc"); whoCol = j.optString("wc", "");
@@ -1064,7 +1087,7 @@ public class OverlayService extends Service {
     }
 
     /* the new relay: lines come over one WebSocket; honggame.store only while it is down */
-    private final NrRelay nr = new NrRelay(it -> handle(unpack(it)));
+    private final NrRelay nr = new NrRelay(it -> { Diag.rxNr++; handle(unpack(it)); });
     private int tells = 0;
 
     private void tell(String kind, String crash) {
@@ -1073,6 +1096,7 @@ public class OverlayService extends Service {
             nr.sync(prefs.code());
             JSONObject x = new JSONObject().put("ip", LanServer.ip());
             if (crash != null && !crash.isEmpty()) x.put("crash", crash.length() > 380 ? crash.substring(0, 380) : crash);
+            x.put("tl", Diag.brief(crash != null && !crash.isEmpty() ? 420 : 800));   // what the TV drew and received, for Hóng Sub's report
             viaNr = nr.tell(new JSONObject().put("kind", kind).put("vi", "tv " + Updater.current(this)).put("en", pack(x)));
         } catch (Exception ignored) { }
         /* honggame.store too, for a computer still on an older Hóng Sub: every hello, every other alive */
@@ -1083,6 +1107,7 @@ public class OverlayService extends Service {
             c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
             JSONObject x = new JSONObject().put("ip", LanServer.ip());
             if (crash != null && !crash.isEmpty()) x.put("crash", crash.length() > 380 ? crash.substring(0, 380) : crash);
+            else x.put("tl", Diag.brief(240));   // honggame.store keeps 600 letters of this
             JSONObject o = new JSONObject().put("room", prefs.code() + "T").put("kind", kind).put("vi", "tv " + Updater.current(this)).put("en", pack(x));
             String body = o.toString();
             try (java.io.OutputStream os = c.getOutputStream()) { os.write(body.getBytes(StandardCharsets.UTF_8)); }
@@ -1130,9 +1155,9 @@ public class OverlayService extends Service {
                         if (items != null && items.length() > 0) {
                             for (int i = 0; i < items.length(); i++) {
                                 JSONObject it = items.optJSONObject(i);
-                                if (it != null && it.optLong("seq", 0) > lastSeq) handle(unpack(it));
+                                if (it != null && it.optLong("seq", 0) > lastSeq) { Diag.rxWeb++; handle(unpack(it)); }
                             }
-                        } else handle(unpack(j));
+                        } else { Diag.rxWeb++; handle(unpack(j)); }
                         lastSeq = seq;
                     }
                 } catch (Exception e) {

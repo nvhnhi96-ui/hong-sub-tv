@@ -1,11 +1,12 @@
 // Hong Sub: dem khach dung app moi ngay (mien phi va VIP).
 // App gui 1 lan/ngay luc mo (k=o) va 1 lan luc dich cau dau tien trong ngay (k=t): ma may ngau nhien, nen tang, ban, VIP hay khong.
+// 7/12/2026: them cac buoc da toi trong ngay (cot st): o ban app co bao buoc, p da dang nhap PSN, f thay may PS, c co hinh game, s da bam dich, r doc duoc chu.
 // Khong co ma AI, ten game hay thong tin ca nhan. Xem o trang admin: Hong Sub VIP > Khach dung app.
 if (!function_exists('hgs_use_table')) {
     function hgs_use_table() {
         global $wpdb;
         $t = $wpdb->prefix . 'hgs_use';
-        if (get_option('hgs_use_db') !== '1') {
+        if (get_option('hgs_use_db') !== '2') {
             require_once ABSPATH . 'wp-admin/includes/upgrade.php';
             $c = $wpdb->get_charset_collate();
             dbDelta("CREATE TABLE $t (
@@ -16,11 +17,12 @@ if (!function_exists('hgs_use_table')) {
   vip tinyint(1) unsigned NOT NULL DEFAULT 0,
   o tinyint(1) unsigned NOT NULL DEFAULT 0,
   tr tinyint(1) unsigned NOT NULL DEFAULT 0,
+  st varchar(8) NOT NULL DEFAULT '',
   seen datetime NOT NULL,
   PRIMARY KEY  (day,d),
   KEY d (d)
 ) $c;");
-            update_option('hgs_use_db', '1', false);
+            update_option('hgs_use_db', '2', false);
         }
         return $t;
     }
@@ -37,7 +39,7 @@ if (!function_exists('hgs_use_table')) {
         if (!is_array($j)) $j = array();
         $d = isset($j['d']) ? (string) $j['d'] : '';
         $k = isset($j['k']) ? (string) $j['k'] : '';
-        if (!preg_match('/^d[0-9a-f]{16,30}$/', $d) || ($k !== 'o' && $k !== 't')) {
+        if (!preg_match('/^d[0-9a-f]{16,30}$/', $d) || !in_array($k, array('o', 't', 'p', 'f', 'c', 's', 'r'), true)) {
             return new WP_REST_Response(array('ok' => false), 400);
         }
         $p = isset($j['p']) ? (string) $j['p'] : '';
@@ -46,12 +48,15 @@ if (!function_exists('hgs_use_table')) {
         $vip = !empty($j['vip']) ? 1 : 0;
         $t = hgs_use_table();
         $day = hgs_use_now('Y-m-d');
-        $o = $k === 'o' ? 1 : 0;
+        $o = 1;   // buoc nao cung la may dang mo app
         $tr = $k === 't' ? 1 : 0;
+        // buoc da toi: 'o' chi ghi khi ban app co bao buoc (sv=1), de biet may nao co so lieu buoc
+        $st = ($k === 'o') ? (!empty($j['sv']) ? 'o' : '') : ($k === 't' ? '' : $k);
         $wpdb->query($wpdb->prepare(
-            "INSERT INTO $t (day,d,p,v,vip,o,tr,seen) VALUES (%s,%s,%s,%s,%d,%d,%d,%s)
-             ON DUPLICATE KEY UPDATE p=VALUES(p), v=IF(VALUES(v)='',v,VALUES(v)), vip=GREATEST(vip,VALUES(vip)), o=GREATEST(o,VALUES(o)), tr=GREATEST(tr,VALUES(tr))",
-            $day, $d, $p, $v, $vip, $o, $tr, hgs_use_now('Y-m-d H:i:s')
+            "INSERT INTO $t (day,d,p,v,vip,o,tr,st,seen) VALUES (%s,%s,%s,%s,%d,%d,%d,%s,%s)
+             ON DUPLICATE KEY UPDATE p=VALUES(p), v=IF(VALUES(v)='',v,VALUES(v)), vip=GREATEST(vip,VALUES(vip)), o=GREATEST(o,VALUES(o)), tr=GREATEST(tr,VALUES(tr)),
+               st=IF(VALUES(st)='' OR LOCATE(VALUES(st),st)>0, st, CONCAT(st,VALUES(st)))",
+            $day, $d, $p, $v, $vip, $o, $tr, $st, hgs_use_now('Y-m-d H:i:s')
         ));
         if (mt_rand(1, 500) === 1) {   // giu 180 ngay gan nhat
             $wpdb->query($wpdb->prepare("DELETE FROM $t WHERE day < %s", date('Y-m-d', strtotime($day . ' -180 days'))));
@@ -78,6 +83,15 @@ if (!function_exists('hgs_use_table')) {
         return array('n' => (int) $r['n'], 'tr' => (int) $r['tr'], 'vip' => (int) $r['vip'], 'trfree' => (int) $r['trfree'], 'trvip' => (int) $r['trvip'], 'new' => $new, 'p' => $pp);
     }
 
+    // cac buoc trong 1 ngay, chi tinh may dung ban app co bao buoc (st co 'o'); theo nen tang
+    function hgs_use_steps($day) {
+        global $wpdb;
+        $t = hgs_use_table();
+        return (array) $wpdb->get_results($wpdb->prepare(
+            "SELECT p, COUNT(*) n, SUM(st LIKE %s) psn, SUM(st LIKE %s) ps, SUM(st LIKE %s) pic, SUM(st LIKE %s) run, SUM(st LIKE %s) rd, SUM(tr) tr
+             FROM $t WHERE day=%s AND st LIKE %s GROUP BY p", '%p%', '%f%', '%c%', '%s%', '%r%', $day, '%o%'), ARRAY_A);
+    }
+
     function hgs_use_admin() {
         global $wpdb;
         $t = hgs_use_table();
@@ -95,6 +109,20 @@ if (!function_exists('hgs_use_table')) {
             echo '<tr><td>' . esc_html($nm) . '</td><td>' . $s['p'][$k][0] . ' máy mở, ' . $s['p'][$k][1] . ' máy đã dịch</td></tr>';
         }
         echo '</tbody></table>';
+        // khach dung lai o buoc nao (chi may dung ban app tu 7/12/2026 tro di moi bao buoc)
+        foreach (array($today, date('Y-m-d', strtotime($today . ' -1 day'))) as $sd) {
+            $rows = hgs_use_steps($sd);
+            echo '<h2>Khách tới bước nào – ' . esc_html(date_i18n('d/m/Y', strtotime($sd))) . '</h2>';
+            if (!$rows) { echo '<p>Chưa có máy nào dùng bản app có báo bước trong ngày này.</p>'; continue; }
+            echo '<table class="widefat striped" style="max-width:900px"><thead><tr><th>Nền tảng</th><th>Máy mở app</th><th>Đăng nhập PSN</th><th>Thấy máy PS</th><th>Có hình game</th><th>Bấm dịch</th><th>Đọc được chữ</th><th>Dịch được câu</th></tr></thead><tbody>';
+            $sum = array('n' => 0, 'psn' => 0, 'ps' => 0, 'pic' => 0, 'run' => 0, 'rd' => 0, 'tr' => 0);
+            foreach ($rows as $x) {
+                foreach ($sum as $kk => $vv) $sum[$kk] += (int) $x[$kk];
+                echo '<tr><td>' . esc_html(isset($names[$x['p']]) ? $names[$x['p']] : $x['p']) . '</td><td><b>' . (int) $x['n'] . '</b></td><td>' . (int) $x['psn'] . '</td><td>' . (int) $x['ps'] . '</td><td>' . (int) $x['pic'] . '</td><td>' . (int) $x['run'] . '</td><td>' . (int) $x['rd'] . '</td><td>' . (int) $x['tr'] . '</td></tr>';
+            }
+            echo '<tr><td><b>Tất cả</b></td><td><b>' . $sum['n'] . '</b></td><td>' . $sum['psn'] . '</td><td>' . $sum['ps'] . '</td><td>' . $sum['pic'] . '</td><td>' . $sum['run'] . '</td><td>' . $sum['rd'] . '</td><td>' . $sum['tr'] . '</td></tr>';
+            echo '</tbody></table><p class="description">Chỉ tính máy dùng bản app có báo bước. Đăng nhập PSN và Thấy máy PS chỉ có ở cách chơi PS5 ngay trong Hóng Sub; máy dùng card ghi hình hay cửa sổ khác thì đi thẳng tới Có hình game.</p>';
+        }
         echo '<h2>30 ngày gần nhất</h2><table class="widefat striped" style="max-width:900px"><thead><tr><th>Ngày</th><th>Máy mở app</th><th>Máy đã dịch</th><th>Miễn phí đã dịch</th><th>VIP đã dịch</th><th>Máy mới</th>';
         foreach ($names as $nm) echo '<th>' . esc_html($nm) . '</th>';
         echo '</tr></thead><tbody>';

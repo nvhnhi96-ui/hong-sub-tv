@@ -162,7 +162,7 @@ final class LanServer {
                 Link.pcIp = from(s); Link.pingAt = Link.lanAt = Link.now();
                 JSONObject j = new JSONObject(new String(body, 0, got, StandardCharsets.UTF_8));
                 listener.onMessage(j);
-                out = "{\"ok\":true}";
+                out = new JSONObject().put("ok", true).put("tl", Diag.brief(300)).toString();   // the answer carries what the TV drew last and how many messages it got
             } else { code = 404; out = "{\"ok\":false}"; }
             byte[] ob = out.getBytes(StandardCharsets.UTF_8);
             String resp = "HTTP/1.1 " + code + (code == 200 ? " OK" : code == 204 ? " No Content" : " Not Found") + "\r\n"

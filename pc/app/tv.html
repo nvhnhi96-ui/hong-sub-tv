@@ -406,6 +406,7 @@ var FONTCSS={bevn:"'HS',sans-serif",barlow:"'HSF-barlow','Arial Narrow','HS',san
 var cov=null;
 function coverPlace(){
   var s=$('sub'), bx=document.querySelector('#sub .box');
+  if(cov) s.style.bottom='';   /* over the original: placed from the top (the place "above the English" set a bottom) */
   if(!cov){ s.style.top=''; s.style.height=''; s.className=s.className.replace(/\s*cov/g,''); $('vi').style.textAlign=''; $('en').style.textAlign=''; if(bx){ bx.style.alignItems=''; bx.style.padding=''; } applyLook(); return; }
   var W=window.innerWidth, H=window.innerHeight, sk=Math.max(.4,Math.min(2.5,P.size/30));   /* "Cỡ chữ" on the computer: 28 there (30 here) = as big as the original letters */
   /* on the original subtitle's line, as wide as "Độ rộng khung phụ đề" says (centred on the original), with the chosen background */
@@ -455,7 +456,7 @@ function coverPlace(){
 try{ if(document.fonts&&document.fonts.addEventListener) document.fonts.addEventListener('loadingdone',function(){ if(cov) coverPlace(); fitLines(); for(var id in zones){ var z=zones[id]; if(z&&z.j&&z.j.zgrow) spotFit(z.el,z.j,window.innerWidth,window.innerHeight,(+z.j.zpx||0)*scale()); } }); }catch(e){}
 /* above the English (sent by the computer): the Vietnamese letters as tall as the English letters x "Cỡ chữ"/30, as the
    computer and the Android TV app draw them (before: always "Cỡ chữ" alone, other sizes than on the computer) */
-var abvXb=0, abvCaps=false, FRAT={};
+var abvXb=0, abvCaps=false, FRAT={}, abvR=null;   /* abvR: where the English subtitle is (parts of the screen), for "Hiện phía trên" */
 function fontRat(css,caps){ var k=css+(caps?'H':'x'), d=caps?0.72:0.53; if(FRAT[k]) return FRAT[k];
   try{ var cv=fontRat.cv||(fontRat.cv=document.createElement('canvas')), g=cv.getContext('2d'); g.font='600 200px '+css; var v=g.measureText(caps?'H':'x').actualBoundingBoxAscent/200; if(v>0.3&&v<0.95){ FRAT[k]=v; return v; } }catch(e){}
   return d; }
@@ -476,11 +477,31 @@ function applyLook(){
   var bx=document.querySelector('#sub .box'); if(bx&&!(cov&&cov.bg)){ bx.style.background='rgba(8,9,12,'+(P.bg/100)+')'; bx.style.boxShadow=''; bx.style.backdropFilter=bx.style.webkitBackdropFilter=''; }
   /* "Hiện phía trên" with no background: letters with an outline */
   if(!(cov&&cov.bg)) $('vi').style.textShadow=P.bg<=12?'0 0 .1em #000,0 0 .1em #000,0 0 .14em #000,.04em .06em .1em #000':'';
-  var side=Math.max(0,(100-P.wid)/2); if(!cov){ $('sub').style.left=side+'vw'; $('sub').style.right=side+'vw'; $('sub').style.width=''; }
+  var side=Math.max(0,(100-P.wid)/2), sb=$('sub');
+  if(!cov){
+    /* "Hiện phía trên": right above the game's own subtitle, centred on it, like on the computer and the Android TV app.
+       Until 7/12/2026 this TV only took the letter size from the computer and kept the line at its fixed place near the
+       bottom, which is where most games put their own subtitle: the Vietnamese lay on the English (tools/tv_match.py:
+       9 % of the screen lower than on the computer) */
+    if(abvR&&P.pos!=='top'){ var W0=window.innerWidth, H0=window.innerHeight, u0=H0/540, bw0=Math.max(Math.min(W0,160*u0),P.wid/100*W0), cx0=(abvR.x+abvR.w/2)*W0;
+      sb.style.left=Math.max(0,Math.min(W0-bw0,cx0-bw0/2))+'px'; sb.style.right='auto'; sb.style.width=bw0+'px'; sb.style.top='auto'; sb.style.bottom=Math.max(0,(1-abvR.y)*H0+3*u0)+'px'; }
+    else { sb.style.left=side+'vw'; sb.style.right=side+'vw'; sb.style.width=''; sb.style.bottom=''; }
+  }
   $('sub').className=($('sub').className.indexOf('on')>=0?'on ':'')+(P.pos==='top'?'top':'')+(cov?' cov':'');
   fitLines();
 }
 var spkTxt=null, lineCols=null, nameCols=null, whoCol='';   /* several people talking at once: the colour of each line; the colour of each line's "Name:" and of the speaker's name (the words keep the subtitle colour) */
+/* what the TV can tell Hóng Sub about itself (7/12/2026): how many messages came by each way, and the last subtitle
+   as it stands on the screen (colour, letter size, place). It rides on every "alive", in front of the diary, so the
+   sender can compare it with what it sent and it goes into the error report */
+var RX={nr:0,web:0,lan:0,dup:0,subs:0}, drew='';
+function drewNote(){
+  try{ var v=$('vi'), cs=window.getComputedStyle(v), b=(document.querySelector('#sub .box')||v).getBoundingClientRect(), m=/(\d+)[,\s]+(\d+)[,\s]+(\d+)/.exec(cs.color)||[0,0,0,0];
+    var hx='#'+[m[1],m[2],m[3]].map(function(x){ return ('0'+(+x).toString(16)).slice(-2); }).join('');
+    drew='ve sid '+subSid+' mau '+hx+' co '+Math.round(parseFloat(cs.fontSize))+'px o '+Math.round(b.left)+','+Math.round(b.top)+' '+Math.round(b.width)+'x'+Math.round(b.height)+' dong '+v.innerHTML.split(/<br>/i).length+' man '+window.innerWidth+'x'+window.innerHeight;
+  }catch(e){}
+}
+function rxLine(){ var z=0; try{ for(var id in zones) if(zones.hasOwnProperty(id)) z++; }catch(e){} return (drew?drew+' | ':'')+'nhan mang-nha '+RX.lan+' ma '+RX.nr+' web '+RX.web+' trung '+RX.dup+' hien '+RX.subs+' o-chu '+z; }
 function showLine(who,vi,en,hold,readIt){
   if(readIt===undefined) readIt=false;
   var lc=lineCols, nc=nameCols, wc=whoCol; lineCols=null; nameCols=null; whoCol='';
@@ -489,7 +510,7 @@ function showLine(who,vi,en,hold,readIt){
     if(okC(n)&&!okC(c)&&(m=/^([^:]{1,40}):\s/.exec(t))) h='<span style="color:'+n+'">'+esc(m[1])+':</span>'+esc(t.slice(m[1].length+1));
     return okC(c)?'<span style="color:'+c+'">'+h+'</span>':h; }).join('<br>');
   $('en').innerHTML=P.en&&en?esc(en):''; $('en').style.display=P.en&&en?'block':'none';
-  $('sub').className='on'+(P.pos==='top'?' top':'')+(cov?' cov':''); coverPlace(); fitLines();
+  $('sub').className='on'+(P.pos==='top'?' top':'')+(cov?' cov':''); coverPlace(); fitLines(); drewNote();
   clearTimeout(hideT); hideT=setTimeout(function(){ $('sub').className=(P.pos==='top'?'top':'')+(cov?' cov':''); },hold);
   if(readIt) say(typeof spkTxt==='string'?spkTxt:vi); spkTxt=null;
 }
@@ -717,7 +738,7 @@ function nrSync(){
   if(typeof WebSocket==='undefined'||P.code===NR.code) return;
   NR.code=P.code; if(NR.rx) NR.rx.close(); if(NR.tx) NR.tx.close(); NR.rx=NR.tx=null;
   if(!/^[A-Z0-9]{4,10}$/.test(P.code)) return;
-  NR.rx=nrSock(P.code,true,function(j){ if(!j.items) return; if(!okAt||fails) netState(true); okAt=Date.now(); fails=0; lastSeq=-1; j.items.forEach(function(it){ handle(unpack(it)); }); });
+  NR.rx=nrSock(P.code,true,function(j){ if(!j.items) return; if(!okAt||fails) netState(true); okAt=Date.now(); fails=0; lastSeq=-1; j.items.forEach(function(it){ RX.nr++; handle(unpack(it)); }); });
   NR.rx.onopen=function(){ if(!okAt||fails) netState(true); okAt=Date.now(); fails=0; };
   NR.tx=nrSock(P.code+'T',false,function(){});
   NR.tx.onopen=function(){ NR.tx.send({kind:'hello',vi:'tv'}); tlSend(); };
@@ -729,7 +750,7 @@ function hello(){ nrSync(); if(NR.tx) NR.tx.send({kind:'hello',vi:'tv'}); xhr('P
 /* every 20 s: still open, so Hóng Sub on the computer can show that the TV is ready */
 /* the TV's diary (its last lines) to the phone or computer: its error report then shows what the TV did, also when the
    TV closed the app or the app was installed again (12/2026: three closes in a row reached the shop as one report) */
-function tlSend(){ try{ if(!NR.tx||!NR.tx.open) return false; return NR.tx.send({kind:'alive',vi:'tv '+VERSION,en:('tl '+TL.slice(-14).join(' | ')).slice(0,1490)}); }catch(e){ return false; } }
+function tlSend(){ try{ if(!NR.tx||!NR.tx.open) return false; return NR.tx.send({kind:'alive',vi:'tv '+VERSION,en:('tl '+rxLine()+' | '+TL.slice(-12).join(' | ')).slice(0,1490)}); }catch(e){ return false; } }
 function alive(){ if(document.hidden) return; NR.n++; var nr=tlSend(); if(!nr||NR.n%2===0) xhr('POST',RELAY+'push',{room:P.code+'T',kind:'alive',vi:'tv'},function(){}); }
 setInterval(alive,20000);
 /* the computer also sees the TV through its home-network questions; this covers the quiet minutes */
@@ -741,16 +762,16 @@ function unpack(j){
   try{ var x=JSON.parse(decodeURIComponent(escape(atob(e.slice(5))))); j.en=x.en||''; delete x.en; if(x.k){ j.kind=x.k; delete x.k; } for(var k in x) if(x.hasOwnProperty(k)) j[k]=x[k]; }catch(er){ j.en=''; }
   return j;
 }
-function takeAll(j,after){
-  if(j.items&&j.items.length){ j.items.forEach(function(it){ if(+it.seq>after) handle(unpack(it)); }); return; }
-  handle(unpack(j));
+function takeAll(j,after,lan){ var rk=lan?'lan':'web';
+  if(j.items&&j.items.length){ j.items.forEach(function(it){ if(+it.seq>after){ RX[rk]++; handle(unpack(it)); } }); return; }
+  RX[rk]++; handle(unpack(j));
 }
 var mids=[], midsPic=[], sayAt=-600000;
 function handle(j){
   pcAt=Date.now(); if(j.hasOwnProperty('hb')) hbOn=true;
   /* came both ways: show it once. A box as the computer drew it (its picture, home network only) still replaces the
      text copy of the same box that came first through the internet; a text copy after the picture is dropped */
-  if(j.mid){ var seenM=mids.indexOf(j.mid)>=0, picM=!!j.zimg; if(seenM&&!(picM&&midsPic.indexOf(j.mid)<0)) return;
+  if(j.mid){ var seenM=mids.indexOf(j.mid)>=0, picM=!!j.zimg; if(seenM&&!(picM&&midsPic.indexOf(j.mid)<0)){ RX.dup++; return; }
     if(!seenM){ mids.push(j.mid); if(mids.length>60) mids.shift(); } if(picM){ midsPic.push(j.mid); if(midsPic.length>60) midsPic.shift(); } }
   var kind=j.kind||'sub', vi=String(j.vi||'').trim();
   /* "Đọc phụ đề" turned off on the computer (rd:false) wins over every TV setting, "Luôn đọc" included */
@@ -786,8 +807,11 @@ function handle(j){
   if(kind==='notice'){ if(vi) showLine(j.who||'Hóng Sub',vi,'',6000,false); return; }
   if(kind==='zone'){ zoneShow(j,vi); if(vi&&!pcOff&&j.speak) say(vi.replace(/\n/g,'. ').replace(/●/g,'')); return; }   /* read aloud only when the area asks for it on the computer */
   lineCols=j.lc||null; nameCols=j.nc||null; whoCol=j.wc||'';
-  if(j.hasOwnProperty('abv')){ var ax=+j.axb||0; abvXb=j.abv&&ax>0&&ax<0.3?ax:0; abvCaps=+j.acap===1; }
-  if(vi){ if(j.hasOwnProperty('sid')) subSid=+j.sid||0; subAt=Date.now(); }
+  if(j.hasOwnProperty('abv')){ var ax=+j.axb||0; abvXb=j.abv&&ax>0&&ax<0.3?ax:0; abvCaps=+j.acap===1;
+    var na=j.abv&&typeof j.abv==='object'&&+j.abv.w>0&&+j.abv.y>0&&+j.abv.y<1?{x:+j.abv.x||0,y:+j.abv.y,w:+j.abv.w,h:+j.abv.h||0}:null;
+    /* a new place only when it really moved (each reading measures the English a little differently): no jumping about */
+    if(!na||!abvR||Math.abs(na.y-abvR.y)>0.015||Math.abs((na.x+na.w/2)-(abvR.x+abvR.w/2))>0.03) abvR=na; }
+  if(vi){ if(j.hasOwnProperty('sid')) subSid=+j.sid||0; subAt=Date.now(); RX.subs++; }
   spkTxt=typeof j.spk==='string'?j.spk:null; if(spkTxt==='') readIt=false;   /* 6/12/2026: only the new line is read (the line before, kept above in grey, and a box of several people were read again) */
   if(vi) showLine(j.who||'',vi,j.en||'',Math.max(4500,Math.min(12000,vi.length*110)),readIt);
 }
@@ -830,7 +854,7 @@ function lanPoll(){
       if(!lanOk()) netState(true,true);
       lanAt=Date.now(); lanFails=0; if(j.you) ipShow(j.you);
       var seq=+j.seq||0;
-      if(lanSeq<0) lanSeq=seq; else if(seq!==lanSeq){ takeAll(j,lanSeq); lanSeq=seq; }
+      if(lanSeq<0) lanSeq=seq; else if(seq!==lanSeq){ takeAll(j,lanSeq,true); lanSeq=seq; }
       lanPoll(); return;
     }
     lanRetry();

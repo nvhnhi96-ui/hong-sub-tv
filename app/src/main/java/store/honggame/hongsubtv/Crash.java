@@ -24,7 +24,8 @@ final class Crash {
             e.printStackTrace(new java.io.PrintWriter(w));
             String s = w.toString();
             if (s.length() > 1500) s = s.substring(0, 1500);
-            sp(c).edit().putString("crash", Updater.current(c) + " " + s).commit();
+            sp(c).edit().putString("crash", Updater.current(c) + " " + s).putString("shop", Updater.current(c) + " " + s).commit();
+            Diag.log("lỗi: " + s.split("\n")[0]);
         } catch (Throwable ignored) { }
     }
 
@@ -34,6 +35,16 @@ final class Crash {
             SharedPreferences p = sp(c);
             String s = p.getString("crash", "");
             if (!s.isEmpty()) p.edit().remove("crash").apply();
+            return s;
+        } catch (Throwable e) { return ""; }
+    }
+
+    /** the same crash for the shop's own report (Diag), once */
+    static String takeShop(Context c) {
+        try {
+            SharedPreferences p = sp(c);
+            String s = p.getString("shop", "");
+            if (!s.isEmpty()) p.edit().remove("shop").apply();
             return s;
         } catch (Throwable e) { return ""; }
     }

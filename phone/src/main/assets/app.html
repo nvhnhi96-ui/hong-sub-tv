@@ -4842,6 +4842,7 @@ function tvRelayNow(o){ var c=tvCode(); if(c.length<4) return Promise.reject(new
   return fetch(RELAY,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(o)}).then(function(r){ if(r.status===429) relaySlow(o.mid); if(!r.ok) throw new Error('HTTP '+r.status); S.relayBad=0; return r; }).catch(function(e){ S.relayBad=Date.now(); log('gửi qua mã TV lỗi: '+e.message); throw e; }); }
 function tvSend(o){
   o=tvBody(o); var ip=tvIp();
+  if((!o.kind||o.kind==='sub')&&o.vi&&o.sid) S.tvLookSent={sid:o.sid,col:o.col,size:o.size,at:Date.now()};   /* what this line should look like on the TV */
   /* TV LG with the app: straight over the home network (the TV asks this computer), and through honggame.store as a backup */
   if(lanTv()&&LGP()&&LGP().push&&tvCode().length>=4){
     LGP().push(tvCode(),o);
@@ -4857,14 +4858,14 @@ function tvSend(o){
      game's button icons), honggame.store only if that fails. Both at once, the copy through the internet (text only:
      no picture fits there) often came first and the TV drew that one: other letters, blank holes for the icons */
   if(ip&&o.kind==='zone'&&S.tvOk===true){
-    return TVD().send(ip,o).then(function(r){ if(r&&r.ok){ tvLan(true); return r; } tvLan(false); throw new Error((r&&r.err)||'TV không trả lời'); }).catch(function(){ return tvCode().length>=4?tvRelay(o):Promise.reject(new Error('TV không trả lời')); });
+    return TVD().send(ip,o).then(function(r){ if(r&&r.ok){ tvLan(true); if(r.tl) tvTlNote(r.tl); return r; } tvLan(false); throw new Error((r&&r.err)||'TV không trả lời'); }).catch(function(){ return tvCode().length>=4?tvRelay(o):Promise.reject(new Error('TV không trả lời')); });
   }
   if(ip&&tvCode().length>=4){
-    var lan=TVD().send(ip,o).then(function(r){ if(r&&r.ok){ tvLan(true); return r; } tvLan(false); throw new Error((r&&r.err)||'TV không trả lời'); },function(e){ tvLan(false); throw e; });
+    var lan=TVD().send(ip,o).then(function(r){ if(r&&r.ok){ tvLan(true); if(r.tl) tvTlNote(r.tl); return r; } tvLan(false); throw new Error((r&&r.err)||'TV không trả lời'); },function(e){ tvLan(false); throw e; });
     var rel=tvRelay(o);
     return new Promise(function(res,rej){ var n=0, f=function(e){ if(++n===2) rej(e); }; lan.then(res,f); rel.then(res,f); });
   }
-  if(ip) return TVD().send(ip,o).then(function(r){ if(r&&r.ok){ tvLan(true); return r; } tvLan(false); throw new Error((r&&r.err)||'TV không trả lời'); });
+  if(ip) return TVD().send(ip,o).then(function(r){ if(r&&r.ok){ tvLan(true); if(r.tl) tvTlNote(r.tl); return r; } tvLan(false); throw new Error((r&&r.err)||'TV không trả lời'); });
   return tvRelay(o);
 }
 /* short messages to the TV (Hóng Sub opened, PS5 waking up...), shown there but not read aloud */
@@ -4925,6 +4926,17 @@ function tvFindUi(silent){
 S.tvHello=-1; S.tvBoot='';
 function tvHello(){ log('TV vừa mở app Hóng Sub TV'); if(typeof psWakeUp==='function') psWakeUp('tv'); else tvNotice('Đã kết nối với Hóng Sub trên '+(PH||IOS?'điện thoại':'máy tính')+'.'); }
 /* the TV said hello / alive in its own room (code + T): through the new relay, or honggame.store for older TV apps */
+/* what the TV says about itself (its diary; since 7/12/2026 also the last subtitle as it stands on the TV's screen and
+   how many messages it got by each way). Kept for the error report, and the colour is compared with what was sent for
+   that same line: "the TV shows another colour than the app" then has a line in the diary with both colours */
+function tvTlNote(t){
+  S.tvTl=String(t||''); S.tvTlAt=Date.now();
+  var m=/ve sid (\d+) mau (#[0-9a-fA-F]{6})/.exec(S.tvTl), w=S.tvLookSent;
+  if(m&&w&&+m[1]===w.sid&&w.col&&m[2].toLowerCase()!==String(w.col).toLowerCase()){
+    S.tvDiffN=(S.tvDiffN||0)+1;
+    if(Date.now()-(S.tvDiffSaid||0)>60000){ S.tvDiffSaid=Date.now(); log('TV vẽ khác app: câu số '+w.sid+' app gửi màu '+w.col+', TV vẽ màu '+m[2]+' ('+S.tvType+')'); }
+  }
+}
 function tvBack(j,first){
   var c=tvCode(), ip=tvIp(); if(j.crash) j.en='crash '+j.crash;
     S.tvSeen=Date.now();
@@ -4933,7 +4945,7 @@ function tvBack(j,first){
   tvState();
   if(!first&&j.kind==='hello'&&D) tvHello();
   if(j.kind==='hello') fsTvAgain();
-  if(/^tl /.test(j.en||'')){ S.tvTl=String(j.en).slice(3); S.tvTlAt=Date.now(); }   /* the TV's diary (12/2026): goes into the error report */
+  if(/^tl /.test(j.en||'')) tvTlNote(String(j.en).slice(3)); else if(j.tl) tvTlNote(String(j.tl));   /* the TV's diary (12/2026): goes into the error report. Android TV sends it as tl (7/12/2026) */
   if(/^crash /.test(j.en||'')&&j.en!==S.tvCrash){ S.tvCrash=j.en; log('app trên TV đã bị lỗi và tự mở lại: '+String(j.en).slice(6,600)); }
   var tip=String(j.ip||''); if(S.tvType==='android'&&TVD()&&/^\d{1,3}(\.\d{1,3}){3}$/.test(tip)&&tip!==tvIp())
     TVD().ping(tip).then(function(r){ if(r&&r.ok&&r.app==='hongsubtv'){ log('TV báo địa chỉ mới qua mã '+c+': '+tip); tvUse(tip,r); } }).catch(function(){});
@@ -9401,7 +9413,7 @@ function flDraw(){
   fsUntangle(flLayer);
   if(!S.fs.on) fsOverlaySync();
 }
-if(/[?&]hstest\b/.test(location.search)) window.__hsT={gtxMany:function(a){ return gtxMany(a); },gtx:function(t){ return gtx(t); },verWall:function(c,e){ return verWall(c,e); },verGate:function(){ return verGate(); },geminiOwn:function(p){ return geminiOwn(p,null,SCHEMA_SUB); },badKeys:function(){ return Object.keys(S.badKey).map(function(k){ return k.slice(-4); }); },logT:function(){ return LOG.slice(-60); },askText:function(){ return askText.apply(null,arguments); },translateText:function(j){ return translateText(j); },textPrompt:function(a,b,c){ return textPrompt(a,b,c); },viSame:viSame,viFitOff:viFitOff,lineMatch:lineMatch,tmEarly:function(t){ return tmEarly(t); },ocrTake:function(t,f,d){ return ocrTake(t,f,d); },dictFixT:function(t){ return dictFix(t); },viPlain:viPlain,micPressed:function(h,o){ micPressed(h,o); },guardKind:guardKind,guardSet:guardSet,voAhead:function(r){ voAhead(r); },voWarm:function(a,b,c,d){ voWarm(a,b,c,d); },S:S,GUARD:GUARD,flDraw:flDraw,fsNoOverlap:fsNoOverlap,fsUntangle:fsUntangle,flLayer:flLayer,videoBox:videoBox,flStart:flStart,flTick:flTick,flRead:flRead,flStill:flStill,fsRead:fsRead,ocrLoad:ocrLoad,video:video,flSkip:flSkip,dictJunk:dictJunk,fsWorth:fsWorth,flOwns:flOwns};   /* only for Hóng Sub's own layout test page */
+if(/[?&]hstest\b/.test(location.search)) window.__hsT={vbox:function(){ var b=videoBox(); return {l:b.r.left+b.l,t:b.r.top+b.t,w:b.w,h:b.h}; },st:function(){ return S; },shot:function(){ return reportShot(); },cover:function(h){ return coverShow(h); },vid:function(){ return video; },tlNote:function(t){ tvTlNote(t); },gtxMany:function(a){ return gtxMany(a); },gtx:function(t){ return gtx(t); },verWall:function(c,e){ return verWall(c,e); },verGate:function(){ return verGate(); },geminiOwn:function(p){ return geminiOwn(p,null,SCHEMA_SUB); },badKeys:function(){ return Object.keys(S.badKey).map(function(k){ return k.slice(-4); }); },logT:function(){ return LOG.slice(-60); },askText:function(){ return askText.apply(null,arguments); },translateText:function(j){ return translateText(j); },textPrompt:function(a,b,c){ return textPrompt(a,b,c); },viSame:viSame,viFitOff:viFitOff,lineMatch:lineMatch,tmEarly:function(t){ return tmEarly(t); },ocrTake:function(t,f,d){ return ocrTake(t,f,d); },dictFixT:function(t){ return dictFix(t); },viPlain:viPlain,micPressed:function(h,o){ micPressed(h,o); },guardKind:guardKind,guardSet:guardSet,voAhead:function(r){ voAhead(r); },voWarm:function(a,b,c,d){ voWarm(a,b,c,d); },S:S,GUARD:GUARD,flDraw:flDraw,fsNoOverlap:fsNoOverlap,fsUntangle:fsUntangle,flLayer:flLayer,videoBox:videoBox,flStart:flStart,flTick:flTick,flRead:flRead,flStill:flStill,fsRead:fsRead,ocrLoad:ocrLoad,video:video,flSkip:flSkip,dictJunk:dictJunk,fsWorth:fsWorth,flOwns:flOwns};   /* only for Hóng Sub's own layout test page */
 window.addEventListener('resize',function(){ if(S.fl.on) flDraw(); });
 /* the small picture points under a box (160x90 grey picture) */
 function flRect(it){ var x0=Math.max(0,Math.floor(it.x*160)), y0=Math.max(0,Math.floor(it.y*90)), x1=Math.min(160,Math.ceil((it.x+it.w)*160)), y1=Math.min(90,Math.ceil((it.y+it.h)*90)); return [x0,y0,Math.max(x0+1,x1),Math.max(y0+1,y1)]; }
@@ -9898,7 +9910,7 @@ function reportText(){
     'Game: '+$('hsGame').value, 'App bị tắt ngang: '+(load('outN',0)?load('outN',0)+' lần, gần nhất '+load('outLast',''):'chưa lần nào'), 'Tốc độ dịch (từ lúc thấy chữ tới lúc hiện): '+speedSum(), 'Mã Gemini: '+gKeys().length+' mã'+(vipOn()?' + VIP':'')+', mã Groq: '+groqKeys().length+' mã (đã che)', 'Cách đọc: '+readMode()+(ocrOn()?' (bộ đọc chữ sẵn sàng, chạy '+(HsOcr.where?HsOcr.where():'?')+')':''),
     'Nguồn hình: '+(!S.stream?'chưa có':PS.stream&&S.stream===PS.stream?'PS chơi trong Hóng Sub':S.demo?'chạy thử':(S.stream.getVideoTracks()[0]||{}).label),
     'PS: '+(typeof PS==='undefined'||!DPS?'không có':JSON.stringify({psn:!!(PS.acc&&PS.acc.loggedIn),helper:PS.acc&&PS.acc.helper,may:(Array.isArray(PS.hosts)?PS.hosts:[]).map(function(h){return h.name+' '+h.addr+' '+h.state+(h.registered?' ghép':'');}),dang:PS.host?PS.host.name:'',goi:PS.pk||0,khung:PS.frames||0,hinhKhung:PS.stallN||0,giai:PS.codec||'',lan:PS.retry||0,loi:PS.err||'',tuongLua:!!PS.fwNeed})), 'Giọng: '+voiceMode()+', số giọng Việt: '+viVoices().length+(D&&!MAC?', giọng Windows: '+((winVoices||[]).filter(function(v){ return /^win:/.test(v.id||''); }).map(function(v){ return v.name+' ('+(v.lang||'?')+')'; }).join('; ')||'không có'):'')+', đọc phụ đề: '+($('hsSpeak').checked?'bật':'TẮT')+', đọc ở: '+speakWhere()+', giọng dùng: '+(D?devPick(voiceMode()==='ai'?'auto':voiceMode(),'',''):'trình duyệt')+(D&&D.speakState?', lần đọc gần nhất: '+JSON.stringify(D.speakState()):''),
-    'TV: '+JSON.stringify({loai:S.tvType,ban:S.tvVer||'',lan:S.tvOk===true?'co':'khong',ma:tvCode(),ip:tvIp(),dt:S.lanPc||'',thayQuaMang:S.tvSeen?Math.round((Date.now()-S.tvSeen)/1000)+'s':'chua',thayThang:S.tvLanSeen?Math.round((Date.now()-S.tvLanSeen)/1000)+'s':'chua',relayLoi:S.relayBad?Math.round((Date.now()-S.relayBad)/1000)+'s':'khong',lgIp:load('mpLgIp',''),tzIp:load('mpTzIp',''),quaMa10s:RB.t.filter(function(t){ return Date.now()-t<10000; }).length,dangCho:RQ.q.length,biTuChoi:Object.keys(RB.again).length,oChu:S.fsTvStat?S.fsTvStat.sent+'/'+S.fsTvStat.all:''}),
+    'TV: '+JSON.stringify({loai:S.tvType,ban:S.tvVer||'',lan:S.tvOk===true?'co':'khong',ma:tvCode(),ip:tvIp(),dt:S.lanPc||'',thayQuaMang:S.tvSeen?Math.round((Date.now()-S.tvSeen)/1000)+'s':'chua',thayThang:S.tvLanSeen?Math.round((Date.now()-S.tvLanSeen)/1000)+'s':'chua',relayLoi:S.relayBad?Math.round((Date.now()-S.relayBad)/1000)+'s':'khong',lgIp:load('mpLgIp',''),tzIp:load('mpTzIp',''),khacMau:S.tvDiffN||0,cauGui:S.tvSid||0,guiGanNhat:S.tvLookSent?S.tvLookSent.sid+' '+S.tvLookSent.col+' cỡ '+S.tvLookSent.size:'',quaMa10s:RB.t.filter(function(t){ return Date.now()-t<10000; }).length,dangCho:RQ.q.length,biTuChoi:Object.keys(RB.again).length,oChu:S.fsTvStat?S.fsTvStat.sent+'/'+S.fsTvStat.all:''}),
     'Nhật ký TV'+(S.tvTl?' (nhận lúc '+new Date(S.tvTlAt).toLocaleTimeString('vi-VN')+'):\n  '+String(S.tvTl).split(' | ').join('\n  '):': chưa nhận được'),
     'Cài đặt: '+JSON.stringify({docTruocCauDau:S.partN||0,khopSomTuKho:S.earlyN||0,nhinNhanh:S.lookN||0,tuDichChuKhac:!!fsLiveOn(),cheDoChuManHinh:fsMode(),choiMuot:psSmoothOn(),lamNet:psSharpOn()&&!PS.gfail,hinhPs:(PS.hv?'H.265':(PS.want265?'H.264 (máy PS không gửi H.265)':'H.264'))+(load('noHevc',0)?', máy không giải được H.265':''),chuManHinhDocSom:(S.fl&&S.fl.eHits)||0,nhoChoHud:(function(){ try{ return hudMap().r.length; }catch(e){ return 0; } })(),chuManHinhChoPhuDe:(S.fl&&S.fl.subWaitN)||0,micDichMenu:micMenuOn(),tocDoChuManHinh:(function(){ var a=(S.fl&&S.fl.spd||[]).slice().sort(function(x,y){ return x-y; }); return a.length?'giữa '+(a[a.length>>1]/1000).toFixed(1)+'s, chậm nhất '+(a[a.length-1]/1000).toFixed(1)+'s ('+a.length+' lần)':'chưa có'; })(),dangChay:!!(S.fl&&S.fl.on),soLanDoc:(S.fl&&S.fl.reads)||0,choVi:(S.fl&&S.fl.why)||'',dichBanDo:!!mapTrOn(),deChuViet:!!coverOn(),khungOmSat:!!($('hsSubSpot')&&$('hsSubSpot').checked),phuDeNoi:!!($('dkOvl')&&$('dkOvl').checked),coChu:+($('hsSize')&&$('hsSize').value||0),chinhCauKho:!!tmFitOn(),gopKho:!!($('hsTmShare')&&$('hsTmShare').checked),docKipLoi:!!fitOn(),tocDoDoc:+($('hsRate')&&$('hsRate').value||1),giongTv:tvVoiceSel(),phongCach:styleKey(),luatRieng:(gameRules()||'').length+' chữ',ghiChu:($('hsNotes').value||'').length+' chữ'}),
     'Lượt hôm nay: '+JSON.stringify(S.use.k), '', 'Nhật ký:'].concat(LOG).join('\n');
@@ -9961,19 +9973,76 @@ function pingPlat(){ return (D&&!IOS&&!PH)?(MAC?'mac':'win'):IOS?'ios':PH?'andro
 function usePing(k){
   try{
     var d=today(), m=load('ping',{}); if(m.d!==d) m={d:d}; if(m[k]) return; S.pingBusy=S.pingBusy||{}; if(S.pingBusy[k]) return; S.pingBusy[k]=1;
-    fetch(PINGAPI,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({d:vipDev(),k:k,p:pingPlat(),v:String(S.appVer||'').slice(0,20),vip:vipOn()?1:0})})
-      .then(function(r){ if(r.ok){ var n=load('ping',{}); if(n.d!==d) n={d:d}; n[k]=1; save('ping',n); } })
+    fetch(PINGAPI,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({d:vipDev(),k:k,p:pingPlat(),v:String(S.appVer||'').slice(0,20),vip:vipOn()?1:0,sv:1})})
+      .then(function(r){ if(r.ok||r.status===400){ var n=load('ping',{}); if(n.d!==d) n={d:d}; n[k]=1; save('ping',n); } })   /* 400: a step the server does not know: not asked again today */
       .catch(function(){}).then(function(){ S.pingBusy[k]=0; });
   }catch(e){}
 }
-setTimeout(function(){ usePing('o'); },8000); setInterval(function(){ usePing('o'); },30*60000);   /* left open past midnight counts for the new day too */
+setTimeout(function(){ usePing('o'); },8000); setInterval(function(){ usePing('o'); },30*60000);
+/* how far each machine gets on its way to the first translated line (7/12/2026). Of the machines that open Hóng Sub
+   on a day, 55-70 % never translate a line, and nothing said where they stop. Once a day for each step reached, with
+   the same random machine id as above and nothing else: p signed in to PSN, f a PS console found, c a game picture is
+   showing, s "Bắt đầu dịch" pressed, r a line of text read. The shop's page Khách dùng app shows how many machines
+   reach each step. */
+setInterval(function(){
+  try{
+    if(typeof PS!=='undefined'&&PS){ if(PS.acc&&PS.acc.loggedIn) usePing('p'); if(Array.isArray(PS.hosts)&&PS.hosts.length) usePing('f'); }
+    if(S.stream&&video.videoWidth>0) usePing('c');
+    if(S.running) usePing('s');
+    if(S.subLines&&S.subLines.length) usePing('r');
+  }catch(e){}
+},15000);   /* left open past midnight counts for the new day too */
 window.hsGuardT=function(){ return GUARD.kind; };
 window.hsFitT={tvb:function(o){ return tvBody(o); },rpk:function(o){ return relayPack(o); },rel:function(o){ return tvRelay(o); },relSt:function(){ return {t:RB.t.length,q:RQ.q.length,hold:RB.hold,again:Object.keys(RB.again).length}; },relSlow:function(m){ relaySlow(m); },fsSame:function(a,b){ return fsTvSame(a,b); },clipOn:function(){ return tvClipOn(); },flWhy:function(b){ return {skip:flSkip(b),still:+flStill(b).toFixed(2),junk:dictJunk(b.en),sign:signLike(b),noti:notiLike(b.en),vi:viPlain(b.en),rp:rpBanner(b),zone:(S.zones||[]).some(function(z){ return z.on!==false&&fsOverlap(z,b)>0.3; })}; },view:function(){ return fsView(S.fl.items).map(function(i){ return i.en.slice(0,20); }); },worth:function(){ return S.fl.items.map(function(i){ return i.en.slice(0,14)+":"+fsWorth(i); }); },vac:vipAskCall,lb:letterBody,lbr:letterBodyRot,fr:fontRatio,vz:viFz,caps:capsText,sub:function(){ return S.subBox; },snap:function(el,it){ return fsSnap(el,it); },fsTv:function(l){ fsTv(l); },relay:function(o){ var b=relayPack(tvBody(o)); return {len:String(b.en||'').length,packed:/^HSX1:/.test(b.en||''),x:/^HSX1:/.test(b.en||'')?relayUnpack({en:b.en}):null}; },fsIc:function(l,i,e){ return fsIcPrep(l,i,e); },fsVi:function(b,v){ return fsVi(b,v); },fsList:function(l){ return fsList(l); },fsWords:function(l,r){ return fsWords(l,r); },fsAlign:function(l){ return fsAlign(l); },guard:function(t){ return guardKind(t); },align:function(v,l){ return alignVi(v,l); },enl:function(t,L){ S.ocrLineTexts=L; return enLinesFor(t,L.length); },refuse:function(c,h){ PS.last=h; return psRefused(c); },cs:caseFix,prep:function(t){ return zPrep(t,[]); },icHtml:function(t,ic){ return zIcHtml(t,ic); },punct:punctFix,noti:notiLike,gone:function(){ subGone(); },ui:uiLike,guard:function(a){ return guardKind(a); },rate:fitRate,spw:spwNow,prefer:speakPrefer,live:function(n){ liveAdd(n); },take:function(r,n,raw){ takeResult(r,n,raw); },subGame:function(){ return subGame(); },enq:function(t){ enqueue(t); },dict:function(t){ dictLoad(); return dictFix(t); }};
+/* a small picture with the error report (7/12/2026): the game's picture at that moment with Hóng Sub's own text drawn
+   where it stands (the Vietnamese over the subtitle, the screen-text boxes) and the subtitle area outlined. Until now
+   a report about "the text is in the wrong place / the wrong size" had only words to go on. Made only when the person
+   presses "Gửi lỗi cho shop", once: one frame scaled to 960 points wide, about 60-100 KB; nothing runs while playing.
+   The words are drawn again from the page (each word at its own place, in its own letters and colour), since a page
+   cannot photograph itself. */
+/* OFF for now: the published privacy policy (PRIVACY.md, also the App Store / Google Play listing) says the game's
+   picture is never sent to the shop's server. The picture is only sent once the owner has agreed to change that text;
+   then set REPORT_SHOT to true (the note under the button appears with it). */
+var REPORT_SHOT=false;
+function reportShot(){
+  try{
+    var vw=video.videoWidth, vh=video.videoHeight; if(!vw||!vh||!S.stream) return '';
+    var W=Math.min(960,vw), H=Math.round(vh*W/vw), c=document.createElement('canvas'); c.width=W; c.height=H; var g=c.getContext('2d');
+    g.drawImage(video,0,0,W,H);
+    var b=videoBox(), k=W/b.w, ox=b.r.left+b.l, oy=b.r.top+b.t;
+    var seen=function(el){ if(!el||el.hidden) return false; var cs=getComputedStyle(el); return cs.display!=='none'&&cs.visibility!=='hidden'&&+cs.opacity!==0; };
+    var paint=function(el){
+      if(!seen(el)) return; var r=el.getBoundingClientRect(); if(r.width<2||r.height<2) return;
+      var cs=getComputedStyle(el), bg=cs.backgroundColor;
+      if(bg&&!/rgba\(0, 0, 0, 0\)|transparent/.test(bg)){ g.fillStyle=bg; g.fillRect((r.left-ox)*k,(r.top-oy)*k,r.width*k,r.height*k); }
+      else if(/gradient/.test(cs.backgroundImage||'')){ g.fillStyle='rgba(8,8,10,0.55)'; g.fillRect((r.left-ox)*k,(r.top-oy)*k,r.width*k,r.height*k); }   /* the soft dark band: drawn as a plain dark strip */
+      var tw=document.createTreeWalker(el,NodeFilter.SHOW_TEXT,null), n, rg=document.createRange(), words=0;
+      while((n=tw.nextNode())&&words<400){
+        var pe=n.parentElement; if(!pe) continue; var ps=getComputedStyle(pe); if(ps.display==='none'||ps.visibility==='hidden') continue;
+        var fs=parseFloat(ps.fontSize)||16, t=n.nodeValue, re=/\S+/g, m;
+        g.font=(ps.fontStyle==='italic'?'italic ':'')+(ps.fontWeight||'400')+' '+(fs*k).toFixed(1)+'px '+ps.fontFamily; g.fillStyle=ps.color; g.textBaseline='alphabetic';
+        var al=1, up=pe; while(up&&up!==el.parentElement){ al*=parseFloat(getComputedStyle(up).opacity)||1; up=up.parentElement; } g.globalAlpha=Math.max(0.15,Math.min(1,al));
+        while((m=re.exec(t))&&words<400){ rg.setStart(n,m.index); rg.setEnd(n,m.index+m[0].length); var wr=rg.getBoundingClientRect(); if(!wr.width) continue;
+          g.fillText(m[0],(wr.left-ox)*k,(wr.bottom-oy)*k-fs*k*0.24); words++; }
+        g.globalAlpha=1;
+      } };
+    paint(document.getElementById('hsSubBand')); paint(document.getElementById('hsCoverBox'));
+    [fsLayer,flLayer].forEach(function(L){ if(seen(L)) [].forEach.call(L.children,function(ch){ if(!ch.dataset||!ch.dataset.gone) paint(ch); }); });
+    var R=S.region; if(R&&R.w>0){ g.strokeStyle='#39FF88'; g.lineWidth=1.5; g.strokeRect(R.x*W,R.y*H,R.w*W,R.h*H); }   /* the subtitle area the person drew (or Hóng Sub found) */
+    (S.zones||[]).forEach(function(z){ if(z&&z.on!==false&&z.w>0){ g.strokeStyle='#4FB3FF'; g.lineWidth=1; g.strokeRect(z.x*W,z.y*H,z.w*W,z.h*H); } });
+    var q=0.55, u=c.toDataURL('image/jpeg',q);
+    while(u.length>140000&&q>0.25){ q-=0.1; u=c.toDataURL('image/jpeg',q); }   /* the shop's server keeps 150,000 letters of a report */
+    return u.length<=140000?u:'';
+  }catch(e){ return ''; }
+}
+if(REPORT_SHOT){ try{ var rn=$('hsReport').closest('.dk-card,.hs-sub2,section'), rp=rn&&rn.querySelector('.hs-note'); if(rp) rp.appendChild(document.createTextNode(' Nếu đang có hình game, báo lỗi gửi kèm một ảnh nhỏ của hình game lúc bấm nút, để shop thấy chữ Việt đang nằm ở đâu.')); }catch(e){} }
 $('hsReport').addEventListener('click',function(){
-  var info=reportText();
+  var rid=Date.now().toString(36), shot=REPORT_SHOT?reportShot():'';
+  var info=reportText()+(shot?'\nẢnh kèm: báo lỗi loại shot, đầu đề "Ảnh kèm báo lỗi '+rid+'"':'');
   /* the report also goes straight to the shop's server (12/2026: on the phone the button only showed text, there was
      no file to send); the file and the Telegram group stay for the computer */
   var sent=fetch(REPAPI,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'user',ver:reportVer().slice(0,60),head:'Khách bấm Gửi lỗi cho shop',text:info.replace(/AIza[\w-]{20,}|AQ\.[\w.-]{20,}|gsk_\w{20,}/g,'[mã]').slice(-150000)})}).then(function(r){ return r.ok; }).catch(function(){ return false; });
+  if(shot) sent.then(function(){ return fetch(REPAPI,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'shot',ver:reportVer().slice(0,60),head:'Ảnh kèm báo lỗi '+rid,text:shot})}); }).catch(function(){});
   if(PH||IOS){ var m0=$('hsReportMsg'); m0.hidden=false; m0.className='hs-msg'; m0.textContent='Đang gửi báo lỗi cho shop...';
     try{ navigator.clipboard.writeText(info).catch(function(){}); }catch(e){}
     sent.then(function(ok){ m0.className='hs-msg '+(ok?'ok':'err'); m0.textContent=ok?'Đã gửi báo lỗi cho shop. Shop xem được ngay, không cần gửi file. Nhắn thêm mô tả lỗi trong nhóm Telegram Hóng Sub nếu cần.':'Chưa gửi được (mạng yếu hoặc gửi quá nhiều lần trong 1 giờ). Nội dung đã chép sẵn: dán vào nhóm Telegram Hóng Sub.'; if(!ok) setTimeout(function(){ window.open('https://t.me/honggamesub/354','_blank','noopener'); },900); });
