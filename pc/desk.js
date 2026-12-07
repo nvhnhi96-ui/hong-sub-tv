@@ -779,3 +779,65 @@ refresh();
   var sn=document.querySelector('#dkSrcSony small'); if(sn&&/Windows/.test(sn.textContent)) sn.textContent=sn.textContent.replace(/Windows/g,'Mac');
 })();
 
+
+/* ---------- Chuẩn bị lần đầu + đếm mã Gemini (giao diện 12/2026) ----------
+   The empty play screen lists what a new player has to do (kết nối máy PS, mã dịch AI, game, TV), each step with its
+   own state. The states are read from what the pages already show (the PS and TV chips of Kết nối, the key boxes of
+   Mã AI, the game box); the only thing kept is "không chơi trên TV" (stTvSkip, on this device).
+   Stands alone: a failure in here cannot stop the rest of the app. */
+(function(){
+  'use strict';
+  var $=function(id){return document.getElementById(id);};
+  var box=$('hsStart'); if(!box) return;
+  var A=window.hsApi||null;
+  function shown(el){ try{ return !!el&&getComputedStyle(el).display!=='none'; }catch(e){ return !!el; } }
+  function has(id,c){ var e=$(id); return !!(e&&e.classList.contains(c)); }
+  function keys(id){ var e=$(id); return e?String(e.value||'').split(/[\s,]+/).filter(function(x){ return x.length>20; }).length:0; }
+  function set(id,txt){ var e=$(id); if(e&&e.textContent!==txt) e.textContent=txt; }
+  var first={}; ['stPsD','stAiD','stGameD','stTvD','stPsGo','stAiGo','stGameGo','stTvGo'].forEach(function(id){ var e=$(id); first[id]=e?e.textContent:''; });
+  var tvSkip=false; try{ tvSkip=!!(A&&A.load&&A.load('stTvSkip',false)); }catch(e){}
+  var wasDone=null;
+  function tick(){
+    var steps=[], vip=has('dkVipChip','on');
+    /* 1. máy PS: only where Hóng Sub plays the PS itself (the Windows app, the phone apps) */
+    var psLi=$('stPs');
+    if(shown($('knChipPs'))){
+      var ok=has('hsPsS1','ok')&&has('hsPsS2','ok')&&has('hsPsS3','ok'), t=String(($('knChipPsT')||{}).textContent||'').replace(/^Máy PS:\s*/,'');
+      steps.push({id:'stPs',ok:ok,bad:has('knChipPs','bad'),d:ok?'Đã sẵn sàng. Bấm Chơi PS5 / PS4 để vào game.':/^còn \d+ bước/.test(t)?('Còn '+t.replace(/^còn\s*/,'')+'. Chỉ làm một lần.'):t?(t.charAt(0).toUpperCase()+t.slice(1)+'.'):first.stPsD,go:ok?'Xem':first.stPsGo});
+      if(psLi) psLi.hidden=false;
+    } else if(psLi) psLi.hidden=true;
+    /* 2. mã dịch AI (or VIP: the shop's own server, no key needed) */
+    var g=keys('hsKeys'), q=keys('hsGroq'), o=keys('hsOr'), aiOk=vip||g>=3||(g===0&&(q+o)>0);
+    steps.push({id:'stAi',ok:aiOk,half:!aiOk&&g>0,
+      d:vip?'Đang dùng gói VIP: dịch bằng máy chủ của shop, không cần mã.':g>=3?('Đã có '+g+' mã Gemini.'):g>0?('Đang có '+g+'/3 mã Gemini. Thêm cho đủ 3 để không hết lượt giữa chừng.'):(q+o)>0?'Đang dịch bằng mã AI của bạn.':'Chưa có mã: đang dịch bằng máy dịch miễn phí, câu cứng và hay sai xưng hô.',
+      go:aiOk?'Xem':g>0?'Thêm mã':first.stAiGo});
+    /* 3. game đang chơi */
+    var gm=$('hsGame'), name=gm?String(gm.value||'').trim():'';
+    steps.push({id:'stGame',ok:!!name,d:name?('Đang chọn: '+name+'.'):first.stGameD,go:name?'Đổi game':first.stGameGo});
+    /* 4. TV: most players play on the TV, so it is a step like the others; who only watches on this screen skips it */
+    var tvOk=has('knChipTv','ok'), tvBad=has('knChipTv','bad');
+    steps.push({id:'stTv',ok:tvOk||tvSkip,skip:!tvOk&&tvSkip,bad:tvBad&&!tvSkip,d:tvOk?'TV đã nối: chữ Việt hiện ngay trên TV.':tvSkip?'Đã bỏ qua: chỉ xem trên màn hình này.':tvBad?'TV cần xem lại kết nối.':first.stTvD,go:tvOk?'Xem':first.stTvGo});
+    var sk=$('stTvSkip'); if(sk) sk.hidden=tvOk||tvSkip;
+    var now=null, left=0;
+    steps.forEach(function(s){ if(!s.ok){ left++; if(!now) now=s.id; } });
+    steps.forEach(function(s){
+      var li=$(s.id); if(!li) return;
+      var c='st-step'+(s.skip?' ok skip':s.ok?' ok':s.bad?' bad':s.half?' half':'')+(s.id===now?' now':'');
+      if(li.className!==c) li.className=c;
+      set(s.id+'D',s.d); set(s.id+'Go',s.go);
+    });
+    var done=!left;
+    set('hsStartProg',done?'Đã sẵn sàng':('Còn '+left+' bước'));
+    box.classList.toggle('done',done);
+    var emp=$('hsEmpty'); if(emp){ emp.classList.toggle('st-wait',!!steps[0]&&steps[0].id==='stPs'&&!steps[0].ok); emp.classList.toggle('st-aiok',aiOk); }
+    if(done!==wasDone){ box.open=!done; wasDone=done; }   /* folds away by itself once every step is done; a tap opens it again */
+    /* Cài đặt › Mã AI: how many Gemini keys are in the box, as three marks */
+    var m=$('aiMeter'); if(m){ var n=String(Math.min(3,g)); if(m.getAttribute('data-n')!==n) m.setAttribute('data-n',n);
+      set('aiMeterT',g>=3?('Đủ mã: đang có '+g+' mã Gemini'):g>0?('Đang có '+g+'/3 mã Gemini, cần thêm '+(3-g)+' mã'):'Chưa có mã Gemini'); }
+  }
+  function safe(){ try{ tick(); }catch(e){} }
+  var sk=$('stTvSkip'); if(sk) sk.addEventListener('click',function(e){ e.preventDefault(); tvSkip=true; try{ if(A&&A.save) A.save('stTvSkip',true); }catch(x){} safe(); });
+  var tg=$('stTvGo'); if(tg) tg.addEventListener('click',function(){ if(tvSkip){ tvSkip=false; try{ if(A&&A.save) A.save('stTvSkip',false); }catch(x){} } });   /* going to connect the TV after all: the step counts again */
+  safe(); setInterval(safe,1000);
+  ['hsKeys','hsGroq','hsOr','hsGame'].forEach(function(id){ var e=$(id); if(e){ e.addEventListener('input',safe); e.addEventListener('change',safe); } });
+})();
