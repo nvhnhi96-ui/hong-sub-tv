@@ -216,7 +216,7 @@ body.pan #sub{right:40vw}
 <script>
 (function(){
 'use strict';
-var VERSION='1.0.524';
+var VERSION='1.0.525';
 var RELAY='https://honggame.store/wp-json/hgs-sub/v1/';
 var ALPHA='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 var $=function(id){ return document.getElementById(id); };
@@ -552,9 +552,11 @@ var pcAt=0, hbOn=false;
 setInterval(function(){ if(hbOn&&Date.now()-pcAt>32000){ for(var id in zones){ if(zones.hasOwnProperty(id)){ zonesClear(); break; } } } },4000);
 /* what the computer says should be on the TV now (every few seconds while something is up): a subtitle the computer
    no longer shows, or a screen-text box past its count, comes off; a lost "take it off" no longer leaves old text */
-var subSid=0, subAt=0;
+var subSid=0, subAt=0, subCleared=false;
 function syncState(j){
   if(j.hasOwnProperty('sv')&&+j.sv===0&&(+j.sid||0)>=subSid&&Date.now()-subAt>1200){ clearTimeout(hideT); $('sub').className=(P.pos==='top'?'top':'')+(cov?' cov':''); }
+  /* 7/12/2026: the line the computer still shows stays here too (the TV's own timer took short lines off while the English was still up) */
+  if(j.hasOwnProperty('sv')&&+j.sv===1&&subSid>0&&(+j.sid||0)===subSid&&!subCleared&&$('vi').innerHTML){ clearTimeout(hideT); $('sub').className='on'+(P.pos==='top'?' top':'')+(cov?' cov':''); hideT=setTimeout(function(){ $('sub').className=(P.pos==='top'?'top':'')+(cov?' cov':''); },9000); }
   if(j.hasOwnProperty('fsn')){ var n=+j.fsn||0; for(var id in zones) if(zones.hasOwnProperty(id)&&/^fs_\d+$/.test(id)&&+id.slice(3)>=n) zoneOff(id); }
 }
 function zoneOff(id){ var z=zones[id]; if(!z) return; clearTimeout(z.t); if(z.el.parentNode) z.el.parentNode.removeChild(z.el); delete zones[id]; }
@@ -809,7 +811,8 @@ function handle(j){
   if(kind==='say'){ sayAt=Date.now(); try{ if(window.speechSynthesis) speechSynthesis.cancel(); }catch(e){} if(!pcOff&&packaged) sayClip(j.clip,j.rate); return; }   /* never shown: it is only the sound of a line */
   if(kind==='hb'){ syncState(j); return; }   /* "still here", with what should be on the TV now */
   if(kind==='hello'||kind==='ctl') return;
-  if(kind==='clr'){ clearTimeout(hideT); $('sub').className=(P.pos==='top'?'top':'')+(cov?' cov':''); return; }   /* the game's own subtitle is gone: so is the Vietnamese */
+  if(kind==='clr'){ var cs=j.hasOwnProperty('sid')?(+j.sid||0):-1; if(cs>=0?cs<subSid:Date.now()-subAt<700) return;   /* the take-off of the line before, come after the next line (7/12/2026) */
+    subCleared=true; clearTimeout(hideT); $('sub').className=(P.pos==='top'?'top':'')+(cov?' cov':''); return; }   /* the game's own subtitle is gone: so is the Vietnamese */
   if(kind==='zone'&&+j.zclr===1){ zonesClear(); return; }   /* Hóng Sub stopped: every area box off */
   if(kind==='notice'){ if(vi) showLine(j.who||'Hóng Sub',vi,'',6000,false); return; }
   if(kind==='zone'){ zoneShow(j,vi); if(vi&&!pcOff&&j.speak) say(vi.replace(/\n/g,'. ').replace(/●/g,'')); return; }   /* read aloud only when the area asks for it on the computer */
@@ -818,7 +821,8 @@ function handle(j){
     var na=j.abv&&typeof j.abv==='object'&&+j.abv.w>0&&+j.abv.y>0&&+j.abv.y<1?{x:+j.abv.x||0,y:+j.abv.y,w:+j.abv.w,h:+j.abv.h||0}:null;
     /* a new place only when it really moved (each reading measures the English a little differently): no jumping about */
     if(!na||!abvR||Math.abs(na.y-abvR.y)>0.015||Math.abs((na.x+na.w/2)-(abvR.x+abvR.w/2))>0.03) abvR=na; }
-  if(vi){ if(j.hasOwnProperty('sid')) subSid=+j.sid||0; subAt=Date.now(); RX.subs++; }
+  if(vi&&kind!=='zone'&&kind!=='notice'&&j.hasOwnProperty('sid')){ var ns=+j.sid||0; if(ns>0&&ns<subSid&&subSid-ns<40&&Date.now()-subAt<20000) return; }   /* an older line arriving late (7/12/2026) */
+  if(vi){ if(j.hasOwnProperty('sid')) subSid=+j.sid||0; subAt=Date.now(); subCleared=false; RX.subs++; }
   spkTxt=typeof j.spk==='string'?j.spk:null; if(spkTxt==='') readIt=false;   /* 6/12/2026: only the new line is read (the line before, kept above in grey, and a box of several people were read again) */
   if(vi) showLine(j.who||'',vi,j.en||'',Math.max(4500,Math.min(12000,vi.length*110)),readIt);
 }
