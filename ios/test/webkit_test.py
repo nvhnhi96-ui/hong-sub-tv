@@ -20,7 +20,7 @@ async def main():
             print('core', await pg.evaluate("hsPsApi.dps.ping()"))
             await pg.evaluate("hsPsApi.login()"); await pg.wait_for_timeout(300)
             print('login', await pg.evaluate("document.getElementById('hsPsAcc').innerText.replace(/\\n/g,' ')"))
-            await pg.evaluate("hsPsApi.PS.host={id:'X',name:'CI'}; hsPsApi.view(); hsPsApi.dps.raw('feed %s 30')" % SAMPLE)
+            await pg.evaluate("hsPsApi.PS.host={id:'X',name:'CI'}; hsPsApi.view(); (hsPsApi.dps.raw.send||hsPsApi.dps.raw)('feed %s 30'); 0" % SAMPLE)
             await pg.wait_for_timeout(4000)
             r = await pg.evaluate("(function(PS){return {packets:PS.pk,frames:PS.frames,codec:PS.codec,w:PS.cvs&&PS.cvs.width}})(hsPsApi.PS)")
             print('picture', r, 'errors', errs)
