@@ -8489,6 +8489,7 @@ function fsDraw(){
   fsSizeMark(fsLayer);
   /* shrink text that does not fit its box */
   [].forEach.call(fsLayer.children,function(el){ if(el.dataset.lines) fsLinesFit(el); else fsFit(el); });
+  fsSameSize(fsLayer);
   fsUntangle(fsLayer);
   fsSizeNote(fsLayer);
   fsOverlaySync();
@@ -8558,17 +8559,84 @@ function fsShare(c,k){
 function fsView(src){ fsTint(src); return fsNoOverlap(src.filter(function(it){ return it.vi&&fsWorth(it); })); }
 /* the most height a box may take: its own plus a little (letters with marks above) only into the empty room below */
 function fsMaxH(it,bh){ var h=it.h*bh; return h+Math.min(Math.max(h*0.15+6,(it.gd||0)*bh),Math.max(0,(it.gb==null?1:it.gb)*bh-2)); }   /* gd: the empty panel under it (fsRoom) */
-/* letters smaller until the text fits (9px, then down to 7px if it must); lines kept as lines, wrapped only at the end */
+/* ---------- how far screen text may be squeezed (7/12/2026, đợt 2 of the owner's plan: C1, C2, C3) ----------
+   Reports "chữ lúc to lúc nhỏ": each Vietnamese line was fitted on its own into the place of its English line, squeezed
+   sideways down to 70%, then made smaller without a floor (down to 7 px), and two boxes that touched took 28-30% more.
+   Two menu rows of the same size could come out in two sizes, some squeezed into slivers.
+   Now: letters squeezed sideways at most 15% (FS_SQ) and at most 12% smaller (FS_SH) than the original letters. A line
+   or a label too long for its room keeps its letter size and grows past its English (over the picture beside it); a
+   box takes another line and grows down; smaller letters only to keep clear of another text. And pieces whose original letters differ only by how they were measured are drawn in one size
+   (fsSameSize): a list's rows always alike. The subtitle is not touched by any of this. */
+var FS_SQ=0.85, FS_SH=0.88;
+function fsFloor(el,f){ return Math.max(7,(+el.dataset.f0||f)*FS_SH); }
+/* one Vietnamese line at its present letter size: its width, how much it is squeezed, where it starts */
+function fsLineW(d){
+  if(d.dataset.l0==null) d.dataset.l0=parseFloat(d.style.left)||0;
+  var W0=+d.dataset.w, Wmax=W0+(+d.dataset.room||0), L0=+d.dataset.l0, al=d.dataset.al;
+  d.style.width='auto'; d.style.minWidth='0'; d.style.transform=''; var nw=d.scrollWidth;
+  var ww=Math.max(nw,W0), vis=Math.min(Wmax,ww), sx=vis/ww;     /* the width it takes on screen; squeezed only past the room it has */
+  if(sx<FS_SQ){ sx=FS_SQ; vis=ww*FS_SQ; }                       /* never more than 15%: past that the line is longer than its room */
+  d.style.width=ww+'px';
+  if(sx<0.999){ d.style.transform='scaleX('+sx.toFixed(3)+')'; d.style.transformOrigin='0 50%'; }
+  d.style.left=(al==='right'?L0+W0-vis:al==='center'?L0+(W0-vis)/2:L0)+'px';
+  d.dataset.vis=vis; return nw;
+}
+/* a one-line label at its present letter size: squeezed at most 15% into its room, then placed on its side */
+function fsLabelPlace(el,maxW){
+  var b=videoBox(), W=+el.dataset.w, L=+el.dataset.l, al=el.dataset.al;
+  if(!(maxW>0)) maxW=Math.max(W,+el.dataset.room||W*1.12+8);
+  el.style.transform=''; var ow=el.offsetWidth, sx=ow>maxW?Math.max(FS_SQ,maxW/ow):1, vw=ow*sx;
+  if(sx<0.999){ el.style.transform='scaleX('+sx.toFixed(3)+')'; el.style.transformOrigin='0 50%'; }
+  var x=al==='r'?L+W-vw:al==='l'?L:L+W/2-vw/2;
+  el.style.left=Math.max(b.l,Math.min(b.l+b.w-vw,x))+'px';
+}
+/* the outer box of a text drawn line by line holds every line as drawn (its picture for the TV is made from it) */
+function fsLinesBox(el){
+  var mn=0, mx=parseFloat(el.style.width)||0;
+  [].forEach.call(el.children,function(d){ var l=parseFloat(d.style.left)||0; mn=Math.min(mn,l); mx=Math.max(mx,l+(+d.dataset.vis||d.offsetWidth)); });
+  if(mn<0){ el.style.left=(parseFloat(el.style.left)+mn)+'px'; [].forEach.call(el.children,function(d){ d.style.left=(parseFloat(d.style.left)-mn)+'px'; if(d.dataset.l0!=null) d.dataset.l0=+d.dataset.l0-mn; }); }
+  el.style.width=(mx-mn)+'px';
+}
+/* C1: the rows of a menu, read one by one, are measured a little differently each time (29, 30, 31, 32, 34 for one size
+   in the test of 7/12/2026: five sizes on the screen). Sizes in a run where each is within 7% of the one before (and
+   all within 20%) are one size, drawn at the middle one: a line or a label takes it (and fits its width again), a box
+   only when that makes it smaller (it may have needed its smaller letters). Two sizes 10% apart, a quest line beside a
+   menu, stay two sizes. */
+function fsSameSize(layer){
+  var P=[];
+  [].forEach.call(layer.children,function(el){
+    if(el.dataset.rot||el.dataset.para||el.dataset.gone) return;
+    if(el.dataset.lines) [].forEach.call(el.children,function(d){ P.push({d:d,box:el}); });
+    else P.push({d:el,box:null});
+  });
+  P.forEach(function(p){ p.f0=+p.d.dataset.f0||0; p.f=parseFloat(p.d.style.fontSize)||0; });
+  P=P.filter(function(p){ return p.f0>0&&p.f>0&&String(p.d.textContent||'').trim(); }).sort(function(a,b){ return a.f0-b.f0; });
+  var redo=[];
+  for(var i=0;i<P.length;){
+    var j=i; while(j+1<P.length&&P[j+1].f0<=P[j].f0*1.07&&P[j+1].f0<=P[i].f0*1.2) j++;
+    if(j>i){
+      var g=P.slice(i,j+1), fs=g.map(function(p){ return p.f; }).sort(function(a,b){ return a-b; }), to=fs[Math.floor((fs.length-1)/2)];
+      g.forEach(function(p){
+        if(Math.abs(p.f-to)<=0.25) return;
+        if(!p.box&&!p.d.dataset.one&&p.f<to) return;   /* a box that needed smaller letters keeps them */
+        p.d.style.fontSize=to.toFixed(1)+'px';
+        if(p.box){ fsLineW(p.d); if(redo.indexOf(p.box)<0) redo.push(p.box); }
+        else if(p.d.dataset.one) fsLabelPlace(p.d);
+      });
+    }
+    i=j+1;
+  }
+  redo.forEach(fsLinesBox);
+}
+/* letters at most 12% smaller; then the words go onto another line, and the box grows down to hold them */
 function fsFit(el){
   var f=parseFloat(el.style.fontSize), mh=parseFloat(el.style.maxHeight)||1e9;
   function over(){ return el.scrollHeight>Math.min(mh,el.clientHeight)+1||el.scrollWidth>el.clientWidth+1; }
-  var f0=f, lo=Math.max(9,f0*0.85);   /* the letters keep the original's size: at most 15% smaller, then the words go onto another line */
-  while(f>lo&&over()){ f--; el.style.fontSize=f+'px'; }
+  var lo=fsFloor(el,f);
+  while(f>lo&&over()){ f-=0.5; el.style.fontSize=f+'px'; }
   if(over()&&el.style.whiteSpace==='nowrap'){ el.style.whiteSpace='normal'; }
-  while(f>9&&over()){ f--; el.style.fontSize=f+'px'; }
-  while(f>7&&over()){ f--; el.style.fontSize=f+'px'; }
-  /* still too long at the smallest letters (a phone's small picture: a long message in a small bubble, 12/2026 the end of
-     the lines was cut off): the box grows to hold all of it rather than lose words */
+  /* still too long (a phone's small picture: a long message in a small bubble, 12/2026 the end of the lines was cut
+     off): the box grows to hold all of it rather than lose words or take letters too small to read */
   if(over()){ el.style.whiteSpace='normal'; el.style.maxHeight='none'; el.style.overflow='visible'; if(el.scrollWidth>el.clientWidth+1){ el.style.width='auto'; el.style.maxWidth=Math.max(el.clientWidth,el.scrollWidth)+'px'; } }
 }
 /* the last check on the drawn page: two boxes that still touch (a label made wider) go back to their own width;
@@ -8582,7 +8650,7 @@ function fsUntangle(layer){
   function hit(a,b){ var r=rc(a), q=rc(b); return Math.min(r.right,q.right)-Math.max(r.left,q.left)>1&&Math.min(r.bottom,q.bottom)-Math.max(r.top,q.top)>1; }
   /* smaller letters until the text fits its box, at most 30% smaller (never under 7px): past that the box grows to
      hold the words instead of tiny letters nobody can read (12/2026: "Đang nhắm tạm thời giải tán" in 5px letters) */
-  function fitIn(el){ var f=parseFloat(el.style.fontSize), f0=+el.dataset.f0||f; el.dataset.f0=f0; var lo=Math.max(7,f0*0.7);
+  function fitIn(el){ var f=parseFloat(el.style.fontSize), f0=+el.dataset.f0||f; el.dataset.f0=f0; var lo=Math.max(7,f0*FS_SH);   /* 7/12/2026: was 30% smaller */
     function over(){ return el.scrollHeight>el.clientHeight+1||el.scrollWidth>el.clientWidth+1; }
     while(f>lo&&over()){ f-=0.5; el.style.fontSize=f+'px'; }
     if(over()){ el.style.maxHeight='none'; el.style.height='auto'; el.style.minHeight='0'; el.style.overflow='visible'; } }
@@ -8591,7 +8659,7 @@ function fsUntangle(layer){
   function lineOff(s,o){
     if(s.classList.contains('hs-fllp')){   /* a paragraph keeps its place and its lines: smaller letters until it is clear of the other (it used to be squashed into one line as tall as the box, 12/2026) */
       var pf=parseFloat(s.style.fontSize)||12, pr=(parseFloat(s.style.lineHeight)||pf*1.25)/pf;
-      var pf0=+s.dataset.f0||pf; s.dataset.f0=pf0; var pl=Math.max(7,pf0*0.7); while(pf>pl&&hit(s,o)){ pf-=0.5; s.style.fontSize=pf+'px'; s.style.lineHeight=(pf*pr).toFixed(1)+'px'; s.style.height='auto'; if(s.parentNode) s.parentNode.style.height=s.scrollHeight+'px'; }
+      var pf0=+s.dataset.f0||pf; s.dataset.f0=pf0; var pl=Math.max(7,pf0*FS_SH); while(pf>pl&&hit(s,o)){ pf-=0.5; s.style.fontSize=pf+'px'; s.style.lineHeight=(pf*pr).toFixed(1)+'px'; s.style.height='auto'; if(s.parentNode) s.parentNode.style.height=s.scrollHeight+'px'; }
       return;
     }
     var r=rc(s), q=rc(o), ov=Math.min(r.bottom,q.bottom)-Math.max(r.top,q.top), oh=Math.min(r.right,q.right)-Math.max(r.left,q.left);
@@ -8600,9 +8668,9 @@ function fsUntangle(layer){
       /* it gives up at most 30% of its height: the rest of a deeper overlap stays (a readable line partly over another
          box, not a 2-pixel strip or letters too small to read, 12/2026) */
       var cut=Math.min(ov+1,r.height*0.3), nh=Math.max(8,r.height-cut); if(r.top>=q.top) s.style.top=(top+cut)+'px';
-      s.style.height=nh+'px'; s.style.paddingTop='0px'; s.style.lineHeight=nh+'px'; if(f>nh*0.86){ f=Math.max(7,nh*0.86); s.style.fontSize=f.toFixed(1)+'px'; }
+      s.style.height=nh+'px'; s.style.paddingTop='0px'; s.style.lineHeight=nh+'px'; if(f>nh*0.86){ f=Math.max(fsFloor(s,f),nh*0.86); s.style.fontSize=f.toFixed(1)+'px'; }
     } else {
-      var al=s.dataset.al, W=r.width, L=parseFloat(s.style.left)||0, guard=0, fl=Math.max(7,f*0.72);   /* letters at most 28% smaller */
+      var al=s.dataset.al, W=r.width, L=parseFloat(s.style.left)||0, guard=0, fl=fsFloor(s,f);   /* letters at most 12% smaller than the original (was 28% more each time) */
       s.style.transform='none';
       while(guard++<40){ s.style.width='auto'; s.style.minWidth='0'; var nw=s.scrollWidth; s.style.width=nw+'px';
         s.style.left=(al==='right'?L+W-nw:al==='center'?L+(W-nw)/2:L)+'px'; if(f<=fl||!hit(s,o)) break; f-=0.5; s.style.fontSize=f+'px'; }
@@ -8623,8 +8691,8 @@ function fsUntangle(layer){
       }
       lineOff(sl,ot); continue; }
     /* 1. a label made wider goes back to its own width */
-    [a,b].forEach(function(el){ if(el.dataset.one&&el.offsetWidth>+el.dataset.w+1){ var f=parseFloat(el.style.fontSize), W=+el.dataset.w, L=+el.dataset.l;
-      while(f>7&&el.offsetWidth>W){ f--; el.style.fontSize=f+'px'; } var ow=el.offsetWidth, al=el.dataset.al; el.style.left=(al==='r'?L+W-ow:al==='l'?L:L+W/2-ow/2)+'px'; } });
+    [a,b].forEach(function(el){ if(el.dataset.one&&el.getBoundingClientRect().width>+el.dataset.w+1){ var f=parseFloat(el.style.fontSize), W=+el.dataset.w, lo=fsFloor(el,f);
+      el.style.transform=''; while(f>lo&&el.offsetWidth*FS_SQ>W){ f-=0.5; el.style.fontSize=f+'px'; } fsLabelPlace(el,W); } });
     if(!hit(a,b)) continue;
     /* 2. the box with less text keeps exactly its own place (no extra height) and gets smaller letters */
     var s=a.textContent.length<b.textContent.length?a:b, o=s===a?b:a;
@@ -8787,26 +8855,16 @@ function fsLinesFit(el){
     /* the room for the marks over Vietnamese capitals is taken inside the box (it used to move the box up, over the
        title above the paragraph) */
     var m0=Math.ceil(f*0.25); d.style.paddingTop=Math.max(parseFloat(d.style.paddingTop)||0,m0)+'px';
-    var flo=Math.max(7,f*0.7); while(d.scrollHeight>mh&&f>flo){ f-=0.5; d.style.fontSize=f+'px'; d.style.lineHeight=(f*r).toFixed(1)+'px'; }
+    var flo=fsFloor(d,f); while(d.scrollHeight>mh&&f>flo){ f-=0.5; d.style.fontSize=f+'px'; d.style.lineHeight=(f*r).toFixed(1)+'px'; }
     el.style.height=d.scrollHeight+'px';
     return;
   }
-  [].forEach.call(el.children,function(d){
-    var W0=+d.dataset.w, Wmax=W0+(+d.dataset.room||0), f=parseFloat(d.style.fontSize), L0=parseFloat(d.style.left), al=d.dataset.al;
-    d.style.width='auto'; d.style.minWidth='0'; var nw=d.scrollWidth;
-    while(nw*0.7>Wmax&&f>7){ f--; d.style.fontSize=f+'px'; nw=d.scrollWidth; }
-    var ww=Math.max(nw,W0), vis=Math.min(Wmax,ww), sx=vis/ww;     /* the width it takes on screen; squeezed only past the room it has */
-    d.style.width=ww+'px';
-    if(sx<0.999){ d.style.transform='scaleX('+sx.toFixed(3)+')'; d.style.transformOrigin='0 50%'; }
-    d.style.left=(al==='right'?L0+W0-vis:al==='center'?L0+(W0-vis)/2:L0)+'px';
-    d.dataset.vis=vis;
-  });
+  /* a line keeps the letter size of its English line: squeezed at most 15%, then longer than its room (one short row made
+     smaller had the whole list follow it, see fsSameSize). Smaller letters only where it would cover another text (fsUntangle) */
+  [].forEach.call(el.children,fsLineW);
   /* the outer box holds every line as drawn (a right-aligned line grown to the left too): its picture for the TV is
      made from this box, so nothing may stick out of it */
-  var mn=0, mx=parseFloat(el.style.width)||0;
-  [].forEach.call(el.children,function(d){ var l=parseFloat(d.style.left)||0; mn=Math.min(mn,l); mx=Math.max(mx,l+(+d.dataset.vis||d.offsetWidth)); });
-  if(mn<0){ el.style.left=(parseFloat(el.style.left)+mn)+'px'; [].forEach.call(el.children,function(d){ d.style.left=(parseFloat(d.style.left)-mn)+'px'; }); }
-  el.style.width=(mx-mn)+'px';
+  fsLinesBox(el);
   /* room above the first line for the marks over Vietnamese capitals (Ấ, Ể): they are part of the picture too */
   var c0=el.children[0], m=c0?Math.ceil(parseFloat(c0.style.fontSize)*0.3):0;
   if(m){ el.style.top=(parseFloat(el.style.top)-m)+'px'; el.style.height=(parseFloat(el.style.height)+m)+'px'; [].forEach.call(el.children,function(d){ d.style.top=(parseFloat(d.style.top)+m)+'px'; }); }
@@ -9489,23 +9547,23 @@ function flDraw(){
          Now: a bit smaller; then the words flow freely in the box (no English line breaks kept) and smaller still; the box
          grows down only into the free room before the next message, never over it */
       var inn=el.firstChild, f0=f, over=function(){ return inn.scrollHeight>el.clientHeight+1||inn.scrollWidth>el.clientWidth-4; };
-      while(f>Math.max(9,f0*0.85)&&over()){ f--; el.style.fontSize=f+'px'; }
+      var lo=fsFloor(el,f0);
+      while(f>lo&&over()){ f-=0.5; el.style.fontSize=f+'px'; }
       if(over()){ el.style.whiteSpace='normal'; inn.style.whiteSpace='normal'; inn.innerHTML=inn.innerHTML.replace(/<br\s*\/?>/gi,' '); }
-      while(f>7&&over()){ f--; el.style.fontSize=f+'px'; }
       if(over()){ var t0=parseFloat(el.style.top)||0, l0=parseFloat(el.style.left)||0, w0=el.offsetWidth, h0=el.clientHeight, room=1e9;
         [].forEach.call(flLayer.children,function(o){ if(o===el||!o.dataset.rot) return; var ot=parseFloat(o.style.top)||0, ol=parseFloat(o.style.left)||0;
           if(ot>t0&&Math.min(l0+w0,ol+o.offsetWidth)-Math.max(l0,ol)>4) room=Math.min(room,ot-t0-2); });
         var need=inn.scrollHeight+2; el.style.height=Math.max(h0,Math.min(need,room))+'px'; }
       return; }
     if(el.dataset.one){
-      var W=+el.dataset.w, L=+el.dataset.l, maxW=Math.max(W,+el.dataset.room||W*1.12+8);   /* the size of the original (or its tab's frame), never over the next label: smaller letters rather than spilling over it */
-      while(f>9&&(el.offsetWidth>maxW||el.scrollHeight>el.clientHeight+1)){ f--; el.style.fontSize=f+'px'; }
-      var ow=el.offsetWidth, al=el.dataset.al, x=al==='r'?L+W-ow:al==='l'?L:L+W/2-ow/2;
-      el.style.left=Math.max(b.l,Math.min(b.l+b.w-ow,x))+'px';
+      var W=+el.dataset.w, maxW=Math.max(W,+el.dataset.room||W*1.12+8), lo=fsFloor(el,f);   /* the size of the original (or its tab's frame): squeezed at most 15%, past that longer than its room; smaller (at most 12%) only if over another label (fsUntangle) */
+      while(f>lo&&el.scrollHeight>el.clientHeight+1){ f-=0.5; el.style.fontSize=f+'px'; }
+      fsLabelPlace(el,maxW);
       return;
     }
     fsFit(el);
   });
+  fsSameSize(flLayer);
   fsUntangle(flLayer);
   fsSizeNote(flLayer);
   if(!S.fs.on) fsOverlaySync();
