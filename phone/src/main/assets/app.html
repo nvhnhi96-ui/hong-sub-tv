@@ -5214,7 +5214,7 @@ function show(res,quiet){
   S.voLastT=res._spoken?viRest(vi,res._spoken):vi;
   speak(S.voLastT,res);   /* a finished line whose first part was read already: the rest */
   clearTimeout(S.holdT);
-  if(S.hold>0) S.holdT=setTimeout(function(){ $('hsVi').innerHTML=''; $('hsEn').textContent=''; pipRender('',''); coverHide(); S.lastHtml=''; if(D) D.sub({html:'',en:''}); phSub({vi:''}); if(tvIp()||tvCode().length>=4) tvSend({kind:'clr',vi:''}).catch(function(){}); },S.hold*1000);
+  if(S.hold>0) S.holdT=setTimeout(function(){ $('hsVi').innerHTML=''; $('hsEn').textContent=''; pipRender('',''); coverHide(); S.lastHtml=''; if(D) D.sub({html:'',en:''}); phSub({vi:''}); if(tvIp()||tvCode().length>=4) tvSend({kind:'clr',vi:'',sid:S.tvSid||0}).catch(function(){}); },S.hold*1000);
 }
 /* the game's own subtitle is gone from the screen: the Vietnamese goes too (computer, floating window, phone, TV).
    A line that only just came up stays a moment (it was late), so it can still be read. Spoken lines (no subtitle) keep their time. */
@@ -5223,7 +5223,7 @@ function subGone(){
   var wait=Math.max(0,1500-(Date.now()-(S.lastShownAt||0)));
   S.goneT=setTimeout(function(){ S.goneT=null; if(!S.lastHtml||S.voCur) return; if((S.subLive||S.subMiss===0)&&!S.noInkAt&&Date.now()-S.lastShownAt>200) return;   /* text came back meanwhile: keep it */
     clearTimeout(S.holdT); $('hsVi').innerHTML=''; $('hsEn').textContent=''; pipRender('',''); coverHide(); S.lastHtml=''; S.spkBox=null; S.spkPainted=''; if(D) D.sub({html:'',en:''}); phSub({vi:''});
-    if(tvIp()||tvCode().length>=4) tvSend({kind:'clr',vi:''}).catch(function(){}); },wait);
+    if(tvIp()||tvCode().length>=4) tvSend({kind:'clr',vi:'',sid:S.tvSid||0}).catch(function(){}); },wait);
 }
 /* the Vietnamese line drawn over the original subtitle, right on the game picture */
 function coverOn(){ var c=$('hsCover'); return !!(c&&c.checked); }
@@ -7201,7 +7201,7 @@ function seqCheck(txt){
   /* forget the guessed line, so that it shows normally when it does come */
   S.sents=(S.sents||[]).filter(function(x){ return x.t<P.at-50; }); S.lastOcr=P.ocr||''; S.lastRaw=P.raw||''; S.lastEn=P.lastEn||''; S.lastShownAt=P.shownAt||0;
   S.q=(S.q||[]).filter(function(j){ return trKey(j.text)!==pk; });
-  { clearTimeout(S.holdT); clearTimeout(S.goneT); S.goneT=null; $('hsVi').innerHTML=''; $('hsEn').textContent=''; pipRender('',''); coverHide(); S.lastHtml=''; S.spkBox=null; S.spkPainted=''; if(D) D.sub({html:'',en:''}); phSub({vi:''}); if(tvIp()||tvCode().length>=4) tvSend({kind:'clr',vi:''}).catch(function(){}); }
+  { clearTimeout(S.holdT); clearTimeout(S.goneT); S.goneT=null; $('hsVi').innerHTML=''; $('hsEn').textContent=''; pipRender('',''); coverHide(); S.lastHtml=''; S.spkBox=null; S.spkPainted=''; if(D) D.sub({html:'',en:''}); phSub({vi:''}); if(tvIp()||tvCode().length>=4) tvSend({kind:'clr',vi:'',sid:S.tvSid||0}).catch(function(){}); }
   log('đoán trước: sai, '+(txt?'câu thật khác':'chưa có câu mới')+' (đúng '+SEQ.ok+', sai '+SEQ.bad+')');
   if(SEQ.bad>=3&&SEQ.bad>SEQ.ok*0.34){ SEQ.off=true; log('đoán trước: sai nhiều, tắt trong lần chơi này (khớp sớm theo thứ tự vẫn dùng)'); }
   return false;
@@ -9112,9 +9112,19 @@ function fsTv(list){
     return {lh:ls[Math.floor(ls.length/2)],xb:xs.length?xs[xs.length>>1]:0,L:Math.min.apply(null,mates.map(function(o){ return o.x; })),R:Math.max.apply(null,mates.map(function(o){ return o.x+o.w; }))};
   });
   list.forEach(function(it,ix){
-    var r=camRect({x:it.x,y:it.y,w:it.w,h:it.h}); if(!r) return;
-    var g=grp[ix], lh=g?g.lh:Math.min(it.lh||it.h/2,lhm*1.25);
-    var px=Math.max(6,Math.round(viFz(lh,g?g.xb:it.xb,it.caps,null,0.74)*0.89*1080*(S.cam&&r.h&&it.h?r.h/it.h:1)));   /* the letters as big as the original's: a TV draws its bold font larger than the computer's */
+    /* 7/12/2026 ("chữ đè không đúng vị trí", "đo chữ cho cả chữ trên màn hình"): the TV drew each box at the reader's
+       rough box with a size guessed from it (these items carry no measured letters: xb is not in them). It now uses
+       what the computer draws with: the English letters measured line by line on the picture (it.lg, fsLineGeom),
+       their place and their size */
+    var G=it.lg&&it.lg.length?it.lg:null, gb=null;
+    if(G){ var gx0=Math.min.apply(null,G.map(function(q){ return q.x; })), gy0=Math.min.apply(null,G.map(function(q){ return q.y; })), gx1=Math.max.apply(null,G.map(function(q){ return q.x+q.w; })), gy1=Math.max.apply(null,G.map(function(q){ return q.y+q.h; }));
+      if(gx1>gx0&&gy1>gy0) gb={x:Math.max(0,gx0),y:Math.max(0,gy0),w:Math.min(1,gx1)-Math.max(0,gx0),h:Math.min(1,gy1)-Math.max(0,gy0)}; }
+    var r=camRect(gb||{x:it.x,y:it.y,w:it.w,h:it.h}); if(!r) return;
+    var g=grp[ix], lh=g?g.lh:Math.min(it.lh||it.h/2,lhm*1.25), sk=S.cam&&r.h&&(gb||it).h?r.h/(gb||it).h:1;
+    var Fm=G?G.map(function(q){ return q.f; }).filter(function(v){ return v>0; }).sort(function(a,b){ return a-b; }):[];
+    var px=Fm.length?Math.max(6,Math.round(Fm[Fm.length>>1]*0.89*1080*sk))                                  /* measured on the English letters */
+      :it.fz>0?Math.max(6,Math.round(it.fz*0.89*1080*sk))
+      :Math.max(6,Math.round(viFz(lh,g?g.xb:it.xb,it.caps,null,0.74)*0.89*1080*sk));   /* the letters as big as the original's: a TV draws its bold font larger than the computer's */
     var multi=String(it.en||'').indexOf('\n')>=0, hasIc=!!(it.ic&&it.ic.length), al=it.al||(multi?'l':'c');   /* a paragraph reads from the left, like on the computer */
     var viL=hasIc?it.vi:fsLinesLike(it.en,it.vi);
     /* drawn on the TV the way the computer draws it ("Đúng chỗ" box): every line of the Vietnamese stays one line,
@@ -9125,7 +9135,7 @@ function fsTv(list){
     if(g){ var gr=camRect({x:g.L,y:it.y,w:g.R-g.L,h:it.h}); if(gr) ext=Math.max(ext,al==='c'?gr.w-r.w:al==='r'?r.x-gr.x:gr.x+gr.w-(r.x+r.w)); }
     /* never over the next box on the same row or the button icon in front of it ("✕ CHỌN  ○ QUAY LẠI"): a wider
        box hid the icon and the first letters of the next label, so the Vietnamese gets smaller letters instead */
-    var fr=fsFree(it,list), sc=it.w?r.w/it.w:1;
+    var fr=fsFree(it,list), sc=(gb||it).w?r.w/(gb||it).w:1;
     ext=Math.max(0,Math.min(ext,(al==='l'?fr.r:al==='r'?fr.l:2*Math.min(fr.l,fr.r))*sc));
     var zx=al==='l'?r.x:al==='r'?r.x-ext:r.x-ext/2;
     var o={kind:'zone',zid:'fs_'+n,vi:hasIc?zIcText(it.vi,it.ic,'●'):viL,zv:hasIc?it.vi:undefined,zic:hasIc?it.ic:undefined,x:r.x,y:r.y,w:r.w,h:r.h,hold:0,name:'Chữ trên màn hình',zal:al,zbg:it.bg?100:92,zfont:font,zpx:px,zauto:1,zgrow:1,zmaxw:r.w+ext,speak:false,
@@ -9919,7 +9929,7 @@ async function flRead0(my,first){
     if(same.some(function(it){ var a=norm(it.en), c=norm(b.en); return similar(it.en,b.en)||dice(it.en,b.en)>0.8||a.indexOf(c)>=0||c.indexOf(a)>=0||flWordsIn(b.en,it.en)>=0.75&&fsOverlap(it,b)>0.4; })) return;   /* already on screen (also read as one line or two, or only part of it this time) */   /* already on screen (also read as one line or two) */
     if(same.length) S.fl.items=S.fl.items.filter(function(it){ return same.indexOf(it)<0; });
     b.sig=flPatch(g2,b); b.at=Date.now();
-    if(b.panel&&S.lastHtml&&S.lastRaw&&(similar(b.en,S.lastRaw)||dice(b.en,S.lastRaw)>0.6||norm(b.en).indexOf(norm(S.lastRaw))>=0)){ clearTimeout(S.holdT); $('hsVi').innerHTML=''; $('hsEn').textContent=''; pipRender('',''); coverHide(); S.lastHtml=''; if(D) D.sub({html:'',en:''}); phSub({vi:''}); if(tvIp()||tvCode().length>=4) tvSend({kind:'clr',vi:''}).catch(function(){}); }   /* the subtitle reader had taken a piece of the page for a subtitle */
+    if(b.panel&&S.lastHtml&&S.lastRaw&&(similar(b.en,S.lastRaw)||dice(b.en,S.lastRaw)>0.6||norm(b.en).indexOf(norm(S.lastRaw))>=0)){ clearTimeout(S.holdT); $('hsVi').innerHTML=''; $('hsEn').textContent=''; pipRender('',''); coverHide(); S.lastHtml=''; if(D) D.sub({html:'',en:''}); phSub({vi:''}); if(tvIp()||tvCode().length>=4) tvSend({kind:'clr',vi:'',sid:S.tvSid||0}).catch(function(){}); }   /* the subtitle reader had taken a piece of the page for a subtitle */
     try{ var c=b.col||zColors(flc,b); if(c&&c.bg&&(c.plain>=0.55||flStill(b)>=0.92&&c.plain>=0.35)){ b.bg=c.bg; b.fg=c.fg||''; if(c.plain>=0.55) fsRoom(flc,b); } }catch(e){}   /* a plain background (a panel, a phone screen): the same colours as the original; text over scenery: the dark box */
     add.push(b);
   });

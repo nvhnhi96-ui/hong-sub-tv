@@ -941,9 +941,17 @@ public class OverlayService extends Service {
        computer no longer shows, or a screen-text box past the computer's count, comes off. A taking-off message lost on
        the way no longer leaves old Vietnamese on the TV. */
     private volatile long subSid = 0, subAt = 0;
+    private volatile boolean subCleared = false;
     private void syncState(JSONObject j) {
         if (j.has("sv") && j.optInt("sv", 1) == 0 && j.optLong("sid", 0) >= subSid
                 && android.os.SystemClock.elapsedRealtime() - subAt > 1200) { main.removeCallbacks(hideRunnable); safePost(hideRunnable); }
+        /* 7/12/2026 ("mất câu trên tivi"): a line stayed on the game's screen longer than the TV's own timer (4.5 s for a
+           short line): the TV took it off while the English was still there. While the computer says this very line is
+           still up, the TV keeps it (and puts it back if its timer took it off) */
+        if (j.has("sv") && j.optInt("sv", 0) == 1 && subSid > 0 && j.optLong("sid", -1) == subSid && !subCleared) {
+            main.removeCallbacks(hideRunnable); main.postDelayed(hideRunnable, 9000);
+            safePost(() -> { if (box != null && box.getVisibility() != View.VISIBLE && viView != null && viView.length() > 0) box.setVisibility(View.VISIBLE); });
+        }
         if (j.has("fsn")) {
             final int n = j.optInt("fsn", 0);
             safePost(() -> {
@@ -1052,7 +1060,13 @@ public class OverlayService extends Service {
         }
         if (kind.equals("hello") || kind.equals("ctl") || kind.equals("alive")) { /* nothing to show */ }
         else if (kind.equals("hb")) { syncState(j); }   // "still here", with what should be on the TV now
-        else if (kind.equals("clr")) { main.removeCallbacks(hideRunnable); safePost(hideRunnable); }   // the game's own subtitle is gone: so is the Vietnamese
+        else if (kind.equals("clr")) {
+            /* 7/12/2026: the "take off" of the line before can come after the next line (two ways at once, the home
+               network and honggame.store, in no set order): it took the new line off. It says which line it is for */
+            long cs = j.optLong("sid", -1), ago = android.os.SystemClock.elapsedRealtime() - subAt;
+            boolean stale = cs >= 0 ? cs < subSid : ago < 700;
+            if (!stale) { subCleared = true; main.removeCallbacks(hideRunnable); safePost(hideRunnable); } else Diag.dup++;
+        }   // the game's own subtitle is gone: so is the Vietnamese
         else if (kind.equals("zone") && j.optInt("zclr", 0) == 1) zonesClear();   // Hóng Sub stopped: every area box off
         else if (kind.equals("zone")) {
             zoneShow(j, vi);   // read aloud only when the area asks for it on the computer
@@ -1064,7 +1078,12 @@ public class OverlayService extends Service {
             if (!vi.isEmpty()) showLine(j.optString("who", "Hóng Sub"), vi, "", 6000, false);
         }
         else if (!vi.isEmpty()) {
-            if (j.has("sid")) subSid = j.optLong("sid", 0);
+            if (j.has("sid")) {
+                long ns = j.optLong("sid", 0);
+                if (ns > 0 && ns < subSid && subSid - ns < 40 && android.os.SystemClock.elapsedRealtime() - subAt < 20000) { Diag.dup++; return; }   // an older line arriving late
+                subSid = ns;
+            }
+            subCleared = false;
             Diag.subs++;
             subAt = android.os.SystemClock.elapsedRealtime();
             long hold = Math.max(4500, Math.min(12000, vi.length() * 110L));
