@@ -6078,7 +6078,10 @@ function dictLoad(){
     log('từ điển tiếng Anh: '+Object.keys(common).length+' từ thường gặp, '+Object.keys(rare).length+' từ ít gặp');
   })();
 }
-function dictHas(w){ return !!(DICT.common&&(DICT.common[w]||DICT.rare[w])); }
+/* 7/12/2026: the word list has no swear words, so a correctly read "fuck" was "corrected" to "tuck" ("Hey, tuck off!",
+   "get the tuck out"): the line was then not found in the shared store and went to the AI. Game talk is full of these */
+var DICT_MORE={}; 'fuck fucks fucked fucker fuckers fuckin fucking fuckhead fuckface fuckup motherfucker motherfuckers motherfuckin motherfucking shit shits shitty shitted shithead shithole bullshit horseshit dipshit bitch bitches bitchin bitching asshole assholes dumbass jackass badass smartass asses dick dicks dickhead pussy pussies cunt cunts cock cocks cocksucker prick pricks bastard bastards damn damned goddamn goddamned dammit crap crappy piss pissed pissing whore whores slut sluts hoe hoes nigga niggas wanker twat bollocks bugger arse arsehole tits boobs screwed jerk jerks douche douchebag hell gonna wanna gotta gotcha gimme lemme kinda sorta dunno cuz coz ain bro bros yo nah yeah yep yup nope huh hmm uh um ok okay dude dudes homie homies ya yall whatcha lotta outta tryna finna imma'.split(' ').forEach(function(w){ DICT_MORE[w]=1; });
+function dictHas(w){ return !!(DICT_MORE[w]||(DICT.common&&(DICT.common[w]||DICT.rare[w]))); }
 var DICT_SUB=[['rn','m'],['m','rn'],['cl','d'],['vv','w'],['nn','m'],['ii','u'],['li','h'],['0','o'],['1','l'],['1','i'],['l','i'],['i','l'],['|','l'],['|','i'],['5','s'],['8','b'],['6','b'],['c','e'],['e','c'],['t','l'],['l','t'],['h','b'],['u','v'],['v','u'],['f','t'],['n','u'],['u','n']];
 var DICT_APOS={dont:"don't",doesnt:"doesn't",didnt:"didn't",isnt:"isn't",arent:"aren't",wasnt:"wasn't",werent:"weren't",havent:"haven't",hasnt:"hasn't",couldnt:"couldn't",wouldnt:"wouldn't",shouldnt:"shouldn't",youre:"you're",theyre:"they're",youve:"you've",weve:"we've",theyve:"they've",youll:"you'll",thats:"that's",theres:"there's",whats:"what's",whos:"who's",hes:"he's",shes:"she's",im:"I'm",ive:"I've",itll:"it'll"};
 function dictCands(w){
@@ -6692,6 +6695,7 @@ async function tmLoad(name){
    (the screen often shows two lines of the store together). Every line found here costs no AI call. */
 /* the shop's own line exists for these words (whole, or after "NAME:"): nothing kept on this machine comes before it */
 function tmLocked(t){ try{ if(!S.tm||!S.tm.n) return false; var e=S.tm.map[trKey(t)]; if(e&&e.lk) return true; var m=/^([A-Z][A-Za-z0-9' .\-]{1,24}):\s+([\s\S]{4,})$/.exec(String(t).trim()); e=m&&S.tm.map[trKey(m[2])]; return !!(e&&e.lk); }catch(x){ return false; } }
+function tmNowExact(t){ try{ if(!S.tm.n) return false; if(tmExact(t)) return true; var m=/^([A-Z][A-Za-z0-9' .\-]{1,24}):\s+([\s\S]{4,})$/.exec(String(t).trim()); return !!(m&&tmExact(m[2])); }catch(e){ return false; } }
 function tmExact(t){ var e=S.tm.map[trKey(t)]; return e&&!tmJunk(e)?e:null; }
 /* the stored Vietnamese laid out like the English on this screen: a line break another player's screen had (the line
    wrapped there) is not kept when the English here is one line, or has another number of lines */
@@ -7399,7 +7403,10 @@ async function translateText(j){
     var gx=glossExact(j.text), lkd=!gx&&tmLocked(j.text), res=gx?{en:String(j.text).trim(),vi:gx}:(S.trCache[ck]&&!lkd?JSON.parse(JSON.stringify(S.trCache[ck])):null);   /* lkd: an older translation remembered here never comes before the shop's own line */
     if(gx){ S.via='gloss'; log('có trong từ điển, không cần AI (0ms)'); }
     else if(res){ S.via=S.via||'gemini'; log('dịch lại câu đã có (0ms)'); }
-    else if(S.tm.loading&&S.tm.g&&await tmWait(5000)&&(res=tmFind(j.text))){ S.via='tm'; log('có sẵn trong kho dịch chung, không tốn lượt AI'); tmUi(); res=await tmFit(j,res); }
+    /* 7/12/2026: first what is in memory already. While the store was coming down (its weekly refresh, a first start),
+       EVERY line waited for it up to 5 s, also the lines kept on this machine from last time ("câu trong kho vẫn trễ");
+       only a line not found exactly waits for the rest of the store */
+    else if(S.tm.loading&&S.tm.g&&!tmNowExact(j.text)&&await tmWait(5000)&&(res=tmFind(j.text))){ S.via='tm'; log('có sẵn trong kho dịch chung, không tốn lượt AI'); tmUi(); res=await tmFit(j,res); }
     else if((res=tmFind(j.text))){ S.via='tm'; log('có sẵn trong kho dịch chung, không tốn lượt AI (0ms)'); tmUi(); res=await tmFit(j,res); }
     else if((res=nearRecent(j.text))){ log('giống câu vừa dịch (chữ trên hình đọc lệch), không gửi AI'); }
     gdSee(j.text,S.via==='tm'||!!gx);
