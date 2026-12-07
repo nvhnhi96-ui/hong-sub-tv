@@ -4758,7 +4758,8 @@ function relayPump(){
    everything else (place over the original, colours, font, area boxes, heartbeat...) is packed into "en" as
    HSX1:<base64 JSON>, and the TV apps unpack it. Kinds the store does not know (hb, clr) travel as 'zone'. */
 function b64u(s){ return btoa(unescape(encodeURIComponent(s))); }
-function relayPack(o){
+function relayPack(o,lim){
+  lim=lim||600;   /* honggame.store keeps 600 letters; the new relay 1500 (7/12/2026: the name colours and line colours added on 6/12 made long lines go over 600, and the TV then got the line without them) */
   var keep={room:1,vi:1,en:1,who:1,size:1,pos:1,kind:1,mid:1}, x={}, any=false, kind=o.kind||'sub';
   Object.keys(o).forEach(function(k){ if(!keep[k]&&o[k]!==undefined&&o[k]!==null){ var v=o[k]; x[k]=typeof v==='number'&&!Number.isInteger(v)?Math.round(v*1e4)/1e4:v; any=true; } });   /* 4 decimals: a box's place needs no more, and long numbers made the packed message too long for the store */
   if(x.speak===false) x.speak=0;   /* kept (as 0): without it the Android TV app falls back to its own "read aloud" switch, on by default, and read with the TV's voice whenever this copy came before the home-network one */
@@ -4773,12 +4774,12 @@ function relayPack(o){
      (its cover, colours, size, volume...) go first; the box's place, size and colours stay */
   var drop=o.kind==='zone'&&o.zid?['cov','cspot','cal','cfs','cn','vol','wid','col','bg','sen','hdmi','font','pc','appv','name','en','zv','zic','zfit','zs']:['name','pc','en','zv','zic','appv','zfit','zs','font'];
   if(o.kind==='zone'&&o.zid){ ['cov','cspot','cal','cfs','cn','abv','wid','col','bg','sen','name','zfit','zs'].forEach(function(k){ delete x[k]; }); s='HSX1:'+b64u(JSON.stringify(x)); }   /* always: a box needs none of these, and a short message never loses its place */
-  drop.forEach(function(k){ if(s.length>600&&x[k]!==undefined){ delete x[k]; s='HSX1:'+b64u(JSON.stringify(x)); } });
-  if(s.length>600&&x.zgrow&&x.zmaxw!=null&&x.zx===x.x&&x.zw===x.w){ ['zx','zy','zw','zh'].forEach(function(k){ delete x[k]; }); s='HSX1:'+b64u(JSON.stringify(x)); }   /* the box's own place as its room: the TV gets the same from zmaxw */
+  drop.forEach(function(k){ if(s.length>lim&&x[k]!==undefined){ delete x[k]; s='HSX1:'+b64u(JSON.stringify(x)); } });
+  if(s.length>lim&&x.zgrow&&x.zmaxw!=null&&x.zx===x.x&&x.zw===x.w){ ['zx','zy','zw','zh'].forEach(function(k){ delete x[k]; }); s='HSX1:'+b64u(JSON.stringify(x)); }   /* the box's own place as its room: the TV gets the same from zmaxw */
   /* still too long (a long line with its look): what decides the reading and the line's number always goes, so the
      TV never falls back to its own voice because the rest of the message did not fit */
-  if(s.length>600){ var y={}; ['speak','pcv','rd','sid','k','vol','pos','cov','cspot','cal','cfs','abv','col','bg','size'].forEach(function(k){ if(x[k]!==undefined){ y[k]=x[k]; var t='HSX1:'+b64u(JSON.stringify(y)); if(t.length>600) delete y[k]; } }); s='HSX1:'+b64u(JSON.stringify(y)); log('TV qua mã TV: tin dài, chỉ gửi phần chính ('+Object.keys(y).join(',')+')'); }
-  if(s.length<=600) b.en=s;
+  if(s.length>lim){ var y={}; ['speak','pcv','rd','sid','k','vol','pos','col','bg','size','cov','cspot','cal','cfs','cband','cxb','ccap','abv','axb','acap','lc','nc','wc','spk','lm'].forEach(function(k){ if(x[k]!==undefined){ y[k]=x[k]; var t='HSX1:'+b64u(JSON.stringify(y)); if(t.length>lim) delete y[k]; } }); s='HSX1:'+b64u(JSON.stringify(y)); log('TV qua mã TV: tin dài, chỉ gửi phần chính ('+Object.keys(y).join(',')+')'); }
+  if(s.length<=lim) b.en=s;
   return b;
 }
 function relayUnpack(j){
@@ -4786,8 +4787,9 @@ function relayUnpack(j){
   try{ var x=JSON.parse(decodeURIComponent(escape(atob(e.slice(5))))); j.en=x.en||''; delete x.en; if(x.k){ j.kind=x.k; delete x.k; } Object.keys(x).forEach(function(k){ j[k]=x[k]; }); }catch(er){ j.en=''; }
   return j;
 }
-function tvRelayNow(o){ var c=tvCode(); if(c.length<4) return Promise.reject(new Error('code')); o=relayPack(Object.assign({},o,{room:c}));
-  nrSync(); if(nrTv()&&NR.tx.send(o)){ S.relayBad=0; return Promise.resolve({ok:true,nr:true}); }   /* a newer TV app: straight through the new relay */
+function tvRelayNow(o){ var c=tvCode(); if(c.length<4) return Promise.reject(new Error('code'));
+  nrSync(); var raw=Object.assign({},o,{room:c}); if(nrTv()&&NR.tx.send(relayPack(Object.assign({},raw),1500))){ o=raw; S.relayBad=0; return Promise.resolve({ok:true,nr:true}); }   /* a newer TV app: straight through the new relay */
+  o=relayPack(raw);
   if(D&&D.tv&&D.tv.relay) return D.tv.relay(o).then(function(r){ if(!r||!r.ok){ var e='gửi qua mã TV lỗi '+((r&&(r.status||r.err))||'')+' '+((r&&r.body)||''); if(e!==S.tvRelayErr){ S.tvRelayErr=e; log(e); } throw new Error(e); } S.tvRelayErr=''; return r; });
   return fetch(RELAY,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(o)}).then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); S.relayBad=0; return r; }).catch(function(e){ S.relayBad=Date.now(); log('gửi qua mã TV lỗi: '+e.message); throw e; }); }
 function tvSend(o){
@@ -6446,7 +6448,10 @@ function zUnitLines(vi,U,n){
   if(v.length!==U.length){ var s=viSents(v.join(' ')); if(s.length===U.length) v=s; else return lineSplitS(vi,n); }
   return v.map(function(t,i){ return lineSplitS(t,U[i].k); }).join('\n');
 }
-function lineMatch(){ var c=$('hsLines'); return !c||c.checked; }
+/* 7/12/2026 (shop): always. The other way ("một dòng nếu vừa") put ONE long Vietnamese line over an English subtitle of
+   two lines: it sat between the two lines, ran wider than them and was shrunk to fit, so the cover looked out of place.
+   The Vietnamese keeps the English's own lines, broken where the sense allows (alignVi) */
+function lineMatch(){ return true; }
 function runStatus(){
   status('run',(S.via==='tm'?'Đang dùng câu có sẵn trong kho dịch chung':S.via==='free'?'Đang dịch bằng máy dịch miễn phí'+(keys().length||groqKeys().length||orKeys().length?' (mã tạm hết lượt)':''):'Đang dịch'+(S.via==='groq'?' bằng Groq':S.via==='smart'?' bằng AI thông minh':S.via==='local'?' bằng AI trên máy':''))+(S.saved?', đã bỏ qua '+S.saved+' câu trùng':''));
 }
@@ -6685,6 +6690,8 @@ async function tmLoad(name){
 /* a line read now that is in the store: the same words, or almost (the reader missed a letter) */
 /* a line from the shared store: the whole line, or without the speaker's name in front, or sentence by sentence
    (the screen often shows two lines of the store together). Every line found here costs no AI call. */
+/* the shop's own line exists for these words (whole, or after "NAME:"): nothing kept on this machine comes before it */
+function tmLocked(t){ try{ if(!S.tm||!S.tm.n) return false; var e=S.tm.map[trKey(t)]; if(e&&e.lk) return true; var m=/^([A-Z][A-Za-z0-9' .\-]{1,24}):\s+([\s\S]{4,})$/.exec(String(t).trim()); e=m&&S.tm.map[trKey(m[2])]; return !!(e&&e.lk); }catch(x){ return false; } }
 function tmExact(t){ var e=S.tm.map[trKey(t)]; return e&&!tmJunk(e)?e:null; }
 /* the stored Vietnamese laid out like the English on this screen: a line break another player's screen had (the line
    wrapped there) is not kept when the English here is one line, or has another number of lines */
@@ -6695,8 +6702,10 @@ function tmFind(text,strict){
 }
 function tmFind0(text,strict){
   var m=/^([A-Z][A-Za-z0-9' .\-]{1,24}):\s+([\s\S]{4,})$/.exec(String(text).trim());   /* "NAME: line": the name on screen wins */
-  var ex=tmExact(text)||(m&&tmExact(m[2]));
-  if(ex) return tmHit({en:text,vi:ex.vi,speaker:m?m[1]:ex.who,gender:ex.gd,_tm:true,_k:trKey(m&&!tmExact(text)?m[2]:text),_fz:0,_std:ex.std||0,_lk:ex.lk||0});
+  /* 7/12/2026: the shop's own line (locked) for the words after "NAME:" wins over an older line players stored WITH the
+     name in front ("Kingfishers: Yeah, that's them comin'." kept showing the old wording, name and all) */
+  var exF=tmExact(text), exB=m?tmExact(m[2]):null, body=!!exB&&(!exF||(exB.lk&&!exF.lk)), ex=body?exB:exF;
+  if(ex) return tmHit({en:text,vi:ex.vi,speaker:m?m[1]:ex.who,gender:ex.gd,_tm:true,_k:trKey(body?m[2]:text),_fz:0,_std:ex.std||0,_lk:ex.lk||0});
   /* a line and the mission's objective under it ("... I am not diving in there!" / "Collect the package"): each line is
      its own line in the store; found exactly, not as one near match that needs a fix */
   var L=String(text).split('\n').map(function(s){ return s.trim(); }).filter(Boolean);
@@ -7387,7 +7396,7 @@ async function translateText(j){
   var t1=performance.now(), ck=trKey(j.text);
   S.busyTexts.push(j.text);
   try{
-    var gx=glossExact(j.text), res=gx?{en:String(j.text).trim(),vi:gx}:(S.trCache[ck]?JSON.parse(JSON.stringify(S.trCache[ck])):null);
+    var gx=glossExact(j.text), lkd=!gx&&tmLocked(j.text), res=gx?{en:String(j.text).trim(),vi:gx}:(S.trCache[ck]&&!lkd?JSON.parse(JSON.stringify(S.trCache[ck])):null);   /* lkd: an older translation remembered here never comes before the shop's own line */
     if(gx){ S.via='gloss'; log('có trong từ điển, không cần AI (0ms)'); }
     else if(res){ S.via=S.via||'gemini'; log('dịch lại câu đã có (0ms)'); }
     else if(S.tm.loading&&S.tm.g&&await tmWait(5000)&&(res=tmFind(j.text))){ S.via='tm'; log('có sẵn trong kho dịch chung, không tốn lượt AI'); tmUi(); res=await tmFit(j,res); }
@@ -9787,7 +9796,7 @@ function tvVol(){ var v=+load('tvVol',150); return Math.max(50,Math.min(300,v||1
 function toastOnce(m){ status('warn',m); }
 /* "Chữ Việt xuống dòng giống phụ đề gốc": off by default (one line when it fits, a long line cut where the sentence
    pauses: viFit); whoever wants the original's lines turns it on (11/2026) */
-(function(){ var l=$('hsLines'); if(l){ if(!load('linesFit2',false)){ save('linesFit2',true); save('lines',false); } var lv=load('lines',null); l.checked=lv===null?false:!!lv; l.addEventListener('change',function(){ save('lines',this.checked); }); } })();
+(function(){ var l=$('hsLines'); if(l){ if(!load('linesFit2',false)){ save('linesFit2',true); save('lines',false); } var lv=load('lines',null); l.checked=true; var lr=l.closest?l.closest('label'):null; if(lr) lr.style.display='none'; } })();
 (function(){ var c=document.getElementById('hsSubSpot'); if(!c) return; c.checked=load('subspot',true);
   c.addEventListener('change',function(){ save('subspot',c.checked); S.placeK=null; placeSync(); if(S.coverHtml) coverShow(S.coverHtml); if(S.hist[0]) tvPush(S.hist[0].vi,S.hist[0].en,S.hist[0].who,false); }); })();
 (function(){ var c=$('hsCover'); if(!c) return; var v=load('cover',null); if(v!==null) c.checked=v; c.addEventListener('change',function(){ save('cover',this.checked); placeSync(); if(!this.checked) coverHide(); else if(S.hist[0]) coverShow(esc(S.hist[0].vi)); }); })();
