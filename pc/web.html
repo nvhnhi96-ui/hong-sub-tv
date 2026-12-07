@@ -533,10 +533,9 @@ html.hs-phone .hs-gw,html.hs-phone #hsMobile,html.hs-phone #hsPip,html.hs-phone 
               <select class="hs-in" id="hsLang"></select>
             </div>
             <div class="hs-f" style="margin-top:10px">
-              <label for="hsRead">Cách đọc phụ đề</label>
-              <select class="hs-in" id="hsRead">
+              <label for="hsRead" style="display:none">Cách đọc phụ đề</label>
+              <select class="hs-in" id="hsRead" style="display:none">
                 <option value="local">Đọc ngay trên máy (nhanh, đỡ tốn lượt)</option>
-                <option value="ai">Gửi ảnh cho AI đọc (đọc được chữ kiểu cách, chậm hơn)</option>
               </select>
               <p class="hs-note" id="hsReadNote" style="margin-top:4px"></p>
             </div>
@@ -550,7 +549,7 @@ html.hs-phone .hs-gw,html.hs-phone #hsMobile,html.hs-phone #hsPip,html.hs-phone 
           </div>
           <div class="hs-sub2">
             <b>Mã DeepL (không bắt buộc)</b>
-            <p class="hs-note">Khi hết mã AI, Hóng Sub dịch bằng máy dịch miễn phí: Google, Bing dự phòng. Có mã DeepL thì dùng DeepL trước, câu tự nhiên hơn (miễn phí 500.000 ký tự mỗi tháng). <a href="https://www.deepl.com/pro-api" target="_blank" rel="noopener">Lấy mã DeepL miễn phí</a></p>
+            <p class="hs-note">Khi hết mã AI, Hóng Sub dịch bằng máy dịch miễn phí của Google. Có mã DeepL thì dùng DeepL trước, câu tự nhiên hơn (miễn phí 500.000 ký tự mỗi tháng). <a href="https://www.deepl.com/pro-api" target="_blank" rel="noopener">Lấy mã DeepL miễn phí</a></p>
             <input class="hs-in" id="hsDeepl" type="password" spellcheck="false" autocomplete="off" placeholder="Mã DeepL (đuôi :fx)" aria-label="Mã DeepL" style="margin-top:6px">
             <div class="hs-msg" id="hsDeeplMsg" hidden></div>
           </div>
@@ -1672,7 +1671,7 @@ $('hsGroq').value=load('groq',[]).join('\n');
 document.querySelectorAll('.hs-wlink[data-to]').forEach(function(b){ b.addEventListener('click',function(){ var t=$(b.getAttribute('data-to')); if(!t) return; var d=t; while(d){ if(d.tagName==='DETAILS') d.open=true; d=d.parentElement; } try{ t.scrollIntoView({behavior:'smooth',block:'center'}); }catch(e){ t.scrollIntoView(); } if(t.focus&&/INPUT|TEXTAREA/.test(t.tagName)) setTimeout(function(){ t.focus(); },400); }); });
 if($('hsDeepl')){ $('hsDeepl').value=load('deepl',''); $('hsDeepl').addEventListener('change',function(){ this.value=this.value.trim(); save('deepl',this.value); S.deeplOut=0; if(this.value) deeplTr('Hello, are you ready?').then(function(v){ log('DeepL dùng được: '+v); if($('hsDeeplMsg')){ $('hsDeeplMsg').hidden=false; $('hsDeeplMsg').className='hs-msg ok'; $('hsDeeplMsg').textContent='Mã DeepL dùng được. Khi hết mã AI, Hóng Sub dịch bằng DeepL trước.'; } },function(e){ if($('hsDeeplMsg')){ $('hsDeeplMsg').hidden=false; $('hsDeeplMsg').className='hs-msg err'; $('hsDeeplMsg').textContent=/mã sai/.test(e.message)?'Mã DeepL không đúng. Sao chép lại mã ở trang DeepL (mã miễn phí có đuôi :fx).':!D&&!(DPS&&DPS.raw)?'DeepL chỉ dùng được trong app Hóng Sub (Windows, Mac, điện thoại).':'Chưa thử được DeepL: '+e.message; } }); }); }
 $('hsGroq').addEventListener('change',function(){save('groq',groqKeys());S.gModels=[];S.gListed=0;save('gmodels2',[]);steps();});
-$('hsKeys').addEventListener('change',function(){save('keys',gKeys());S.models=[];save('models',[]);steps();});
+$('hsKeys').addEventListener('change',function(){save('keys',gKeys());S.models=[];save('models',[]); Object.keys(S.badKey||{}).forEach(function(k){ if(S.cool) delete S.cool[k]; }); S.badKey={};   /* keys edited: a key marked "not working" gets a new try */ steps();});
 function keyMsg(cls,t){var m=$('hsKeyMsg');m.hidden=false;m.className='hs-msg '+cls;m.textContent=t;}
 
 /* Google counts free quota per project and per model (Flash Lite: 15 a minute, 500 a day; full Flash: 5 a minute,
@@ -2659,7 +2658,7 @@ function zTvClearAll(){
   if(!(tvIp()||tvCode().length>=4)) return;
   var any=S.zones.some(function(z){ return z.tvLive||z.tvN; });
   if(!any&&!S.zTvAny) return;
-  S.zTvAny=false; S.fsTvN=0;
+  S.zTvAny=false; S.fsTvN=0; S.fsTvSent={}; S.fsTvList=null;
   tvSend({kind:'zone',zclr:1,vi:''}).catch(function(){});
   S.zones.forEach(function(z){
     if(!z.tvLive&&!z.tvN) return;
@@ -2695,6 +2694,7 @@ function zTvClearAll(){
     if(!(tvIp()||tvCode().length>=4)) return;
     var sv=S.lastHtml?1:0, fsn=S.fsTvN||0, busy=sv||fsn;
     if(busy) lastBusy=Date.now();
+    if(fsn){ if(!S.fsTvAgainAt) S.fsTvAgainAt=Date.now(); fsTvAgain(30000); }
     if(!busy&&Date.now()-lastBusy>15000) return;   /* a few more after the last thing went off, then quiet */
     var o=tvBody({kind:'hb',hb:3,vi:'',sv:sv,sid:S.tvSid||0,fsn:fsn}), ip=tvIp();
     /* over the home network when it works (cheap); honggame.store only without it, and not more than every 5 s */
@@ -2941,6 +2941,15 @@ async function gemini(prompt,b64,schema,onDelta){
   }
   return geminiOwn(prompt,b64,schema,onDelta);
 }
+S.badKey={};
+function keyBad(key,st,msg){
+  S.cool[key]=Date.now()+3600e3; var first=!S.badKey[key]; S.badKey[key]={at:Date.now(),st:st};
+  if(!first) return;
+  var tail=String(key).slice(-4), left=gKeys().filter(function(k){ return !S.badKey[k]; }).length;
+  log('mã Gemini …'+tail+' không dùng được ('+st+': '+String(msg||'').slice(0,80)+'), bỏ qua mã này 1 giờ; còn '+left+' mã khác');
+  status('warn','Mã Gemini …'+tail+' không dùng được (Google báo mã không đúng hoặc đã bị khóa). '+(left?'Hóng Sub dùng các mã còn lại.':'Hóng Sub chuyển sang máy dịch miễn phí.')+' Vào Cài đặt › Mã dịch để xóa hoặc dán lại mã này.');
+  setTimeout(keyStats,50);
+}
 async function geminiOwn(prompt,b64,schema,onDelta){
   if(!gKeys().length){ var nk=new Error(vipOn()?'VIP tạm bận, thử lại sau giây lát':'cool'); nk.cool=true; throw nk; }
   var models=S.models&&S.models.length?S.models:FALLBACK;
@@ -2973,7 +2982,11 @@ async function geminiOwn(prompt,b64,schema,onDelta){
     }
     if(r.status===429){ gRest(key,model,j,msg); continue; }   /* this model on this key rests; the key's other models and the other keys go on */
     if(r.status===404||(r.status===400&&/model/i.test(msg))){ S.slow[model]=Date.now()+(r.status===404?7*24:12)*3600e3; if(r.status===404){ S.gone[model]=S.slow[model]; save('mgone',S.gone); } continue; }
-    if(r.status===400||r.status===403){S.cool[key]=Date.now()+3600e3; continue;}
+    /* a key Google does not accept (401, 403, or 400 "API key not valid"): skipped for an hour, the next key takes the
+       line, and the customer is told which key. 401 used to fall through: the same dead key was asked again every few
+       lines, each time losing 5-8 s before the free translator took over (7/12/2026, one iPhone: 21 times) */
+    if(r.status===401||r.status===403||(r.status===400&&/api.?key/i.test(msg))){ keyBad(key,r.status,msg); continue; }
+    if(r.status===400){S.cool[key]=Date.now()+3600e3; continue;}
     if(r.status>=500){ S.slow[model]=Date.now()+60e3; continue; }
     break;
   }
@@ -3184,10 +3197,12 @@ async function freeTr(text){
   var vi=await gtx(body);
   return {en:(who?who+': ':'')+body, vi:vi, gender:''};
 }
-/* ---------- free machine translation when every AI key is out: DeepL (own key, best), then Google and Bing ----------
-   Google answers first; Bing (Microsoft Translator, as in the Edge browser) starts when Google is slow or blocked, the
-   first good answer wins. With a DeepL key (500,000 letters a month free) DeepL goes first, with the recent lines as
-   context. DeepL and Bing go through the app (Windows/Mac/phones), where websites' browser rules do not apply. */
+/* ---------- free machine translation when every AI key is out: DeepL (own key, best), then Google ----------
+   With a DeepL key (500,000 letters a month free) DeepL goes first, with the recent lines as context. DeepL goes
+   through the app (Windows/Mac/phones), where websites' browser rules do not apply.
+   Bing (Microsoft's translator as the Edge browser uses it) was the second free translator until 7/12/2026: its
+   sign-in address answers 404 (every report that fell back to it: "bing auth 404"), so it only added a failed request
+   to every line Google refused. Removed. */
 function xhttp(url,o){
   o=o||{};
   if(D&&D.netReq) return D.netReq(url,{method:o.method||'GET',headers:o.headers||{},body:o.body||''}).then(function(r){ if(!r||r.err) throw new Error((r&&r.err)||'mạng'); return r; });
@@ -3202,55 +3217,60 @@ async function deeplTr(text){
   var body={text:[text],target_lang:'VI'}, sl=String(LG()||'').toLowerCase(); if(sl&&sl!=='auto') body.source_lang=sl.split('-')[0].toUpperCase();
   var ctx=S.hist.slice(0,3).reverse().map(function(h){ return h.en; }).filter(Boolean).join('\n'); if(ctx) body.context=ctx.slice(0,1500);
   var r=await xhttp('https://'+(/:fx$/.test(k)?'api-free':'api')+'.deepl.com/v2/translate',{method:'POST',headers:{'Authorization':'DeepL-Auth-Key '+k,'Content-Type':'application/json'},body:JSON.stringify(body)});
-  if(r.status===456){ S.deeplOut=Date.now()+6*3600e3; log('DeepL: hết 500.000 ký tự miễn phí của tháng này, dùng Google/Bing'); throw new Error('deepl hết lượt'); }
+  if(r.status===456){ S.deeplOut=Date.now()+6*3600e3; log('DeepL: hết 500.000 ký tự miễn phí của tháng này, dùng Google dịch'); throw new Error('deepl hết lượt'); }
   if(r.status===403||r.status===401){ S.deeplOut=Date.now()+3600e3; log('DeepL: mã không đúng'); throw new Error('deepl mã sai'); }
   if(r.status===429||r.status>=500){ S.deeplOut=Date.now()+60e3; throw new Error('deepl bận'); }
   var j=JSON.parse(r.text||'{}'), vi=((j.translations||[])[0]||{}).text||'';
   if(!vi.trim()) throw new Error('deepl trống'); return vi.trim();
 }
-S.bing={tok:'',at:0};
-async function bingTok(force){
-  if(!force&&S.bing.tok&&Date.now()-S.bing.at<8*60e3) return S.bing.tok;
-  var r=await xhttp('https://edge.microsoft.com/translate/auth',{});
-  var t=String(r.text||'').trim(); if(r.status!==200||t.split('.').length<3) throw new Error('bing auth '+r.status);
-  S.bing={tok:t,at:Date.now()}; return t;
-}
-async function bingTr(text,again){
-  var t=await bingTok(again), sl=String(LG()||'').toLowerCase(), from=sl&&sl!=='auto'?(sl==='zh-cn'?'zh-Hans':sl==='zh-tw'?'zh-Hant':sl.split('-')[0]):'';
-  var r=await xhttp('https://api-edge.cognitive.microsofttranslator.com/translate?api-version=3.0&to=vi'+(from?'&from='+from:''),{method:'POST',headers:{'Authorization':'Bearer '+t,'Content-Type':'application/json'},body:JSON.stringify([{Text:text}])});
-  if(r.status===401&&!again) return bingTr(text,true);
-  if(r.status!==200) throw new Error('bing '+r.status);
-  var j=JSON.parse(r.text||'[]'), vi=(((j[0]||{}).translations||[])[0]||{}).text||'';
-  if(!vi.trim()) throw new Error('bing trống'); return vi.trim();
-}
-function mtVia(v){ if(v!==S.mtVia){ S.mtVia=v; log('máy dịch miễn phí: '+(v==='deepl'?'DeepL':v==='bing'?'Bing (Microsoft)':'Google dịch')); } }
+function mtVia(v){ if(v!==S.mtVia){ S.mtVia=v; log('máy dịch miễn phí: '+(v==='deepl'?'DeepL':'Google dịch')); } }
 async function gtx(text){
   if(deeplKey()&&Date.now()>=S.deeplOut){
     try{ var dv=await Promise.race([deeplTr(text),new Promise(function(_,rej){ setTimeout(function(){ rej(new Error('deepl chậm')); },3000); })]); mtVia('deepl'); return dv; }catch(e){}
   }
-  return new Promise(function(res,rej){
-    var done=false, fails=0, bStarted=false, errs=[];
-    function ok(v,via){ if(done) return; done=true; mtVia(via); res(v); }
-    function bad(e){ errs.push(e); if(++fails>=2&&!done){ done=true; var w=errs.join('; ');
-        if(w!==S.mtErr){ S.mtErr=w; log('máy dịch miễn phí không dịch được: '+w); }
-        rej(new Error('Máy dịch miễn phí không trả lời ('+w+')')); } else startB(); }
-    function why(n){ return function(e){ bad(n+': '+String((e&&e.message)||e||'lỗi').slice(0,80)); }; }
-    function startB(){ if(bStarted||done) return; bStarted=true; bingTr(text).then(function(v){ ok(v,'bing'); },why('Bing')); }
-    gtxGoogle(text).then(function(v){ ok(v,'google'); },why('Google'));
-    setTimeout(startB,700);   /* Google slow: Bing joins */
-  });
+  try{ var v=await gtxGoogle(text); mtVia('google'); return v; }
+  catch(e){ var w='Google: '+String((e&&e.message)||e||'lỗi').slice(0,80);
+    if(w!==S.mtErr){ S.mtErr=w; log('máy dịch miễn phí không dịch được: '+w); }
+    throw new Error('Máy dịch miễn phí không trả lời ('+w+')'); }
 }
+/* Google answers 429 ("too many") to a network that asks too often (phones share their address with many others;
+   12/2026: G429 on 5 of the phones that sent reports, every line failed for minutes). While it refuses, asking
+   again for every line only keeps the refusal going: a short rest (8 s, up to 60 s if it refuses again), and the
+   line fails at once instead of after a wait. */
+S.gtxOut=0; S.gtxRest=0;
+function gtxRefused(st){ S.gtxRest=Math.min(60000,S.gtxRest?S.gtxRest*2:8000); S.gtxOut=Date.now()+S.gtxRest; log('Google dịch từ chối ('+st+': quá nhiều câu từ mạng này), nghỉ '+Math.round(S.gtxRest/1000)+' giây'); }
 async function gtxGoogle(text){
+  if(Date.now()<S.gtxOut) throw new Error('Google 429 (đang nghỉ)');
   var u='https://translate.googleapis.com/translate_a/single?client=gtx&sl='+LG()+'&tl=vi&dt=t&q='+encodeURIComponent(text);
-  /* the phones ask through the app itself, as for Bing: asked from the page, a refusal from Google (too many lines from
-     one network) came back as "Load failed" and was shown as "no internet" (12/2026, iPhones without an AI key) */
+  /* the phones ask through the app itself: asked from the page, a refusal from Google (too many lines from one
+     network) came back as "Load failed" and was shown as "no internet" (12/2026, iPhones without an AI key) */
   var j;
-  if(D&&D.getJson) j=await D.getJson(u);
-  else if(DPS&&DPS.raw&&DPS.raw.call){ var r=await xhttp(u,{}); if(r.status!==200) throw new Error('Google '+r.status); j=JSON.parse(r.text||'null'); }
-  else j=await fetch(u).then(function(r){ if(!r.ok) throw new Error('Máy dịch miễn phí lỗi '+r.status); return r.json(); });
+  if(D&&D.getJson){ try{ j=await D.getJson(u); }catch(e){ if(/\b429\b/.test(String(e&&e.message))) gtxRefused(429); throw e; } }
+  else if(DPS&&DPS.raw&&DPS.raw.call){ var r=await xhttp(u,{}); if(r.status===429) gtxRefused(429); if(r.status!==200) throw new Error('Google '+r.status); j=JSON.parse(r.text||'null'); }
+  else j=await fetch(u).then(function(r){ if(r.status===429) gtxRefused(429); if(!r.ok) throw new Error('Máy dịch miễn phí lỗi '+r.status); return r.json(); });
   var vi=((j&&j[0])||[]).map(function(x){return x&&x[0]||'';}).join('').trim();
   if(!vi) throw new Error('Máy dịch miễn phí không trả lời');
+  S.gtxRest=0;
   return vi;
+}
+/* several texts in ONE request to Google (one per line; each comes back on its own line). Screen text used to ask
+   once per box, all at the same moment: a menu of 20 boxes was 20 requests at once, which is what makes Google
+   refuse a network. A text of several lines goes as one line (a wrapped sentence translates better whole; the
+   Vietnamese is laid out on the original's lines afterwards anyway). */
+async function gtxMany(texts){
+  var out=texts.map(function(){ return ''; }); if(!texts.length) return out;
+  var one=function(t){ return gtx(t).catch(function(){ return ''; }); };
+  if(texts.length===1||(deeplKey()&&Date.now()>=S.deeplOut)) return Promise.all(texts.map(one));
+  var flat=texts.map(function(t){ return String(t||'').replace(/\s*\n\s*/g,' ').trim(); }), groups=[], cur=[], len=0;
+  flat.forEach(function(t,i){ if(!t) return; if(cur.length&&(len+t.length>1200||cur.length>=25)){ groups.push(cur); cur=[]; len=0; } cur.push(i); len+=t.length+1; });
+  if(cur.length) groups.push(cur);
+  for(var g=0;g<groups.length;g++){ var ix=groups[g];
+    try{ var v=await gtxGoogle(ix.map(function(i){ return flat[i]; }).join('\n')), parts=v.split('\n').map(function(x){ return x.trim(); });
+      if(parts.length===ix.length){ ix.forEach(function(i,k){ out[i]=parts[k]; }); mtVia('google'); continue; } }
+    catch(e){ if(Date.now()<S.gtxOut) break; }   /* Google refuses right now: no use asking box by box */
+    for(var k=0;k<ix.length;k++){ if(Date.now()<S.gtxOut) break; out[ix[k]]=await one(flat[ix[k]]); }   /* not one line back per line sent: one at a time, never all at once */
+  }
+  return out;
 }
 /* how many lines each key translated today */
 S.use=load('use',{d:'',k:{}});
@@ -3261,7 +3281,7 @@ function keyStats(){
   var now=Date.now(), rows=[];
   /* VIP lines: on the Gói VIP page (with the plan's daily limit), not among the Gemini keys */
   var vb=$('hsVipStat'), vn=S.use.k['vserver']||0; if(vb) vb.innerHTML=vn?'<div><span>Máy chủ VIP đã dịch</span><b>'+vipMoney(vn).replace('đ','')+(S.vip&&S.vip.lim?' / '+vipMoney(S.vip.lim).replace('đ',''):'')+' câu hôm nay</b></div>':'';
-  gKeys().forEach(function(k,i){ var cu=keyCoolUntil(k), c=cu>now; rows.push('<div><span>Gemini '+(i+1)+' <small>…'+esc(k.slice(-4))+'</small></span><b>'+(S.use.k['g'+k.slice(-6)]||0)+' câu hôm nay</b>'+(c?'<em>hết lượt, mở lại lúc '+new Date(cu).toTimeString().slice(0,5)+'</em>':'')+'</div>'); });
+  gKeys().forEach(function(k,i){ var cu=keyCoolUntil(k), c=cu>now, bad=S.badKey&&S.badKey[k]&&S.cool[k]>now; rows.push('<div><span>Gemini '+(i+1)+' <small>…'+esc(k.slice(-4))+'</small></span><b>'+(S.use.k['g'+k.slice(-6)]||0)+' câu hôm nay</b>'+(bad?'<em>mã không dùng được: Google từ chối, hãy dán lại mã</em>':c?'<em>hết lượt, mở lại lúc '+new Date(cu).toTimeString().slice(0,5)+'</em>':'')+'</div>'); });
   groqKeys().forEach(function(k,i){ var c=S.gcool[k]&&S.gcool[k]>now; rows.push('<div><span>Groq '+(i+1)+' <small>…'+esc(k.slice(-4))+'</small></span><b>'+(S.use.k['q'+k.slice(-6)]||0)+' câu hôm nay</b>'+(c?'<em>tạm hết lượt</em>':'')+'</div>'); });
   orKeys().forEach(function(k,i){ var c=S.or.cool[k]&&S.or.cool[k]>now; rows.push('<div><span>AI thông minh '+(i+1)+' <small>…'+esc(k.slice(-4))+'</small></span><b>'+(S.use.k['o'+k.slice(-6)]||0)+' câu hôm nay</b>'+(c?'<em>hết lượt, mở lại lúc '+new Date(S.or.cool[k]).toTimeString().slice(0,5)+'</em>':'')+'</div>'); });
   if(S.use.k.free) rows.push('<div><span>Máy dịch miễn phí</span><b>'+S.use.k.free+' câu hôm nay</b></div>');
@@ -3297,7 +3317,7 @@ function nrSync(){
   var c=tvCode(); if(c===NR.code) return;
   NR.code=c; NR.tv=0; if(NR.tx) NR.tx.close(); if(NR.rx) NR.rx.close(); NR.tx=NR.rx=null;
   if(c.length<4||typeof WebSocket==='undefined') return;
-  NR.tx=nrSock(c,false,function(j){ if(typeof j.listeners==='number'){ var was=NR.tv; NR.tv=j.listeners; if(NR.tv>0) S.tvSeen=Date.now(); if((NR.tv>0)!==(was>0)) log(NR.tv>0?'TV đang nhận qua máy chủ trung chuyển mới':'TV rời máy chủ trung chuyển mới'); tvState(); } });
+  NR.tx=nrSock(c,false,function(j){ if(j.ack!==undefined&&j.ok===false&&j.error==='slow'){ relaySlow(String(j.ack||'')); return; } if(typeof j.listeners==='number'){ var was=NR.tv; NR.tv=j.listeners; if(NR.tv>0) S.tvSeen=Date.now(); if((NR.tv>0)!==(was>0)) log(NR.tv>0?'TV đang nhận qua máy chủ trung chuyển mới':'TV rời máy chủ trung chuyển mới'); tvState(); } });
   NR.rx=nrSock(c+'T',true,function(j){ (j.items||[]).forEach(function(it){ var x=relayUnpack(it); if(x.kind==='hello'||x.kind==='alive') tvBack(x,false); }); });
 }
 /* the TV app listens on the new relay right now: honggame.store is not needed to reach it */
@@ -3441,7 +3461,7 @@ function tvBody(o){ o=tvIcons(o); if(lanTv()&&S.lanPc) o.pc=S.lanPc; if(S.appVer
   /* not over the English: the Vietnamese sits right above the game's own subtitle (like on the computer), not at the
      TV's fixed place where the two lines ran over each other */
   if(!o.cov){ var ar=S.region&&S.stream?subAbove():null; o.abv=ar?camRect(ar):null; var sb=S.subBox; if(o.abv&&sb&&sb.xb>0&&Date.now()-sb.at<60000){ o.axb=+(sb.xb*S.region.h*(o.abv.h/ar.h)).toFixed(5); o.acap=sb.caps?1:0; } }   /* above the English: as tall as the English letters too */
-  if(o.cov){ if(coverBand()){ o.cband=1; } else { o.bg=Math.max(o.bg,88); var gcb=coverBg(); if(gcb) o.cbg=gcb; } } o.pos=$('hsTvPos').value; o.sen=!!($('hsTvEn')&&$('hsTvEn').checked); if(lanTv()&&$('hsTvHdmi')&&+$('hsTvHdmi').value>0) o.hdmi=+$('hsTvHdmi').value;   /* 0: the TV finds the port the PS5 is on itself (every message used to force HDMI 1) */ if(!o.sen&&o.kind!=='notice') o.en=''; var clipV=tvClipOn(); if(o.speak===undefined) o.speak=$('hsSpeak').checked&&speakWhere()!=='pc'&&!clipV&&!(typeof o.spk==='string'&&!o.spk)&&!spDup(typeof o.spk==='string'?o.spk:o.vi,'tv'); if(clipV){ o.speak=false; o.pcv=1; }   /* this computer's voice plays on the TV: the TV's own voice stays quiet */ o.rd=!!$('hsSpeak').checked; if(!o.rd) o.speak=false; o.mid=Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+  if(o.cov){ if(coverBand()){ o.cband=1; } else { o.bg=Math.max(o.bg,88); var gcb=coverBg(); if(gcb) o.cbg=gcb; } } o.pos=$('hsTvPos').value; o.sen=!!($('hsTvEn')&&$('hsTvEn').checked); if(lanTv()&&$('hsTvHdmi')&&+$('hsTvHdmi').value>0) o.hdmi=+$('hsTvHdmi').value;   /* 0: the TV finds the port the PS5 is on itself (every message used to force HDMI 1) */ if(!o.sen&&o.kind!=='notice') o.en=''; var clipV=tvClipOn(); if(o.speak===undefined) o.speak=$('hsSpeak').checked&&speakWhere()!=='pc'&&!clipV&&!(typeof o.spk==='string'&&!o.spk)&&!spDup(typeof o.spk==='string'?o.spk:o.vi,'tv'); if(clipV){ o.speak=false; o.pcv=1; }   /* this computer's voice plays on the TV: the TV's own voice stays quiet */ o.rd=!!$('hsSpeak').checked; if(!o.rd) o.speak=false; if(o.speak){ var rt0=parseFloat($('hsRate').value)||1.1; o.rt=Math.round(Math.max(0.8,Math.min(3,rt0))*100)/100; }   /* the speed set in the app, for the TV's own voice (7/12/2026: the TVs read at a fixed speed whatever "Tốc độ đọc" said; from a phone the TV's voice is the only one, so the speed could not be changed at all) */ o.mid=Date.now().toString(36)+Math.random().toString(36).slice(2,6);
   if(o.vo){ var v=o.vo; o.size=Math.max(10,Math.min(90,Math.round(v.size*30/28))); o.col=v.color; o.bg=v.bg; o.font=v.font; o.cov=null; delete o.cbg; delete o.cband; delete o.cspot; delete o.cal; delete o.cfs; delete o.cn; o.pos=v.pos==='top'?'top':'bottom'; o.voice=1; }   /* a spoken line: its own look, at the top or bottom of the TV */
   if(o.mcol) o.col=o.mcol; delete o.mcol;   /* a line of the main character: its own colour */
   delete o.vo; return o; }   /* mid: the TV shows a line once even if it arrives both ways */
@@ -3449,6 +3469,15 @@ function tvBody(o){ o=tvIcons(o); if(lanTv()&&S.lanPc) o.pc=S.lanPc; if(S.appVer
    could overwrite each other on the way, so the TV showed only part of them or an older look. A newer message for the
    same area box replaces the one still waiting. */
 var RQ={q:[],busy:false};
+/* the relay takes 40 messages per 10 s for one TV code and drops the rest without a word (7/12/2026: a menu or the
+   in-game phone, one message per box and every box again at each change, went over that, and the subtitle lines sent
+   in those seconds never reached the TV). This side now counts too: at most 36 in any 10 s, the boxes at most 28 of
+   them, and a subtitle line, a "line gone" or a setting always goes before a waiting box. A box that has to wait is
+   replaced by its newer version, so nothing piles up. */
+var RB={t:[],timer:0,hold:0,sent:{},ids:[],zlast:{},again:{},saidAt:0};
+function relayBox(o){ return o.kind==='zone'&&!!o.zid&&!o.zclr; }
+function relayRoom(box){ var now=Date.now(); while(RB.t.length&&now-RB.t[0]>=10500) RB.t.shift(); return now>=RB.hold&&RB.t.length<(box?28:36); }
+function relayWait(box){ var L=box?28:36, now=Date.now(), w=RB.hold>now?RB.hold-now:0; if(RB.t.length>=L) w=Math.max(w,RB.t[RB.t.length-L]+10500-now); return Math.max(60,w); }
 function tvRelay(o){
   if(tvCode().length<4) return Promise.reject(new Error('code'));
   return new Promise(function(res,rej){
@@ -3457,9 +3486,27 @@ function tvRelay(o){
   });
 }
 function relayPump(){
-  if(RQ.busy||!RQ.q.length) return; RQ.busy=true;
-  var e=RQ.q.shift(), done=function(){ RQ.busy=false; relayPump(); };
+  if(RQ.busy||!RQ.q.length) return;
+  var i=-1; for(var k=0;k<RQ.q.length;k++) if(!relayBox(RQ.q[k].o)){ i=k; break; }
+  var box=i<0; if(box) i=0;
+  if(!relayRoom(box)){ if(!RB.timer) RB.timer=setTimeout(function(){ RB.timer=0; relayPump(); },relayWait(box)); return; }
+  RQ.busy=true;
+  var e=RQ.q.splice(i,1)[0], done=function(){ RQ.busy=false; relayPump(); };
+  RB.t.push(Date.now()); relayNote(e.o);
   tvRelayNow(e.o).then(function(r){ e.res(r); done(); },function(err){ e.rej(err); done(); });
+}
+/* what went out lately, by its mid: when the relay answers "slow" for one (another phone or computer is sending to
+   the same TV code), it is sent again a little later, unless something newer took its place meanwhile */
+function relayNote(o){ if(!o.mid) return; RB.sent[o.mid]=o; RB.ids.push(o.mid); if(relayBox(o)) RB.zlast[o.zid]=o.mid; while(RB.ids.length>80){ var d=RB.ids.shift(); delete RB.sent[d]; delete RB.again[d]; } }
+function relaySlow(mid){
+  var now=Date.now(), o=RB.sent[mid]; RB.hold=Math.max(RB.hold,now+2500);
+  if(now-RB.saidAt>60000){ RB.saidAt=now; log('TV qua mã TV: máy chủ trung chuyển báo đang nhận quá nhiều tin cho mã này, Hóng Sub gửi chậm lại và gửi lại tin vừa bị từ chối'); }
+  if(!o||(RB.again[mid]=(RB.again[mid]||0)+1)>2) return;
+  var kind=o.kind||'sub';
+  if(kind==='hb'||kind==='clr'||kind==='alive'||kind==='hello') return;                     /* the next one says the same */
+  if(kind==='sub'&&o.sid&&o.sid!==S.tvSid) return;                                         /* a newer line is on the TV already */
+  if(relayBox(o)&&(RB.zlast[o.zid]!==mid||RQ.q.some(function(e){ return e.o.zid===o.zid; }))) return;   /* a newer version of this box went out or is waiting */
+  tvRelay(o).catch(function(){});
 }
 /* honggame.store keeps only vi, en, who, size, pos, kind and mid of a message (en and vi up to 600 letters, no tags):
    everything else (place over the original, colours, font, area boxes, heartbeat...) is packed into "en" as
@@ -3485,7 +3532,7 @@ function relayPack(o,lim){
   if(s.length>lim&&x.zgrow&&x.zmaxw!=null&&x.zx===x.x&&x.zw===x.w){ ['zx','zy','zw','zh'].forEach(function(k){ delete x[k]; }); s='HSX1:'+b64u(JSON.stringify(x)); }   /* the box's own place as its room: the TV gets the same from zmaxw */
   /* still too long (a long line with its look): what decides the reading and the line's number always goes, so the
      TV never falls back to its own voice because the rest of the message did not fit */
-  if(s.length>lim){ var y={}; ['speak','pcv','rd','sid','k','vol','pos','col','bg','size','cov','cspot','cal','cfs','cband','cxb','ccap','abv','axb','acap','lc','nc','wc','spk','lm'].forEach(function(k){ if(x[k]!==undefined){ y[k]=x[k]; var t='HSX1:'+b64u(JSON.stringify(y)); if(t.length>lim) delete y[k]; } }); s='HSX1:'+b64u(JSON.stringify(y)); log('TV qua mã TV: tin dài, chỉ gửi phần chính ('+Object.keys(y).join(',')+')'); }
+  if(s.length>lim){ var y={}; ['speak','pcv','rd','rt','sid','k','vol','pos','col','bg','size','cov','cspot','cal','cfs','cband','cxb','ccap','abv','axb','acap','lc','nc','wc','spk','lm'].forEach(function(k){ if(x[k]!==undefined){ y[k]=x[k]; var t='HSX1:'+b64u(JSON.stringify(y)); if(t.length>lim) delete y[k]; } }); s='HSX1:'+b64u(JSON.stringify(y)); log('TV qua mã TV: tin dài, chỉ gửi phần chính ('+Object.keys(y).join(',')+')'); }
   if(s.length<=lim) b.en=s;
   return b;
 }
@@ -3497,8 +3544,8 @@ function relayUnpack(j){
 function tvRelayNow(o){ var c=tvCode(); if(c.length<4) return Promise.reject(new Error('code'));
   nrSync(); var raw=Object.assign({},o,{room:c}); if(nrTv()&&NR.tx.send(relayPack(Object.assign({},raw),1500))){ o=raw; S.relayBad=0; return Promise.resolve({ok:true,nr:true}); }   /* a newer TV app: straight through the new relay */
   o=relayPack(raw);
-  if(D&&D.tv&&D.tv.relay) return D.tv.relay(o).then(function(r){ if(!r||!r.ok){ var e='gửi qua mã TV lỗi '+((r&&(r.status||r.err))||'')+' '+((r&&r.body)||''); if(e!==S.tvRelayErr){ S.tvRelayErr=e; log(e); } throw new Error(e); } S.tvRelayErr=''; return r; });
-  return fetch(RELAY,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(o)}).then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); S.relayBad=0; return r; }).catch(function(e){ S.relayBad=Date.now(); log('gửi qua mã TV lỗi: '+e.message); throw e; }); }
+  if(D&&D.tv&&D.tv.relay) return D.tv.relay(o).then(function(r){ if(r&&+r.status===429) relaySlow(o.mid); if(!r||!r.ok){ var e='gửi qua mã TV lỗi '+((r&&(r.status||r.err))||'')+' '+((r&&r.body)||''); if(e!==S.tvRelayErr){ S.tvRelayErr=e; log(e); } throw new Error(e); } S.tvRelayErr=''; return r; });
+  return fetch(RELAY,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(o)}).then(function(r){ if(r.status===429) relaySlow(o.mid); if(!r.ok) throw new Error('HTTP '+r.status); S.relayBad=0; return r; }).catch(function(e){ S.relayBad=Date.now(); log('gửi qua mã TV lỗi: '+e.message); throw e; }); }
 function tvSend(o){
   o=tvBody(o); var ip=tvIp();
   /* TV LG with the app: straight over the home network (the TV asks this computer), and through honggame.store as a backup */
@@ -3591,6 +3638,7 @@ function tvBack(j,first){
     if(tvOld()&&!S.tvOldTold){ S.tvOldTold=true; log('app TV bản cũ (qua mã TV): '+tvv); status('warn','App Hóng Sub TV trên TV là bản cũ ('+tvv+'). Trên TV mở app Hóng Sub TV, bấm Cập nhật.'); } }
   tvState();
   if(!first&&j.kind==='hello'&&D) tvHello();
+  if(j.kind==='hello') fsTvAgain();
   if(/^tl /.test(j.en||'')){ S.tvTl=String(j.en).slice(3); S.tvTlAt=Date.now(); }   /* the TV's diary (12/2026): goes into the error report */
   if(/^crash /.test(j.en||'')&&j.en!==S.tvCrash){ S.tvCrash=j.en; log('app trên TV đã bị lỗi và tự mở lại: '+String(j.en).slice(6,600)); }
   var tip=String(j.ip||''); if(S.tvType==='android'&&TVD()&&/^\d{1,3}(\.\d{1,3}){3}$/.test(tip)&&tip!==tvIp())
@@ -3635,7 +3683,7 @@ function tvListen(){
   }).then(function(){ S.relayBad=0; },function(){ S.relayBad=Date.now(); });
   later(tvListen,4000);
 }
-if(D&&D.version) D.version().then(function(v){ S.appVer=String(v||''); }).catch(function(){});
+if(D&&D.version) D.version().then(function(v){ S.appVer=String(v||''); if(!(PH||IOS)) later(function(){ try{ verGate(); }catch(e){} },6000); }).catch(function(){});
 /* ---------- "chiếu từ máy tính" (backup for a TV that cannot have the Hóng Sub app): a TV's web browser opens
    http://<this computer>/cast and gets the PS5 picture from here as JPEG frames; the subtitles go to it as to the TV app.
    Frames are made only while a TV watches. ---------- */
@@ -5167,7 +5215,7 @@ function runStatus(){
 }
 S.perf={o:0,t:0};
 function perfTag(){
-  var on=$('hsPerf')&&$('hsPerf').checked, via=S.via==='gloss'?'Từ điển':S.via==='tm'?'Kho dịch chung':S.via==='free'?(S.mtVia==='deepl'?'DeepL':S.mtVia==='bing'?'Bing':'Google dịch'):S.via==='groq'?'Groq':S.via==='local'?'AI trên máy':S.via==='smart'?orShort(S.orModel):(S.model||'');
+  var on=$('hsPerf')&&$('hsPerf').checked, via=S.via==='gloss'?'Từ điển':S.via==='tm'?'Kho dịch chung':S.via==='free'?(S.mtVia==='deepl'?'DeepL':'Google dịch'):S.via==='groq'?'Groq':S.via==='local'?'AI trên máy':S.via==='smart'?orShort(S.orModel):(S.model||'');
   $('hsModelTag').textContent=via+(on&&S.perf.t?' · đọc chữ '+(S.perf.o/1000).toFixed(2)+'s · dịch '+(S.perf.t/1000).toFixed(2)+'s':'');
 }
 
@@ -6278,7 +6326,7 @@ function askText(prompt,text,schema,shape,plain,prefer,upgrade,part){
   });
 }
 /* picture of the subtitle area sent to the AI (when the on-device reader is off or sees nothing) */
-async function sendImage(seq,probe){
+async function sendImage(seq){
   seq=seq||++S.seq; S.inflight++; liveAdd(seq);
   try{
     if(S.inflight===1) status('busy','Đang dịch...');
@@ -6286,18 +6334,16 @@ async function sendImage(seq,probe){
     var res=await ask(subPrompt(),jpeg(.82),SCHEMA_SUB,SHAPE_SUB);
     S.perf.t=Math.round(performance.now()-t1); S.perf.o=0;
     log('dịch ảnh ('+S.via+', '+S.perf.t+'ms): '+(res?res.vi:'(trống)'));
-    if(probe){ if(res&&res.vi){ S.imgEmpty=0; } else { S.imgEmpty=(S.imgEmpty||0)+1; S.imgNext=Date.now()+Math.min(240000,15000*Math.pow(2,S.imgEmpty)); } }
     takeResult(res,seq,null); runStatus(); perfTag();
   }catch(e){
     coolLog(e);
-    if(e.cool){ imgCool(e); status('warn',aiRestOn()&&ocrOn()?'AI hết lượt đọc ảnh: đang đọc chữ ngay trên máy':e.noEye?'Gửi ảnh cho AI đọc cần mã Gemini hoặc gói VIP (mã Groq không đọc được ảnh)':'Mã tạm hết lượt, đang chờ... (thêm mã Gemini ở dự án khác, hoặc mã Groq)'); }
+    if(e.cool){ imgCool(e); status('warn',aiRestOn()&&ocrOn()?'AI hết lượt đọc ảnh: đang đọc chữ ngay trên máy':e.noEye?'Bộ đọc chữ trên máy chưa chạy được, nên cần mã Gemini hoặc gói VIP để đọc chữ từ ảnh (mã Groq không đọc được ảnh)':'Mã tạm hết lượt, đang chờ... (thêm mã Gemini ở dự án khác, hoặc mã Groq)'); }
     else status('err',errVi(e));
   }finally{ S.inflight--; liveDone(seq); }
 }
 function send(force){ return sendImage(); }   /* kept for older callers */
 /* on-device reading: read again whenever the subtitle area changes, translate when the text is new and complete */
 async function ocrStep(m,force){
-  var noKey=!keys().length&&!groqKeys().length;
   if(m.ink<MW*MH*0.003){ S.subLive=false; var c0=S.cand; S.cand=null; S.ocrMask=m; if(c0&&!S.ocrBusy&&Date.now()-c0.at<5000) ocrTake(c0.t,false,true); if(!S.noInkAt) S.noInkAt=Date.now(); else if(Date.now()-S.noInkAt>600) subGone(); return; }   /* no text on screen: a line read once and gone before a second look (a short "Shit", "Okay") is still a line */
   S.noInkAt=0;
   if(S.ocrMask&&maskDiff(m,S.ocrMask)>=0.06) S.subChgAt=Date.now();             /* the subtitle area changed: a line is coming, it goes before the screen text */
@@ -6323,14 +6369,11 @@ async function ocrStep(m,force){
   S.subLive=!!(txt&&subLike(txt));
   if(txt){ subBoxFrom(o,ocv.width,ocv.height); if(S.subLive) subSeen(txt); }
   if(!txt){ S.subMiss=(S.subMiss||0)+1; if(S.subMiss>=3&&S.maskShown&&maskDiff(m,S.maskShown)>0.25) subGone(); else if(S.subMiss<3) S.forceOcr=true; } else S.subMiss=0;   /* empty readings AND the text area looks different from when the line came: the original is gone (a reader that misses a line now and then no longer takes the Vietnamese away) */
-  if(!txt){
-    S.cand=null;
-    var nowI=Date.now();
-    if(++OCR.miss>=3&&!noKey&&m.ink>MW*MH*0.02&&!S.inflight&&nowI>=(S.imgNext||0)&&nowI>=(S.imgRest||0)&&keys().length&&(!S.imgMask||maskDiff(m,S.imgMask)>0.2)){
-      OCR.miss=0; S.imgMask=m; S.imgNext=nowI+15000*Math.pow(2,Math.min(4,S.imgEmpty||0)); log('bộ đọc chữ không thấy chữ, gửi ảnh cho AI'); sendImage(0,true);
-    }
-    return;
-  }
+  /* until 7/12/2026 an area the reader found empty three times was sent to the AI as a picture ("bộ đọc chữ không
+     thấy chữ, gửi ảnh cho AI"). In the reports it came back empty 82 times out of 88 (earlier count: 177 of 179), three
+     of the six answers were scenery (a police car's "POLICE", a number plate) shown as if they were subtitles, and
+     every one of them cost a request of the customer's key or of the VIP package. Removed. */
+  if(!txt){ S.cand=null; return; }
   ocrTake(txt,force);
 }
 /* only button prompts ("Skip  Restart", "✕ Select  ○ Back"): every word a prompt word, two words or more */
@@ -7534,10 +7577,25 @@ function fsFree(it,list){
   if(it.cr!=null) R=Math.min(R,Math.max(0,it.cr-(it.x+it.w)-pad));
   return {l:L,r:R};
 }
+/* the same box as the one the TV has: same words, look and letter size, and the same place within a few pixels */
+function fsTvSame(a,b){
+  if(!a||a.vi!==b.vi||a.zal!==b.zal||a.zbg!==b.zbg||(a.zbgc||'')!==(b.zbgc||'')||(a.zfg||'')!==(b.zfg||'')||a.zfont!==b.zfont||!!a.zimg!==!!b.zimg) return false;
+  if(JSON.stringify(a.zic||null)!==JSON.stringify(b.zic||null)) return false;
+  if(Math.abs((+a.zpx||0)-(+b.zpx||0))>Math.max(1,(+b.zpx||0)*0.06)) return false;
+  return !['x','y','w','h','zx','zw','zmaxw'].some(function(k){ return Math.abs((+a[k]||0)-(+b[k]||0))>0.004; });
+}
+/* the TV app started again or came back: it has none of the boxes, so all of them once more. And every 30 s while
+   boxes are up, in case the TV dropped them (it does after 32 s without a word from here) or one never arrived */
+function fsTvAgain(every){ if(!(S.fsTvN>0)||!S.fsTvList||Date.now()-(S.fsTvAgainAt||0)<(every||5000)) return; S.fsTvAgainAt=Date.now(); S.fsTvSent={}; try{ fsTv(S.fsTvList); }catch(e){} }
 function fsTv(list){
   if(!(tvIp()||tvCode().length>=4)) return;
   if(tvOld()){ if(list.length&&!S.fsOldTold){ S.fsOldTold=true; log('chữ trên màn hình không gửi lên TV: app TV bản cũ ('+S.tvVer+'), cần bản 1.0.'+TV_MIN+' trở lên'); status('warn','Chữ dịch trên màn hình cần app Hóng Sub TV bản mới. Trên TV mở app Hóng Sub TV, bấm Cập nhật.'); } return; }   /* an old TV app draws these boxes as small wrapped labels over the game */
   var old=S.fsTvN||0, n=0, font=subFontKey();
+  /* only the boxes that changed go out (7/12/2026). Every box used to be sent again whenever anything on the list
+     changed, and a box that moved by a pixel counts as a change: a menu or the in-game phone made dozens of messages
+     every few seconds. Through the TV code that went over what the relay takes (subtitle lines got lost), and over
+     the home network the TV redrew every picture each time. */
+  var to=tvIp()+'|'+tvCode(); if(S.fsTvTo!==to){ S.fsTvTo=to; S.fsTvSent={}; } var sent=S.fsTvSent||(S.fsTvSent={}), sentN=0; S.fsTvList=list;
   /* one letter size for every box of the screen (no box bigger than the median by more than a quarter), so a menu
      or a phone screen reads as one piece */
   var lhs=list.map(function(it){ return it.lh||it.h/2; }).sort(function(a,b){ return a-b; }), lhm=lhs.length?lhs[Math.floor(lhs.length/2)]:0.03;
@@ -7575,9 +7633,11 @@ function fsTv(list){
     if(it.bg) { o.zbgc=tvTone(it.bg); o.zfg=it.fg||''; }
     var sr=it.snap&&camRect({x:it.snap.x,y:it.snap.y,w:it.snap.w,h:it.snap.h});
     if(sr){ o.zimg=it.snap.img; o.zix=sr.x; o.ziy=sr.y; o.ziw=sr.w; o.zih=sr.h; }   /* over the home network: the box as drawn here; through honggame.store the TV draws the text itself */
-    tvSend(o).catch(function(){}); n++;
+    if(!fsTvSame(sent[o.zid],o)){ sent[o.zid]=Object.assign({},o,{zimg:o.zimg?1:0}); sentN++; (function(id){ tvSend(o).catch(function(){ delete sent[id]; }); })(o.zid); }
+    n++;
   });
-  for(var j=n;j<old;j++) tvSend({kind:'zone',zid:'fs_'+j,vi:'',x:0,y:0,w:0.01,h:0.01}).catch(function(){});
+  for(var j=n;j<old;j++){ delete sent['fs_'+j]; tvSend({kind:'zone',zid:'fs_'+j,vi:'',x:0,y:0,w:0.01,h:0.01}).catch(function(){}); }
+  S.fsTvStat=S.fsTvStat||{all:0,sent:0}; S.fsTvStat.all+=n; S.fsTvStat.sent+=sentN; if(!old&&n) S.fsTvAgainAt=Date.now();
   S.fsTvN=n; if(n) S.zTvAny=true;
 }
 window.addEventListener('resize',function(){ if(S.fs.on) fsDraw(); });
@@ -7949,7 +8009,7 @@ async function fsRun(){
         /* whatever the AI left out (or everything, without a key) goes to the free translator; an empty answer is not remembered, so it is tried again */
         vis=vis||[];
         var miss=[]; need.forEach(function(b,i){ if(!String(vis[i]||'').trim()) miss.push(i); });
-        if(miss.length){ var gv=await Promise.all(miss.map(function(i){ return gtx(need[i].en).catch(function(){return '';}); })); miss.forEach(function(i,k){ vis[i]=gv[k]; }); }
+        if(miss.length){ var gv=await gtxMany(miss.map(function(i){ return need[i].en; })).catch(function(){ return []; }); miss.forEach(function(i,k){ vis[i]=gv[k]||''; }); }
         need.forEach(function(b,i){ b.vi=fsVi(b,vis[i]); if(b.vi){ S.fs.cache.set(norm(fsT(b)),b.vi); fsKeep(b); } });
         if(S.fs.cache.size>500) S.fs.cache.delete(S.fs.cache.keys().next().value);
       }
@@ -8047,7 +8107,7 @@ function flDraw(){
   fsUntangle(flLayer);
   if(!S.fs.on) fsOverlaySync();
 }
-if(/[?&]hstest\b/.test(location.search)) window.__hsT={logT:function(){ return LOG.slice(-60); },askText:function(){ return askText.apply(null,arguments); },translateText:function(j){ return translateText(j); },textPrompt:function(a,b,c){ return textPrompt(a,b,c); },viSame:viSame,viFitOff:viFitOff,lineMatch:lineMatch,tmEarly:function(t){ return tmEarly(t); },ocrTake:function(t,f,d){ return ocrTake(t,f,d); },dictFixT:function(t){ return dictFix(t); },viPlain:viPlain,micPressed:function(h,o){ micPressed(h,o); },guardKind:guardKind,guardSet:guardSet,voAhead:function(r){ voAhead(r); },voWarm:function(a,b,c,d){ voWarm(a,b,c,d); },S:S,GUARD:GUARD,flDraw:flDraw,fsNoOverlap:fsNoOverlap,fsUntangle:fsUntangle,flLayer:flLayer,videoBox:videoBox,flStart:flStart,flTick:flTick,flRead:flRead,flStill:flStill,fsRead:fsRead,ocrLoad:ocrLoad,video:video,flSkip:flSkip,dictJunk:dictJunk,fsWorth:fsWorth,flOwns:flOwns};   /* only for Hóng Sub's own layout test page */
+if(/[?&]hstest\b/.test(location.search)) window.__hsT={gtxMany:function(a){ return gtxMany(a); },gtx:function(t){ return gtx(t); },verWall:function(c,e){ return verWall(c,e); },verGate:function(){ return verGate(); },geminiOwn:function(p){ return geminiOwn(p,null,SCHEMA_SUB); },badKeys:function(){ return Object.keys(S.badKey).map(function(k){ return k.slice(-4); }); },logT:function(){ return LOG.slice(-60); },askText:function(){ return askText.apply(null,arguments); },translateText:function(j){ return translateText(j); },textPrompt:function(a,b,c){ return textPrompt(a,b,c); },viSame:viSame,viFitOff:viFitOff,lineMatch:lineMatch,tmEarly:function(t){ return tmEarly(t); },ocrTake:function(t,f,d){ return ocrTake(t,f,d); },dictFixT:function(t){ return dictFix(t); },viPlain:viPlain,micPressed:function(h,o){ micPressed(h,o); },guardKind:guardKind,guardSet:guardSet,voAhead:function(r){ voAhead(r); },voWarm:function(a,b,c,d){ voWarm(a,b,c,d); },S:S,GUARD:GUARD,flDraw:flDraw,fsNoOverlap:fsNoOverlap,fsUntangle:fsUntangle,flLayer:flLayer,videoBox:videoBox,flStart:flStart,flTick:flTick,flRead:flRead,flStill:flStill,fsRead:fsRead,ocrLoad:ocrLoad,video:video,flSkip:flSkip,dictJunk:dictJunk,fsWorth:fsWorth,flOwns:flOwns};   /* only for Hóng Sub's own layout test page */
 window.addEventListener('resize',function(){ if(S.fl.on) flDraw(); });
 /* the small picture points under a box (160x90 grey picture) */
 function flRect(it){ var x0=Math.max(0,Math.floor(it.x*160)), y0=Math.max(0,Math.floor(it.y*90)), x1=Math.min(160,Math.ceil((it.x+it.w)*160)), y1=Math.min(90,Math.ceil((it.y+it.h)*90)); return [x0,y0,Math.max(x0+1,x1),Math.max(y0+1,y1)]; }
@@ -8406,7 +8466,7 @@ async function flRead0(my,first){
   var aiOn=!!(keys().length||groqKeys().length||orKeys().length), tF=Date.now(), freeVs=null, freeGo=false;
   function freeShow(){ freeGo=true; if(!freeVs||my!==S.fl.seq) return; var ch=false;
     need.forEach(function(b,k){ if(!b.vi&&freeVs[k]){ b.vi=fsVi(b,freeVs[k]); ch=true; } }); if(ch) flDraw(); }
-  if(S.allowFree) Promise.all(need.map(function(b){ return gtx(fsT(b)).catch(function(){ return ''; }); })).then(function(vs){
+  if(S.allowFree) gtxMany(need.map(fsT)).catch(function(){ return need.map(function(){ return ''; }); }).then(function(vs){
     freeVs=vs; if(!aiOn||freeGo) freeShow(); else later(freeShow,Math.max(0,FREE_WAIT-(Date.now()-tF))); });
   if(aiOn){
     /* what the player looks at first goes first, in its own small request (it comes back sooner): the highlighted
@@ -8462,6 +8522,9 @@ $('hsPip').addEventListener('click',async function(){
 /* ---------- settings ---------- */
 function bindRange(id,vid,key,fn){var el=$(id),v=load(key,null); if(v!==null) el.value=v; $(vid).textContent=el.value; fn&&fn(el.value);
   el.addEventListener('input',function(){$(vid).textContent=el.value; save(key,el.value); fn&&fn(el.value);});}
+/* the phones start at 1.3 (7/12/2026): the phone's own voice at 1.1 trails behind the characters, and of the players
+   who moved the slider, most set it between 1.3 and 2. A speed the player chose is kept */
+if((PH||IOS)&&load('rate',null)===null) $('hsRate').value='1.3';
 bindRange('hsRate','hsRateV','rate',function(v){ if(D&&D.voiceBase) D.voiceBase(parseFloat(v)||1); });
 /* "Cỡ chữ" is kept for each game (a game with small or large subtitles keeps its own setting); a game never set
    uses the last size chosen */
@@ -8518,8 +8581,7 @@ function toastOnce(m){ status('warn',m); }
   g.addEventListener('change',function(){ save('guard',g.checked); if(!g.checked&&GUARD.kind){ GUARD.kind=''; GUARD.neg=0; S.forceOcr=true; if(S.running) runStatus(); } status(S.running?'run':'idle',g.checked?'Chỉ dịch khi đang chơi: tự ngừng ở màn hình PS5 và bản đồ':'Dịch cả màn hình PS5 và bản đồ'); });
 })();
 ['hsSpeak','hsShowEn'].forEach(function(id){var v=load(id,null); if(v!==null) $(id).checked=v; $(id).addEventListener('change',function(){save(id,this.checked); if(id==='hsSpeak'){ if(!this.checked) stopSpeak(); if(tvIp()||tvCode().length>=4) tvSend({kind:'ctl',vi:''}).catch(function(){}); }});});
-$('hsRead').value=load('read','local');
-$('hsRead').addEventListener('change',function(){ save('read',this.value); if(this.value==='local') ocrLoad(); else $('hsReadNote').textContent='Mỗi câu gửi ảnh cho AI: đọc được chữ kiểu cách nhưng chậm hơn và tốn lượt hơn nhiều (mỗi lần chữ đổi là một lượt, kể cả lượt của gói VIP). Hết lượt thì Hóng Sub tự đọc chữ ngay trên máy để phụ đề không bị ngắt.'; });
+$('hsRead').value='local'; if(load('read','local')!=='local') save('read','local');   /* "Gửi ảnh cho AI đọc" is gone (7/12/2026: nobody among the machines that sent reports used it, and every changed line cost a request): the subtitles are read on the device. Only when the reader cannot be loaded at all does the picture still go to the AI */
 $('hsPsWatch').checked=load('psWatch',null)===null?!!(load('tvip','')||load('tv','')):load('psWatch',false);
 $('hsPsWatch').addEventListener('change',function(){ save('psWatch',this.checked); });
 $('hsPsAutoWake').checked=load('psWake',true); $('hsPsAutoWake').addEventListener('change',function(){ save('psWake',this.checked); save('psAuto',this.checked); });
@@ -8542,7 +8604,7 @@ function reportText(){
     'Game: '+$('hsGame').value, 'App bị tắt ngang: '+(load('outN',0)?load('outN',0)+' lần, gần nhất '+load('outLast',''):'chưa lần nào'), 'Tốc độ dịch (từ lúc thấy chữ tới lúc hiện): '+speedSum(), 'Mã Gemini: '+gKeys().length+' mã'+(vipOn()?' + VIP':'')+', mã Groq: '+groqKeys().length+' mã (đã che)', 'Cách đọc: '+readMode()+(ocrOn()?' (bộ đọc chữ sẵn sàng, chạy '+(HsOcr.where?HsOcr.where():'?')+')':''),
     'Nguồn hình: '+(!S.stream?'chưa có':PS.stream&&S.stream===PS.stream?'PS chơi trong Hóng Sub':S.demo?'chạy thử':(S.stream.getVideoTracks()[0]||{}).label),
     'PS: '+(typeof PS==='undefined'||!DPS?'không có':JSON.stringify({psn:!!(PS.acc&&PS.acc.loggedIn),helper:PS.acc&&PS.acc.helper,may:(Array.isArray(PS.hosts)?PS.hosts:[]).map(function(h){return h.name+' '+h.addr+' '+h.state+(h.registered?' ghép':'');}),dang:PS.host?PS.host.name:'',goi:PS.pk||0,khung:PS.frames||0,hinhKhung:PS.stallN||0,giai:PS.codec||'',lan:PS.retry||0,loi:PS.err||'',tuongLua:!!PS.fwNeed})), 'Giọng: '+voiceMode()+', số giọng Việt: '+viVoices().length+(D&&!MAC?', giọng Windows: '+((winVoices||[]).filter(function(v){ return /^win:/.test(v.id||''); }).map(function(v){ return v.name+' ('+(v.lang||'?')+')'; }).join('; ')||'không có'):'')+', đọc phụ đề: '+($('hsSpeak').checked?'bật':'TẮT')+', đọc ở: '+speakWhere()+', giọng dùng: '+(D?devPick(voiceMode()==='ai'?'auto':voiceMode(),'',''):'trình duyệt')+(D&&D.speakState?', lần đọc gần nhất: '+JSON.stringify(D.speakState()):''),
-    'TV: '+JSON.stringify({loai:S.tvType,ban:S.tvVer||'',lan:S.tvOk===true?'co':'khong',ma:tvCode(),ip:tvIp(),dt:S.lanPc||'',thayQuaMang:S.tvSeen?Math.round((Date.now()-S.tvSeen)/1000)+'s':'chua',thayThang:S.tvLanSeen?Math.round((Date.now()-S.tvLanSeen)/1000)+'s':'chua',relayLoi:S.relayBad?Math.round((Date.now()-S.relayBad)/1000)+'s':'khong',lgIp:load('mpLgIp',''),tzIp:load('mpTzIp','')}),
+    'TV: '+JSON.stringify({loai:S.tvType,ban:S.tvVer||'',lan:S.tvOk===true?'co':'khong',ma:tvCode(),ip:tvIp(),dt:S.lanPc||'',thayQuaMang:S.tvSeen?Math.round((Date.now()-S.tvSeen)/1000)+'s':'chua',thayThang:S.tvLanSeen?Math.round((Date.now()-S.tvLanSeen)/1000)+'s':'chua',relayLoi:S.relayBad?Math.round((Date.now()-S.relayBad)/1000)+'s':'khong',lgIp:load('mpLgIp',''),tzIp:load('mpTzIp',''),quaMa10s:RB.t.filter(function(t){ return Date.now()-t<10000; }).length,dangCho:RQ.q.length,biTuChoi:Object.keys(RB.again).length,oChu:S.fsTvStat?S.fsTvStat.sent+'/'+S.fsTvStat.all:''}),
     'Nhật ký TV'+(S.tvTl?' (nhận lúc '+new Date(S.tvTlAt).toLocaleTimeString('vi-VN')+'):\n  '+String(S.tvTl).split(' | ').join('\n  '):': chưa nhận được'),
     'Cài đặt: '+JSON.stringify({docTruocCauDau:S.partN||0,khopSomTuKho:S.earlyN||0,nhinNhanh:S.lookN||0,tuDichChuKhac:!!fsLiveOn(),cheDoChuManHinh:fsMode(),choiMuot:psSmoothOn(),lamNet:psSharpOn()&&!PS.gfail,hinhPs:(PS.hv?'H.265':(PS.want265?'H.264 (máy PS không gửi H.265)':'H.264'))+(load('noHevc',0)?', máy không giải được H.265':''),chuManHinhDocSom:(S.fl&&S.fl.eHits)||0,nhoChoHud:(function(){ try{ return hudMap().r.length; }catch(e){ return 0; } })(),chuManHinhChoPhuDe:(S.fl&&S.fl.subWaitN)||0,micDichMenu:micMenuOn(),tocDoChuManHinh:(function(){ var a=(S.fl&&S.fl.spd||[]).slice().sort(function(x,y){ return x-y; }); return a.length?'giữa '+(a[a.length>>1]/1000).toFixed(1)+'s, chậm nhất '+(a[a.length-1]/1000).toFixed(1)+'s ('+a.length+' lần)':'chưa có'; })(),dangChay:!!(S.fl&&S.fl.on),soLanDoc:(S.fl&&S.fl.reads)||0,choVi:(S.fl&&S.fl.why)||'',dichBanDo:!!mapTrOn(),deChuViet:!!coverOn(),khungOmSat:!!($('hsSubSpot')&&$('hsSubSpot').checked),phuDeNoi:!!($('dkOvl')&&$('dkOvl').checked),coChu:+($('hsSize')&&$('hsSize').value||0),chinhCauKho:!!tmFitOn(),gopKho:!!($('hsTmShare')&&$('hsTmShare').checked),docKipLoi:!!fitOn(),tocDoDoc:+($('hsRate')&&$('hsRate').value||1),giongTv:tvVoiceSel(),phongCach:styleKey(),luatRieng:(gameRules()||'').length+' chữ',ghiChu:($('hsNotes').value||'').length+' chữ'}),
     'Lượt hôm nay: '+JSON.stringify(S.use.k), '', 'Nhật ký:'].concat(LOG).join('\n');
@@ -8612,7 +8674,7 @@ function usePing(k){
 }
 setTimeout(function(){ usePing('o'); },8000); setInterval(function(){ usePing('o'); },30*60000);   /* left open past midnight counts for the new day too */
 window.hsGuardT=function(){ return GUARD.kind; };
-window.hsFitT={tvb:function(o){ return tvBody(o); },rpk:function(o){ return relayPack(o); },clipOn:function(){ return tvClipOn(); },flWhy:function(b){ return {skip:flSkip(b),still:+flStill(b).toFixed(2),junk:dictJunk(b.en),sign:signLike(b),noti:notiLike(b.en),vi:viPlain(b.en),rp:rpBanner(b),zone:(S.zones||[]).some(function(z){ return z.on!==false&&fsOverlap(z,b)>0.3; })}; },view:function(){ return fsView(S.fl.items).map(function(i){ return i.en.slice(0,20); }); },worth:function(){ return S.fl.items.map(function(i){ return i.en.slice(0,14)+":"+fsWorth(i); }); },vac:vipAskCall,lb:letterBody,lbr:letterBodyRot,fr:fontRatio,vz:viFz,caps:capsText,sub:function(){ return S.subBox; },snap:function(el,it){ return fsSnap(el,it); },fsTv:function(l){ fsTv(l); },relay:function(o){ var b=relayPack(tvBody(o)); return {len:String(b.en||'').length,packed:/^HSX1:/.test(b.en||''),x:/^HSX1:/.test(b.en||'')?relayUnpack({en:b.en}):null}; },fsIc:function(l,i,e){ return fsIcPrep(l,i,e); },fsVi:function(b,v){ return fsVi(b,v); },fsList:function(l){ return fsList(l); },fsWords:function(l,r){ return fsWords(l,r); },fsAlign:function(l){ return fsAlign(l); },guard:function(t){ return guardKind(t); },align:function(v,l){ return alignVi(v,l); },enl:function(t,L){ S.ocrLineTexts=L; return enLinesFor(t,L.length); },refuse:function(c,h){ PS.last=h; return psRefused(c); },cs:caseFix,prep:function(t){ return zPrep(t,[]); },icHtml:function(t,ic){ return zIcHtml(t,ic); },punct:punctFix,noti:notiLike,gone:function(){ subGone(); },ui:uiLike,guard:function(a){ return guardKind(a); },rate:fitRate,spw:spwNow,prefer:speakPrefer,live:function(n){ liveAdd(n); },take:function(r,n,raw){ takeResult(r,n,raw); },subGame:function(){ return subGame(); },enq:function(t){ enqueue(t); },dict:function(t){ dictLoad(); return dictFix(t); }};
+window.hsFitT={tvb:function(o){ return tvBody(o); },rpk:function(o){ return relayPack(o); },rel:function(o){ return tvRelay(o); },relSt:function(){ return {t:RB.t.length,q:RQ.q.length,hold:RB.hold,again:Object.keys(RB.again).length}; },relSlow:function(m){ relaySlow(m); },fsSame:function(a,b){ return fsTvSame(a,b); },clipOn:function(){ return tvClipOn(); },flWhy:function(b){ return {skip:flSkip(b),still:+flStill(b).toFixed(2),junk:dictJunk(b.en),sign:signLike(b),noti:notiLike(b.en),vi:viPlain(b.en),rp:rpBanner(b),zone:(S.zones||[]).some(function(z){ return z.on!==false&&fsOverlap(z,b)>0.3; })}; },view:function(){ return fsView(S.fl.items).map(function(i){ return i.en.slice(0,20); }); },worth:function(){ return S.fl.items.map(function(i){ return i.en.slice(0,14)+":"+fsWorth(i); }); },vac:vipAskCall,lb:letterBody,lbr:letterBodyRot,fr:fontRatio,vz:viFz,caps:capsText,sub:function(){ return S.subBox; },snap:function(el,it){ return fsSnap(el,it); },fsTv:function(l){ fsTv(l); },relay:function(o){ var b=relayPack(tvBody(o)); return {len:String(b.en||'').length,packed:/^HSX1:/.test(b.en||''),x:/^HSX1:/.test(b.en||'')?relayUnpack({en:b.en}):null}; },fsIc:function(l,i,e){ return fsIcPrep(l,i,e); },fsVi:function(b,v){ return fsVi(b,v); },fsList:function(l){ return fsList(l); },fsWords:function(l,r){ return fsWords(l,r); },fsAlign:function(l){ return fsAlign(l); },guard:function(t){ return guardKind(t); },align:function(v,l){ return alignVi(v,l); },enl:function(t,L){ S.ocrLineTexts=L; return enLinesFor(t,L.length); },refuse:function(c,h){ PS.last=h; return psRefused(c); },cs:caseFix,prep:function(t){ return zPrep(t,[]); },icHtml:function(t,ic){ return zIcHtml(t,ic); },punct:punctFix,noti:notiLike,gone:function(){ subGone(); },ui:uiLike,guard:function(a){ return guardKind(a); },rate:fitRate,spw:spwNow,prefer:speakPrefer,live:function(n){ liveAdd(n); },take:function(r,n,raw){ takeResult(r,n,raw); },subGame:function(){ return subGame(); },enq:function(t){ enqueue(t); },dict:function(t){ dictLoad(); return dictFix(t); }};
 $('hsReport').addEventListener('click',function(){
   var info=reportText();
   /* the report also goes straight to the shop's server (12/2026: on the phone the button only showed text, there was
@@ -8983,7 +9045,7 @@ function phoneCommon(ios){
     ['hsSpeakWhere','hsTvRead'].forEach(function(id){ var sl=$(id); if(!sl) return; [].forEach.call(sl.options,function(o){ if(o.value==='pc') o.textContent='Điện thoại (giọng của điện thoại)'; else o.textContent=o.textContent.replace(/máy tính/g,'điện thoại'); }); });
     [].forEach.call(document.querySelectorAll('#p-giong .hs-note'),function(n){ var t=n.textContent;
       if(/^Khi đã nối TV: chọn đọc trên máy tính/.test(t)) n.textContent='Khi đã nối TV: chọn đọc trên điện thoại, trên TV, hoặc cả hai. Tắt "Đọc to phụ đề" là tắt luôn trên TV.';
-      else if(/^Các bộ đọc có trong danh sách/.test(t)) n.innerHTML=ios?'Các bộ đọc: <b>Giọng điện thoại</b> (giọng tiếng Việt có sẵn của iPhone, không cần mạng) và <b>Google</b> (giọng nữ, cần mạng, không cần mã). iPhone chưa có giọng Việt: vào Cài đặt › Trợ năng › Nội dung được đọc › Giọng nói, tải Tiếng Việt.'
+      else if(/^Các bộ đọc có trong danh sách/.test(t)) n.innerHTML=ios?'Các bộ đọc: <b>Giọng điện thoại</b> (giọng tiếng Việt có sẵn của iPhone, không cần mạng) và <b>Google</b> (giọng nữ, cần mạng, không cần mã). iPhone chưa có giọng Việt: vào Cài đặt › Trợ năng › Nội dung được đọc › Giọng nói, tải Tiếng Việt. <b>Muốn giọng hay hơn:</b> cũng ở đó, mở Tiếng Việt và tải bản <b>Nâng cao</b> (hoặc Cao cấp) của giọng, mở lại Hóng Sub rồi chọn giọng đó ở ô Giọng đọc.'
         :'Các bộ đọc: <b>Giọng điện thoại</b> (giọng tiếng Việt có sẵn của Android, không cần mạng) và <b>Google</b> (giọng nữ, cần mạng, không cần mã). Điện thoại chưa có giọng Việt: vào Cài đặt Android › Chuyển văn bản thành giọng nói, tải tiếng Việt.'; });
     [].forEach.call(document.querySelectorAll('#hsTvVoiceNote'),function(n){ n.textContent=n.textContent.replace(/máy tính/g,'điện thoại'); });
   }catch(e){}
@@ -11206,18 +11268,101 @@ function mpVerIosShow(v,asked){
     if(!S.mpUpdSaid){ S.mpUpdSaid=true; log('cập nhật app: '+t); status('warn','Có bản Hóng Sub mới '+v.ver+': vào Hỗ trợ › Phiên bản để cập nhật.'); }
   } else { if(go) go.hidden=true; mpVerSay(asked?(v&&v.ver?'Bản '+cur+' là bản mới nhất.':'Đã là bản mới nhất.'):'',''); }
 }
+/* ---------- which build the shop wants everyone on (7/12/2026) ----------
+   versions.json in the app's repository says, for each kind of app, the oldest build that may still be used ("min")
+   and, for the iPhone, the newest build given to customers ("latest": the iPhone app comes through TestFlight, and
+   the App Store lookup above finds nothing for it, so an iPhone never said "there is a newer build").
+   - older than "min": a screen that asks for the update before going on. In the reports most phones ran builds
+     several days old, with faults fixed long before. The way out stays open: after "Cập nhật ngay" was pressed and
+     the build is still the old one, a small button lets the person go on for this time.
+   - iPhone older than "latest": a notice and the button on Hỗ trợ › Phiên bản.
+   Nothing here can stop the app when the file cannot be read: no answer means no check. */
+var VERJ=['https://raw.githubusercontent.com/nvhnhi96-ui/hong-sub-tv/main/versions.json','https://cdn.jsdelivr.net/gh/nvhnhi96-ui/hong-sub-tv@main/versions.json'];
+var TFURL='https://beta.itunes.apple.com/v1/app/'+MPV.iosId;   /* opens Hóng Sub's page in the TestFlight app */
+function verCur(){
+  var v=String(S.appVer||''); try{ if(PH&&PH.version) v=PH.version()||v; }catch(e){}
+  if(IOS){ v=String(IOS.ver||v); var m=/\((\d+)\)/.exec(v); return {p:'ios',n:m?+m[1]:0,t:v}; }
+  if(PH) return {p:'android',n:verNum(v),t:v};
+  if(D) return {p:MAC?'mac':'win',n:verNum(v),t:v};
+  return null;   /* the web page is always the newest */
+}
+function verOf(p,x){ return p==='ios'?(+x||0):(x?verNum(x):0); }   /* iPhone: the build number; the others: "1.0.513" */
+async function verFetch(){
+  for(var i=0;i<VERJ.length;i++){ try{ var r=await fetch(VERJ[i]+'?t='+Math.floor(Date.now()/300000),{cache:'no-store'}); if(r.ok){ var j=await r.json(); if(j&&typeof j==='object') return j; } }catch(e){} }
+  return null;
+}
+function verGo(c){
+  if(c.p==='ios'){ window.open(TFURL,'_blank'); return; }
+  if(c.p==='android'){ var play=false; try{ play=!!(PH.store&&PH.store()==='play'); }catch(e){}
+    try{ if(play) PH.openUrl('https://play.google.com/store/apps/details?id=store.honggame.hongsub'); else if(PH.nat) PH.nat('update','upd'+Date.now()); else PH.openUrl('https://honggame.store/hong-sub'); }catch(e){}
+    return; }
+  if(D&&D.update) D.update().then(function(u){ if(window.hsUpdateNow) window.hsUpdateNow(u); else if(D.openUrl) D.openUrl('https://honggame.store/hongsubpc'); }).catch(function(){ if(D.openUrl) D.openUrl('https://honggame.store/hongsubpc'); });
+}
+function verWall(c,e){
+  if(document.getElementById('hsVerWall')) return;
+  var play=false; try{ play=!!(PH&&PH.store&&PH.store()==='play'); }catch(er){}
+  var how=c.p==='ios'?'Nút Cập nhật ngay mở app TestFlight: ở đó bấm Cập nhật cạnh Hóng Sub, rồi mở lại Hóng Sub. Nên bật Tự động cập nhật trong TestFlight để lần sau khỏi phải làm.'
+    :c.p==='android'?(play?'Nút Cập nhật ngay mở Google Play: bấm Cập nhật ở đó.':'Hóng Sub tự tải bản mới; khi Android hỏi thì bấm Cập nhật.')
+    :'Hóng Sub tự tải bản mới rồi mở lại.';
+  var w=document.createElement('div'); w.id='hsVerWall'; w.setAttribute('role','dialog'); w.setAttribute('aria-modal','true'); w.setAttribute('aria-labelledby','hsVerWallH');
+  /* its own colours and letters: it sits on the page's body, outside the app's styled parts */
+  w.style.cssText='position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147483000;background:#0E1115;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;font-family:"Be Vietnam Pro",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+  var bt='font:inherit;border-radius:10px;cursor:pointer;';
+  w.innerHTML='<div style="max-width:440px;text-align:center;color:#EDF0F4;font-size:15px;line-height:1.55">'
+    +'<h2 id="hsVerWallH" style="margin:0 0 10px;font-size:21px;font-weight:700;color:#fff">Cần cập nhật Hóng Sub</h2>'
+    +'<p style="margin:0 0 20px;color:#C9CED6">Bản đang dùng ('+esc(c.t)+') đã cũ, nhiều lỗi của bản này đã được sửa ở bản mới. Cập nhật xong là dùng tiếp, mã và cài đặt vẫn giữ nguyên.</p>'
+    +'<button type="button" id="hsVerWallGo" style="'+bt+'min-width:220px;min-height:48px;padding:10px 20px;font-size:16px;font-weight:700;background:#FFC400;color:#15171C;border:0">Cập nhật ngay</button>'
+    +'<p style="margin:18px 0 0;color:#9CA3AE;font-size:13.5px">'+how+'</p>'
+    +'<button type="button" id="hsVerWallSkip" style="'+bt+'display:none;margin-top:20px;padding:9px 14px;font-size:13.5px;background:transparent;color:#C9CED6;border:1px solid #3A414C">Chưa cập nhật được, dùng tạm bản này lần này</button></div>';
+  document.body.appendChild(w);
+  var go=document.getElementById('hsVerWallGo'), skip=document.getElementById('hsVerWallSkip');
+  go.addEventListener('click',function(){ verGo(c); setTimeout(function(){ skip.style.display='inline-block'; },30000); });
+  skip.addEventListener('click',function(){ log('bản cũ: khách chọn dùng tạm lần này'); w.remove(); status('warn','Bản Hóng Sub này đã cũ. Hãy cập nhật khi có thể: Hỗ trợ › Phiên bản.'); });
+  try{ go.focus(); }catch(er){}
+}
+function verGate(){
+  var c=verCur(); if(!c||!c.n) return;
+  verFetch().then(function(j){
+    if(!j) return; var e=j[c.p]; if(!e||typeof e!=='object') return;
+    var min=verOf(c.p,e.min), latest=verOf(c.p,e.latest);
+    if(min&&c.n<min){
+      log('bản đang dùng '+c.t+' cũ hơn bản tối thiểu '+e.min+': yêu cầu cập nhật');
+      if(S.running){ status('warn','Bản Hóng Sub này đã cũ, cần cập nhật: Hỗ trợ › Phiên bản.'); return; }   /* never over a game being played */
+      verWall(c,e); return;
+    }
+    if(c.p==='ios'&&latest&&c.n<latest) mpVerTfShow(c,latest,false);
+  }).catch(function(){});
+}
+/* iPhone: a newer TestFlight build is out */
+function mpVerTfShow(c,latest,asked){
+  var go=$('mpVerGo');
+  if(latest&&c.n&&c.n<latest){
+    MPV.iosUrl=TFURL; if(go){ go.hidden=false; go.textContent='Mở TestFlight để cập nhật'; }
+    var t='Có bản Hóng Sub mới (bản '+latest+', máy đang dùng bản '+c.n+'). Mở TestFlight, bấm Cập nhật cạnh Hóng Sub.'; mpVerSay(t,'hs-warn');
+    if(!S.mpUpdSaid){ S.mpUpdSaid=true; log('cập nhật app: '+t); status('warn','Có bản Hóng Sub mới: vào Hỗ trợ › Phiên bản để cập nhật.'); }
+    return true;
+  }
+  if(asked){ if(go) go.hidden=true; mpVerSay('Bản '+c.t+' là bản mới nhất.',''); }
+  return false;
+}
 function mpVerInit(){
   var card=$('mpVerCard'); if(!card||D||!(PH||IOS)) return;
   card.hidden=false;
   var play=PH&&PH.store&&(function(){ try{ return PH.store()==='play'; }catch(e){ return false; } })();
   var cur=S.appVer||(IOS&&IOS.ver)||''; try{ if(PH&&PH.version) cur=PH.version()||cur; }catch(e){}
-  $('mpVerNote').textContent=(IOS?'App iPhone':'App Android')+' bản '+(cur||'?')+'. '+(IOS?'Cập nhật qua App Store (nên bật Tự động cập nhật trong Cài đặt › App Store).':play?'Bản Google Play: Google Play tự cập nhật.':'App tự xem có bản mới mỗi lần mở và tải về cho bạn; Android hỏi thì bấm Cập nhật.');
+  $('mpVerNote').textContent=(IOS?'App iPhone':'App Android')+' bản '+(cur||'?')+'. '+(IOS?'Cập nhật trong app TestFlight. Mở TestFlight › Hóng Sub, bật Tự động cập nhật để luôn có bản mới.':play?'Bản Google Play: Google Play tự cập nhật.':'App tự xem có bản mới mỗi lần mở và tải về cho bạn; Android hỏi thì bấm Cập nhật.');
   var chk=$('mpVerCheck'), go=$('mpVerGo');
   if(IOS){
     go.addEventListener('click',function(){ window.open(MPV.iosUrl,'_blank'); });
+    /* the TestFlight build first (versions.json); the App Store only when that says nothing newer */
     chk.addEventListener('click',function(){ chk.disabled=true; chk.textContent='Đang kiểm tra...'; mpVerSay('');
-      mpVerIos(true).then(function(v){ mpVerIosShow(v,true); },function(){ mpVerSay('Chưa kiểm tra được (mạng?). Thử lại sau.','hs-warn'); }).then(function(){ chk.disabled=false; chk.textContent='Kiểm tra cập nhật'; }); });
-    later(function(){ mpVerIos(false).then(function(v){ mpVerIosShow(v,false); }).catch(function(){}); },8000);
+      verFetch().then(function(j){ var c=verCur(), e=j&&j.ios;
+        if(!j||!c){ mpVerSay('Chưa kiểm tra được (mạng?). Thử lại sau.','hs-warn'); return; }
+        if(mpVerTfShow(c,+(e&&e.latest)||0,true)) return;
+        return mpVerIos(true).then(function(v){ if(v&&v.ver&&verNum(v.ver)>verNum(c.t)) mpVerIosShow(v,true); },function(){}); })
+      .catch(function(){ mpVerSay('Chưa kiểm tra được (mạng?). Thử lại sau.','hs-warn'); })
+      .then(function(){ chk.disabled=false; chk.textContent='Kiểm tra cập nhật'; }); });
+    later(function(){ mpVerIos(false).then(function(v){ var c=verCur(); if(v&&v.ver&&c&&verNum(v.ver)>verNum(c.t)) mpVerIosShow(v,false); }).catch(function(){}); },8000);
     return;
   }
   if(play){ chk.textContent='Mở Google Play'; chk.addEventListener('click',function(){ try{ PH.openUrl('https://play.google.com/store/apps/details?id=store.honggame.hongsub'); }catch(e){} }); return; }
@@ -11636,7 +11781,7 @@ if(!D&&DPS){
   if(typeof VideoDecoder==='undefined') psMsg('err',IOS?'iPhone cần iOS 16.4 trở lên để nhận hình PS5. Vào Cài đặt › Cài đặt chung › Cập nhật phần mềm.':'Điện thoại cần cập nhật Android System WebView (hoặc Chrome) để nhận hình PS5.');
   psInit();
   window.hsPsApi={PS:PS,view:psStartView,dps:DPS,login:psLogin,find:psFind,ev:psEvent,tick:psWatchTick};   /* for testing */
-  tvLanInit(); lanPcPhone(); mpTvInit(); try{ mpVerInit(); }catch(e){ log("phiên bản: "+e.message); } tvTypeUi&&tvTypeUi(); tvState&&tvState();
+  tvLanInit(); lanPcPhone(); mpTvInit(); try{ mpVerInit(); }catch(e){ log("phiên bản: "+e.message); } later(function(){ try{ verGate(); }catch(e){} },6000); tvTypeUi&&tvTypeUi(); tvState&&tvState();
   [].forEach.call(document.querySelectorAll('.hs-devw'),function(e){ e.textContent='điện thoại'; });
   DPS.ping().then(function(r){ log('PS: lõi Remote Play '+(r&&r.core?r.core:'chưa chạy ('+((r&&r.err)||'')+')')); });
 }

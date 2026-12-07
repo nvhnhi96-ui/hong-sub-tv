@@ -1302,11 +1302,11 @@ function setupIpc() {
     const ny = Math.round(Math.min(b.y, d.y + d.height - hh));
     overlay.setBounds({ x: nx, y: ny, width: w, height: hh }); cfg.overlay = overlay.getBounds(); cfg.overlayPct = pct; saveCfg(); return true;
   });
-  /* free machine translators that do not answer web pages directly (DeepL, Bing): asked from here */
+  /* a machine translator that does not answer web pages directly (DeepL): asked from here */
   ipcMain.handle('net-req', async (e, u, o) => {
     try {
       const url = new URL(String(u));
-      if (url.protocol !== 'https:' || !['edge.microsoft.com', 'api-edge.cognitive.microsofttranslator.com', 'api-free.deepl.com', 'api.deepl.com', 'translate.googleapis.com'].includes(url.hostname)) return { err: 'blocked' };
+      if (url.protocol !== 'https:' || !['api-free.deepl.com', 'api.deepl.com', 'translate.googleapis.com'].includes(url.hostname)) return { err: 'blocked' };
       o = o || {};
       const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 12000);
       const r = await net.fetch(url.toString(), { method: o.method || 'GET', headers: o.headers || {}, body: o.body || undefined, signal: ctl.signal });

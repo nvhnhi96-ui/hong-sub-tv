@@ -645,6 +645,10 @@ function playNext(){
 /* the speed set, and only when the voice is over 5 s late a little faster (1.2x, up to 1.5x at 20 s late) until it has
    caught up (under 2 s late). Every line is read in full (the owner's choice, 25/11/2026) */
 var catchOn=false, ssEnd=0;
+/* the reading speed set in Hóng Sub ("Tốc độ đọc", sent with every line the TV reads as rt). 1.1 is the app's own
+   starting value and the speed this TV always read at, so that one changes nothing here */
+var sayRt=1.1;
+function sayK(){ return Math.max(0.7,Math.min(2.4,sayRt/1.1)); }
 /* 12/2026 (the owner's choice: "đọc nhanh hơn, vẫn đọc đủ"): faster from 2.5 s late (1.15x, up to 1.6x at 12 s late), every line read */
 function boost(lag){ if(lag>2500) catchOn=true; else if(lag<1200) catchOn=false; return catchOn?1.15+0.45*Math.min(1,Math.max(0,lag-2500)/9500):1; }
 function say(t){
@@ -652,14 +656,14 @@ function say(t){
   if(window.speechSynthesis&&viVoice){
     var ss=window.speechSynthesis;
     var busy=ss.speaking||ss.pending;                 /* every line read in full: it waits its turn, faster when lines wait */
-    var now=Date.now(); if(!busy||ssEnd<now) ssEnd=now; var b=boost(ssEnd-now); ssEnd+=t.length/(13*1.1*b)*1000+300;   /* how late: an estimate of the lines queued */
-    var u=new SpeechSynthesisUtterance(t); u.voice=viVoice; u.lang=viVoice.lang; u.rate=1.1*b; u.volume=Math.min(1,(P.vol||150)/100);
+    var now=Date.now(); if(!busy||ssEnd<now) ssEnd=now; var b=boost(ssEnd-now), k=sayK(); ssEnd+=t.length/(13*1.1*k*b)*1000+300;   /* how late: an estimate of the lines queued */
+    var u=new SpeechSynthesisUtterance(t); u.voice=viVoice; u.lang=viVoice.lang; u.rate=Math.min(3,1.1*k*b); u.volume=Math.min(1,(P.vol||150)/100);
     u.onend=function(){ if(!ss.pending) ssEnd=Date.now(); };
     ss.speak(u); return;
   }
   var behind=!!audio||aq.length>0;                   /* every line read in full: waiting lines are read faster */
   if(aq.length>=80) aq.splice(0,aq.length-60);
-  var at=Date.now(); chunks(t).forEach(function(c){ var it={t:c,fast:behind,done:false,buf:null,at:at}; aq.push(it); ttsLoad(it); });
+  var at=Date.now(); var gk=sayK(); chunks(t).forEach(function(c){ var it={t:c,rate:gk,fast:behind,done:false,buf:null,at:at}; aq.push(it); ttsLoad(it); });
   playNext();
 }
 /* a line read by the voice chosen on the computer: the computer made the sound, the TV plays it */
@@ -755,6 +759,7 @@ function handle(j){
      (kind "say"), so the TV's voice stays quiet even on "Luôn đọc": two voices read the same line */
   var readIt=!pcOff&&!j.pcv&&Date.now()-sayAt>60000&&(P.read==='on'||(P.read==='auto'&&!!j.speak));   /* the computer's voice came in the last minute: the TV's voice stays quiet */
   if(pcOff||(kind==='ctl'&&P.read==='auto'&&j.hasOwnProperty('speak')&&!j.speak)) sayStop();   /* an area or a notice never cuts the line being read */
+  if(+j.rt>=0.5&&+j.rt<=3) sayRt=+j.rt;
   var size=+j.size||0, pos=j.pos||'', changed=false;
   if(size>=10&&size!==P.size){ P.size=size; save('size',size); changed=true; }
   if((pos==='top'||pos==='bottom')&&pos!==P.pos){ P.pos=pos; save('pos',pos); changed=true; }

@@ -161,6 +161,9 @@ public class OverlayService extends Service {
     private boolean catchOn = false;
     private final ArrayDeque<Long> ttsAt = new ArrayDeque<>();
     private volatile long ttsLate = 0;
+    /** the reading speed set in Hóng Sub ("Tốc độ đọc", sent as rt with every line the TV reads). 1.1 is the app's own
+     *  starting value and gives the 1.2 this TV always read at; 7/12/2026: the speed could not be changed from the app */
+    private volatile float ttsBase = 1.2f;
     private float boost(long lag) {
         // 12/2026 (the owner's choice: "đọc nhanh hơn, vẫn đọc đủ"): faster from 2.5 s late, up to 1.6x at 12 s late
         if (lag > 2500) catchOn = true; else if (lag < 1200) catchOn = false;
@@ -895,7 +898,7 @@ public class OverlayService extends Service {
                 int wait = ttsPending.getAndIncrement();
                 long now = System.currentTimeMillis(), lag;
                 synchronized (ttsAt) { if (wait == 0) ttsAt.clear(); lag = Math.max(wait > 0 ? ttsLate : 0, ttsAt.isEmpty() ? 0 : now - ttsAt.peekFirst()); ttsAt.addLast(now); }
-                try { tts.setSpeechRate(1.2f * boost(lag)); } catch (Exception ignored) { }   // the TV's own voice: 1.2, a little faster only when over 5 s late
+                try { tts.setSpeechRate(Math.min(3.5f, ttsBase * boost(lag))); } catch (Exception ignored) { }   // the TV's own voice: the speed set in the app (1.2 by default), faster when lines wait
                 tts.speak(sp != null ? sp : vi, TextToSpeech.QUEUE_ADD, ttsParams(), "line" + (++ttsSeq));
             }
         });
@@ -1003,6 +1006,7 @@ public class OverlayService extends Service {
         if (col.matches("#[0-9A-Fa-f]{6}") && !col.equalsIgnoreCase(prefs.color())) { prefs.color(col); changed = true; }
         if (j.has("bg")) { int b = j.optInt("bg", -1); if (b >= 0 && b <= 100 && b != prefs.bg()) { prefs.bg(b); changed = true; } }
         if (j.has("vol")) { int v = j.optInt("vol", 150); if (v >= 30 && v <= 300) setVol(v / 100f); }
+        if (j.has("rt")) { double rt = j.optDouble("rt", 0); if (rt >= 0.5 && rt <= 3) ttsBase = (float) Math.max(0.8, Math.min(3.0, rt * 1.2 / 1.1)); }
         if (j.has("wid")) { int w = j.optInt("wid", 0); if (w >= 20 && w <= 100 && w != prefs.width()) { prefs.width(w); changed = true; } }
         if (pos.equals("top") && !prefs.top()) { prefs.top(true); changed = true; }
         if (pos.equals("bottom") && prefs.top()) { prefs.top(false); changed = true; }
