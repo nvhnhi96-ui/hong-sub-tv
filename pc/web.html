@@ -441,7 +441,7 @@ html.hs-phone .hs-gw,html.hs-phone #hsMobile,html.hs-phone #hsPip,html.hs-phone 
         <div class="hs-f">
           <label for="hsGloss">Từ điển riêng của game này</label>
           <textarea class="hs-in" id="hsGloss" rows="3" spellcheck="false" placeholder="Wasted = Toang rồi&#10;Vice City = Vice City"></textarea>
-          <p class="hs-note">Mỗi dòng một từ: <b>tiếng Anh = tiếng Việt</b>. Chữ nào đúng y một từ trong này (menu, nút, thông báo) được dịch ngay, không cần AI; trong câu dài, AI luôn dùng đúng các từ này. Muốn giữ nguyên tên, ghi giống nhau hai bên (Vice City = Vice City). <span id="hsGlossN"></span></p>
+          <p class="hs-note">Mỗi dòng một từ: <b>tiếng Anh = tiếng Việt</b>. Chữ nào đúng y một từ trong này (menu, nút, thông báo) được dịch ngay, không cần AI; trong câu dài, AI luôn dùng đúng các từ này. Muốn giữ nguyên tên, ghi giống nhau hai bên (Vice City = Vice City). Muốn giọng đọc tên đúng, thêm cách đọc sau dấu |: <b>Kratos = Kratos | đọc: Cra-tốt</b>. <span id="hsGlossN"></span></p>
         </div>
         <div class="hs-f">
           <label for="hsStyle">Phong cách dịch</label>
@@ -492,6 +492,8 @@ html.hs-phone .hs-gw,html.hs-phone #hsMobile,html.hs-phone #hsPip,html.hs-phone 
         <details class="hs-cast" id="hsCastBox" hidden>
           <summary>Nhân vật đã gặp (<span id="hsCastN">0</span>)</summary>
           <label class="hs-sw" style="margin:6px 0">Tự chọn giọng riêng cho từng nhân vật <input type="checkbox" id="hsCastAuto" checked></label>
+          <p class="hs-note" id="hsCastFew" hidden style="margin:0 0 6px"></p>
+          <label class="hs-sw" style="margin:6px 0" title="Loa hoặc tai nghe Bluetooth hay tự tắt khi im lặng vài giây, làm mất chữ đầu của câu đọc sau. Bật lên: Hóng Sub phát một tiếng rất nhỏ, tai không nghe thấy, để loa luôn thức trong lúc dịch.">Giữ loa Bluetooth luôn thức (tiếng rất nhỏ, không nghe thấy) <input type="checkbox" id="hsBtKeep"></label>
           <p class="hs-note" style="margin:6px 0">Hóng Sub tự nhận nam/nữ, tuổi và gán cho mỗi nhân vật một giọng riêng. Muốn đổi thì chọn lại ở đây.</p>
           <div id="hsCastList"></div>
         </details>
@@ -2937,6 +2939,18 @@ function hedged(order,key,prompt,b64,schema,onDelta){
 /* A VIP member's lines go to the VIP server ONLY: the customer's own Gemini keys are never asked while VIP works, so
    their own free quota stays untouched (before: both went out together on every line and whichever answered first won).
    The own keys come back only when the VIP package has no lines left for today, so the subtitles do not get worse. */
+/* D5 (7/12/2026, learnt from Dịch Phụ Đề Game): keys made in the same Google project share that project's requests, so
+   a second key from it adds nothing. Google names the project in its "out of requests" answer (projects/123...): the
+   first time two of the person's keys show the same project, they are told once, with the last 4 letters of each key */
+function gProj(key,j){
+  try{
+    var m=/projects\/(\d{5,})/.exec(JSON.stringify(j||{})); if(!m) return;
+    var P=S.keyProj||(S.keyProj=load('keyProj',{})), tail=String(key).slice(-4); P[tail]=m[1]; save('keyProj',P);
+    var same=gKeys().map(function(k){ return String(k).slice(-4); }).filter(function(k){ return k!==tail&&P[k]===m[1]; });
+    if(same.length&&!S.projSaid){ S.projSaid=true; var msg='Mã Gemini …'+tail+' và …'+same.join(', …')+' cùng một dự án Google nên dùng chung lượt: thêm mã này không thêm lượt dịch. Tạo mã ở một dự án khác (aistudio.google.com, "Create API key in new project").';
+      log(msg); status('warn',msg); }
+  }catch(e){}
+}
 async function gemini(prompt,b64,schema,onDelta){
   if(vipOn()&&Date.now()>=S.vipOut){
     if(Date.now()>=S.vipDown) return await vipAsk(prompt,b64,schema,null,null,onDelta);
@@ -2983,7 +2997,7 @@ async function geminiOwn(prompt,b64,schema,onDelta){
       if(/minimal/i.test(msg)&&!S.noMin[model]){S.noMin[model]=true; save('nomin',S.noMin);} else S.noThink[model]=true;
       continue;
     }
-    if(r.status===429){ gRest(key,model,j,msg); continue; }   /* this model on this key rests; the key's other models and the other keys go on */
+    if(r.status===429){ gProj(key,j); gRest(key,model,j,msg); continue; }   /* this model on this key rests; the key's other models and the other keys go on */
     if(r.status===404||(r.status===400&&/model/i.test(msg))){ S.slow[model]=Date.now()+(r.status===404?7*24:12)*3600e3; if(r.status===404){ S.gone[model]=S.slow[model]; save('mgone',S.gone); } continue; }
     /* a key Google does not accept (401, 403, or 400 "API key not valid"): skipped for an hour, the next key takes the
        line, and the customer is told which key. 401 used to fall through: the same dead key was asked again every few
@@ -3856,9 +3870,40 @@ function voWrap(html){ return '<span class="vo-line">'+html+'</span>'; }
 var PREV_DIM=false;
 /* a dash the original does not have ("Bất cứ - điều gì ngươi đối mặt" for "Whatever you face"): the AI (or a stored
    line) put it in, it is taken out */
-function noDash(en,vi){ vi=String(vi||''); if(/[-–—]/.test(String(en||''))) return vi; return vi.replace(/[ \t]+[-–—]+[ \t]+/g,' ').replace(/(^|\n)[ \t]*[-–—]+[ \t]*/g,'$1').replace(/[ \t]*[-–—]+[ \t]*(\n|$)/g,'$1'); }
+/* D1 (7/12/2026, learnt from how Dịch Phụ Đề Game cleans an answer): two things an AI sometimes writes that no player
+   should see. (1) Two choices for one word, mostly a pronoun ("cô/bà", "anh (chị)"): the first is kept. (2) The English
+   line copied into the answer before or after the Vietnamese ("Xin chào. (Hello there.)", "Hello there. - Xin chào."):
+   the English goes. Nothing is changed when the English itself has a slash, or when what would be left is not
+   Vietnamese. Used on every translation before it is kept, shown or read aloud. */
+var VI_PRON='anh|em|cô|bà|ông|chị|cậu|mày|tao|tôi|ta|ngươi|bạn|con|cháu|chú|bác|dì|mợ|thím|ả|hắn|nó|họ|chúng tôi|chúng ta|các anh|các chị|các cô|ngài|cụ|lão|nàng|chàng|thằng|nhóc|cưng';
+var VI_ALT=new RegExp('(^|[^\\p{L}])('+VI_PRON+')\\s*(?:/\\s*|\\(\\s*)('+VI_PRON+')\\s*\\)?(?=[^\\p{L}]|$)','giu');
+function viTidy(en,vi){
+  vi=String(vi||''); en=String(en||'');
+  if(en.indexOf('/')<0) vi=vi.replace(VI_ALT,function(m,a,p1){ return a+p1; });
+  var e=en.replace(/\s+/g,' ').trim();
+  if(e.length>=8&&/[a-z]{3}/i.test(e)){
+    var low=vi.toLowerCase(), k=low.indexOf(e.toLowerCase());
+    if(k>=0){ var rest=(vi.slice(0,k)+' '+vi.slice(k+e.length)).replace(/[(\[]\s*[)\]]/g,' ').replace(/^[\s\-–—:|/]+|[\s\-–—:|/(\[]+$/g,'').replace(/\s{2,}/g,' ').trim();
+      if(rest&&viPlain(rest)) vi=rest; }
+  }
+  return vi;
+}
+function noDash(en,vi){ vi=viTidy(en,String(vi||'')); if(/[-–—]/.test(String(en||''))) return vi; return vi.replace(/[ \t]+[-–—]+[ \t]+/g,' ').replace(/(^|\n)[ \t]*[-–—]+[ \t]*/g,'$1').replace(/[ \t]*[-–—]+[ \t]*(\n|$)/g,'$1'); }
+/* D3 (7/12/2026, both other apps do it): Red Dead Redemption 2, God of War Ragnarök and GTA VI can write the speaker's
+   name before each line (Speaker Names). With it Hóng Sub knows who talks and picks that character's voice. After 25
+   lines of such a game without any name, the player is told once per game where to switch it on */
+var SPK_GAMES=/red dead|god of war|ragnar|grand theft auto|gta/i;
+function spkTip(who){
+  var g=($('hsGame')&&$('hsGame').value)||''; if(!SPK_GAMES.test(g)) return;
+  var k='spkTip_'+gameKey(g); if(load(k,0)) return;
+  if(who){ S.spkSeen=g; return; } if(S.spkSeen===g) return;
+  S.spkNo=(S.spkNoG===g?(S.spkNo||0):0)+1; S.spkNoG=g; if(S.spkNo<25) return;
+  save(k,1); var m='Game này hiện được tên người nói: trong cài đặt phụ đề của game, bật "Speaker Names" (Tên người nói). Hóng Sub sẽ chọn đúng giọng cho từng nhân vật.';
+  log('gợi ý: '+m); status('warn',m);
+}
 function show(res,quiet){
   var vi=noDash(res.en||'',(res.vi||'').trim()).trim(), en=(res.en||'').trim(), who=(res.speaker||'').trim();
+  if(!quiet) try{ spkTip(who); }catch(e){}
   var multi=!!(res._lp&&res._lp.length>1&&res._lp[res._lp.length-1]>0);   /* several people talking at once: always line by line */
   var sep=!lineMatch()&&!multi&&enSeparate(res._enl||en.split('\n'));   /* "Woah!" / "Get off me!": two lines said apart, not one long line */
   S.keepLines=sep||multi;
@@ -4454,7 +4499,24 @@ function viVoices(){
   if(D) return (dVoices||[]).filter(function(v){return /^vi/i.test(v.lang);}).map(function(v){return {id:v.id||('win:'+v.name),name:v.name};});
   return voices.filter(function(v){return /^vi/i.test(v.lang);}).map(function(v){return {id:v.name,name:v.name};});
 }
+/* G3 (7/12/2026, error reports: phones usually have 1-2 Vietnamese voices, the Windows app 28): with so few voices the
+   characters can only differ by how high the voice is. Said plainly under the switch, so nobody waits for voices the
+   phone does not have */
+function castFewUi(){ var el=$('hsCastFew'); if(!el) return; var n=viVoices().length, few=n>0&&n<=2;
+  el.hidden=!few; if(few) el.textContent='Máy này chỉ có '+n+' giọng tiếng Việt: các nhân vật khác nhau ở độ cao giọng (trầm, bổng), chưa có giọng riêng hẳn cho từng người. Máy tính Windows có nhiều giọng hơn.'; }
+setTimeout(castFewUi,3000); try{ if('speechSynthesis' in window) speechSynthesis.addEventListener('voiceschanged',castFewUi); }catch(e){}
+/* G6 (7/12/2026, learnt from Dịch Phụ Đề Game): a Bluetooth speaker or headset goes to sleep after a few silent seconds
+   and the first words of the next line are lost while it wakes. Off by default; on: while translating and reading aloud
+   on this device, a tone far too quiet to hear (40 Hz at -56 dB) keeps it awake */
+var BTK={ctx:null,src:null};
+function btKeep(){
+  var c=$('hsBtKeep'), on=!!(c&&c.checked&&S.running&&$('hsSpeak')&&$('hsSpeak').checked&&speakWhere()!=='tv');
+  if(on&&!BTK.src){ try{ BTK.ctx=BTK.ctx||new (window.AudioContext||window.webkitAudioContext)(); var o=BTK.ctx.createOscillator(), g=BTK.ctx.createGain(); o.frequency.value=40; g.gain.value=0.0015; o.connect(g); g.connect(BTK.ctx.destination); o.start(); BTK.src=o; if(BTK.ctx.resume) BTK.ctx.resume(); log('giữ loa Bluetooth thức: bật'); }catch(e){} }
+  else if(!on&&BTK.src){ try{ BTK.src.stop(); }catch(e){} BTK.src=null; }
+}
+(function(){ var c=$('hsBtKeep'); if(!c) return; c.checked=!!load('btKeep',false); c.addEventListener('change',function(){ save('btKeep',c.checked); btKeep(); }); setInterval(btKeep,3000); })();
 function castUi(){
+  castFewUi();
   var box=$('hsCastBox'); if(!box) return;
   var c=S.cast[castKey()]||{}, ks=Object.keys(c);
   box.hidden=!ks.length; $('hsCastN').textContent=ks.length;
@@ -4575,7 +4637,17 @@ function ggNext(){
 /* 12/2026 (the owner's choice: "đọc nhanh hơn, vẫn đọc đủ"): the voice could not keep up on the phone (Google voice,
    the TV's voice). Late over 2.5 s it reads faster, more the later it is (1.15x, up to 1.6x at 12 s late), every line
    still read in full; under 1.2 s late the speed set in the app again */
+/* B3 (7/12/2026): how late the voice was, at the top of a problem report (like "Tốc độ dịch"): every line read gives
+   one number, kept 6 hours */
+S.voLag=[];
+function voLagNote(lag){ if(!(lag>=0)) return; S.voLag.push({ms:lag,at:Date.now()}); if(S.voLag.length>600) S.voLag.shift(); }
+function voLagSum(){
+  var a=S.voLag.filter(function(x){ return Date.now()-x.at<6*3600e3; }); if(!a.length) return 'chưa đọc câu nào (hoặc giọng của máy tính, xem dòng Giọng)';
+  var v=a.map(function(x){ return x.ms; }).sort(function(p,q){ return p-q; }), late=v.filter(function(x){ return x>2500; }).length;
+  return 'giữa '+(v[v.length>>1]/1000).toFixed(1)+'s ('+v.length+' lần đọc), trễ quá 2,5 giây '+late+' lần, lâu nhất '+(v[v.length-1]/1000).toFixed(1)+'s';
+}
 function voBoost(lag){
+  voLagNote(lag);
   if(lag>2500){ if(!S.voOn) log('giọng đọc trễ '+Math.round(lag/100)/10+' giây: tạm đọc nhanh hơn cho kịp'); S.voOn=true; }
   else if(lag<1200) S.voOn=false;
   return S.voOn?1.15+0.45*Math.min(1,Math.max(0,lag-2500)/9500):1;
@@ -4716,6 +4788,7 @@ function speak(t,res){
   if($('hsSpeak').checked&&spDup(t,'dev')){ log('không đọc lại: câu giống câu vừa đọc'); return; }
   if(!$('hsSpeak').checked){ if(!S.speakOffLog||Date.now()-S.speakOffLog>60000){ S.speakOffLog=Date.now(); log('không đọc: mục Đọc phụ đề đang tắt'); } return; }
   log('đọc ('+speakWhere()+'): '+String(t).replace(/\s+/g,' ').slice(0,60));
+  var t1=glossSay(t); if(t1!==t){ t=t1; log('đọc tên theo từ điển riêng: '+String(t).replace(/\s+/g,' ').slice(0,60)); }   /* G5 */
   voAhead(res);
   var where=speakWhere(), mode=voiceMode(), who=(res&&(res.speaker||res._who||res._vk))||'', g=((res&&res.gender)||'').toLowerCase();
   if(mode==='ai') mode='auto';
@@ -5074,8 +5147,19 @@ function ocrParts(L,ls){
   var cols=[]; part.forEach(function(p,i){ if(cols[p]===undefined) cols[p]=''; if(tint[i]&&tint[i].col&&!cols[p]) cols[p]=tint[i].hex; });
   return {lp:part,pc:cols,n:part[n-1]+1};
 }
+/* D2 (7/12/2026, learnt from Dịch Phụ Đề Game): writing in the game world caught in the subtitle area (a shop sign, a
+   billboard, "POLICE" on a car) is much bigger than a subtitle. A line taller than 7.5% of the screen, or more than 2.5
+   times the subtitle size measured in this game (once 3 readings are in), is left out of the subtitle */
+function subTooBig(l,H){
+  if(!H||!(l.h>0)) return false;
+  var R=S.region, fr=l.h/H*(R&&R.h>0?R.h:1);
+  if(fr>0.075) return true;
+  var s=(S.lhs||[]).slice().sort(function(a,b){ return a-b; }); return s.length>=3&&l.h/H>2.5*s[s.length>>1];
+}
 function ocrText(o){
-  var L=o.lines.filter(function(l){ return l.conf>=0.6&&langOk(l.text,3,0.6); });
+  var H0=(typeof ocv!=='undefined'&&ocv.height)||0, big=[];
+  var L=o.lines.filter(function(l){ if(l.conf>=0.6&&subTooBig(l,H0)){ big.push(l.text); return false; } return l.conf>=0.6&&langOk(l.text,3,0.6); });
+  if(big.length&&Date.now()-(S.bigLog||0)>20000){ S.bigLog=Date.now(); log('bỏ qua chữ quá to trong vùng phụ đề (biển hiệu, chữ trên cảnh): '+big.join(' / ').slice(0,60)); }
   var ls=L.map(function(l){ var t=l.text; if((t.match(/[A-Za-z,.]-(?=[A-Za-z])/g)||[]).length>=2) t=t.replace(/([A-Za-z,.])-(?=[A-Za-z])/g,'$1 ').replace(/(^|\s)-(?=[A-Za-z])/g,'$1');   /* small text: gaps read as "-" */
       return t.replace(/^([A-Z][\w .'-]{0,24}):(?=[A-Za-z])/,'$1: ').replace(/([.!?,;])(?=[A-Za-z])/g,'$1 ').replace(/\s+/g,' ').trim(); });
   /* lines of one subtitle are joined; another speaker (a name, another colour, a gap) starts a new line */
@@ -6320,7 +6404,13 @@ async function gdCheck(keys){
    are given to the AI to use as they are, so a name or a term is always the same. */
 var GLOSS_UI={"Continue": "Tiếp tục", "Back": "Quay lại", "Cancel": "Hủy", "Confirm": "Xác nhận", "OK": "OK", "Yes": "Có", "No": "Không", "Accept": "Đồng ý", "Decline": "Từ chối", "Select": "Chọn", "Settings": "Cài đặt", "Options": "Tùy chọn", "Start": "Bắt đầu", "Start Game": "Bắt đầu trò chơi", "New Game": "Trò chơi mới", "Load Game": "Tải màn chơi", "Resume": "Tiếp tục", "Resume Game": "Tiếp tục chơi", "Quit": "Thoát", "Quit Game": "Thoát trò chơi", "Exit": "Thoát", "Save": "Lưu", "Save Game": "Lưu trò chơi", "Load": "Tải", "Pause": "Tạm dừng", "Paused": "Tạm dừng", "Restart": "Chơi lại", "Retry": "Thử lại", "Restart Checkpoint": "Chơi lại từ điểm lưu", "Skip": "Bỏ qua", "Hold to Skip": "Giữ để bỏ qua", "Next": "Tiếp", "Previous": "Trước", "Apply": "Áp dụng", "Reset": "Đặt lại", "Restore Defaults": "Khôi phục mặc định", "Default": "Mặc định", "Done": "Xong", "Close": "Đóng", "Open": "Mở", "Help": "Trợ giúp", "Credits": "Danh sách tác giả", "Loading": "Đang tải", "Loading...": "Đang tải...", "Saving": "Đang lưu", "Saving...": "Đang lưu...", "Autosave": "Tự động lưu", "Difficulty": "Độ khó", "Easy": "Dễ", "Normal": "Thường", "Hard": "Khó", "Very Hard": "Rất khó", "Controls": "Điều khiển", "Audio": "Âm thanh", "Display": "Hiển thị", "Graphics": "Đồ họa", "Gameplay": "Lối chơi", "Language": "Ngôn ngữ", "Subtitles": "Phụ đề", "Brightness": "Độ sáng", "Volume": "Âm lượng", "Music Volume": "Âm lượng nhạc", "Accessibility": "Hỗ trợ tiếp cận", "Camera": "Góc máy", "Invert Y-Axis": "Đảo trục dọc", "Vibration": "Rung", "Sensitivity": "Độ nhạy", "HDR Calibration": "Hiệu chỉnh HDR", "Adjust": "Điều chỉnh", "Hide UI": "Ẩn giao diện", "Weapons": "Vũ khí", "Items": "Vật phẩm", "Item": "Vật phẩm", "Unarmed": "Tay không", "In Hand": "Trên tay", "Inventory": "Túi đồ", "Equipment": "Trang bị", "Equip": "Trang bị", "Unequip": "Tháo ra", "Use": "Dùng", "Drop": "Bỏ xuống", "Discard": "Vứt bỏ", "Sell": "Bán", "Buy": "Mua", "Purchase": "Mua", "Shop": "Cửa hàng", "Store": "Cửa hàng", "Upgrade": "Nâng cấp", "Upgrades": "Nâng cấp", "Craft": "Chế tạo", "Map": "Bản đồ", "Fast Travel": "Dịch chuyển nhanh", "Set Waypoint": "Đánh dấu điểm đến", "Remove Waypoint": "Xóa điểm đến", "Waypoint": "Điểm đến", "Legend": "Chú thích", "Zoom": "Phóng to", "Objective": "Mục tiêu", "Objectives": "Mục tiêu", "Mission": "Nhiệm vụ", "Missions": "Nhiệm vụ", "Quest": "Nhiệm vụ", "Quests": "Nhiệm vụ", "Side Quests": "Nhiệm vụ phụ", "Main Quest": "Nhiệm vụ chính", "Mission Passed": "Hoàn thành nhiệm vụ", "Mission Failed": "Nhiệm vụ thất bại", "Mission Complete": "Hoàn thành nhiệm vụ", "Quest Complete": "Hoàn thành nhiệm vụ", "New Objective": "Mục tiêu mới", "Wasted": "Đã chết", "Busted": "Bị bắt", "Game Over": "Thua cuộc", "You Died": "Bạn đã chết", "Checkpoint": "Điểm lưu", "Checkpoint Reached": "Đã tới điểm lưu", "Health": "Máu", "Armor": "Giáp", "Armour": "Giáp", "Ammo": "Đạn", "Reload": "Nạp đạn", "Aim": "Ngắm", "Shoot": "Bắn", "Fire": "Bắn", "Melee": "Cận chiến", "Attack": "Tấn công", "Heavy Attack": "Đòn mạnh", "Light Attack": "Đòn nhẹ", "Block": "Đỡ", "Parry": "Đỡ đòn", "Dodge": "Né", "Jump": "Nhảy", "Sprint": "Chạy nhanh", "Crouch": "Ngồi xuống", "Cover": "Nấp", "Interact": "Tương tác", "Talk": "Nói chuyện", "Pick Up": "Nhặt", "Loot": "Nhặt đồ", "Enter Vehicle": "Lên xe", "Exit Vehicle": "Xuống xe", "Phone": "Điện thoại", "Binoculars": "Ống nhòm", "Lock On": "Khóa mục tiêu", "Level Up": "Lên cấp", "Level": "Cấp độ", "Skills": "Kỹ năng", "Skill Points": "Điểm kỹ năng", "Abilities": "Kỹ năng", "Stats": "Chỉ số", "Experience": "Kinh nghiệm", "XP": "XP", "Money": "Tiền", "Cash": "Tiền mặt", "Bank": "Ngân hàng", "Reward": "Phần thưởng", "Rewards": "Phần thưởng", "Locked": "Đã khóa", "Unlocked": "Đã mở khóa", "New": "Mới", "Completed": "Đã hoàn thành", "Journal": "Nhật ký", "Codex": "Sổ tay", "Collectibles": "Vật sưu tầm", "Achievements": "Thành tích", "Trophies": "Cúp", "Gallery": "Thư viện ảnh", "Photo Mode": "Chế độ chụp ảnh", "Online": "Trực tuyến", "Story Mode": "Chế độ cốt truyện", "Main Menu": "Menu chính", "Return to Main Menu": "Về menu chính", "Press Any Button": "Bấm nút bất kỳ", "Photosensitivity Health Warning": "Cảnh báo sức khỏe về nhạy cảm ánh sáng", "Legal Notices": "Thông báo pháp lý", "Copyright": "Bản quyền"};
 function glossNorm(t){ return String(t||'').toLowerCase().replace(/[“”"’'.!?:;…]+$/g,'').replace(/^[“”"’'¡¿]+/,'').replace(/\s+/g,' ').trim(); }
-function glossParse(txt){ var m={}; String(txt||'').split('\n').forEach(function(l){ var i=l.indexOf('='); if(i>0){ var a=l.slice(0,i).trim(), b=l.slice(i+1).trim(); if(a&&b) m[a]=b; } }); return m; }
+function glossParse(txt){ var m={}; String(txt||'').split('\n').forEach(function(l){ var i=l.indexOf('='); if(i>0){ var a=l.slice(0,i).trim(), b=l.slice(i+1).replace(GLOSS_SAY,'').trim(); if(a&&b) m[a]=b; } }); return m; }
+/* G5 (7/12/2026, learnt from Dịch Phụ Đề Game): an English name read by a Vietnamese voice comes out wrong ("Kratos",
+   "Atreus"). A line of the game's own dictionary may say how to read it: "Kratos = Kratos | đọc: Cra-tốt". The screen
+   shows "Kratos", the voice says "Cra-tốt". The "| đọc:" part is never part of the translation */
+var GLOSS_SAY=/\s*\|\s*(?:đọc|doc)\s*:\s*(.*)$/i;
+function glossSayMap(){ var m=[]; String(load('gloss_'+gameKey($('hsGame').value),'')||'').split('\n').forEach(function(l){ var i=l.indexOf('='), k=GLOSS_SAY.exec(l); if(i>0&&k&&k[1].trim()){ var b=l.slice(i+1).replace(GLOSS_SAY,'').trim(); if(b) m.push([b,k[1].trim()]); } }); return m.sort(function(x,y){ return y[0].length-x[0].length; }); }
+function glossSay(t){ try{ var m=glossSayMap(); if(!m.length) return t; m.forEach(function(p){ var e=p[0].replace(/[.*+?^${}()|[\]\\]/g,'\\$&'); t=t.replace(new RegExp('(^|[^\\p{L}])'+e+'(?=[^\\p{L}]|$)','giu'),function(x,a){ return a+p[1]; }); }); }catch(e){} return t; }
 function glossMine(){ return glossParse(load('gloss_'+gameKey($('hsGame').value),'')); }
 function glossGame(){ var n=$('hsGame').value, p=presetOf(n), G=GAMES[gameKey(n)], o={}, a=(G&&G.terms)||{}, b=(p&&p.terms)||{}, e;
   for(e in a) if(a.hasOwnProperty(e)) o[e]=a[e]; for(e in b) if(b.hasOwnProperty(e)) o[e]=b[e];   /* the list's own words win */
@@ -6394,6 +6484,7 @@ function speedSum(){
 }
 function aiUpgrade(j,ck,r2,via2){
   if(!r2||!String(r2.vi||'').trim()) return;
+  r2.vi=viTidy(j.text,r2.vi);
   if(j.t0) log('tốc độ: AI ('+(VIA_N[via2]||via2)+') sửa lại câu sau '+((Date.now()-j.t0)/1000).toFixed(1)+' giây từ lúc thấy chữ');
   var cur=S.trCache[ck]; if(cur&&cur.vi&&viShort(j.text,r2.vi)&&!viShort(j.text,cur.vi)){ log('AI dịch thiếu ý hơn bản đang hiện, giữ bản đầy đủ'); return; }   /* never a shorter line over a full one */
   r2._nl=j.nl||1; r2._enl=j.enl||null; r2._lp=j.lp||null; r2._pc=j.pc||null;
@@ -6427,6 +6518,7 @@ async function translateText(j){
       tmMiss(j.text);
       res=await specOr(j,ck,function(){ return askText(textPrompt(j.text,j.nl,j.enl),j.text,null,null,false,speakPrefer(),function(r2,via2){ aiUpgrade(j,ck,r2,via2); },function(pv,via){ partShow(j,pv,via); }); });
       if(res&&j.spoke) res._spoken=j.spoke;
+      if(res&&res.vi) res.vi=viTidy(j.text,res.vi);   /* D1: before it is kept, shown and read aloud */
       if(!res||!String(res.vi||'').trim()){ S.emptyTx[ck]=Date.now(); }
       else fullAgain(j,ck,res);
       if(res&&res.vi){ S.trCache[ck]=res; S.trCacheN.push(ck); if(S.trCacheN.length>300) delete S.trCache[S.trCacheN.shift()];
@@ -6750,7 +6842,13 @@ function ocrTake(txt,force,done){
     if(ea){ S.early={k:ea.k,at:Date.now()}; S.earlyN=(S.earlyN||0)+1; log('mấy chữ đầu khớp một câu trong kho, hiện và đọc ngay không chờ chữ hiện đủ: '+String(txt).replace(/\s+/g,' ').slice(0,50)); txt=(ea.pre||'')+ea.en; complete=true; }
   }
   if(!force&&!complete&&!done){                                                   /* maybe still typing out: confirm with one more reading */
-    var stable=S.cand&&similar(S.cand.t,txt), tooLong=S.cand&&Date.now()-S.cand.at>S.wait;
+    var stable=S.cand&&similar(S.cand.t,txt), tooLong=S.cand&&Date.now()-S.cand.at>(S.cand.grow>=2?Math.max(S.wait,8000):S.wait);
+    /* D6 (7/12/2026, learnt from Console Translator): a game that writes its line out letter by letter. A few letters
+       more between two reads still looked "the same line", and half a line was translated. The same words with more
+       after them is the line still being written: wait; once it grew twice, it waits until it stood still 1.6 s (or
+       ends a sentence), at most 8 s. A line that comes up whole never grows: nothing changes for it */
+    if(S.cand){ var ncd=norm(S.cand.t), ntx=norm(txt); if(ntx.length>ncd.length+1&&ncd.length>=3&&ntx.indexOf(ncd)===0){ S.cand.grow=(S.cand.grow||0)+1; S.cand.chg=Date.now(); stable=false; } }
+    if(stable&&S.cand.grow>=2&&Date.now()-(S.cand.chg||S.cand.at)<1600){ stable=false; if(!S.cand.typLog){ S.cand.typLog=1; log('chữ đang hiện từng ký tự: chờ câu đứng yên 1,6 giây rồi mới dịch'); } }
     /* another line already (not the same words growing): the line read before was whole, it is translated first */
     if(S.cand&&!stable&&norm(txt).indexOf(norm(S.cand.t).slice(0,12))!==0&&dice(S.cand.t,txt)<0.5){ var c1=S.cand; S.cand=null; ocrTake(c1.t,false,true); tooLong=false; }
     if(!stable&&!tooLong){ if(!S.cand){ S.cand={t:txt,at:Date.now(),t0:S.readT0}; specStart(txt); } else S.cand.t=txt; S.forceOcr=true; if(!S.quick) S.quick=later(function(){S.quick=null; tick();},preferMode()==='fast'?100:200); return; }
@@ -9069,7 +9167,7 @@ function reportVer(){ return (D&&S.appVer)?((MAC?'Phần mềm Mac ':'Phần m�
 function reportText(){
   var ver=reportVer();
   var info=['Hóng Sub - báo lỗi', 'Thời gian: '+new Date().toLocaleString('vi-VN'), 'Bản: '+ver, 'Trình duyệt: '+navigator.userAgent,
-    'Game: '+$('hsGame').value, 'App bị tắt ngang: '+(load('outN',0)?load('outN',0)+' lần, gần nhất '+load('outLast',''):'chưa lần nào'), 'Tốc độ dịch (từ lúc thấy chữ tới lúc hiện): '+speedSum(), 'Cỡ chữ trên màn hình: '+fsSizeSum(),'Mã Gemini: '+gKeys().length+' mã'+(vipOn()?' + VIP':'')+', mã Groq: '+groqKeys().length+' mã (đã che)', 'Cách đọc: '+readMode()+(ocrOn()?' (bộ đọc chữ sẵn sàng, chạy '+(HsOcr.where?HsOcr.where():'?')+')':''),
+    'Game: '+$('hsGame').value, 'App bị tắt ngang: '+(load('outN',0)?load('outN',0)+' lần, gần nhất '+load('outLast',''):'chưa lần nào'), 'Tốc độ dịch (từ lúc thấy chữ tới lúc hiện): '+speedSum(), 'Cỡ chữ trên màn hình: '+fsSizeSum(), 'Giọng đọc trễ (từ lúc câu hiện tới lúc bắt đầu đọc): '+voLagSum(),'Mã Gemini: '+gKeys().length+' mã'+(vipOn()?' + VIP':'')+', mã Groq: '+groqKeys().length+' mã (đã che)', 'Cách đọc: '+readMode()+(ocrOn()?' (bộ đọc chữ sẵn sàng, chạy '+(HsOcr.where?HsOcr.where():'?')+')':''),
     'Nguồn hình: '+(!S.stream?'chưa có':PS.stream&&S.stream===PS.stream?'PS chơi trong Hóng Sub':S.demo?'chạy thử':(S.stream.getVideoTracks()[0]||{}).label),
     'PS: '+(typeof PS==='undefined'||!DPS?'không có':JSON.stringify({psn:!!(PS.acc&&PS.acc.loggedIn),helper:PS.acc&&PS.acc.helper,may:(Array.isArray(PS.hosts)?PS.hosts:[]).map(function(h){return h.name+' '+h.addr+' '+h.state+(h.registered?' ghép':'');}),dang:PS.host?PS.host.name:'',goi:PS.pk||0,khung:PS.frames||0,hinhKhung:PS.stallN||0,tayCamAo:{bat:!!VP.on,cham:VP.taps||0,gui:PS.padN||0,coNut:PS.padOn||0,khongToi:PS.padDrop||0,chiXem:!!($('hsPsWatch')&&$('hsPsWatch').checked)},giai:PS.codec||'',lan:PS.retry||0,loi:PS.err||'',tuongLua:!!PS.fwNeed})), 'Giọng: '+voiceMode()+', số giọng Việt: '+viVoices().length+(D&&!MAC?', giọng Windows: '+((winVoices||[]).filter(function(v){ return /^win:/.test(v.id||''); }).map(function(v){ return v.name+' ('+(v.lang||'?')+')'; }).join('; ')||'không có'):'')+', đọc phụ đề: '+($('hsSpeak').checked?'bật':'TẮT')+', đọc ở: '+speakWhere()+', giọng dùng: '+(D?devPick(voiceMode()==='ai'?'auto':voiceMode(),'',''):'trình duyệt')+(D&&D.speakState?', lần đọc gần nhất: '+JSON.stringify(D.speakState()):''),
     'TV: '+JSON.stringify({loai:S.tvType,ban:S.tvVer||'',lan:S.tvOk===true?'co':'khong',ma:tvCode(),ip:tvIp(),dt:S.lanPc||'',thayQuaMang:S.tvSeen?Math.round((Date.now()-S.tvSeen)/1000)+'s':'chua',thayThang:S.tvLanSeen?Math.round((Date.now()-S.tvLanSeen)/1000)+'s':'chua',relayLoi:S.relayBad?Math.round((Date.now()-S.relayBad)/1000)+'s':'khong',lgIp:load('mpLgIp',''),tzIp:load('mpTzIp',''),khacMau:S.tvDiffN||0,cauGui:S.tvSid||0,guiGanNhat:S.tvLookSent?S.tvLookSent.sid+' '+S.tvLookSent.col+' cỡ '+S.tvLookSent.size:'',quaMa10s:RB.t.filter(function(t){ return Date.now()-t<10000; }).length,dangCho:RQ.q.length,biTuChoi:Object.keys(RB.again).length,oChu:S.fsTvStat?S.fsTvStat.sent+'/'+S.fsTvStat.all:''}),
