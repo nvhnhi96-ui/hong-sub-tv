@@ -6692,6 +6692,25 @@ setInterval(tmTop,180000);
 function kvDb(){ return S.kvP||(S.kvP=new Promise(function(ok){ try{ var q=indexedDB.open('hongsub-kv',1); q.onupgradeneeded=function(){ q.result.createObjectStore('kv'); }; q.onsuccess=function(){ ok(q.result); }; q.onerror=q.onblocked=function(){ ok(null); }; }catch(e){ ok(null); } })); }
 function kvGet(k){ return kvDb().then(function(db){ if(!db) return null; return new Promise(function(ok){ try{ var q=db.transaction('kv').objectStore('kv').get(k); q.onsuccess=function(){ ok(q.result==null?null:q.result); }; q.onerror=function(){ ok(null); }; }catch(e){ ok(null); } }); }); }
 function kvSet(k,v){ return kvDb().then(function(db){ if(!db) return false; return new Promise(function(ok){ try{ var tx=db.transaction('kv','readwrite'); tx.objectStore('kv').put(v,k); tx.oncomplete=function(){ ok(true); }; tx.onerror=tx.onabort=function(){ ok(false); }; }catch(e){ ok(false); } }); }); }
+/* ---------- the shared store from ready-made files (7/12/2026) ----------
+   A big game's store (20,000 lines and more) is written out on honggame.store as compressed files
+   (wp/kho-dich-chung-file-nen.php: 40,000 lines a file), which the web server hands out directly: GTA VI is 15 files, about 20 MB in all,
+   instead of 60 requests that each started WordPress and read the database (about 75 MB and a minute or more, and a
+   load on the shop's website with every new machine). One request says which files there are; the lines newer than
+   the files still come through /tm/pack. No files, a machine that cannot unpack, or any error: the old way. */
+async function tmFile(g){
+  try{ var r=await fetch(TMAPI+'file?game='+encodeURIComponent(g),{cache:'no-store'}); if(!r.ok) return null; var j=await r.json();
+    if(!j||!Array.isArray(j.parts)||!j.parts.length) return null;
+    if(j.at&&Date.now()/1000-j.at>3*86400) return null;   /* files not renewed for days: lines fixed since then would be missed */
+    return j; }catch(e){ return null; }
+}
+async function tmPart(u){
+  var r=await fetch(u); if(!r.ok) throw new Error('HTTP '+r.status);
+  var buf=new Uint8Array(await r.arrayBuffer()), txt;
+  if(buf.length>2&&buf[0]===0x1f&&buf[1]===0x8b) txt=await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+  else txt=new TextDecoder('utf-8').decode(buf);   /* a server that unpacked it on the way */
+  var a=JSON.parse(txt); if(!Array.isArray(a)) throw new Error('file hỏng'); return a;
+}
 async function tmLoad(name){
   tmcLoad();
   var g=tmGame(name); if(g===S.tm.g&&(S.tm.loading||S.tm.n||S.tm.total===0&&S.tm.g)) return;
@@ -6723,6 +6742,27 @@ async function tmLoad(name){
   var since=kept&&!stale?(kept.last||0):0, got=0, fails=0;
   my.rows=rows0+raw.length;
   var keep=function(){ return kvSet('tmpack',{g:g,last:since,total:my.total,at:stale||!kept?Date.now():(kept.at||Date.now()),lines:raw}); };
+  try{
+    var fm=typeof DecompressionStream!=='undefined'?await tmFile(g):null; if(S.tm!==my) return;
+    if(fm){
+      var pi=since===0?0:-1; if(pi<0) fm.parts.forEach(function(p,i){ if(p.last===since) pi=i+1; });   /* a download stopped midway goes on from the file after the last one taken */
+      if(pi>=0&&pi<fm.parts.length){
+        var tF=Date.now(), nF=0; if(fm.total) my.total=Math.max(my.total,fm.total); tmUi();
+        /* one file after the other, never in a burst: the shop's web host refuses (429) a machine that asks many
+           times in a row, and goes on refusing for a while. A refused file waits and is asked again, twice. */
+        for(;pi<fm.parts.length;pi++){
+          var fl=null;
+          for(var ft=0;!fl;ft++){ try{ fl=await tmPart(fm.parts[pi].u); }catch(e){ if(S.tm!==my) return; if(ft>=2||!/HTTP (429|5\d\d)|fetch|network|load failed/i.test(String(e&&e.message))) throw e; await new Promise(function(ok){ setTimeout(ok,ft?12000:4000); }); if(S.tm!==my) return; } }
+          if(S.tm!==my) return;
+          for(var fi=0;fi<fl.length;fi++){ var l0=fl[fi]; tmPutLocal(l0[0],l0[1],l0[2],l0[3],l0[4],l0[5],l0[6]); raw.push(l0); }
+          got+=fl.length; nF+=fl.length; since=fm.parts[pi].last; fl=null; my.rows=rows0+raw.length; tmUi();
+          if(!light&&pi%5===4){ my.last=since; await keep(); }
+          await new Promise(function(ok){ setTimeout(ok,200); });
+        }
+        log('kho dịch chung: '+nF+' câu lấy từ file nén trong '+((Date.now()-tF)/1000).toFixed(1)+' giây');
+      }
+    }
+  }catch(e){ if(S.tm!==my) return; log('kho dịch chung: chưa lấy được file nén ('+String((e&&e.message)||e).slice(0,60)+'), tải tiếp theo cách cũ'); }
   try{
     for(var page=0;page<80;page++){
       var d=null;
@@ -9413,7 +9453,7 @@ function flDraw(){
   fsUntangle(flLayer);
   if(!S.fs.on) fsOverlaySync();
 }
-if(/[?&]hstest\b/.test(location.search)) window.__hsT={vbox:function(){ var b=videoBox(); return {l:b.r.left+b.l,t:b.r.top+b.t,w:b.w,h:b.h}; },st:function(){ return S; },shot:function(){ return reportShot(); },cover:function(h){ return coverShow(h); },vid:function(){ return video; },tlNote:function(t){ tvTlNote(t); },gtxMany:function(a){ return gtxMany(a); },gtx:function(t){ return gtx(t); },verWall:function(c,e){ return verWall(c,e); },verGate:function(){ return verGate(); },geminiOwn:function(p){ return geminiOwn(p,null,SCHEMA_SUB); },badKeys:function(){ return Object.keys(S.badKey).map(function(k){ return k.slice(-4); }); },logT:function(){ return LOG.slice(-60); },askText:function(){ return askText.apply(null,arguments); },translateText:function(j){ return translateText(j); },textPrompt:function(a,b,c){ return textPrompt(a,b,c); },viSame:viSame,viFitOff:viFitOff,lineMatch:lineMatch,tmEarly:function(t){ return tmEarly(t); },ocrTake:function(t,f,d){ return ocrTake(t,f,d); },dictFixT:function(t){ return dictFix(t); },viPlain:viPlain,micPressed:function(h,o){ micPressed(h,o); },guardKind:guardKind,guardSet:guardSet,voAhead:function(r){ voAhead(r); },voWarm:function(a,b,c,d){ voWarm(a,b,c,d); },S:S,GUARD:GUARD,flDraw:flDraw,fsNoOverlap:fsNoOverlap,fsUntangle:fsUntangle,flLayer:flLayer,videoBox:videoBox,flStart:flStart,flTick:flTick,flRead:flRead,flStill:flStill,fsRead:fsRead,ocrLoad:ocrLoad,video:video,flSkip:flSkip,dictJunk:dictJunk,fsWorth:fsWorth,flOwns:flOwns};   /* only for Hóng Sub's own layout test page */
+if(/[?&]hstest\b/.test(location.search)) window.__hsT={tmLoad:function(n){ return tmLoad(n); },tm:function(){ return {n:S.tm.n,total:S.tm.total,rows:S.tm.rows,loading:S.tm.loading,last:S.tm.last,seq:S.tm.seq.length}; },tmFind:function(t){ var r=tmFind(t); return r?r.vi:null; },vbox:function(){ var b=videoBox(); return {l:b.r.left+b.l,t:b.r.top+b.t,w:b.w,h:b.h}; },st:function(){ return S; },shot:function(){ return reportShot(); },cover:function(h){ return coverShow(h); },vid:function(){ return video; },tlNote:function(t){ tvTlNote(t); },gtxMany:function(a){ return gtxMany(a); },gtx:function(t){ return gtx(t); },verWall:function(c,e){ return verWall(c,e); },verGate:function(){ return verGate(); },geminiOwn:function(p){ return geminiOwn(p,null,SCHEMA_SUB); },badKeys:function(){ return Object.keys(S.badKey).map(function(k){ return k.slice(-4); }); },logT:function(){ return LOG.slice(-60); },askText:function(){ return askText.apply(null,arguments); },translateText:function(j){ return translateText(j); },textPrompt:function(a,b,c){ return textPrompt(a,b,c); },viSame:viSame,viFitOff:viFitOff,lineMatch:lineMatch,tmEarly:function(t){ return tmEarly(t); },ocrTake:function(t,f,d){ return ocrTake(t,f,d); },dictFixT:function(t){ return dictFix(t); },viPlain:viPlain,micPressed:function(h,o){ micPressed(h,o); },guardKind:guardKind,guardSet:guardSet,voAhead:function(r){ voAhead(r); },voWarm:function(a,b,c,d){ voWarm(a,b,c,d); },S:S,GUARD:GUARD,flDraw:flDraw,fsNoOverlap:fsNoOverlap,fsUntangle:fsUntangle,flLayer:flLayer,videoBox:videoBox,flStart:flStart,flTick:flTick,flRead:flRead,flStill:flStill,fsRead:fsRead,ocrLoad:ocrLoad,video:video,flSkip:flSkip,dictJunk:dictJunk,fsWorth:fsWorth,flOwns:flOwns};   /* only for Hóng Sub's own layout test page */
 window.addEventListener('resize',function(){ if(S.fl.on) flDraw(); });
 /* the small picture points under a box (160x90 grey picture) */
 function flRect(it){ var x0=Math.max(0,Math.floor(it.x*160)), y0=Math.max(0,Math.floor(it.y*90)), x1=Math.min(160,Math.ceil((it.x+it.w)*160)), y1=Math.min(90,Math.ceil((it.y+it.h)*90)); return [x0,y0,Math.max(x0+1,x1),Math.max(y0+1,y1)]; }
@@ -10000,10 +10040,9 @@ window.hsFitT={tvb:function(o){ return tvBody(o); },rpk:function(o){ return rela
    presses "Gửi lỗi cho shop", once: one frame scaled to 960 points wide, about 60-100 KB; nothing runs while playing.
    The words are drawn again from the page (each word at its own place, in its own letters and colour), since a page
    cannot photograph itself. */
-/* OFF for now: the published privacy policy (PRIVACY.md, also the App Store / Google Play listing) says the game's
-   picture is never sent to the shop's server. The picture is only sent once the owner has agreed to change that text;
-   then set REPORT_SHOT to true (the note under the button appears with it). */
-var REPORT_SHOT=false;
+/* The privacy policy (PRIVACY.md, also the App Store / Google Play listing) names this picture: it is sent only when
+   the person presses "Gửi lỗi cho shop". Never from an automatic report. */
+var REPORT_SHOT=true;   /* 7/12/2026: the owner agreed; PRIVACY.md says so since that day */
 function reportShot(){
   try{
     var vw=video.videoWidth, vh=video.videoHeight; if(!vw||!vh||!S.stream) return '';
