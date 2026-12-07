@@ -217,7 +217,7 @@ public class OverlayService extends Service {
         sound = new GameSound();   // the game's sound from the computer while the PS plays through Hóng Sub
         sound.start();
         Watchdog.arm(this);
-        String ip = LanServer.ip();
+        String ip = LanServer.ipFast(null);
         showLine("", "Hóng Sub TV đang chờ phụ đề · Mã " + prefs.code() + (ip.isEmpty() ? "" : " · IP " + ip), null, 8000, false);
     }
 

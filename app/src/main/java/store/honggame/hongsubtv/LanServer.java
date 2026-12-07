@@ -41,6 +41,22 @@ final class LanServer {
 
     LanServer(Context c, Prefs p, Listener l) { ctx = c.getApplicationContext(); prefs = p; listener = l; }
 
+    /* 7/12/2026 (report 2272, Skyworth TV): asking Android for the network list froze the TV's screen 119 s when it was
+       done on the screen's own thread. The screen now shows the address found last and asks again on another thread;
+       `changed` runs (on that thread) when the address found differs */
+    private static volatile String ipLast = "";
+    private static volatile boolean ipBusy = false;
+    static String ipFast(final Runnable changed) {
+        if (!ipBusy) {
+            ipBusy = true;
+            new Thread(() -> {
+                String s = ip(); ipBusy = false;
+                if (!s.equals(ipLast)) { ipLast = s; if (changed != null) try { changed.run(); } catch (Exception ignored) { } }
+            }, "hs-ip").start();
+        }
+        return ipLast;
+    }
+
     /** the TV's address on the home network, e.g. 192.168.1.50 ("" when not connected) */
     static String ip() {
         String best = "";

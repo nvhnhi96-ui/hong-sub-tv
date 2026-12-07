@@ -249,7 +249,7 @@ public class MainActivity extends Activity {
 
     private void refresh() {
         codeView.setText(prefs.code());
-        String ip = LanServer.ip();
+        String ip = LanServer.ipFast(() -> runOnUiThread(this::refresh));
         ipView.setText(ip.isEmpty() ? "Chưa nối mạng" : ip);
         boolean ok = canOverlay();
         permBtn.setText(ok ? "Đã có quyền ✓" : "Cấp quyền");

@@ -4878,6 +4878,7 @@ function tvSend(o){
 function tvNotice(text){ if((!D&&!TVD())||(!tvIp()&&tvCode().length<4)) return; tvSend({vi:text,who:'Hóng Sub',kind:'notice'}).catch(function(){}); }
 var tvFails=0;
 function tvPush(vi,en,who,manual,vl,mcol,lcs,ex){
+  if(vi&&SEQ.pred&&!SEQ.pred.tv&&!manual&&trKey(seqBody(en||''))===trKey(SEQ.pred.en)){ SEQ.pred.tv=[vi,en,who,manual,vl,mcol,lcs,ex]; ex=Object.assign({},ex||{},{spk:''}); }   /* a guessed line: drawn now, read aloud on the TV once confirmed */
   if(!tvIp()&&tvCode().length<4){ if(manual) tvMsg('err',S.tvType==='android'?(D?'Bấm "Tìm TV", hoặc nhập IP (hay mã) đang hiện trên app Hóng Sub TV.':'Nhập mã đang hiện trên app Hóng Sub TV trước.'):'Nhập mã đang hiện trên TV vào ô Mã TV trước.'); return; }
   if(vi) S.tvSid=(S.tvSid||0)+1;
   tvSend({vi:vi,en:en||'',who:who||'',vo:vl||undefined,mcol:mcol||undefined,lc:lcs||undefined,wc:ex&&/^#[0-9A-Fa-f]{6}$/.test(ex.wc||'')?ex.wc:undefined,nc:ex&&ex.nc&&ex.nc.some(Boolean)?ex.nc:undefined,sid:vi?S.tvSid:undefined,spk:ex&&typeof ex.spk==='string'?ex.spk:undefined})
@@ -5086,6 +5087,7 @@ function dice(a,b){
 function sameLine(a,b){
   if(!a||!b) return false;
   if(similar(a,b)||dice(a,b)>=0.72) return true;
+  var wa=norm(a).split(' '), wb=norm(b).split(' '), n=wa.length; if(n>=3&&n<=wb.length&&norm(a).length>=8&&wa.slice(0,n-1).join(' ')===wb.slice(0,n-1).join(' ')&&wa[n-1][0]===wb[n-1][0]&&wa[n-1].length<wb[n-1].length) return true;   /* the first words of the line on screen, read while it fades (7/12/2026) */
   var A=norm(a).split(' ').filter(function(w){return w.length>1;}), B=norm(b).split(' ').filter(function(w){return w.length>1;});
   if(!A.length||A.length>B.length) return false;
   var Bs=B.join(' '), hit=A.filter(function(w){ return Bs.indexOf(w)>=0; }).length;
@@ -5993,6 +5995,7 @@ function spDup(t,ch){
 }
 function speak(t,res){
   if(!t) return;
+  if(SEQ.pred&&!SEQ.pred.say&&res&&trKey(seqBody(res.en||''))===trKey(SEQ.pred.en)){ SEQ.pred.say=[t,res]; return; }   /* a guessed line: read aloud once the reading confirms it */
   if($('hsSpeak').checked&&spDup(t,'dev')){ log('không đọc lại: câu giống câu vừa đọc'); return; }
   if(!$('hsSpeak').checked){ if(!S.speakOffLog||Date.now()-S.speakOffLog>60000){ S.speakOffLog=Date.now(); log('không đọc: mục Đọc phụ đề đang tắt'); } return; }
   log('đọc ('+speakWhere()+'): '+String(t).replace(/\s+/g,' ').slice(0,60));
@@ -6257,7 +6260,7 @@ function subCluster(L){
   return out.sort(function(a,b){ return a.y-b.y; });
 }
 function subBoxFrom(o,W,H){
-  var L=o.lines.filter(function(l){ return l.conf>=0.6&&langOk(l.text,3,0.6); }); if(!L.length||!W||!H) return;
+  var L=o.lines.filter(function(l){ return l.conf>=0.6&&langOk(l.text,3,0.6)&&!actPrompt(l.text)&&!gibberish(l.text); });   /* 7/12/2026: the size is measured on the subtitle only, not on a button prompt or a smeared line */ if(!L.length||!W||!H) return;
   L=subCluster(L);
   var x1=Math.min.apply(null,L.map(function(l){return l.x;})), y1=Math.min.apply(null,L.map(function(l){return l.y;}));
   var x2=Math.max.apply(null,L.map(function(l){return l.x+l.w;})), y2=Math.max.apply(null,L.map(function(l){return l.y+l.h;}));
@@ -6662,6 +6665,8 @@ function takeOne(res,seq,raw){
   var rawT=raw||res.en;
   if(S.lastShownAt&&Date.now()-S.lastShownAt<12000&&sameLine(rawT,S.lastRaw)&&!(res._tm&&!S.lastTm)){ coverBack(); return false; }
   if(seq<S.shownSeq){ S.hist.splice(1,0,{en:res.en,vi:res.vi,who:res.speaker||''}); return false; } /* waited too long for it: history only */
+  if(SEQ.cancelK&&trKey(seqBody(rawT))===SEQ.cancelK){ SEQ.cancelK=''; coverBack(); return false; }   /* a guess found wrong before it was drawn */
+  if(SEQ.pred&&trKey(seqBody(rawT))===trKey(SEQ.pred.en)) SEQ.pred.shown=true;
   S.shownSeq=seq; S.lastEn=res.en; S.lastRaw=rawT; S.lastShownAt=Date.now(); S.maskShown=S.ocrMask; S.subMiss=0; S.lastTm=!!res._tm; show(res); speedLog(res);
   return true;
 }
@@ -6864,7 +6869,7 @@ function tmEarly(txt){
     return {k:hit,en:T.map[hit].en,pre:pre};
   }catch(e){ return null; }
 }
-function tmJunk(e){ return junkPair(e.en,e.vi); }
+function tmJunk(e){ return junkPair(e.en,e.vi)||actPrompt(e.en); }   /* a button prompt stored by mistake is never used */
 function junkPair(en,vi){ var a=deTone(en), b=deTone(vi); return !b||a===b||creditPair(en,vi); }   /* not translated, or a modder's credit put in place of a line */
 function creditPair(en,vi){ var a=deTone(en), b=deTone(vi); return /viet ?hoa|red team|nhom dich|ban dich boi|dich boi/.test(b)&&!/viet ?hoa|red team|translat/.test(a); }   /* not translated, or a modder's credit put in place of a line */
 function deTone(x){ return String(x).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/gi,'d').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(); }
@@ -7171,7 +7176,7 @@ function seqSpeakOn(){ var c=$('hsSpeak'); return !!(c&&c.checked); }
 /* the subtitle area has just changed and exactly one line can follow: it is shown now, the reading comes after */
 function seqGuess(m){
   try{
-    if(SEQ.off||SEQ.pred||!S.running||!seqOn()||seqSpeakOn()||S.cand||S.micMenu||viMode()||GUARD.kind) return;
+    if(SEQ.off||SEQ.pred||!S.running||!seqOn()||S.cand||S.micMenu||viMode()||GUARD.kind) return;   /* 7/12/2026: also while reading aloud: the voice waits for the reading (seqCheck) */
     if(!S.ocrMask||!S.maskShown||maskDiff(m,S.maskShown)<0.25) return;                    /* still the line that is showing */
     var now=Date.now(), nx=seqNext(); if(nx.length!==1||SEQ.pos.length!==1) return;
     var cur=SEQ.pos[0], d=(SEQ.d[cur]||0)*100, since=now-SEQ.curAt;
@@ -7187,8 +7192,11 @@ function seqCheck(txt){
   var P=SEQ.pred; if(!P) return false; SEQ.pred=null;
   var body=trKey(seqBody(txt)), pk=trKey(P.en);
   var right=!!body&&(body===pk||similar(seqBody(txt),P.en)||(body.length>=8&&pk.lastIndexOf(body,0)===0)||dice(seqBody(txt),P.en)>=0.8);
-  if(right){ SEQ.ok++; S.lastOcr=txt; log('đoán trước: đúng (sớm hơn '+((Date.now()-P.at)/1000).toFixed(2)+' giây)'); return true; }
-  SEQ.bad++; SEQ.pos=P.pos; SEQ.curAt=P.curAt;
+  if(right){ SEQ.ok++; S.lastOcr=txt; log('đoán trước: đúng (sớm hơn '+((Date.now()-P.at)/1000).toFixed(2)+' giây)');
+    if(P.tv) try{ var ta=P.tv; tvPush(ta[0],ta[1],ta[2],ta[3],ta[4],ta[5],ta[6],ta[7]); }catch(e){}   /* the TV draws the same line again, now reading it */
+    if(P.say) try{ speak(P.say[0],P.say[1]); }catch(e){}
+    return true; }
+  SEQ.bad++; SEQ.pos=P.pos; SEQ.curAt=P.curAt; if(!P.shown) SEQ.cancelK=pk;   /* not drawn yet: it never is */
   /* forget the guessed line, so that it shows normally when it does come */
   S.sents=(S.sents||[]).filter(function(x){ return x.t<P.at-50; }); S.lastOcr=P.ocr||''; S.lastRaw=P.raw||''; S.lastEn=P.lastEn||''; S.lastShownAt=P.shownAt||0;
   S.q=(S.q||[]).filter(function(j){ return trKey(j.text)!==pk; });
@@ -7911,6 +7919,8 @@ function spkPick(txt){
   if(!sg[0].lab&&labN>=1&&wordsOf(sg[0].t)<=4) sg.shift();   /* the scrap of the line above, read badly ("ingtisnel o see") */
   S.spkBox={segs:sg.map(function(x){ return x.t; }),at:Date.now()};
   var fresh=sg.filter(function(x){ return !spkSeen(x.t); });
+  /* 7/12/2026: the line above fading out is read once more, smeared ("Rirch• f oniv l conld..." under "Birch: If only I could..."): not a second speaker */
+  fresh=fresh.filter(function(x){ if(gibberish(x.t)&&!(S.tm.n&&tmFind(x.t))) return false; return !sg.some(function(y){ return y!==x&&!fresh.some(function(f){ return f===y; })&&dice(x.t,y.t)>=0.45; })&&!(S.lastRaw&&dice(x.t,S.lastRaw)>=0.5); });
   if(!fresh.length){ spkPaint(spkBoxView()); return false; }
   if(fresh.length<sg.length||sg.length>=2){ if(fresh[0].t!==S.spkLastPick){ S.spkLastPick=fresh[0].t; log('nhiều người nói cùng lúc ('+sg.length+' dòng): dịch dòng mới "'+fresh[0].t.slice(0,60)+'"'+(fresh.length>1?', còn '+(fresh.length-1)+' dòng chờ':'')); } }
   if(fresh.length>1){ S.forceOcr=true; clearTimeout(S.spkT); S.spkT=setTimeout(function(){ S.spkT=0; S.forceOcr=true; try{ tick(false); }catch(e){} },350); }   /* 6/12/2026: the next new line is read again at once; before, the picture did not change, so it was never read and lost */
@@ -7918,6 +7928,7 @@ function spkPick(txt){
 }
 function ocrTake(txt,force,done){
   OCR.miss=0; txt=hudTail(txt);
+  if(!force){ var sp0=stripPrompts(txt); if(sp0!==txt){ if(!S.actLog||Date.now()-S.actLog>20000){ S.actLog=Date.now(); log('bỏ dòng nút bấm của game (không phải phụ đề): '+String(txt).split('\n').filter(actPrompt).join(' | ').slice(0,50)); } txt=sp0; if(!String(txt).trim()){ S.cand=null; S.lastOcr=''; return; } } }
   if(!force){ var sk=spkPick(txt); if(sk===false){ S.cand=null; S.lastOcr=txt; return; } if(sk) txt=sk; }
   if(!force&&similar(txt,S.lastOcr)){ S.cand=null; return; }                        /* same subtitle, only the picture behind it moved */
   if(!force&&S.lastShownAt&&Date.now()-S.lastShownAt<12000&&sameLine(txt,S.lastRaw)){ S.cand=null; S.lastOcr=txt; S.saved++; if(!similar(txt,S.lastRaw)) skipLog('coi là câu đang hiện (đọc lệch), không dịch lại',txt); return; }   /* the line on screen, read again */
@@ -7946,6 +7957,7 @@ function ocrTake(txt,force,done){
     if(S.cand&&!stable&&norm(txt).indexOf(norm(S.cand.t).slice(0,12))!==0&&dice(S.cand.t,txt)<0.5){ var c1=S.cand; S.cand=null; ocrTake(c1.t,false,true); tooLong=false; }
     if(!stable&&!tooLong){ if(!S.cand){ S.cand={t:txt,at:Date.now(),t0:S.readT0}; specStart(txt); } else S.cand.t=txt; S.forceOcr=true; if(!S.quick) S.quick=later(function(){S.quick=null; tick();},preferMode()==='fast'?100:200); return; }
   }
+  if(!force&&gibberish(txt)&&!tmFind(txt)){ S.cand=null; S.lastOcr=txt; skipLog('bỏ qua: chữ đọc nhòe (thường là câu đang mờ dần), không dịch',txt); return; }
   var seenAt=S.cand&&S.cand.t0?S.cand.t0:(S.readT0||Date.now());
   S.cand=null; S.lastOcr=txt;
   var part=force?txt:freshPart(txt);
@@ -7978,6 +7990,39 @@ function objLike(t){
   var w=s.split(' '); if(w.length<2||w.length>7||!OBJV.test(w[0].replace(/[^A-Za-z]/g,''))) return false;
   if(w.slice(1).some(function(x){ return /^(to|for|a|an|the|in|on|at|with|of|up|your|from|into|by|until|out|off|back|down|after|before|him|her|them|it)$/.test(x); })) return true;   /* "Go to ...", "Wait for ...", "Buy a ..." */
   return w.length<=3&&OBJP.test(w[0])&&/^[A-Z]/.test(w[1]);                    /* "Find Cal", "Follow Lucia" */
+}
+/* 7/12/2026 (Mortal Shell II, iPhone report 2275): the game's "talk" prompt under the subtitle ("Y-SPEAK WITH DAISY",
+   "X: SPEAK WITH BASIL", read as "SPCAK WIHDASY") was taken for a line: translated, shown over the subtitle and read
+   aloud, and one bad reading even went into the shared store. A line in capitals only, short, with no sentence mark,
+   holding an action word (or one read with a letter off), is a button prompt: never a subtitle. */
+var ACT_W=['SPEAK','TALK','OPEN','CLOSE','PICK','TAKE','USE','REST','PRAY','INTERACT','EXAMINE','INSPECT','READ','ENTER','EXIT','LEAVE','CLIMB','LOOT','TRADE','BUY','SELL','SIT','LIGHT','ACTIVATE','PULL','PUSH','GRAB','EQUIP','OFFER','SKIP','CONTINUE','LISTEN','SEARCH','COLLECT','DRINK','EAT','UNLOCK','LOCK','RIDE','MOUNT','DISMOUNT','RETURN','TRAVEL','LOOK','KNOCK','RING','HIDE','REVIVE','INVESTIGATE','PLAY','TOUCH','REMOVE','PLACE','INSERT','FOLLOW','HOLD','PRESS'];
+function actWord(w){ w=String(w||'').toUpperCase().replace(/[^A-Z]/g,''); if(w.length<3) return false;
+  for(var i=0;i<ACT_W.length;i++){ var a=ACT_W[i]; if(w===a) return true; if(Math.abs(w.length-a.length)<=1&&w.length>=4){ var d=0, x=0, y=0; while(x<w.length&&y<a.length&&d<2){ if(w[x]===a[y]){ x++; y++; } else { d++; if(w.length>a.length) x++; else if(w.length<a.length) y++; else { x++; y++; } } } d+=(w.length-x)+(a.length-y); if(d<=1) return true; } }
+  return false; }
+function actPrompt(t){
+  var s=String(t||'').replace(/\s+/g,' ').trim(); if(!s||/[a-z]/.test(s)||/[.!?…]["”'’)]?$/.test(s)) return false;
+  if(/^[A-Z][A-Z0-9' .\-]{2,24}:\s/.test(s)) return false;                               /* "NAME: ..." in capitals: a line */
+  var b0=s, btn=false; s=s.replace(/^(?:[A-Z]|L[123]|R[123]|[□○△✕×◯])\s*[-:–]\s*/,''); btn=s!==b0;   /* the button: "Y-", "X: " */
+  var w=s.split(' ').filter(function(x){ return /[A-Z]/.test(x); }); if(!w.length||w.length>8) return false;
+  return actWord(w[0])||(btn&&w.some(actWord));                                           /* prompts start with what to do */
+}
+function stripPrompts(t){ var L=String(t||'').split('\n'), K=L.filter(function(l){ return !actPrompt(l); }); return K.length===L.length?t:K.join('\n'); }
+/* a reading that is mostly not words (a line fading out, letters smeared: "Rirch• f oniv l contd bo co wild and
+   carotrep todal"): not sent to any translator, not shown, not read aloud. Needs the English word list. */
+var EN_FORMS={}; ('was were been being am is are could would should might must shall did does done doing has had having said says made went gone came took taken gave given got gotten knew known saw seen thought told found left felt kept brought began begun ran run sat stood heard held meant met paid sent set spent built bought caught fought taught led lost slept spoke spoken wrote written broke broken chose chosen drove driven fell fallen flew forgot forgiven froze grew grown hid hidden hit hurt let lay laid lit put quit read rode rose risen rang rung sang sung sank shook shot shut slid stole stuck struck swore swam threw thrown understood woke worn won wound children men women people feet teeth mice an the of to and in that it for on with as at by from or but not no so if than then there their them they these those this what which who whom whose when where why how all any each few more most other some such only own same too very can will just don ain gonna wanna gotta lemme kinda ya yeah yep nope okay ok hey oh ah uh um huh hmm').split(' ').forEach(function(w){ EN_FORMS[w]=1; });
+function enWordish(l){
+  if(EN_FORMS[l]||dictHas(l)) return true;
+  var st=[l.replace(/'(s|ve|ll|re|d|m|t)$/,''),l.replace(/n't$/,''),l.replace(/s$/,''),l.replace(/es$/,''),l.replace(/ies$/,'y'),l.replace(/ed$/,''),l.replace(/ed$/,'e'),l.replace(/d$/,''),l.replace(/ied$/,'y'),l.replace(/ing$/,''),l.replace(/ing$/,'e'),l.replace(/(.)\1ing$/,'$1'),l.replace(/(.)\1ed$/,'$1'),l.replace(/ly$/,''),l.replace(/ily$/,'y'),l.replace(/er$/,''),l.replace(/est$/,''),l.replace(/r$/,''),l.replace(/st$/,'')];
+  for(var i=0;i<st.length;i++) if(st[i]!==l&&st[i].length>=2&&(dictHas(st[i])||EN_FORMS[st[i]])) return true;
+  if(/in$/.test(l)&&enWordish(l+'g')) return true;                                       /* "hurtin" */
+  return !!(typeof DICT_APOS!=='undefined'&&DICT_APOS[l.replace(/'/g,'')]);
+}
+function gibberish(t){
+  if(!DICT.common||LG()!=='en') return false;
+  var b=String(t||'').replace(/[’‘`]/g,"'").replace(/^\s*[^:\n]{1,24}:\s+/,''), w=(b.match(/[A-Za-z']+/g)||[]).map(function(x){ return x.replace(/^'+|'+$/g,''); }).filter(function(x){ return x.length>=2; });
+  if(w.length<4) return false;
+  var ok=0; w.forEach(function(x){ var l=x.toLowerCase(); if(enWordish(l)) ok+=1; else if(/^[A-Z][a-z]/.test(x)) ok+=0.5; });   /* a capitalised word not in the list: maybe a name, half */
+  return ok/w.length<0.6;
 }
 function uiLike(t){
   var s=String(t||'').replace(/\s+/g,' ').trim(); if(!s) return true;
@@ -8374,7 +8419,7 @@ var WT=(function(){
 })();
 function later(fn,ms){ return WT?WT.set(fn,ms,false):setTimeout(fn,ms); }
 function stopTimer(){ if(WT){ WT.clear(S.timer); WT.clear(S.lookT); } else { clearInterval(S.timer); clearInterval(S.lookT); } S.timer=null; S.lookT=null; }
-function restartTimer(){ stopTimer(); S.timer=WT?WT.set(tick,S.interval,true):setInterval(tick,S.interval); var lk=(PH||IOS)?200:100; S.lookT=WT?WT.set(fastLook,lk,true):setInterval(fastLook,lk); }   /* phones: the quick look half as often (12/2026, report 2124: tablet lagging while translating) */
+function restartTimer(){ stopTimer(); S.timer=WT?WT.set(tick,S.interval,true):setInterval(tick,S.interval); var lk=PH?200:100;   /* 7/12/2026: iPhone back to 0.1 s (its reader is Apple's, outside the page); Android phones 0.2 s */ S.lookT=WT?WT.set(fastLook,lk,true):setInterval(fastLook,lk); }   /* phones: the quick look half as often (12/2026, report 2124: tablet lagging while translating) */
 /* the subtitle area is looked at every 0.3 s; a line that appeared right after a look waited for the next one. A very
    small picture of the area is compared 10 times a second (no reading): when the area was quiet and has just changed,
    the look happens now. Scenery moving behind the area changes all the time and triggers nothing (25/11/2026) */
@@ -10057,7 +10102,7 @@ function reportText(){
   var info=['Hóng Sub - báo lỗi', 'Thời gian: '+new Date().toLocaleString('vi-VN'), 'Bản: '+ver, 'Trình duyệt: '+navigator.userAgent,
     'Game: '+$('hsGame').value, 'App bị tắt ngang: '+(load('outN',0)?load('outN',0)+' lần, gần nhất '+load('outLast',''):'chưa lần nào'), 'Tốc độ dịch (từ lúc thấy chữ tới lúc hiện): '+speedSum(), 'Mã Gemini: '+gKeys().length+' mã'+(vipOn()?' + VIP':'')+', mã Groq: '+groqKeys().length+' mã (đã che)', 'Cách đọc: '+readMode()+(ocrOn()?' (bộ đọc chữ sẵn sàng, chạy '+(HsOcr.where?HsOcr.where():'?')+')':''),
     'Nguồn hình: '+(!S.stream?'chưa có':PS.stream&&S.stream===PS.stream?'PS chơi trong Hóng Sub':S.demo?'chạy thử':(S.stream.getVideoTracks()[0]||{}).label),
-    'PS: '+(typeof PS==='undefined'||!DPS?'không có':JSON.stringify({psn:!!(PS.acc&&PS.acc.loggedIn),helper:PS.acc&&PS.acc.helper,may:(Array.isArray(PS.hosts)?PS.hosts:[]).map(function(h){return h.name+' '+h.addr+' '+h.state+(h.registered?' ghép':'');}),dang:PS.host?PS.host.name:'',goi:PS.pk||0,khung:PS.frames||0,hinhKhung:PS.stallN||0,giai:PS.codec||'',lan:PS.retry||0,loi:PS.err||'',tuongLua:!!PS.fwNeed})), 'Giọng: '+voiceMode()+', số giọng Việt: '+viVoices().length+(D&&!MAC?', giọng Windows: '+((winVoices||[]).filter(function(v){ return /^win:/.test(v.id||''); }).map(function(v){ return v.name+' ('+(v.lang||'?')+')'; }).join('; ')||'không có'):'')+', đọc phụ đề: '+($('hsSpeak').checked?'bật':'TẮT')+', đọc ở: '+speakWhere()+', giọng dùng: '+(D?devPick(voiceMode()==='ai'?'auto':voiceMode(),'',''):'trình duyệt')+(D&&D.speakState?', lần đọc gần nhất: '+JSON.stringify(D.speakState()):''),
+    'PS: '+(typeof PS==='undefined'||!DPS?'không có':JSON.stringify({psn:!!(PS.acc&&PS.acc.loggedIn),helper:PS.acc&&PS.acc.helper,may:(Array.isArray(PS.hosts)?PS.hosts:[]).map(function(h){return h.name+' '+h.addr+' '+h.state+(h.registered?' ghép':'');}),dang:PS.host?PS.host.name:'',goi:PS.pk||0,khung:PS.frames||0,hinhKhung:PS.stallN||0,tayCamAo:{bat:!!VP.on,cham:VP.taps||0,gui:PS.padN||0,coNut:PS.padOn||0,khongToi:PS.padDrop||0,chiXem:!!($('hsPsWatch')&&$('hsPsWatch').checked)},giai:PS.codec||'',lan:PS.retry||0,loi:PS.err||'',tuongLua:!!PS.fwNeed})), 'Giọng: '+voiceMode()+', số giọng Việt: '+viVoices().length+(D&&!MAC?', giọng Windows: '+((winVoices||[]).filter(function(v){ return /^win:/.test(v.id||''); }).map(function(v){ return v.name+' ('+(v.lang||'?')+')'; }).join('; ')||'không có'):'')+', đọc phụ đề: '+($('hsSpeak').checked?'bật':'TẮT')+', đọc ở: '+speakWhere()+', giọng dùng: '+(D?devPick(voiceMode()==='ai'?'auto':voiceMode(),'',''):'trình duyệt')+(D&&D.speakState?', lần đọc gần nhất: '+JSON.stringify(D.speakState()):''),
     'TV: '+JSON.stringify({loai:S.tvType,ban:S.tvVer||'',lan:S.tvOk===true?'co':'khong',ma:tvCode(),ip:tvIp(),dt:S.lanPc||'',thayQuaMang:S.tvSeen?Math.round((Date.now()-S.tvSeen)/1000)+'s':'chua',thayThang:S.tvLanSeen?Math.round((Date.now()-S.tvLanSeen)/1000)+'s':'chua',relayLoi:S.relayBad?Math.round((Date.now()-S.relayBad)/1000)+'s':'khong',lgIp:load('mpLgIp',''),tzIp:load('mpTzIp',''),khacMau:S.tvDiffN||0,cauGui:S.tvSid||0,guiGanNhat:S.tvLookSent?S.tvLookSent.sid+' '+S.tvLookSent.col+' cỡ '+S.tvLookSent.size:'',quaMa10s:RB.t.filter(function(t){ return Date.now()-t<10000; }).length,dangCho:RQ.q.length,biTuChoi:Object.keys(RB.again).length,oChu:S.fsTvStat?S.fsTvStat.sent+'/'+S.fsTvStat.all:''}),
     'Nhật ký TV'+(S.tvTl?' (nhận lúc '+new Date(S.tvTlAt).toLocaleTimeString('vi-VN')+'):\n  '+String(S.tvTl).split(' | ').join('\n  '):': chưa nhận được'),
     'Cài đặt: '+JSON.stringify({docTruocCauDau:S.partN||0,khopSomTuKho:S.earlyN||0,thuTuGame:seqOn()?{cau:SEQ.h.length,khopSom:SEQ.early,suaDocLech:SEQ.fix,doanDung:SEQ.ok,doanSai:SEQ.bad,tat:SEQ.off}:'không có',nhinNhanh:S.lookN||0,tuDichChuKhac:!!fsLiveOn(),cheDoChuManHinh:fsMode(),choiMuot:psSmoothOn(),lamNet:psSharpOn()&&!PS.gfail,hinhPs:(PS.hv?'H.265':(PS.want265?'H.264 (máy PS không gửi H.265)':'H.264'))+(load('noHevc',0)?', máy không giải được H.265':''),chuManHinhDocSom:(S.fl&&S.fl.eHits)||0,nhoChoHud:(function(){ try{ return hudMap().r.length; }catch(e){ return 0; } })(),chuManHinhChoPhuDe:(S.fl&&S.fl.subWaitN)||0,micDichMenu:micMenuOn(),tocDoChuManHinh:(function(){ var a=(S.fl&&S.fl.spd||[]).slice().sort(function(x,y){ return x-y; }); return a.length?'giữa '+(a[a.length>>1]/1000).toFixed(1)+'s, chậm nhất '+(a[a.length-1]/1000).toFixed(1)+'s ('+a.length+' lần)':'chưa có'; })(),dangChay:!!(S.fl&&S.fl.on),soLanDoc:(S.fl&&S.fl.reads)||0,choVi:(S.fl&&S.fl.why)||'',dichBanDo:!!mapTrOn(),deChuViet:!!coverOn(),khungOmSat:!!($('hsSubSpot')&&$('hsSubSpot').checked),phuDeNoi:!!($('dkOvl')&&$('dkOvl').checked),coChu:+($('hsSize')&&$('hsSize').value||0),chinhCauKho:!!tmFitOn(),gopKho:!!($('hsTmShare')&&$('hsTmShare').checked),docKipLoi:!!fitOn(),tocDoDoc:+($('hsRate')&&$('hsRate').value||1),giongTv:tvVoiceSel(),phongCach:styleKey(),luatRieng:(gameRules()||'').length+' chữ',ghiChu:($('hsNotes').value||'').length+' chữ'}),
@@ -11201,7 +11246,7 @@ function hsMobilePs(){
       var res=String((o&&o.res)||720), fps=String((o&&o.fps)||30), cd=(o&&o.codec==='h265'&&h.ps5)?' h265':'', br=(o&&o.br)?' '+o.br:(cd?' 0':'');
       return openTry().then(function(w){ streaming=true; w.send('stream '+h.addr+' '+(h.ps5?1:0)+' '+h.regist_key+' '+h.morning+' '+res+' '+fps+br+cd); return {ok:true,name:h.name}; },function(){ return {ok:false,err:'missing'}; });
     },
-    input:function(line){ send(line); },
+    input:function(line){ PS.padN=(PS.padN||0)+1; if(!(ws&&ws.readyState===1)) PS.padDrop=(PS.padDrop||0)+1; else if(line!=='c 0 0 0 0 0 0 0') PS.padOn=(PS.padOn||0)+1; send(line); },
     stop:function(sleep){ send(sleep?'s':'q'); },
     onVideo:function(f){ H.v.push(f); }, onAudioHeader:function(f){ H.ah.push(f); }, onAudio:function(f){ H.a.push(f); }, onEvent:function(f){ H.ev.push(f); },
     ping:function(){ return ask('ping','pong',3000); },
@@ -12044,7 +12089,8 @@ function vpStick(el,ev,k){ var r=el.getBoundingClientRect(), R=r.width/2, x=(ev.
 function vpDown(ev){
   var el=ev.target.closest&&ev.target.closest('.vp'); if(!el) return; ev.preventDefault();
   try{ el.setPointerCapture(ev.pointerId); }catch(e){}
-  var k=el.dataset.k; VP.hold[ev.pointerId]={el:el,k:k}; el.classList.add('dn');
+  var k=el.dataset.k; VP.hold[ev.pointerId]={el:el,k:k}; el.classList.add('dn'); VP.taps=(VP.taps||0)+1;
+  if(VP.taps<=3) log('tay cầm ảo: chạm '+k+(($('hsPsWatch')&&$('hsPsWatch').checked)?' (đang "Chỉ xem để dịch": không gửi)':''));
   try{ if(navigator.vibrate) navigator.vibrate(8); }catch(e){}
   if(k==='dpad') vpDpad(el,ev);
   else if(k==='ls'||k==='rs'){ var now=Date.now(); if(now-(VP['t'+k]||0)<280){ vpBit(k==='ls'?'l3':'r3',true); VP.hold[ev.pointerId].click=k==='ls'?'l3':'r3'; } VP['t'+k]=now; vpStick(el,ev,k); }
