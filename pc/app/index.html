@@ -8855,6 +8855,17 @@ function fsInk(r){
 }
 function fsInkAll(list){ list.forEach(function(it){ if(fsTurn(it)) return; var E=String(it.en||'').split('\n'), lr=it.lr||(E.length===1?[{x:it.x,y:it.y,w:it.w,h:it.h}]:null); if(!lr||lr.length!==E.length) return; if(!it.lr) it.lr=lr; lr.forEach(function(r){ if(!r.ink) r.ink=fsInk(r); }); }); }
 var fsMeasG=document.createElement('canvas').getContext('2d');
+/* C5 (7/12/2026): the same text at the same place is measured again at every read, a few % differently each time, so a
+   menu row grew and shrank as the screen was read again. A text keeps the letter size it was first drawn with; a new
+   size is taken only when two reads in a row both measure it more than 15% away (the game really changed it) */
+function fsSzKeep(it,F){
+  if(it.Fk) return it.Fk;
+  if(!(F>0)) return F;
+  var M=S.fsSzMem||(S.fsSzMem={n:0,m:{}}), k=norm(it.en||'').slice(0,40)+'|'+Math.round(it.x*40)+','+Math.round(it.y*40), m=M.m[k], out=F;
+  if(m){ if(Math.abs(F-m.F)<=m.F*0.15){ out=m.F; m.p=0; } else if(m.p&&Math.abs(F-m.p)<=m.p*0.15){ m.F=F; m.p=0; } else { m.p=F; out=m.F; } }
+  else { if(M.n>600){ M.m={}; M.n=0; } M.m[k]={F:F,p:0}; M.n++; }
+  it.Fk=out; return out;
+}
 /* each line's place, letter size and baseline, in parts of the picture (x and w of its width, the rest of its height),
    so the window over the computer screen draws them the same */
 function fsLineGeom(it,vw2h){
@@ -8867,7 +8878,7 @@ function fsLineGeom(it,vw2h){
       var F=(r.ink.b-r.ink.t)/Math.max(0.3,a+dd); Fs.push(F); base.push(r.ink.t+a*F); }
     else { Fs.push(r.h*0.78); base.push(null); }   /* not measured: the reader's line box is a little taller than the letters */
   });
-  var srt=Fs.slice().sort(function(a,b){ return a-b; }), F=srt[Math.floor(srt.length/2)];   /* one letter size for the whole text, like the English */
+  var srt=Fs.slice().sort(function(a,b){ return a-b; }), F=fsSzKeep(it,srt[Math.floor(srt.length/2)]);   /* one letter size for the whole text, like the English; the same as last time for the same text (fsSzKeep) */
   var one=o.lr.length===1, ik=one&&o.lr[0].ink, icR=one&&(it.al==='r'||!!(ik&&ik.ir!=null)), icL=one&&(it.al==='l'||!!(ik&&ik.il!=null));   /* a label with a button icon after it (or before it): the icon stays visible */
   return o.lr.map(function(r,i){
     var t=r.ink?r.ink.t:r.y, bt=r.ink?r.ink.b:r.y+r.h, pad=Math.max(0.0015,(bt-t)*0.14), bl=base[i]!=null?base[i]:(r.y+r.h/2+(fa-fd)*F/2);
@@ -9514,17 +9525,21 @@ async function fsBlocks(){
   fsLowCol(keep);
   return keep.filter(function(b){ return !notiLike(b.en)&&!hintLow(b); }).sort(function(a,b){ return a.y-b.y||a.x-b.x; });   /* pop-up notifications are left alone */
 }
+/* C4 (7/12/2026): a short one-line label gets its room in letters, so the Vietnamese is written to fit ("Vibration &
+   Haptics Strength" -> "Độ rung", not a sentence that has to be squeezed): about 15% more letters than the English
+   ("Store" 8: "Cửa hàng", "Map" 6: "Bản đồ") */
+function fsRoomHint(t){ t=String(t||''); if(t.indexOf('\n')>=0||t.length>40||t.split(/\s+/).length>5) return ''; var n=Math.max(t.length+3,Math.ceil(t.length*1.15)); return ' (label: at most '+n+' letters)'; }
 function fsPrompt(list){
   return 'You translate '+LN()+' text on a video game screen (menus, quest logs, item descriptions, tutorials, dialogue) for a Vietnamese player.\n'+
     'On-device OCR read these text blocks; each block keeps its line breaks. Fix obvious OCR mistakes before translating.\n'+
-    list.map(function(t,i){ return '['+(i+1)+']\n'+t; }).join('\n')+'\n'+
+    list.map(function(t,i){ return '['+(i+1)+']'+fsRoomHint(t)+'\n'+t; }).join('\n')+'\n'+
     '{{1}}, {{2}}... are PlayStation controller button icons: keep every one of them, unchanged, at the matching place in the Vietnamese ("Hold {{1}} to sprint" → "Giữ {{1}} để chạy nhanh", "{{1}} Select {{2}} Back" → "{{1}} Chọn {{2}} Quay lại").\n'+
     'A lone letter or sign at the start or end of a short line or hint ("R", "L", "@", "©", "®", "O", "X") is a controller button icon the OCR misread: leave it out, never translate it as a word ("@ Move Camera" → "Di chuyển camera").\n'+
     (GUARD.kind==='map'?'This is the game\'s MAP screen. Do NOT translate place names (cities, districts, streets, islands, beaches, parks), shop, business and brand names, or map labels and markers: for such a block return "vi":"". Translate the quest/mission list, the mission card and its description, the legend and filter names, and the controller hints of the map ("RECENTER" → "CĂN GIỮA", "2D VIEW" → "GÓC NHÌN 2D", "ADD MARKER" → "THÊM ĐÁNH DẤU", "EXIT" → "THOÁT"): these are never place names.\n':'')+
     'Translate only text written for the player to read: dialogue, messages and chats, notes, emails, posts, quest and mission text, item descriptions, tutorials, menus and button hints. '+
     (GUARD.kind==='map'?'':'Do NOT translate writing that is part of the game world: street and road signs, shop and business signs, billboards, posters, graffiti, logos and brand names, writing on buildings, vehicles, clothes or products, license plates: for such a block return "vi":"". ')+
     'Character names, nicknames, contact names, usernames and social media account names/handles (with or without @) stay exactly as they are, also inside a translated sentence; a block that is only a name or a handle gets "vi":"".\n'+
-    'Return "items" with one entry per block: "i" is the block number, "vi" is natural, short Vietnamese that fits the same space (exactly the same number of lines as the block, each Vietnamese line saying what the same English line says, joined with \\n). Keep names of characters, places, items and skills as they are; numbers and button names stay the same; button hints ("Back", "Select", "Restore Defaults") are translated short like a game menu; a line in CAPITALS stays in CAPITALS, a Title Case label stays Title Case. For a block that is not real text (numbers only, symbols, OCR junk) return "vi":"".\n'+glossHints(list.join('\n'))+context(list.join(' '));
+    'Return "items" with one entry per block: "i" is the block number, "vi" is natural, short Vietnamese that fits the same space (exactly the same number of lines as the block, each Vietnamese line saying what the same English line says, joined with \\n). Keep names of characters, places, items and skills as they are; numbers and button names stay the same; button hints ("Back", "Select", "Restore Defaults") are translated short like a game menu, and a block marked "label: at most N letters" fits in N letters (say it shorter rather than longer); a line in CAPITALS stays in CAPITALS, a Title Case label stays Title Case. For a block that is not real text (numbers only, symbols, OCR junk) return "vi":"".\n'+glossHints(list.join('\n'))+context(list.join(' '));
 }
 async function fsRun(){
   if(!S.stream||S.fs.busy) return;
