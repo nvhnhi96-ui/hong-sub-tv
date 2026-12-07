@@ -43,6 +43,33 @@ app.setAppUserModelId('store.honggame.hongsub.pc');
 let win = null, overlay = null, tray = null, fakeGame = null, ps = null;
 let chosenId = null, quitting = false, moveMode = false;
 
+/* ---------- how the last run ended (7/12/2026) ----------
+   The page keeps a note that it is open; a note left behind at the next start was counted as "app bị tắt ngang".
+   Reports 2290 and 2304 were such notes 3 s after a start, the app opened again 22 s and 160 s later: nothing said
+   whether the app had failed or an installer had closed it (an update, or the installer started twice). Now the app
+   writes down how each run goes: closing in order, an update, the page's own process ending (with Chromium's reason),
+   another part of the app ending; and whether the app's files were written again since the last run started. The page
+   asks for it at its start ('last-run') and counts only a run that was really cut off. */
+const RUN_FILE = () => path.join(app.getPath('userData'), 'last-run.json');
+let prevRun = null;
+const runState = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), start: Date.now(), ver: '', clean: false, closing: 0, why: '', gone: [] };
+function runSave() { if (SELFTEST) return; try { fs.writeFileSync(RUN_FILE(), JSON.stringify(runState)); } catch (e) { /* ignore */ } }
+function runInit() {
+  try { prevRun = JSON.parse(fs.readFileSync(RUN_FILE(), 'utf8')); } catch (e) { prevRun = null; }
+  try { runState.ver = app.getVersion(); } catch (e) { /* ignore */ }
+  runSave();
+}
+function runClosing(why) { if (!runState.closing) { runState.closing = Date.now(); runState.why = why || ''; runSave(); } }
+function runGone(o) { o.t = Date.now(); runState.gone.push(o); if (runState.gone.length > 8) runState.gone.shift(); runSave(); }
+/* the app's own files were written again after the last run started: an installer ran in between */
+function runInstalled() {
+  try {
+    if (!prevRun || !prevRun.start) return false;
+    const t = [process.execPath, path.join(process.resourcesPath || '', 'app.asar')].map((f) => { try { return fs.statSync(f).ctimeMs; } catch (e) { return 0; } });
+    return Math.max.apply(null, t) > prevRun.start + 2000;
+  } catch (e) { return false; }
+}
+
 /* ---------- settings file ---------- */
 const cfgFile = () => path.join(app.getPath('userData'), 'hongsub-window.json');
 let cfg = {};
@@ -84,6 +111,15 @@ function createMain() {
     }
   });
   if (!IS_MAC) win.setMenu(null);
+  /* the page's own process ended (out of memory, a crash): noted with Chromium's reason, and the page is opened again
+     (the window stayed blank until the person closed Hóng Sub); at most 3 times in 10 minutes */
+  win.webContents.on('render-process-gone', (e, d) => {
+    const reason = String((d && d.reason) || '');
+    runGone({ page: true, reason, code: (d && d.exitCode) || 0 });
+    if (quitting || byeState || SELFTEST || reason === 'clean-exit') return;
+    const n = runState.gone.filter((g) => g.page && Date.now() - g.t < 600000).length;
+    if (n <= 3) setTimeout(() => { try { if (win && !win.isDestroyed()) win.webContents.reload(); } catch (x) { /* ignore */ } }, 600);
+  });
   win.loadURL('app://hongsub/app/index.html');
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/i.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('app://')) { e.preventDefault(); shell.openExternal(url); } });
@@ -102,6 +138,7 @@ function createMain() {
 let byeState = 0;
 function bye() {
   if (byeState) return; byeState = 1;
+  runClosing('đóng cửa sổ');
   const fin = () => { if (byeState === 2) return; byeState = 2; quitting = true; app.quit(); };
   try { globalShortcut.unregisterAll(); } catch (e) { /* ignore */ }
   for (const w of BrowserWindow.getAllWindows()) { if (w !== win && !w.isDestroyed()) { try { w.hide(); } catch (e) { /* ignore */ } } }
@@ -317,6 +354,7 @@ async function macSelfUpdate(dmg) {
   const r = await require('./macupd').prepare(dmg, path.resolve(process.execPath, '..', '..', '..'));
   if (!r.ok) return r;
   spawn('/bin/sh', [r.script, String(process.pid), r.stage, r.dest], { detached: true, stdio: 'ignore' }).unref();
+  runClosing('cập nhật');
   setTimeout(() => { quitting = true; app.quit(); setTimeout(() => app.exit(0), 4000); }, 600);
   return r;
 }
@@ -1172,7 +1210,8 @@ function setupIpc() {
     return { status: st, windows: all.length, named: others.length, sony: others.some(s => /remote play/i.test(s.name)) };
   });
   ipcMain.handle('mac-screen-fix', () => macScreenReset(true));
-  ipcMain.on('mac-relaunch', () => { quitting = true; app.relaunch(); app.exit(0); });
+  ipcMain.on('mac-relaunch', () => { runClosing('mở lại'); runState.clean = true; runSave(); quitting = true; app.relaunch(); app.exit(0); });
+  ipcMain.handle('last-run', () => ({ prev: prevRun, cur: { id: runState.id, ver: runState.ver, gone: runState.gone }, installed: runInstalled() }));
   /* once per version: the permission is not working (an older Hóng Sub's entry is in the list, on or off, but it no
      longer fits this app): clear it so the Mac asks again for this app. Builds from 1.0.177 keep the permission
      across updates (fixed designated requirement), so this only happens once after the change. */
@@ -1264,9 +1303,11 @@ function setupIpc() {
         /* could not replace it here (not in a folder Hóng Sub may write to): the disk image opens, the person drags it */
         console.error('mac self update', done.err);
         await shell.openPath(file);
+        runClosing('cập nhật');
         setTimeout(() => { quitting = true; app.quit(); }, 2500);
         return { ok: true, mac: true, why: done.err };
       }
+      runClosing('cập nhật');   /* written before the installer starts: it may stop this app before the app has closed by itself */
       spawn(file, ['/S', '--force-run'], { detached: true, stdio: 'ignore' }).unref();
       setTimeout(() => { quitting = true; app.quit(); }, 800);
       return { ok: true };
@@ -1427,6 +1468,7 @@ async function runSelftest() {
 
 /* ---------- start ---------- */
 app.whenReady().then(async () => {
+  runInit();
   loadCfg();
   if (SELFTEST) cfg = {};
   serveFiles();
@@ -1454,5 +1496,6 @@ app.on('before-quit', (e) => {
   if (!SELFTEST && byeState !== 2 && win && !win.isDestroyed()) { e.preventDefault(); bye(); return; }   /* Cmd+Q, the tray, an update: tidy the TV first */
   quitting = true;
 });
-app.on('will-quit', () => { globalShortcut.unregisterAll(); if (ps) ps.stop(); aivStop(); llm.stop(); for (const p of [tts, piper, rectProc]) { if (p) { try { p.kill(); } catch (e) { /* ignore */ } } } });
+app.on('child-process-gone', (e, d) => { const reason = String((d && d.reason) || ''); if (quitting || byeState || reason === 'clean-exit') return; runGone({ type: String((d && d.type) || ''), reason, code: (d && d.exitCode) || 0 }); });
+app.on('will-quit', () => { runState.clean = true; runState.end = Date.now(); runSave(); globalShortcut.unregisterAll(); if (ps) ps.stop(); aivStop(); llm.stop(); for (const p of [tts, piper, rectProc]) { if (p) { try { p.kill(); } catch (e) { /* ignore */ } } } });
 app.on('window-all-closed', () => { if (quitting || SELFTEST) app.quit(); });

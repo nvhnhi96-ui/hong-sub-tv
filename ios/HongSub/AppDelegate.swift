@@ -13,6 +13,12 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         return true
     }
 
+    /* the person closed Hóng Sub from the app switcher (iOS says so only while the app is still awake): noted, so the
+       next start within a few minutes is not counted as "app bị tắt ngang" (MainViewController.closedAt) */
+    func applicationWillTerminate(_ application: UIApplication) {
+        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "hsClosedAt")
+    }
+
     /* the window is opened by SceneDelegate (required by iOS 27 for apps built with its SDK, see there); said here in
        code as well as in Info.plist (UIApplicationSceneManifest), so a slip in one of the two cannot stop the app */
     func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession,

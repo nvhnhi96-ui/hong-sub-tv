@@ -46,6 +46,16 @@ public class MainActivity extends Activity {
 
     WebView web;
     private final Handler main = new Handler(Looper.getMainLooper());
+
+    /* 7/12/2026: how the last run ended, for the page's "app bị tắt ngang" note (reports 2277, 2285: nothing said whether
+       Android had ended the page for memory, the app had failed, or the person had closed it). Kept for the whole run
+       of the app: how many times the page was opened, how many times Android ended the page's own process and why,
+       and whether the person closed the app last time. */
+    private static final String RUN_ID = Long.toString(System.currentTimeMillis(), 36) + Integer.toString((int) (Math.random() * 1e6), 36);
+    private static int pageLoads = 0, pageGone = 0;
+    private static String pageGoneWhy = "";
+    private static long closedAt = -1;   // when the person closed the app last time (0: not)
+    private static boolean afterGone = false;   // this opening of the page follows Android ending the page's process
     private boolean wantCapture = false;
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
@@ -53,6 +63,12 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         current = new WeakReference<>(this);
+        if (closedAt < 0) {
+            android.content.SharedPreferences sp = getSharedPreferences("run", MODE_PRIVATE);
+            closedAt = sp.getLong("closedAt", 0);
+            sp.edit().remove("closedAt").apply();
+        }
+        pageLoads++;
         getWindow().setStatusBarColor(Color.rgb(16, 18, 22));
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         Voice.init(this);
@@ -95,6 +111,26 @@ public class MainActivity extends Activity {
                 Uri u = r.getUrl();
                 if (u.toString().startsWith(BASE) && u.getFragment() != null) return false;   // a link inside the page
                 openUrl(u.toString());
+                return true;
+            }
+            /* the page's own process ended (Android took its memory back, or it crashed). Left alone, Android stops the
+               whole app at this point. Now: counted with the reason, the dead page is taken away and Hóng Sub opens a
+               new one by itself. */
+            @android.annotation.TargetApi(26)
+            @Override public boolean onRenderProcessGone(WebView v, android.webkit.RenderProcessGoneDetail d) {
+                pageGone++; afterGone = true;
+                pageGoneWhy = d != null && d.didCrash() ? "crash" : "killed";
+                main.post(() -> {
+                    try {
+                        if (web != null) {
+                            android.view.ViewParent p = web.getParent();
+                            if (p instanceof android.view.ViewGroup) ((android.view.ViewGroup) p).removeView(web);
+                            web.destroy();
+                        }
+                    } catch (Exception ignored) { }
+                    web = null;
+                    recreate();
+                });
                 return true;
             }
         });
@@ -307,8 +343,26 @@ public class MainActivity extends Activity {
     @Override
     public void onBackPressed() { goBack(); }
 
+    /* Android says the phone is short of memory while Hóng Sub is in front: the page writes it in its diary and lets
+       go of what it can make again */
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level == TRIM_MEMORY_RUNNING_LOW || level == TRIM_MEMORY_RUNNING_CRITICAL || level == TRIM_MEMORY_COMPLETE)
+            event("mem", "{\"level\":" + level + ",\"mem\":" + freeMb() + "}");
+    }
+    private long freeMb() {
+        try {
+            android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
+            ((android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE)).getMemoryInfo(mi);
+            return mi.availMem / 1048576L;
+        } catch (Exception e) { return 0; }
+    }
+
     @Override
     protected void onDestroy() {
+        /* the person closed Hóng Sub (swiped it away): noted for the next start */
+        if (isFinishing()) { closedAt = System.currentTimeMillis(); try { getSharedPreferences("run", MODE_PRIVATE).edit().putLong("closedAt", closedAt).commit(); } catch (Exception ignored) { } }
         if (current.get() == this) current = new WeakReference<>(null);
         AwakeService.set(this, false);
         if (web != null) { web.destroy(); web = null; }
@@ -331,6 +385,14 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void state(String json) { CaptureService.post("state", json); }
         @JavascriptInterface public void openUrl(String url) { main.post(() -> MainActivity.this.openUrl(url)); }
         @JavascriptInterface public String version() { return Updater.current(MainActivity.this); }
+        /* how the last run ended, see RUN_ID above */
+        @JavascriptInterface public String endInfo() {
+            try {
+                boolean again = afterGone; afterGone = false;
+                return new org.json.JSONObject().put("run", RUN_ID).put("loads", pageLoads).put("again", again).put("gone", pageGone).put("why", again ? pageGoneWhy : "")
+                        .put("closed", closedAt > 0 ? (System.currentTimeMillis() - closedAt) / 1000 : -1).put("mem", freeMb()).toString();
+            } catch (Exception e) { return "{}"; }
+        }
         /* "site" (downloaded from honggame.store) or "play" (Google Play): the Play copy does not sell VIP inside the app */
         @JavascriptInterface public String store() { return Updater.STORE; }
         /* the update check's last step ({"t":..,"busy":..} or "") */

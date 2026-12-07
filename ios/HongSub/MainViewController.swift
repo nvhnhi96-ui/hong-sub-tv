@@ -1,11 +1,41 @@
 import UIKit
 import WebKit
+import os
 
 final class MainViewController: UIViewController, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
     private var web: WKWebView!
     private var port: Int32 = 0
     private var token = ""
     private static let runToken = (0..<18).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
+
+    /* 7/12/2026: how the last run ended, for the page's "app bị tắt ngang" note. Reports 2260, 2280 and 2309 (GTA VI):
+       the page started again 1-6 s after it stopped and the PS5 let it straight back in, so the app had lived on and
+       only the page's own process had been ended by iOS; others came 30-140 s later, after the app was closed by hand.
+       The page could not tell these apart. It is now told: how many times the page was opened in this run of the app,
+       how many times iOS ended its process, whether the person closed the app last time (AppDelegate), how much memory
+       iOS still lets the app use, and how many memory warnings came. */
+    private static var loads = 0
+    private static var webKills = 0
+    private static var memWarns = 0
+    private static var afterKill = false   // this opening of the page follows iOS ending the page's process
+    private static let closedAt: TimeInterval = {
+        let d = UserDefaults.standard, t = d.double(forKey: "hsClosedAt")
+        d.removeObject(forKey: "hsClosedAt")
+        return t
+    }()
+    private var appVer = ""
+    private func memLeft() -> Int {
+        return Int(os_proc_available_memory() / 1_048_576)
+    }
+    private func pageInfo() -> String {
+        let closed = Self.closedAt > 0 ? Int(Date().timeIntervalSince1970 - Self.closedAt) : -1
+        return "window.HSIOS={port:\(port),token:'\(token)',ver:'\(appVer)',ocr:1,run:{n:\(Self.loads),again:\(Self.afterKill ? 1 : 0),webKills:\(Self.webKills),closed:\(closed),mem:\(memLeft()),memWarns:\(Self.memWarns)}};"
+    }
+    override func didReceiveMemoryWarning() {
+        super.didReceiveMemoryWarning()
+        Self.memWarns += 1
+        if web != nil { web.evaluateJavaScript("window.hsMemWarn&&window.hsMemWarn(\(memLeft()))", completionHandler: nil) }
+    }
     private let bg = UIColor(red: 16 / 255, green: 18 / 255, blue: 22 / 255, alpha: 1)
 
     override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
@@ -68,9 +98,8 @@ final class MainViewController: UIViewController, WKScriptMessageHandler, WKNavi
         let short = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? ""
         let build = (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? ""
         // "1.0.1 (1036)": reports say which TestFlight build the customer is on
-        let ver = build.isEmpty ? short : "\(short) (\(build))"
-        let js = "window.HSIOS={port:\(port),token:'\(token)',ver:'\(ver)',ocr:1};"
-        cfg.userContentController.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        appVer = build.isEmpty ? short : "\(short) (\(build))"
+        /* what the page is told at its start (window.HSIOS) is written anew before every load, see load() */
         cfg.userContentController.add(self, name: "hs")
 
         web = WKWebView(frame: .zero, configuration: cfg)
@@ -106,6 +135,11 @@ final class MainViewController: UIViewController, WKScriptMessageHandler, WKNavi
             web.loadHTMLString("<body style='background:#101216;color:#fff;font:17px -apple-system;padding:24px'>Không mở được Hóng Sub. Tắt hẳn app rồi mở lại.</body>", baseURL: nil)
             return
         }
+        Self.loads += 1
+        let uc = web.configuration.userContentController
+        uc.removeAllUserScripts()
+        uc.addUserScript(WKUserScript(source: pageInfo(), injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        Self.afterKill = false
         web.load(URLRequest(url: u))
     }
 
@@ -183,7 +217,12 @@ final class MainViewController: UIViewController, WKScriptMessageHandler, WKNavi
         return nil
     }
 
-    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { load() }
+    /* iOS ended the page's own process (nearly always: the phone short of memory): counted, and the page opens again */
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        Self.webKills += 1
+        Self.afterKill = true
+        load()
+    }
 
     /* the camera, for "Camera chĩa vào TV" (iOS asks the person once) */
     @available(iOS 15.0, *)

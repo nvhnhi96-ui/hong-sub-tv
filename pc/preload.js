@@ -207,6 +207,7 @@ const api = {
   zones: (list) => ipcRenderer.send('zones', list),
   fullOverlay: (data) => ipcRenderer.send('full-overlay', data),
   updateInstall: () => ipcRenderer.invoke('update-install'),
+  lastRun: () => ipcRenderer.invoke('last-run'),
   onUpdate: (cb) => ipcRenderer.on('update-available', (e, u) => cb(u)),
   onUpdateProgress: (cb) => ipcRenderer.on('update-progress', (e, p) => cb(p)),
   onBye: (cb) => ipcRenderer.on('bye', () => cb()),
