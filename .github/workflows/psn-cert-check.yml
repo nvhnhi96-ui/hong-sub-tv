@@ -1,22 +1,48 @@
 name: PSN cert check
 # Manual check (and on its own branch): what certificate chain Sony's push server serves, and whether the phone
-# Remote Play core (curl on Mbed TLS) can open a TLS connection to it. Nothing is built for release here.
+# Remote Play core (curl on Mbed TLS, rp/mobile/hs_curl.c) can open a TLS connection to it. Nothing is built for release.
 on:
   push:
     branches: [ psn-cert-check ]
   workflow_dispatch:
 permissions:
   contents: read
+env:
+  HOSTS: 44-234-165-71-pushcl.np.communication.playstation.net 44-234-166-159-pushcl.np.communication.playstation.net
 jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - name: Chain served by Sony's push server
         run: |
-          for h in 44-234-165-71-pushcl.np.communication.playstation.net 44-234-166-159-pushcl.np.communication.playstation.net; do
+          for h in $HOSTS; do
             echo "== $h"; getent hosts "$h" || true
             echo | timeout 25 openssl s_client -connect "$h:443" -servername "$h" -showcerts > out.txt 2>&1 || true
-            grep -E "^ *[0-9]+ s:|^ *i:|Verify return code|Verification|depth=|verify error|a:PKEY|v:Not" out.txt | head -40
+            grep -E "^ *[0-9]+ s:|^ *i:|Verify return code|a:PKEY|v:Not" out.txt | head -20
             awk '/BEGIN CERTIFICATE/{n++} END{print "certificates sent:", n+0}' out.txt
-            openssl x509 -in out.txt -noout -text 2>/dev/null | grep -A3 -E "Authority Information Access|Signature Algorithm|Public Key Algorithm|Not After|Subject Alternative" | head -40
+            openssl x509 -in out.txt -noout -text 2>/dev/null | grep -A2 -E "Authority Information Access" | head -5
           done
+      - name: Build the phone core's test program (curl on Mbed TLS, the Mozilla list)
+        run: |
+          set -e
+          git clone -q --depth 1 --branch v1.10.1 https://github.com/streetpea/chiaki-ng.git rp/chiaki-ng
+          (cd rp/chiaki-ng && git submodule update -q --init --depth 1 third-party/nanopb third-party/jerasure third-party/gf-complete)
+          git clone -q --depth 1 --branch v2.28.9 https://github.com/Mbed-TLS/mbedtls.git "$RUNNER_TEMP/mbedtls"
+          sudo apt-get install -y protobuf-compiler python3-protobuf ninja-build >/dev/null
+          cmake -S rp/mobile -B rp/build -G Ninja -DHSRP_TEST=ON -DCMAKE_BUILD_TYPE=Release -DCHIAKI_DIR="$PWD/rp/chiaki-ng" \
+            -DFETCHCONTENT_SOURCE_DIR_MBEDTLS="$RUNNER_TEMP/mbedtls" -DPython3_EXECUTABLE=/usr/bin/python3 >/dev/null
+          cmake --build rp/build --target hs-chain-test -j 4 >/dev/null
+          ls -la rp/build/hs-chain-test
+      - name: Sony's push server through the phone core (60 = certificate refused)
+        run: |
+          set -e
+          for h in $HOSTS; do
+            echo "== https $h"; timeout 120 rp/build/hs-chain-test "https://$h/" | tee -a res.txt
+            echo "== wss $h (as the core opens it; no PSN login here, so the server refuses the web socket itself)"
+            timeout 120 rp/build/hs-chain-test "wss://$h/np/pushNotification" | tee -a res.txt
+          done
+          echo "== a site with a full chain (must stay 0 0 0, nothing downloaded)"; timeout 60 rp/build/hs-chain-test https://github.com/ | tee -a res.txt
+          echo "== known bad chains (must stay refused)"
+          timeout 60 rp/build/hs-chain-test https://untrusted-root.badssl.com/ https://wrong.host.badssl.com/ https://expired.badssl.com/ https://self-signed.badssl.com/ | tee -a res.txt || true
+          echo "---- summary"; grep -E "plain=" res.txt

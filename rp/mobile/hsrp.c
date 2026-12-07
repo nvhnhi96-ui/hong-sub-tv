@@ -14,6 +14,8 @@
 #include <chiaki/controller.h>
 #ifdef HSRP_REMOTE
 #include <chiaki/remote/holepunch.h>
+#define HS_CURL_IMPL
+#include "hs_curl.h"   /* the repair of the PS push server's certificate chain says what it did in the same log */
 #endif
 
 #include <mbedtls/sha1.h>
@@ -210,6 +212,9 @@ static void log_cb(ChiakiLogLevel level, const char *msg, void *user)
 	emit_event(buf);
 	hlog("[%d] %s", (int)level, msg);
 }
+#ifdef HSRP_REMOTE
+static void hs_chain_log(const char *line) { log_cb(CHIAKI_LOG_INFO, line, NULL); }   /* shown in the page's diary like the core's own lines */
+#endif
 
 static bool b64_decode_exact(const char *in, uint8_t *out, size_t want)
 {
@@ -517,6 +522,7 @@ static void stream_start_now(char **av, int ac)
 	if(psn)
 	{
 		emit_event("{\"ev\":\"net\",\"step\":\"init\"}");
+		hs_curl_set_log(hs_chain_log);
 		ci.holepunch_session = chiaki_holepunch_session_init(av[3], &s->log);
 		if(!ci.holepunch_session) { emit_event("{\"ev\":\"quit\",\"reason\":-1,\"text\":\"psn: session init failed\",\"str\":\"init\"}"); emit_event("{\"ev\":\"closed\"}"); free(s); return; }
 	}
