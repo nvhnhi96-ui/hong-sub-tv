@@ -219,7 +219,7 @@ html.see,html.see body{background:transparent!important}
 <script>
 (function(){
 'use strict';
-var VERSION='1.0.518';
+var VERSION='1.0.519';
 var RELAY='https://honggame.store/wp-json/hgs-sub/v1/';
 var ALPHA='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 var $=function(id){ return document.getElementById(id); };
@@ -632,16 +632,23 @@ function ac(){
   if(actx&&actx.state==='suspended'&&actx.resume){ try{ actx.resume(); }catch(e){} }
   return actx;
 }
-function ttsUrl(t){
+/* the Google voice: from the computer on the home network, else from the relay at Cloudflare (7/12/2026: about half
+   the wait of honggame.store, where every sentence started WordPress); honggame.store when Cloudflare does not answer */
+var ttsCfOff=0;
+function ttsUrl(t,wp){
   var q=encodeURIComponent(t);
-  return lanOk()&&P.pc?'http://'+P.pc+'/tts?code='+P.code+'&q='+q:RELAY+'tts?q='+q;
+  if(lanOk()&&P.pc) return 'http://'+P.pc+'/tts?code='+P.code+'&q='+q;
+  return !wp&&Date.now()>=ttsCfOff?'https://'+NR_HOST+'/tts?q='+q:RELAY+'tts?q='+q;
 }
 /* fetched as soon as it is queued, so the next line is ready when the one before ends */
 function ttsLoad(it){
   var c=ac(); if(!c){ it.done=true; return; }
-  var x=new XMLHttpRequest(), fin=function(buf){ if(it.done) return; it.buf=buf||null; it.done=true; if(aq[0]===it) playNext(); };
+  var u=it.url||ttsUrl(it.t,it.wp), viaCf=!it.url&&u.indexOf(NR_HOST)>=0;
+  var x=new XMLHttpRequest(), fin=function(buf){ if(it.done) return;
+    if(!buf&&viaCf&&!it.wp){ ttsCfOff=Date.now()+10*60e3; it.wp=1; tlog('giọng Google: Cloudflare không trả lời, dùng honggame.store 10 phút'); ttsLoad(it); return; }   /* once more, the old way */
+    it.buf=buf||null; it.done=true; if(aq[0]===it) playNext(); };
   try{
-    x.open('GET',it.url||ttsUrl(it.t),true); x.responseType='arraybuffer'; x.timeout=9000;
+    x.open('GET',u,true); x.responseType='arraybuffer'; x.timeout=9000;
     x.onload=function(){
       if(x.status!==200||!x.response||x.response.byteLength<200){ fin(null); return; }
       try{ c.decodeAudioData(x.response,function(b){ fin(b); },function(){ fin(null); }); }catch(e){ fin(null); }
