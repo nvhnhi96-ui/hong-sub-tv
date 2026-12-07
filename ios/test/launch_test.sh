@@ -25,7 +25,9 @@ r = [x for x in json.load(sys.stdin)["runtimes"] if x.get("isAvailable") and x.g
 r.sort(key=lambda x: [int(p) for p in x["version"].split(".") if p.isdigit()])
 if r:
     d = [t["identifier"] for t in r[-1].get("supportedDeviceTypes", []) if t.get("productFamily") == "iPhone"]
-    print(r[-1]["identifier"], r[-1]["version"], d[-1] if d else "")
+    import re
+    plain = [i for i in d if re.search(r"iPhone-[0-9]+(-Pro)?$", i)]   # an ordinary iPhone, the newest one
+    print(r[-1]["identifier"], r[-1]["version"], (plain or d or [""])[-1])
 ')"
 RT="$(echo "$PICK" | cut -d' ' -f1)"; VER="$(echo "$PICK" | cut -d' ' -f2)"; DT="$(echo "$PICK" | cut -d' ' -f3)"
 [ -n "$RT" ] && [ -n "$DT" ] || { echo "no iOS simulator on this machine:"; xcrun simctl list runtimes; exit 3; }
@@ -44,7 +46,14 @@ if [ "$STATE" = up ]; then
   sleep 12
   kill -0 "$PID" 2>/dev/null || STATE=crash
 fi
-xcrun simctl io "$UDID" screenshot "launch-$EXPECT.png" >/dev/null 2>&1 || true
+xcrun simctl io "$UDID" screenshot "launch-$EXPECT.png" >/dev/null || true
+if [ "$STATE" = up ]; then
+  # open is not enough: the window must be there with the page in it. The page is served by the app's own core, which
+  # starts only when the window's screen loads (MainViewController), and the page then connects back to it
+  CODE="$(curl -s -o /dev/null -m 5 -w '%{http_code}' http://127.0.0.1:47123/index.html || true)"
+  echo "the app's page server answers: ${CODE:-nothing}"
+  [ "$CODE" = 200 ] || STATE=nowindow
+fi
 if [ "$STATE" = crash ]; then
   # why: the crash report the simulator wrote for this start
   sleep 4
