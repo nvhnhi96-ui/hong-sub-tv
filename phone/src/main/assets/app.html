@@ -8689,6 +8689,34 @@ function hudMask(N){ var H=hudMap(); if(!H.r.length) return null; if(H.mask&&H.m
   H.r.forEach(function(q){ var r=flRect({x:q[0],y:q[1],w:q[2],h:q[3]}); for(var y=r[1];y<r[3];y++) for(var x=r[0];x<r[2];x++){ var i=y*160+x; if(i>=0&&i<N) m[i]=1; } }); H.mask=m; return m; }
 function fsLblSkip(b){ var m=fsMode(); if(m==='all'||S.micMenu||GUARD.kind==='map'||!fsLabel(b&&b.en)) return false; return m==='sent'||!!(b&&b.hud); }
 var GLOSS_UI_N={}; (function(){ for(var k in GLOSS_UI) if(GLOSS_UI.hasOwnProperty(k)) GLOSS_UI_N[glossNorm(k)]=1; })();
+/* ---------- how big each piece of screen text was really drawn (7/12/2026) ----------
+   Reports about "chữ lúc to lúc nhỏ" had no numbers: the diary said when a block was found, not at what size its
+   Vietnamese ended up. fsSizeMark: right after a layer's boxes are made, before any fitting, each piece (a box, or one
+   Vietnamese line of a text drawn line by line) keeps the letter size it was given, which is the size of the English
+   letters. fsSizeNote: after the fitting, what each piece lost: smaller letters, and letters squeezed sideways.
+   Every piece is counted once (its words + what it lost) for the line "Cỡ chữ trên màn hình" at the top of a report;
+   the diary gets a line only for pieces that lost more than 12% of their size or were squeezed under 85%.
+   Sizes are written as on a 1080-line picture, so a phone and a computer say the same number. */
+S.fsSz={n:0,small:0,sq:0,minF:1,minS:1,seen:{},keys:0};
+function fsPieces(layer){ var out=[]; [].forEach.call(layer.children,function(el){ if(el.dataset&&el.dataset.lines) [].forEach.call(el.children,function(d){ out.push(d); }); else out.push(el); }); return out; }
+function fsSizeMark(layer){ try{ fsPieces(layer).forEach(function(d){ var f=parseFloat(d.style.fontSize); if(f>0) d.dataset.f0=f; }); }catch(e){} }
+function fsSizeNote(layer){
+  try{
+    if(!layer.children.length) return;
+    var b=videoBox(), u=b.h>20?1080/b.h:0, Z=S.fsSz, rows=[]; if(!u) return;   /* the play page is not showing: nothing here has a real size */
+    fsPieces(layer).forEach(function(d){
+      var f0=+d.dataset.f0, f1=parseFloat(d.style.fontSize), m=/scaleX\(([\d.]+)\)/.exec(d.style.transform||''), sx=m?+m[1]:1;
+      if(!(f0>0)||!(f1>0)) return;
+      var kf=Math.min(1,f1/f0), txt=String(d.textContent||'').replace(/\s+/g,' ').trim().slice(0,40), key=txt+'|'+Math.round(kf*100)+'|'+Math.round(sx*100);
+      if(!txt||Z.seen[key]) return;
+      if(Z.keys>3000){ Z.seen={}; Z.keys=0; } Z.seen[key]=1; Z.keys++;
+      Z.n++; if(kf<0.88) Z.small++; if(sx<0.85) Z.sq++; Z.minF=Math.min(Z.minF,kf); Z.minS=Math.min(Z.minS,sx);
+      if(kf<0.88||sx<0.85) rows.push('"'+txt+'" cỡ gốc '+Math.round(f0*u)+' → vẽ '+Math.round(f1*u)+(kf<0.995?' ('+Math.round((kf-1)*100)+'%)':'')+(sx<0.995?', bóp ngang còn '+Math.round(sx*100)+'%':''));
+    });
+    if(rows.length) log('chữ trên màn hình: chữ bị ép quá mức ('+rows.length+' ô): '+rows.slice(0,6).join('; ')+(rows.length>6?'; …':''));
+  }catch(e){}
+}
+function fsSizeSum(){ var Z=S.fsSz; return Z.n?Z.n+' ô đã vẽ; '+Z.small+' ô thu nhỏ quá 12%; '+Z.sq+' ô bóp ngang dưới 85%; chữ nhỏ nhất còn '+Math.round(Z.minF*100)+'% cỡ gốc; bóp mạnh nhất còn '+Math.round(Z.minS*100)+'%':'chưa vẽ ô nào'; }
 function fsDraw(){
   var b=videoBox(), html='', view=S.fs.on?fsView(S.fs.items):[];
   view.forEach(function(it){
@@ -8698,9 +8726,11 @@ function fsDraw(){
     html+='<div class="hs-fsb'+(it.bg?' hs-fsc':'')+'" style="left:'+L+'px;top:'+(b.t+it.y*b.h)+'px;width:'+W+'px;min-height:'+(it.h*b.h)+'px;max-height:'+fsMaxH(it,b.h)+'px;font-size:'+Math.max(10,Math.round(viFz(it.lh,it.xb,it.caps,null,0.7)*b.h))+'px;font-family:'+subFont().replace(/"/g,"'")+(it.bg?';background:'+it.bg+(it.bg===FS_DARK?';box-shadow:0 0 .45em .2em '+it.bg:''):'')+(it.fg?';color:'+it.fg:'')+'">'+fsHtml(it)+'</div>';
   });
   fsLayer.innerHTML=html; fsLayer.hidden=!S.fs.on||!html;
+  fsSizeMark(fsLayer);
   /* shrink text that does not fit its box */
   [].forEach.call(fsLayer.children,function(el){ if(el.dataset.lines) fsLinesFit(el); else fsFit(el); });
   fsUntangle(fsLayer);
+  fsSizeNote(fsLayer);
   fsOverlaySync();
 }
 /* ---------- one box per text, and no box over another ----------
@@ -9690,6 +9720,7 @@ function flDraw(){
     html+='<div class="hs-fsb hs-flb" data-one="'+(one?1:'')+'" data-l="'+L+'" data-w="'+W+'" data-room="'+room+'" data-al="'+(it.al||'c')+'" style="left:'+L+'px;top:'+(b.t+it.y*b.h)+'px;'+(one?'white-space:nowrap;min-width:'+W+'px':'width:'+W+'px'+(it.vi.split('\n').length===it.en.split('\n').length?';white-space:nowrap':''))+';min-height:'+(it.h*b.h)+'px;max-height:'+fsMaxH(it,b.h)+'px;font-size:'+Math.max(10,Math.round(viFz(it.lh,it.xb,it.caps,null,0.74)*b.h))+'px;font-family:'+subFont().replace(/"/g,"'")+(it.bg?';background:'+it.bg:'')+(it.fg?';color:'+it.fg:'')+(it.al==='r'?';text-align:right':it.al==='l'?';text-align:left':'')+'">'+fsHtml(it)+'</div>';
   });
   flLayer.innerHTML=html; flLayer.hidden=!html;
+  fsSizeMark(flLayer);
   [].forEach.call(flLayer.children,function(el){
     if(el.dataset.lines){ fsLinesFit(el); return; }
     var f=parseFloat(el.style.fontSize);
@@ -9716,9 +9747,10 @@ function flDraw(){
     fsFit(el);
   });
   fsUntangle(flLayer);
+  fsSizeNote(flLayer);
   if(!S.fs.on) fsOverlaySync();
 }
-if(/[?&]hstest\b/.test(location.search)) window.__hsT={tmLoad:function(n){ return tmLoad(n); },tm:function(){ return {n:S.tm.n,total:S.tm.total,rows:S.tm.rows,loading:S.tm.loading,last:S.tm.last,seq:S.tm.n}; },tmE:function(k){ return tmE(S.tm,k)||null; },tmK:function(i){ return tmK(S.tm,i); },tmI:function(k){ var i=tmI(S.tm,k); return i==null?null:i; },tmFind:function(t){ var r=tmFind(t); return r?r.vi:null; },vbox:function(){ var b=videoBox(); return {l:b.r.left+b.l,t:b.r.top+b.t,w:b.w,h:b.h}; },st:function(){ return S; },shot:function(){ return reportShot(); },cover:function(h){ return coverShow(h); },vid:function(){ return video; },tlNote:function(t){ tvTlNote(t); },gtxMany:function(a){ return gtxMany(a); },gtx:function(t){ return gtx(t); },verWall:function(c,e){ return verWall(c,e); },verGate:function(){ return verGate(); },geminiOwn:function(p){ return geminiOwn(p,null,SCHEMA_SUB); },badKeys:function(){ return Object.keys(S.badKey).map(function(k){ return k.slice(-4); }); },logT:function(){ return LOG.slice(-60); },askText:function(){ return askText.apply(null,arguments); },translateText:function(j){ return translateText(j); },textPrompt:function(a,b,c){ return textPrompt(a,b,c); },viSame:viSame,viFitOff:viFitOff,lineMatch:lineMatch,tmEarly:function(t){ return tmEarly(t); },ocrTake:function(t,f,d){ return ocrTake(t,f,d); },dictFixT:function(t){ return dictFix(t); },viPlain:viPlain,micPressed:function(h,o){ micPressed(h,o); },guardKind:guardKind,guardSet:guardSet,voAhead:function(r){ voAhead(r); },voWarm:function(a,b,c,d){ voWarm(a,b,c,d); },S:S,GUARD:GUARD,flDraw:flDraw,fsNoOverlap:fsNoOverlap,fsUntangle:fsUntangle,flLayer:flLayer,videoBox:videoBox,flStart:flStart,flTick:flTick,flRead:flRead,flStill:flStill,fsRead:fsRead,ocrLoad:ocrLoad,video:video,flSkip:flSkip,dictJunk:dictJunk,fsWorth:fsWorth,flOwns:flOwns};   /* only for Hóng Sub's own layout test page */
+if(/[?&]hstest\b/.test(location.search)) window.__hsT={tmLoad:function(n){ return tmLoad(n); },tm:function(){ return {n:S.tm.n,total:S.tm.total,rows:S.tm.rows,loading:S.tm.loading,last:S.tm.last,seq:S.tm.n}; },tmE:function(k){ return tmE(S.tm,k)||null; },tmK:function(i){ return tmK(S.tm,i); },tmI:function(k){ var i=tmI(S.tm,k); return i==null?null:i; },tmFind:function(t){ var r=tmFind(t); return r?r.vi:null; },vbox:function(){ var b=videoBox(); return {l:b.r.left+b.l,t:b.r.top+b.t,w:b.w,h:b.h}; },st:function(){ return S; },shot:function(){ return reportShot(); },reportText:function(){ return reportText(); },cover:function(h){ return coverShow(h); },vid:function(){ return video; },tlNote:function(t){ tvTlNote(t); },gtxMany:function(a){ return gtxMany(a); },gtx:function(t){ return gtx(t); },verWall:function(c,e){ return verWall(c,e); },verGate:function(){ return verGate(); },geminiOwn:function(p){ return geminiOwn(p,null,SCHEMA_SUB); },badKeys:function(){ return Object.keys(S.badKey).map(function(k){ return k.slice(-4); }); },logT:function(){ return LOG.slice(-60); },askText:function(){ return askText.apply(null,arguments); },translateText:function(j){ return translateText(j); },textPrompt:function(a,b,c){ return textPrompt(a,b,c); },viSame:viSame,viFitOff:viFitOff,lineMatch:lineMatch,tmEarly:function(t){ return tmEarly(t); },ocrTake:function(t,f,d){ return ocrTake(t,f,d); },dictFixT:function(t){ return dictFix(t); },viPlain:viPlain,micPressed:function(h,o){ micPressed(h,o); },guardKind:guardKind,guardSet:guardSet,voAhead:function(r){ voAhead(r); },voWarm:function(a,b,c,d){ voWarm(a,b,c,d); },S:S,GUARD:GUARD,flDraw:flDraw,fsNoOverlap:fsNoOverlap,fsUntangle:fsUntangle,flLayer:flLayer,videoBox:videoBox,flStart:flStart,flTick:flTick,flRead:flRead,flStill:flStill,fsRead:fsRead,ocrLoad:ocrLoad,video:video,flSkip:flSkip,dictJunk:dictJunk,fsWorth:fsWorth,flOwns:flOwns};   /* only for Hóng Sub's own layout test page */
 window.addEventListener('resize',function(){ if(S.fl.on) flDraw(); });
 /* the small picture points under a box (160x90 grey picture) */
 function flRect(it){ var x0=Math.max(0,Math.floor(it.x*160)), y0=Math.max(0,Math.floor(it.y*90)), x1=Math.min(160,Math.ceil((it.x+it.w)*160)), y1=Math.min(90,Math.ceil((it.y+it.h)*90)); return [x0,y0,Math.max(x0+1,x1),Math.max(y0+1,y1)]; }
@@ -10214,7 +10246,7 @@ function reportVer(){ return (D&&S.appVer)?((MAC?'Phần mềm Mac ':'Phần m�
 function reportText(){
   var ver=reportVer();
   var info=['Hóng Sub - báo lỗi', 'Thời gian: '+new Date().toLocaleString('vi-VN'), 'Bản: '+ver, 'Trình duyệt: '+navigator.userAgent,
-    'Game: '+$('hsGame').value, 'App bị tắt ngang: '+(load('outN',0)?load('outN',0)+' lần, gần nhất '+load('outLast',''):'chưa lần nào'), 'Tốc độ dịch (từ lúc thấy chữ tới lúc hiện): '+speedSum(), 'Mã Gemini: '+gKeys().length+' mã'+(vipOn()?' + VIP':'')+', mã Groq: '+groqKeys().length+' mã (đã che)', 'Cách đọc: '+readMode()+(ocrOn()?' (bộ đọc chữ sẵn sàng, chạy '+(HsOcr.where?HsOcr.where():'?')+')':''),
+    'Game: '+$('hsGame').value, 'App bị tắt ngang: '+(load('outN',0)?load('outN',0)+' lần, gần nhất '+load('outLast',''):'chưa lần nào'), 'Tốc độ dịch (từ lúc thấy chữ tới lúc hiện): '+speedSum(), 'Cỡ chữ trên màn hình: '+fsSizeSum(),'Mã Gemini: '+gKeys().length+' mã'+(vipOn()?' + VIP':'')+', mã Groq: '+groqKeys().length+' mã (đã che)', 'Cách đọc: '+readMode()+(ocrOn()?' (bộ đọc chữ sẵn sàng, chạy '+(HsOcr.where?HsOcr.where():'?')+')':''),
     'Nguồn hình: '+(!S.stream?'chưa có':PS.stream&&S.stream===PS.stream?'PS chơi trong Hóng Sub':S.demo?'chạy thử':(S.stream.getVideoTracks()[0]||{}).label),
     'PS: '+(typeof PS==='undefined'||!DPS?'không có':JSON.stringify({psn:!!(PS.acc&&PS.acc.loggedIn),helper:PS.acc&&PS.acc.helper,may:(Array.isArray(PS.hosts)?PS.hosts:[]).map(function(h){return h.name+' '+h.addr+' '+h.state+(h.registered?' ghép':'');}),dang:PS.host?PS.host.name:'',goi:PS.pk||0,khung:PS.frames||0,hinhKhung:PS.stallN||0,tayCamAo:{bat:!!VP.on,cham:VP.taps||0,gui:PS.padN||0,coNut:PS.padOn||0,khongToi:PS.padDrop||0,chiXem:!!($('hsPsWatch')&&$('hsPsWatch').checked)},giai:PS.codec||'',lan:PS.retry||0,loi:PS.err||'',tuongLua:!!PS.fwNeed})), 'Giọng: '+voiceMode()+', số giọng Việt: '+viVoices().length+(D&&!MAC?', giọng Windows: '+((winVoices||[]).filter(function(v){ return /^win:/.test(v.id||''); }).map(function(v){ return v.name+' ('+(v.lang||'?')+')'; }).join('; ')||'không có'):'')+', đọc phụ đề: '+($('hsSpeak').checked?'bật':'TẮT')+', đọc ở: '+speakWhere()+', giọng dùng: '+(D?devPick(voiceMode()==='ai'?'auto':voiceMode(),'',''):'trình duyệt')+(D&&D.speakState?', lần đọc gần nhất: '+JSON.stringify(D.speakState()):''),
     'TV: '+JSON.stringify({loai:S.tvType,ban:S.tvVer||'',lan:S.tvOk===true?'co':'khong',ma:tvCode(),ip:tvIp(),dt:S.lanPc||'',thayQuaMang:S.tvSeen?Math.round((Date.now()-S.tvSeen)/1000)+'s':'chua',thayThang:S.tvLanSeen?Math.round((Date.now()-S.tvLanSeen)/1000)+'s':'chua',relayLoi:S.relayBad?Math.round((Date.now()-S.relayBad)/1000)+'s':'khong',lgIp:load('mpLgIp',''),tzIp:load('mpTzIp',''),khacMau:S.tvDiffN||0,cauGui:S.tvSid||0,guiGanNhat:S.tvLookSent?S.tvLookSent.sid+' '+S.tvLookSent.col+' cỡ '+S.tvLookSent.size:'',quaMa10s:RB.t.filter(function(t){ return Date.now()-t<10000; }).length,dangCho:RQ.q.length,biTuChoi:Object.keys(RB.again).length,oChu:S.fsTvStat?S.fsTvStat.sent+'/'+S.fsTvStat.all:''}),
@@ -10348,17 +10380,33 @@ window.hsFitT={tvb:function(o){ return tvBody(o); },rpk:function(o){ return rela
    the person presses "Gửi lỗi cho shop". Never from an automatic report. */
 var REPORT_SHOT=true;   /* 7/12/2026: the owner agreed; PRIVACY.md says so since that day */
 function reportShot(){
+  var pgc=null;
   try{
     var vw=video.videoWidth, vh=video.videoHeight; if(!vw||!vh||!S.stream) return '';
+    /* 7/12/2026 (the first 8 pictures that came in had no Vietnamese on them): the button is on the "Hỗ trợ" page, and
+       while another page shows, the play page (the picture and Hóng Sub's text over it) is not laid out: every piece
+       measured 0 x 0 and was left out. The play page is laid out for the length of this function only (nothing reaches
+       the screen in between), its boxes put in place the way they are when the player comes back to it, and it is
+       hidden again at the end. */
+    var pg=document.getElementById('p-choi');
+    if(pg&&pg.classList.contains('dk-page')&&!pg.classList.contains('on')){ pg.classList.add('on'); pgc=pg; try{ window.dispatchEvent(new Event('resize')); }catch(e){} }
     var W=Math.min(960,vw), H=Math.round(vh*W/vw), c=document.createElement('canvas'); c.width=W; c.height=H; var g=c.getContext('2d');
     g.drawImage(video,0,0,W,H);
     var b=videoBox(), k=W/b.w, ox=b.r.left+b.l, oy=b.r.top+b.t;
     var seen=function(el){ if(!el||el.hidden) return false; var cs=getComputedStyle(el); return cs.display!=='none'&&cs.visibility!=='hidden'&&+cs.opacity!==0; };
+    var solid=function(bg){ return !!bg&&!/rgba\(0, 0, 0, 0\)|transparent/.test(bg); };
     var paint=function(el){
-      if(!seen(el)) return; var r=el.getBoundingClientRect(); if(r.width<2||r.height<2) return;
+      if(!seen(el)) return 0; var r=el.getBoundingClientRect(); if(r.width<2||r.height<2) return 0;
       var cs=getComputedStyle(el), bg=cs.backgroundColor;
-      if(bg&&!/rgba\(0, 0, 0, 0\)|transparent/.test(bg)){ g.fillStyle=bg; g.fillRect((r.left-ox)*k,(r.top-oy)*k,r.width*k,r.height*k); }
+      /* the English under the band is blurred on the page: the same on the picture (where the canvas can blur), so a
+         line that is hidden on the screen does not look "still showing" in the report */
+      var bl=/blur\(([\d.]+)px\)/.exec(cs.backdropFilter||cs.webkitBackdropFilter||'');
+      if(bl&&'filter' in g){ try{ g.save(); g.beginPath(); g.rect((r.left-ox)*k,(r.top-oy)*k,r.width*k,r.height*k); g.clip(); g.filter='blur('+Math.max(1,(+bl[1])*k).toFixed(1)+'px)'; g.drawImage(c,0,0); g.restore(); }catch(e){ try{ g.restore(); }catch(e2){} } }
+      if(solid(bg)){ g.fillStyle=bg; g.fillRect((r.left-ox)*k,(r.top-oy)*k,r.width*k,r.height*k); }
       else if(/gradient/.test(cs.backgroundImage||'')){ g.fillStyle='rgba(8,8,10,0.55)'; g.fillRect((r.left-ox)*k,(r.top-oy)*k,r.width*k,r.height*k); }   /* the soft dark band: drawn as a plain dark strip */
+      /* the pieces inside have backgrounds of their own (each Vietnamese line of a screen text covers its English line
+         with the game's colour): painted too, or the picture shows the Vietnamese written over the English */
+      [].forEach.call(el.querySelectorAll('*'),function(ch){ var cb=getComputedStyle(ch); if(cb.display==='none'||cb.visibility==='hidden'||!solid(cb.backgroundColor)) return; var q=ch.getBoundingClientRect(); if(q.width<1||q.height<1) return; g.fillStyle=cb.backgroundColor; g.fillRect((q.left-ox)*k,(q.top-oy)*k,q.width*k,q.height*k); });
       var tw=document.createTreeWalker(el,NodeFilter.SHOW_TEXT,null), n, rg=document.createRange(), words=0;
       while((n=tw.nextNode())&&words<400){
         var pe=n.parentElement; if(!pe) continue; var ps=getComputedStyle(pe); if(ps.display==='none'||ps.visibility==='hidden') continue;
@@ -10366,22 +10414,26 @@ function reportShot(){
         g.font=(ps.fontStyle==='italic'?'italic ':'')+(ps.fontWeight||'400')+' '+(fs*k).toFixed(1)+'px '+ps.fontFamily; g.fillStyle=ps.color; g.textBaseline='alphabetic';
         var al=1, up=pe; while(up&&up!==el.parentElement){ al*=parseFloat(getComputedStyle(up).opacity)||1; up=up.parentElement; } g.globalAlpha=Math.max(0.15,Math.min(1,al));
         while((m=re.exec(t))&&words<400){ rg.setStart(n,m.index); rg.setEnd(n,m.index+m[0].length); var wr=rg.getBoundingClientRect(); if(!wr.width) continue;
-          g.fillText(m[0],(wr.left-ox)*k,(wr.bottom-oy)*k-fs*k*0.24); words++; }
+          g.fillText(m[0],(wr.left-ox)*k,(wr.bottom-oy)*k-fs*k*0.24,wr.width*k+1); words++; }   /* no wider than on the page: a line squeezed sideways there is squeezed here */
         g.globalAlpha=1;
-      } };
-    paint(document.getElementById('hsSubBand')); paint(document.getElementById('hsCoverBox'));
-    [fsLayer,flLayer].forEach(function(L){ if(seen(L)) [].forEach.call(L.children,function(ch){ if(!ch.dataset||!ch.dataset.gone) paint(ch); }); });
+      }
+      return words; };
+    paint(document.getElementById('hsSubBand')); var wSub=paint(document.getElementById('hsCoverBox')), nBox=0;
+    [fsLayer,flLayer].forEach(function(L){ if(seen(L)) [].forEach.call(L.children,function(ch){ if((!ch.dataset||!ch.dataset.gone)&&paint(ch)) nBox++; }); });
+    S.shotHas={sub:wSub>0,box:nBox,away:!!pgc};   /* said in the report: a picture without Vietnamese then means there was none */
     var R=S.region; if(R&&R.w>0){ g.strokeStyle='#39FF88'; g.lineWidth=1.5; g.strokeRect(R.x*W,R.y*H,R.w*W,R.h*H); }   /* the subtitle area the person drew (or Hóng Sub found) */
     (S.zones||[]).forEach(function(z){ if(z&&z.on!==false&&z.w>0){ g.strokeStyle='#4FB3FF'; g.lineWidth=1; g.strokeRect(z.x*W,z.y*H,z.w*W,z.h*H); } });
     var q=0.55, u=c.toDataURL('image/jpeg',q);
     while(u.length>140000&&q>0.25){ q-=0.1; u=c.toDataURL('image/jpeg',q); }   /* the shop's server keeps 150,000 letters of a report */
     return u.length<=140000?u:'';
   }catch(e){ return ''; }
+  finally{ if(pgc) pgc.classList.remove('on'); }
 }
 if(REPORT_SHOT){ try{ var rn=$('hsReport').closest('.dk-card,.hs-sub2,section'), rp=rn&&rn.querySelector('.hs-note'); if(rp) rp.appendChild(document.createTextNode(' Nếu đang có hình game, báo lỗi gửi kèm một ảnh nhỏ của hình game lúc bấm nút, để shop thấy chữ Việt đang nằm ở đâu.')); }catch(e){} }
 $('hsReport').addEventListener('click',function(){
   var rid=Date.now().toString(36), shot=REPORT_SHOT?reportShot():'';
-  var info=reportText()+(shot?'\nẢnh kèm: báo lỗi loại shot, đầu đề "Ảnh kèm báo lỗi '+rid+'"':'');
+  var has=S.shotHas||{};
+  var info=reportText()+(shot?'\nẢnh kèm: báo lỗi loại shot, đầu đề "Ảnh kèm báo lỗi '+rid+'" (trong ảnh: phụ đề Việt '+(has.sub?'có':'không có')+', '+(has.box||0)+' ô chữ trên màn hình'+(has.away?', chụp khi đang ở trang khác':'')+')':'');
   /* the report also goes straight to the shop's server (12/2026: on the phone the button only showed text, there was
      no file to send); the file and the Telegram group stay for the computer */
   var sent=fetch(REPAPI,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'user',ver:reportVer().slice(0,60),head:'Khách bấm Gửi lỗi cho shop',text:info.replace(/AIza[\w-]{20,}|AQ\.[\w.-]{20,}|gsk_\w{20,}/g,'[mã]').slice(-150000)})}).then(function(r){ return r.ok; }).catch(function(){ return false; });
