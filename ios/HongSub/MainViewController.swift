@@ -5,6 +5,7 @@ final class MainViewController: UIViewController, WKScriptMessageHandler, WKNavi
     private var web: WKWebView!
     private var port: Int32 = 0
     private var token = ""
+    private static let runToken = (0..<18).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
     private let bg = UIColor(red: 16 / 255, green: 18 / 255, blue: 22 / 255, alpha: 1)
 
     override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
@@ -55,7 +56,9 @@ final class MainViewController: UIViewController, WKScriptMessageHandler, WKNavi
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = bg
-        token = (0..<18).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
+        /* one token for the whole run of the app: iOS may close the window's scene and open it again while the app keeps
+           running, and the core keeps the token of its first start (a new one would lock the new page out) */
+        token = Self.runToken
         let root = Bundle.main.bundlePath + "/web"
         port = hsrp_start(47123, token, root)
 

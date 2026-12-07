@@ -85,10 +85,38 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/asc.p8"
 
+  # 7/12/2026: builds 1109-1115 went to customers and stopped at launch on every iPhone with iOS 27. While Apple
+  # processes the upload, the same sources are started in a simulator (newest iOS on the runner); customers get the
+  # build only if the app stays open there with its page
+  launch:
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools, chiaki-ng and Mbed TLS for the Remote Play core
+        run: |
+          set -e
+          brew install xcodegen protobuf >/dev/null
+          python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" install -q protobuf
+          echo "HSRP_PYTHON=$RUNNER_TEMP/py/bin/python3" >> "$GITHUB_ENV"
+          git clone -q --depth 1 --branch v1.10.1 https://github.com/streetpea/chiaki-ng.git rp/chiaki-ng
+          (cd rp/chiaki-ng && git submodule update -q --init --depth 1 third-party/nanopb third-party/jerasure third-party/gf-complete)
+          git clone -q --depth 1 --branch v2.28.9 https://github.com/Mbed-TLS/mbedtls.git "$RUNNER_TEMP/mbedtls"
+          echo "HSRP_MBEDTLS_DIR=$RUNNER_TEMP/mbedtls" >> "$GITHUB_ENV"
+      - name: The page (same as the Android app)
+        run: python3 pc/sync_web.py && python3 phone/build_app.py && cp phone/src/main/assets/app.html ios/web/index.html
+      - name: Start the app in a simulator (it must stay open, with its page)
+        working-directory: ios
+        run: test/launch_test.sh up
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: launch
+          path: ios/launch-up.png
+
   # customers get it: the new build goes into the TestFlight group with the public link and to Beta App Review
   # (before, a new build reached TestFlight but not the customers until someone added it to the group by hand)
   testflight:
-    needs: appstore
+    needs: [ appstore, launch ]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
