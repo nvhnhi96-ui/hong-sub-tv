@@ -1,0 +1,22 @@
+name: PSN cert check
+# Manual check (and on its own branch): what certificate chain Sony's push server serves, and whether the phone
+# Remote Play core (curl on Mbed TLS) can open a TLS connection to it. Nothing is built for release here.
+on:
+  push:
+    branches: [ psn-cert-check ]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Chain served by Sony's push server
+        run: |
+          for h in 44-234-165-71-pushcl.np.communication.playstation.net 44-234-166-159-pushcl.np.communication.playstation.net; do
+            echo "== $h"; getent hosts "$h" || true
+            echo | timeout 25 openssl s_client -connect "$h:443" -servername "$h" -showcerts > out.txt 2>&1 || true
+            grep -E "^ *[0-9]+ s:|^ *i:|Verify return code|Verification|depth=|verify error|a:PKEY|v:Not" out.txt | head -40
+            awk '/BEGIN CERTIFICATE/{n++} END{print "certificates sent:", n+0}' out.txt
+            openssl x509 -in out.txt -noout -text 2>/dev/null | grep -A3 -E "Authority Information Access|Signature Algorithm|Public Key Algorithm|Not After|Subject Alternative" | head -40
+          done
