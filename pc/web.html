@@ -6493,6 +6493,11 @@ function glossGame(){ var n=$('hsGame').value, p=presetOf(n), G=GAMES[gameKey(n)
 /* the game's own menu and button words ("Lose the cops", "Rob the safe"): a text that is exactly one of them is
    translated at once; inside a sentence they are not forced on the AI (an everyday word like "Help" or "Open"). */
 function glossGameUi(){ var p=presetOf($('hsGame').value); return (p&&p.ui)||{}; }
+/* 8/12/2026 20:47 (shop, GTA VI: "tại sao quên quy tắc chữ tiếng Anh thông dụng người Việt hiểu thì không dịch... chữ
+   camera"): a block that is one of the common English words kept as they are ("Camera" -> "Camera") is not covered at
+   all, whatever an older translation of it says ("GÓC NHÌN" stayed in the memory of this machine and in the store) */
+function fsKeepWord(b){ if(!b||b.ic&&b.ic.length) return false; var t=String(b.en||'').trim(); if(!t||t.length>30||/\n/.test(t)) return false;
+  for(var e in GLOSS_UI) if(GLOSS_UI.hasOwnProperty(e)&&GLOSS_UI[e]===e&&glossNorm(e)===glossNorm(t)) return true; return false; }
 function glossExact(t){
   var k=glossNorm(t); if(!k||k.length>60||/\n/.test(String(t).trim())) return '';
   var lists=[glossMine(),glossGame(),glossGameUi(),GLOSS_UI];
@@ -8141,7 +8146,11 @@ function fsHintSplit(b){
   if(!tab&&b.y+b.h/2<0.7) return [b];
   if(G.length<2||!tab&&!(ink.ics&&ink.ics.length)) return [b];
   var tk=String(b.en).split(/\s+/).filter(function(t){ return t&&t!=='\uE000'&&!/^[B-HJ-Z]$/.test(t)&&/[A-Za-z0-9]/.test(t); });
-  if(tk.length<G.length) return [b];
+  /* a row of button hints at the bottom that cannot be cut into its labels is left in English (shop, 8/12 20:47: "nếu
+     không có cách chỉnh sửa thì bỏ qua không dịch phần nút hướng dẫn nằm ngang bên dưới"): one box over several
+     buttons drew made-up button marks over the real ones */
+  function keep(){ if(!tab&&ink.ics&&ink.ics.length>=2&&b.y+b.h/2>=0.8) b.keepEn=1; return [b]; }
+  if(tk.length<G.length) return keep();
   var g=fsSplitG||(fsSplitG=document.createElement('canvas').getContext('2d')); g.font='700 40px Arial';
   var ww=tk.map(function(t){ return g.measureText(t).width; }), sp=g.measureText(' ').width;
   var gw=G.map(function(x){ return x[1]-x[0]; }), gt=gw.reduce(function(a,c){ return a+c; },0);
@@ -8151,7 +8160,7 @@ function fsHintSplit(b){
       var wt=part.map(function(p){ var w=0; for(var q=p[0];q<p[1];q++) w+=ww[q]+(q>p[0]?sp:0); return w; }), wsum=wt.reduce(function(a,c){ return a+c; },0);
       var err=part.reduce(function(e,p,j){ return e+Math.abs(wt[j]/wsum-gw[j]/gt); },0); if(!best||err<best.err) best={err:err,part:part}; return; }
     for(var e=i+1;e<=tk.length-(G.length-gi-1);e++) cut(e,gi+1,acc.concat([[i,e]])); })(0,0,[]);
-  if(!best||best.err>0.35*G.length) return [b];
+  if(!best||best.err>0.35*G.length) return keep();
   var L0=b.x, R0=b.x+b.w;
   return best.part.map(function(p,j){
     var gx=G[j], prevIc=null, nextIc=null;
@@ -8162,6 +8171,10 @@ function fsHintSplit(b){
     if(tab){ /* a tab: inside its own tab, up to halfway to the next one */
       var pv=G[j-1], nx=G[j+1]; o.hint={L:Math.max(o.hint.L,pv?(pv[1]+gx[0])/2:L0), R:Math.min(o.hint.R,nx?(gx[1]+nx[0])/2:R0)}; o.al='c'; }
     o.lr=[{x:o.x,y:r.y,w:o.w,h:r.h,ink:Object.assign({},ink,{il:null,ir:null,ics:null,tg:null})}];
+    /* 8/12/2026 20:47 (shop: "phím O nó mặc định lưu và hiện những từ này"): a piece kept the whole line's text with its
+       buttons ({{1}}...), so "BACK" was looked up and drawn as the whole line ("DỪNG XEM TRƯỚC KHÔI PHỤC HẾT ... Q.LẠI").
+       A piece is its own words only */
+    delete o.et; delete o.ic; delete o.vi;
     return o; });
 }
 function fsInkAll(list){ list.forEach(function(it){ if(fsTurn(it)) return; var E=String(it.en||'').split('\n'), lr=it.lr||(E.length===1?[{x:it.x,y:it.y,w:it.w,h:it.h}]:null); if(!lr||lr.length!==E.length) return; if(!it.lr) it.lr=lr; lr.forEach(function(r){ if(!r.ink) r.ink=fsInk(r); }); }); }
@@ -8362,7 +8375,15 @@ function fsSnap(el,it){
   var s1=fsSnap1(el,it,false); return s1&&{img:s1.cv.toDataURL('image/png'),x:s1.x,y:s1.y,w:s1.w,h:s1.h};
 }
 function fsSnap1(el,it,raw){
-  var b=videoBox(), r=el.getBoundingClientRect();
+  var b=videoBox(), r0=el.getBoundingClientRect();
+  /* 8/12/2026 20:47 (shop: "TV chưa hiện đúng theo app PC", "Cửa hàng / trò chơi"): a Vietnamese longer than its box runs
+     out of it on the page (the lines show in full there), but the picture for the TV was only the box: such boxes were
+     not sent as pictures and the TV wrapped the text its own way (a narrow column of smaller letters). The picture
+     now takes everything drawn, the box and what runs out of it, so the TV shows what the computer shows */
+  var U={l:r0.left,t:r0.top,r:r0.right,b:r0.bottom};
+  function ext(q){ if(!q||!(q.width>0)||!(q.height>0)) return; U.l=Math.min(U.l,q.left); U.t=Math.min(U.t,q.top); U.r=Math.max(U.r,q.right); U.b=Math.max(U.b,q.bottom); }
+  try{ [].forEach.call(el.querySelectorAll('*'),function(d){ ext(d.getBoundingClientRect()); }); var rg0=document.createRange(); rg0.selectNodeContents(el); [].forEach.call(rg0.getClientRects(),ext); }catch(e){}
+  var r={left:U.l,top:U.t,right:U.r,bottom:U.b,width:U.r-U.l,height:U.b-U.t};
   if(!b.w||!b.h||r.width<2||r.height<2) return null;
   var k=Math.max(1,Math.min(6,1080/b.h)), W=Math.ceil(r.width*k), H=Math.ceil(r.height*k);
   if(W*H>2.5e6) return null;
@@ -8413,7 +8434,7 @@ function fsOverlaySync(){
     /* a box whose Vietnamese does not fit even at the smallest letters (a phone's small picture: bubbles with long
        messages, 12/2026 the TV showed them cut off at the right and the top) is not sent as a picture: the TV draws
        that text itself, at its own size, where it fits */
-    if(kids.length===list.length) list.forEach(function(it,i){ try{ it.snap=fsCut(kids[i])?null:fsSnap(kids[i],it); }catch(e){ it.snap=null; } });
+    if(kids.length===list.length) list.forEach(function(it,i){ try{ it.snap=fsSnap(kids[i],it); }catch(e){ it.snap=null; } });
   }
   if(PH){ try{ PH.full(JSON.stringify(on?{items:list,font:subFontKey()}:null)); }catch(e){} }
   /* the window over the whole computer screen is for a game shown on this computer (Remote Play window). With the PS5
@@ -9036,7 +9057,7 @@ function flDraw(){
   fsShortAsk(flLayer,view);
   if(!S.fs.on) fsOverlaySync();
 }
-if(/[?&]hstest\b/.test(location.search)) window.__hsT={phFind:function(){ return fsPhoneFind(fsSig()); },phKeep:function(b,P){ S.fph=P; return fsPhoneKeep(b); },phSplit:function(b,P){ S.fph=P; return fsPhoneSplit(b,flc); },flTick:function(){ flTick(S.fl.seq); },flSig:function(it){ return flPatch(fsSig(),it); },dict:function(){ dictLoad(); return !!DICT.common; },fsTabBand:function(b){ return fsTabBand(b); },fsHintSplit:function(b){ return fsHintSplit(b); },fsInk:function(r){ return fsInk(r); },fsEnPieces:function(b){ return fsEnPieces(b); },viAbbr:function(v,n){ return viAbbr(v,n); },fsLineGeom:function(it,k){ return fsLineGeom(it,k); },capsText:function(t){ return capsText(t); },tmLoad:function(n){ return tmLoad(n); },tm:function(){ return {n:S.tm.n,total:S.tm.total,rows:S.tm.rows,loading:S.tm.loading,last:S.tm.last,seq:S.tm.n}; },tmE:function(k){ return tmE(S.tm,k)||null; },tmK:function(i){ return tmK(S.tm,i); },tmI:function(k){ var i=tmI(S.tm,k); return i==null?null:i; },tmFind:function(t){ var r=tmFind(t); return r?r.vi:null; },vbox:function(){ var b=videoBox(); return {l:b.r.left+b.l,t:b.r.top+b.t,w:b.w,h:b.h}; },st:function(){ return S; },shot:function(){ return reportShot(); },reportText:function(){ return reportText(); },fsSig:function(){ return fsSig(); },psGameSeen:function(l){ return psGameSeen(l); },PS:function(){ return PS; },fsShort:function(){ return S.fsShort; },flFine:function(it){ return flFine(it); },flFineCorr:function(a,b){ return flFineCorr(a,b); },flPatch:function(g,it){ return flPatch(g,it); },cover:function(h){ return coverShow(h); },vid:function(){ return video; },tlNote:function(t){ tvTlNote(t); },gtxMany:function(a){ return gtxMany(a); },gtx:function(t){ return gtx(t); },verWall:function(c,e){ return verWall(c,e); },verGate:function(){ return verGate(); },geminiOwn:function(p){ return geminiOwn(p,null,SCHEMA_SUB); },badKeys:function(){ return Object.keys(S.badKey).map(function(k){ return k.slice(-4); }); },logT:function(){ return LOG.slice(-60); },askText:function(){ return askText.apply(null,arguments); },translateText:function(j){ return translateText(j); },textPrompt:function(a,b,c){ return textPrompt(a,b,c); },viSame:viSame,viFitOff:viFitOff,lineMatch:lineMatch,tmEarly:function(t){ return tmEarly(t); },ocrTake:function(t,f,d){ return ocrTake(t,f,d); },dictFixT:function(t){ return dictFix(t); },viPlain:viPlain,micPressed:function(h,o){ micPressed(h,o); },guardKind:guardKind,guardSet:guardSet,voAhead:function(r){ voAhead(r); },voWarm:function(a,b,c,d){ voWarm(a,b,c,d); },S:S,GUARD:GUARD,flDraw:flDraw,fsNoOverlap:fsNoOverlap,fsUntangle:fsUntangle,flLayer:flLayer,videoBox:videoBox,flStart:flStart,flTick:flTick,flRead:flRead,flStill:flStill,fsRead:fsRead,ocrLoad:ocrLoad,video:video,flSkip:flSkip,dictJunk:dictJunk,fsWorth:fsWorth,flOwns:flOwns};   /* only for Hóng Sub's own layout test page */
+if(/[?&]hstest\b/.test(location.search)) window.__hsT={phFind:function(){ return fsPhoneFind(fsSig()); },phKeep:function(b,P){ S.fph=P; return fsPhoneKeep(b); },phSplit:function(b,P){ S.fph=P; return fsPhoneSplit(b,flc); },phMerge:function(a,P){ S.fph=P; return fsPhoneMerge(a,flc); },flTick:function(){ flTick(S.fl.seq); },flSig:function(it){ return flPatch(fsSig(),it); },dict:function(){ dictLoad(); return !!DICT.common; },fsTabBand:function(b){ return fsTabBand(b); },fsHintSplit:function(b){ return fsHintSplit(b); },fsInk:function(r){ return fsInk(r); },fsEnPieces:function(b){ return fsEnPieces(b); },viAbbr:function(v,n){ return viAbbr(v,n); },fsLineGeom:function(it,k){ return fsLineGeom(it,k); },capsText:function(t){ return capsText(t); },tmLoad:function(n){ return tmLoad(n); },tm:function(){ return {n:S.tm.n,total:S.tm.total,rows:S.tm.rows,loading:S.tm.loading,last:S.tm.last,seq:S.tm.n}; },tmE:function(k){ return tmE(S.tm,k)||null; },tmK:function(i){ return tmK(S.tm,i); },tmI:function(k){ var i=tmI(S.tm,k); return i==null?null:i; },tmFind:function(t){ var r=tmFind(t); return r?r.vi:null; },vbox:function(){ var b=videoBox(); return {l:b.r.left+b.l,t:b.r.top+b.t,w:b.w,h:b.h}; },st:function(){ return S; },shot:function(){ return reportShot(); },reportText:function(){ return reportText(); },fsSig:function(){ return fsSig(); },psGameSeen:function(l){ return psGameSeen(l); },PS:function(){ return PS; },fsShort:function(){ return S.fsShort; },flFine:function(it){ return flFine(it); },flFineCorr:function(a,b){ return flFineCorr(a,b); },flPatch:function(g,it){ return flPatch(g,it); },cover:function(h){ return coverShow(h); },vid:function(){ return video; },tlNote:function(t){ tvTlNote(t); },gtxMany:function(a){ return gtxMany(a); },gtx:function(t){ return gtx(t); },verWall:function(c,e){ return verWall(c,e); },verGate:function(){ return verGate(); },geminiOwn:function(p){ return geminiOwn(p,null,SCHEMA_SUB); },badKeys:function(){ return Object.keys(S.badKey).map(function(k){ return k.slice(-4); }); },logT:function(){ return LOG.slice(-60); },askText:function(){ return askText.apply(null,arguments); },translateText:function(j){ return translateText(j); },textPrompt:function(a,b,c){ return textPrompt(a,b,c); },viSame:viSame,viFitOff:viFitOff,lineMatch:lineMatch,tmEarly:function(t){ return tmEarly(t); },ocrTake:function(t,f,d){ return ocrTake(t,f,d); },dictFixT:function(t){ return dictFix(t); },viPlain:viPlain,micPressed:function(h,o){ micPressed(h,o); },guardKind:guardKind,guardSet:guardSet,voAhead:function(r){ voAhead(r); },voWarm:function(a,b,c,d){ voWarm(a,b,c,d); },S:S,GUARD:GUARD,flDraw:flDraw,fsNoOverlap:fsNoOverlap,fsUntangle:fsUntangle,flLayer:flLayer,videoBox:videoBox,flStart:flStart,flTick:flTick,flRead:flRead,flStill:flStill,fsRead:fsRead,ocrLoad:ocrLoad,video:video,flSkip:flSkip,dictJunk:dictJunk,fsWorth:fsWorth,flOwns:flOwns};   /* only for Hóng Sub's own layout test page */
 window.addEventListener('resize',function(){ if(S.fl.on) flDraw(); });
 /* the small picture points under a box (160x90 grey picture) */
 function flRect(it){ var x0=Math.max(0,Math.floor(it.x*160)), y0=Math.max(0,Math.floor(it.y*90)), x1=Math.min(160,Math.ceil((it.x+it.w)*160)), y1=Math.min(90,Math.ceil((it.y+it.h)*90)); return [x0,y0,Math.max(x0+1,x1),Math.max(y0+1,y1)]; }
@@ -9075,14 +9096,28 @@ var fsPhCv=document.createElement('canvas'), fsPhG=fsPhCv.getContext('2d',{willR
 function fsPhoneFind(g){
   try{
     var vw=video.videoWidth, vh=video.videoHeight; if(!vw||!vh||!g) return null;
-    var W=160, H=90, T=185, lab=new Uint8Array(W*H), q=new Int32Array(W*H), best=null;
-    for(var s0=0;s0<W*H;s0++){ if(lab[s0]||g[s0]<T) continue;
-      var hd=0, tl=0, x0=W, y0=H, x1=-1, y1=-1, a=0; q[tl++]=s0; lab[s0]=1;
-      while(hd<tl){ var pp=q[hd++], px=pp%W, py=(pp-px)/W; a++; if(px<x0) x0=px; if(px>x1) x1=px; if(py<y0) y0=py; if(py>y1) y1=py;
-        if(px>0&&!lab[pp-1]&&g[pp-1]>=T){ lab[pp-1]=1; q[tl++]=pp-1; } if(px<W-1&&!lab[pp+1]&&g[pp+1]>=T){ lab[pp+1]=1; q[tl++]=pp+1; }
-        if(py>0&&!lab[pp-W]&&g[pp-W]>=T){ lab[pp-W]=1; q[tl++]=pp-W; } if(py<H-1&&!lab[pp+W]&&g[pp+W]>=T){ lab[pp+W]=1; q[tl++]=pp+W; } }
-      var bw=x1-x0+1, bh=y1-y0+1, asp=(bh/H*vh)/(bw/W*vw), fill=a/(bw*bh);
-      if(a>=90&&bw>=7&&bh>=14&&bw<=W*0.45&&asp>=1.15&&asp<=2.9&&fill>=0.5&&(!best||a>best.a)) best={a:a,x0:x0,y0:y0,x1:x1,y1:y1};
+    /* the phone is the bright panel of its place, however dark the scene is (8/12 20:47: in a night scene its screen
+       was grey 100-130 over a black room, the first look wanted 185): a few levels are tried, brightest first; the
+       panel must stand well above what is round it, and the letters on it (dark holes) count as part of it */
+    var W=160, H=90, lab=new Int32Array(W*H), q=new Int32Array(W*H), best=null, LV=[185,150,120,95,75];
+    for(var li=0;li<LV.length&&!best;li++){ var T=LV[li]; lab.fill(0); var id=0;
+      for(var s0=0;s0<W*H;s0++){ if(lab[s0]||g[s0]<T) continue; id++;
+        var hd=0, tl=0, x0=W, y0=H, x1=-1, y1=-1, a=0, sum=0; q[tl++]=s0; lab[s0]=id;
+        while(hd<tl){ var pp=q[hd++], px=pp%W, py=(pp-px)/W; a++; sum+=g[pp]; if(px<x0) x0=px; if(px>x1) x1=px; if(py<y0) y0=py; if(py>y1) y1=py;
+          if(px>0&&!lab[pp-1]&&g[pp-1]>=T){ lab[pp-1]=id; q[tl++]=pp-1; } if(px<W-1&&!lab[pp+1]&&g[pp+1]>=T){ lab[pp+1]=id; q[tl++]=pp+1; }
+          if(py>0&&!lab[pp-W]&&g[pp-W]>=T){ lab[pp-W]=id; q[tl++]=pp-W; } if(py<H-1&&!lab[pp+W]&&g[pp+W]>=T){ lab[pp+W]=id; q[tl++]=pp+W; } }
+        var bw=x1-x0+1, bh=y1-y0+1; if(a<60||bw<7||bh<14||bw>W*0.45) continue;
+        var asp=(bh/H*vh)/(bw/W*vw); if(asp<1.15||asp>2.9) continue;
+        /* the panel with its holes: each row from its first to its last cell of the panel */
+        var filled=0, inS=new Uint8Array(bw*bh);
+        for(var yy=y0;yy<=y1;yy++){ var l=-1, r=-1; for(var xx=x0;xx<=x1;xx++) if(lab[yy*W+xx]===id){ if(l<0) l=xx; r=xx; }
+          if(l>=0){ filled+=r-l+1; for(xx=l;xx<=r;xx++) inS[(yy-y0)*bw+xx-x0]=1; } }
+        if(filled/(bw*bh)<0.6||a<filled*0.45) continue;
+        /* well above what is round it */
+        var rs=0, rn=0; for(yy=Math.max(0,y0-3);yy<=Math.min(H-1,y1+3);yy++) for(xx=Math.max(0,x0-3);xx<=Math.min(W-1,x1+3);xx++){
+          if(yy>=y0&&yy<=y1&&xx>=x0&&xx<=x1&&inS[(yy-y0)*bw+xx-x0]) continue; rs+=g[yy*W+xx]; rn++; }
+        if(!rn||sum/a-rs/rn<40) continue;
+        if(!best||a>best.a) best={a:a,x0:x0,y0:y0,x1:x1,y1:y1,T:T}; }
     }
     if(!best) return null;
     /* the edges, sharp: the panel's place again from the full picture, 6 points for each small one */
@@ -9090,7 +9125,7 @@ function fsPhoneFind(g){
     var rw=(cx1-cx0)*K, rh=(cy1-cy0)*K; fsPhCv.width=rw; fsPhCv.height=rh;
     fsPhG.drawImage(video,cx0/W*vw,cy0/H*vh,(cx1-cx0)/W*vw,(cy1-cy0)/H*vh,0,0,rw,rh);
     var d=fsPhG.getImageData(0,0,rw,rh).data, L=new Uint8Array(rw*rh);
-    for(var i=0;i<rw*rh;i++) L[i]=(d[i*4]*3+d[i*4+1]*6+d[i*4+2])/10>=T?1:0;
+    var T2=best.T; for(var i=0;i<rw*rh;i++) L[i]=(d[i*4]*3+d[i*4+1]*6+d[i*4+2])/10>=T2?1:0;
     var iy0=Math.round((best.y0-cy0+(best.y1-best.y0)*0.25)*K), iy1=Math.round((best.y0-cy0+(best.y1-best.y0)*0.75)*K);
     var ix0=Math.round((best.x0-cx0+(best.x1-best.x0)*0.25)*K), ix1=Math.round((best.x0-cx0+(best.x1-best.x0)*0.75)*K);
     function colOn(x){ var c=0, n=0; for(var y=iy0;y<iy1;y++){ n++; c+=L[y*rw+x]; } return n?c/n:0; }
@@ -9128,7 +9163,27 @@ function fsPhoneKeep(b){
   if(b.y+b.h/2<P.y+P.h*0.13&&t.indexOf('\n')<0&&t.split(/\s+/).length<=5&&!/[.!?]$/.test(t)) return true;   /* the top bar: a short name, not a sentence */
   if(/^@[\w.]+$|^\+?\d[\d\s().\-]{5,}$|\S+@\S+\.\w{2,}/.test(t)) return true;
   var w=t.split(/\s+/);
-  return t.indexOf('\n')<0&&w.length<=4&&!/[.!?,:;…]/.test(t)&&/[a-z]/.test(t)&&w.every(function(x){ return /^[A-Z0-9][\w'’&.\-]*$/.test(x); });
+  return t.indexOf('\n')<0&&w.length>=2&&w.length<=4&&!/[.!?,:;…]/.test(t)&&/[a-z]/.test(t)&&w.every(function(x){ return /^[A-Z0-9][\w'’&.\-]*$/.test(x); });
+}
+/* one bubble read as two texts (8/12 20:47: "JASON! What is that noise??" apart from the rest of its bubble): texts on the
+   phone one under the other, on the same side, close as two lines of one text, on the same bubble colour, are one */
+function fsPhoneMerge(blocks,cv){
+  var P=S.fph; if(!P) return blocks;
+  function rgb(h){ var v=parseInt(String(h||'').slice(1),16); return isNaN(v)?null:[v>>16&255,v>>8&255,v&255]; }
+  function bg(b){ if(b._bg!==undefined) return b._bg; var c=null; try{ c=zColors(cv,(b.lr&&b.lr[b.lr.length-1])||b); }catch(e){} b._bg=rgb(c&&c.bg); return b._bg; }
+  function side(b){ var lm=b.x-P.x, rm=P.x+P.w-(b.x+b.w); return lm>rm*1.6?'r':rm>lm*1.6?'l':'c'; }
+  var ph=blocks.filter(function(b){ return b.inPh; }).sort(function(a,b){ return a.y-b.y; }), gone=[];
+  for(var i=0;i<ph.length;i++){ var a=ph[i]; if(gone.indexOf(a)>=0) continue;
+    for(var j=i+1;j<ph.length;j++){ var c=ph[j]; if(gone.indexOf(c)>=0) continue;
+      var lh=Math.max(((a.lr&&a.lr[a.lr.length-1])||a).h,((c.lr&&c.lr[0])||c).h), gap=c.y-(a.y+a.h);
+      if(gap>lh*0.9) break; if(gap<-lh*0.5) continue;
+      var ov=Math.min(a.x+a.w,c.x+c.w)-Math.max(a.x,c.x); if(ov<Math.min(a.w,c.w)*0.5) continue;
+      var sa=side(a), sc=side(c); if(sa!=='c'&&sc!=='c'&&sa!==sc) continue;
+      var ba=bg(a), bc=bg(c); if(ba&&bc&&Math.abs(ba[0]-bc[0])+Math.abs(ba[1]-bc[1])+Math.abs(ba[2]-bc[2])>45) continue;
+      var x0=Math.min(a.x,c.x), y0=Math.min(a.y,c.y), x1=Math.max(a.x+a.w,c.x+c.w), y1=Math.max(a.y+a.h,c.y+c.h);
+      a.en=a.en+'\n'+c.en; a.lr=(a.lr||[{x:a.x,y:a.y,w:a.w,h:a.h}]).concat(c.lr||[{x:c.x,y:c.y,w:c.w,h:c.h}]); a.x=x0; a.y=y0; a.w=x1-x0; a.h=y1-y0; a._bg=undefined; delete a.col; gone.push(c); }
+  }
+  return gone.length?blocks.filter(function(b){ return gone.indexOf(b)<0; }):blocks;
 }
 /* two bubbles read as one paragraph: cut where the bubble's colour or side (left: received, right: sent) changes, or
    where the space between two lines is wider than inside a bubble */
@@ -9357,6 +9412,11 @@ function flTick(my){
      every few seconds */
   else if((S.fl.cands||[]).some(function(k){ return !k.tried; })&&now-S.fl.last>1300) flRead(my,'c');
   else if(dirtyN>=300&&now-S.fl.last>(talk?12000:4500)) flRead(my,false);
+  /* 8/12/2026 20:47 (shop: "lúc dịch lúc không trên toàn menu"; the diary: "chờ hình đứng yên 23.6 s / 31.5 s / 63.4 s"):
+     a menu over a moving background (GTA VI settings: palm trees swaying behind the rows) never stands still where it
+     changed, and a small change (under 300 points) waited for that for good. After 4 s it is read as it is; what is
+     moving there is only taken once it is read twice the same (the usual rule for moving text) */
+  else if(dirtyN>=12&&now-S.fl.last>(talk?9000:4000)&&S.fl.chgAt&&now-S.fl.chgAt>4000) flRead(my,false);
   /* nothing new to read: the boxes that have been up for a while are looked at again, a few at a time (their text
      may have gone without the small picture showing it). Only when idle, so new text is never kept waiting */
   else if(!talk&&now-(S.fl.vAt||0)>1500&&S.fl.items.some(function(it){ return now-Math.max(it.vAt||0,it.at||0)>6000; })){
@@ -9440,10 +9500,18 @@ async function flRead0(my,first){
   var blocks=[];
   all.forEach(function(b){ if(!blocks.some(function(k){ return fsDup(k,b); })) blocks.push(b); });
   /* the same text read as a paragraph and as one of its lines (or a piece of it) close by: only the paragraph */
-  blocks=blocks.filter(function(b){ return !blocks.some(function(k){ return k!==b&&norm(k.en).length>norm(b.en).length&&fsNear(k,b)&&fsSameText(b.en,k.en); }); });
+  /* 8/12/2026 20:47 (shop, GTA VI: "Vertical Follow Speed (Driver)" not translated): two one-line rows one under the
+     other that share 3 of 4 words ("Horizontal / Vertical Follow Speed (Driver)") were taken for the same text and the
+     shorter row was dropped. Rows that do not stand at the same height are the same text only when every word is there
+     (or one letter was misread) */
+  function sameRow(k,b){ var o=Math.min(k.y+k.h,b.y+b.h)-Math.max(k.y,b.y); return o>Math.min(k.h,b.h)*0.3; }
+  blocks=blocks.filter(function(b){ return !blocks.some(function(k){ if(k===b||norm(k.en).length<=norm(b.en).length||!fsNear(k,b)) return false;
+    if(String(k.en).indexOf('\n')<0&&String(b.en).indexOf('\n')<0&&!sameRow(k,b)) return norm(k.en).indexOf(norm(b.en))>=0||flWordsIn(b.en,k.en)>=0.999||dice(b.en,k.en)>0.88;
+    return fsSameText(b.en,k.en); }); });
   blocks=[].concat.apply([],blocks.map(fsEnPieces));
   blocks.forEach(function(b){ if(S.fph&&fsInPh(S.fph,b,0.004)) b.inPh=1; });
   blocks=fsMergePara(blocks,flc);
+  blocks=fsPhoneMerge(blocks,flc);
   blocks=[].concat.apply([],blocks.map(function(b){ return fsPhoneSplit(b,flc); }));
   fsRowsAlign(blocks); fsLowCol(blocks);
   fsInkAll(blocks);
@@ -9471,6 +9539,8 @@ async function flRead0(my,first){
     /* moving things (signs going past) are not read. But text of the screen over moving scenery is: it is at the
        same place in two readings, a sign has moved on */
     if(b.inPh&&fsPhoneKeep(b)) return;   /* a name on the phone: kept as it is */
+    if(fsKeepWord(b)) return;   /* "CAMERA", "UI", "HDR": the English the players use, left as the game shows it */
+    if(b.keepEn){ if(!S.fl.keepLog||S.fl.keepLog!==b.en){ S.fl.keepLog=b.en; log('chữ trên màn hình: "'+String(b.en).slice(0,50)+'" là dòng nút hướng dẫn không tách được, giữ nguyên tiếng Anh'); } return; }
     var mv=!first&&!b.inPh&&flStill(b)<0.7, c0=null;   /* the phone in the hand: followed, never "moving scenery" */
     if(mv){ c0=cOld.filter(function(k){ return cNow-k.at<15000&&Math.abs(k.x+k.w/2-b.x-b.w/2)<cTol&&Math.abs(k.y+(k.h||0)/2-b.y-b.h/2)<cTol&&(fsSameText(k.en,b.en)||dice(k.en,b.en)>0.8); })[0]; if(c0) c0.hit=1; }
     var hud=!!(c0&&cNow-c0.at>=600);
