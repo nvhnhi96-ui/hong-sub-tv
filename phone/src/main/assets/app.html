@@ -8939,32 +8939,47 @@ function fsShare(c,k){
 /* 8/12/2026 08:15 (shop, GTA VI menu: "Cửa hàng trò chơi" again in a column of 4 lines beside its icon): the
      translation came back on two lines for a one-line English label. A one-line English is one Vietnamese line
      (smaller, squeezed, then shortened, never wrapped); a short label on two lines keeps two lines, split evenly */
-/* 8/12/2026 10:20 (shop, GTA VI settings: the tab "DISPLAY & CAMERA" read "DISPLAY U CAMERA UDIUAGUU E" and drawn
-   "HIỂN THỊ U CAMERA" over the next tabs; the hint bar read "PAUSE PREVIEW R RESTORE ALLO RESTORE DEFAULT"): a one-line
-   text in capitals is tidied before it is translated. A lone "U" (or u, ul, 5) between two words is the "&"; a lone
-   letter between words is a button icon read as a letter (left out); a button stuck to a word ("ALLO") is cut off when
-   the word is real without it; letters that make no word at the end (other tabs' icons read as letters) are left out,
-   and the box gets shorter by as much */
-function fsEnTidy(b){
-  if(!b||!b.en||!DICT.common||String(b.en).indexOf('\n')>=0) return;
-  var en=String(b.en), tk=en.split(/\s+/).filter(Boolean); if(tk.length<2) return;
-  var en0=tk.filter(function(t){ return !/^(u|ul|Ul)$/.test(t); }).join(' '), caps=en0===en0.toUpperCase()&&/[A-Z]{2}/.test(en0);   /* the misread "&" may be a small u */
+/* 8/12/2026 10:20 + 10:33 (shop, GTA VI settings, with the English picture): the tab bar "DISPLAY | UI | CAMERA |
+   AUDIO | ACCO…" was read as one line "DISPLAY U CAMERA UDIUAGUU E" (the chosen tab "UI", dark letters on white, read
+   "U"; the last tabs as letters that make no word) and drawn as one long box over all the tabs; the hint bar
+   "RESTORE ALL △ RESTORE DEFAULT □ BACK ○" was read "RESTORE ALLO RESTORE DEFAULT O BACK" and drawn as one long
+   line. Such a line in capitals is cut back into its own pieces, each at its own place along the line (worked out
+   from the letters' widths), each translated on its own:
+   - a lone "U"/"UI"/"ul" between two words in a tab bar (top of the picture) is a tab of its own ("UI"); elsewhere
+     it is the "&" of the text;
+   - a lone letter between words, or a letter stuck to a word that is a word without it ("ALLO"), is a button icon:
+     the line is cut there, the label before it ends at the icon;
+   - letters that make no word at the end are left out. */
+var fsSplitG=null;
+function fsEnPieces(b){
+  if(!b||!b.en||!DICT.common||String(b.en).indexOf('\n')>=0) return [b];
+  var en=String(b.en), tk=en.split(/\s+/).filter(Boolean); if(tk.length<2) return [b];
+  var en0=tk.filter(function(t){ return !/^(u|ul|Ul|Ui)$/.test(t); }).join(' '), caps=en0===en0.toUpperCase()&&/[A-Z]{2}/.test(en0);
+  if(!caps) return [b];
   function word(t){ var w=String(t||'').toLowerCase().replace(/[^a-z']/g,''); return w.length>1&&!!(DICT.common[w]||DICT.rare&&DICT.rare[w]||DICT.common[w.replace(/s$/,'')]); }
-  var out=[], ch=false;
-  tk.forEach(function(t,i){
-    var prev=out.length?out[out.length-1]:'', next=tk[i+1]||'';
-    if(caps&&/^(U|u|ul|Ul|5|8)$/.test(t)&&word(prev)&&word(next)){ out.push('&'); ch=true; return; }
-    if(caps&&/^[B-HJ-Z]$/.test(t)&&word(prev)&&word(next)){ ch=true; return; }
-    if(caps&&/^[A-Z]{3,}[OXR]$/.test(t)&&!word(t)&&word(t.slice(0,-1))){ out.push(t.slice(0,-1)); ch=true; return; }
-    out.push(t);
-  });
-  var cut=0;
-  while(out.length>2){ var l=out[out.length-1];
-    if(/^[B-HJ-Za-z]$/.test(l)||caps&&/^[A-Z]{4,}$/.test(l)&&!word(l)&&!glossExact(l)&&out.slice(0,-1).filter(word).length>=2){ out.pop(); cut++; ch=true; } else break; }
-  if(!ch) return;
-  var n=out.join(' ');
-  if(cut){ b.w=b.w*Math.max(0.3,Math.min(1,(n.length+1)/(en.length+1))); if(b.lr&&b.lr.length===1) b.lr[0].w=b.w; }
-  b.en=n;
+  var tabRow=b.y+b.h/2<0.16, E=[];   /* elements: {t, k: w word | tab | ic icon | j junk | amp} */
+  tk.forEach(function(t,i){ var prev=i?tk[i-1]:'', next=tk[i+1]||'';
+    if(/^(U|u|ul|Ul|UI|Ui|5)$/.test(t)&&word(prev)&&word(next)){ E.push(tabRow?{t:'UI',k:'tab',src:t}:{t:'&',k:'w',src:t}); return; }
+    if(/^[B-HJ-Z]$/.test(t)&&word(prev)&&word(next)){ E.push({t:t,k:'ic'}); return; }
+    if(/^[A-Z]{3,}[OXR]$/.test(t)&&!word(t)&&word(t.slice(0,-1))){ E.push({t:t.slice(0,-1),k:'w',src:t}); E.push({t:t.slice(-1),k:'ic',stuck:1}); return; }
+    E.push({t:t,k:'w'}); });
+  for(var q=E.length-1;q>=0;q--){ var e=E[q]; if(e.k==='ic'||e.k==='j') continue;   /* letters that make no word at the end */
+    var kept=E.slice(0,q).filter(function(x){ return x.k==='w'&&word(x.t); }).length;
+    if(e.k==='w'&&(/^[B-HJ-Za-z]$/.test(e.t)||/^[A-Z]{4,}$/.test(e.t)&&!word(e.t)&&!glossExact(e.t)&&kept>=2)) e.k='j'; else break; }
+  /* trailing icons after the junk stay icons; nothing changed: as it was */
+  if(!E.some(function(e){ return e.k!=='w'||e.src; })) return [b];
+  var g=fsSplitG||(fsSplitG=document.createElement('canvas').getContext('2d')); g.font='700 40px Arial';
+  var sp=g.measureText(' ').width, icw=g.measureText('M').width*1.15, xs=0;
+  E.forEach(function(e,i){ var w=e.k==='ic'?(e.stuck?icw:icw):g.measureText(e.src&&e.k!=='tab'?e.src:e.t).width; if(e.stuck) xs-=sp*0.2; e.a=xs; e.b=xs+w; xs=e.b+sp*(e.k==='tab'||E[i+1]&&E[i+1].k==='tab'?2:1); });
+  var tot=Math.max(1,E[E.length-1].b), sc=b.w/tot;
+  /* the pieces: runs of words between icons and tabs; a tab is a piece of its own */
+  var P=[], cur=null; E.forEach(function(e){ if(e.k==='w'){ if(!cur){ cur={ws:[],a:e.a,b:e.b,ic:false}; P.push(cur); } cur.ws.push(e.t); cur.b=e.b; return; }
+    if(cur&&e.k==='ic') cur.ic=true; cur=null; if(e.k==='tab') P.push({ws:[e.t],a:e.a,b:e.b,tab:1}); });
+  if(P.length===1&&!E.some(function(e){ return e.k==='j'||e.k==='ic'||e.k==='tab'; })){ var o=Object.assign({},b,{en:P[0].ws.join(' ')}); return [o]; }
+  return P.filter(function(p){ return p.ws.join('').length; }).map(function(p){
+    var o=Object.assign({},b,{en:p.ws.join(' '),x:b.x+p.a*sc,w:Math.max(0.004,(p.b-p.a)*sc),lr:null,ls:null,lines:null,split:1});
+    if(P.length>1) o.al=tabRow?'c':'r';   /* a label of a hint bar ends at its button; a tab is centred in its tab */
+    return o; });
 }
 function fsViFix(it){
   if(!it||!it.vi||!it.en) return;
@@ -10163,7 +10178,7 @@ function flDraw(){
   fsShortAsk(flLayer,view);
   if(!S.fs.on) fsOverlaySync();
 }
-if(/[?&]hstest\b/.test(location.search)) window.__hsT={dict:function(){ dictLoad(); return !!DICT.common; },fsInk:function(r){ return fsInk(r); },fsEnTidy:function(b){ fsEnTidy(b); return b; },viAbbr:function(v,n){ return viAbbr(v,n); },fsLineGeom:function(it,k){ return fsLineGeom(it,k); },capsText:function(t){ return capsText(t); },tmLoad:function(n){ return tmLoad(n); },tm:function(){ return {n:S.tm.n,total:S.tm.total,rows:S.tm.rows,loading:S.tm.loading,last:S.tm.last,seq:S.tm.n}; },tmE:function(k){ return tmE(S.tm,k)||null; },tmK:function(i){ return tmK(S.tm,i); },tmI:function(k){ var i=tmI(S.tm,k); return i==null?null:i; },tmFind:function(t){ var r=tmFind(t); return r?r.vi:null; },vbox:function(){ var b=videoBox(); return {l:b.r.left+b.l,t:b.r.top+b.t,w:b.w,h:b.h}; },st:function(){ return S; },shot:function(){ return reportShot(); },reportText:function(){ return reportText(); },fsSig:function(){ return fsSig(); },psGameSeen:function(l){ return psGameSeen(l); },PS:function(){ return PS; },fsShort:function(){ return S.fsShort; },flFine:function(it){ return flFine(it); },flFineCorr:function(a,b){ return flFineCorr(a,b); },flPatch:function(g,it){ return flPatch(g,it); },cover:function(h){ return coverShow(h); },vid:function(){ return video; },tlNote:function(t){ tvTlNote(t); },gtxMany:function(a){ return gtxMany(a); },gtx:function(t){ return gtx(t); },verWall:function(c,e){ return verWall(c,e); },verGate:function(){ return verGate(); },geminiOwn:function(p){ return geminiOwn(p,null,SCHEMA_SUB); },badKeys:function(){ return Object.keys(S.badKey).map(function(k){ return k.slice(-4); }); },logT:function(){ return LOG.slice(-60); },askText:function(){ return askText.apply(null,arguments); },translateText:function(j){ return translateText(j); },textPrompt:function(a,b,c){ return textPrompt(a,b,c); },viSame:viSame,viFitOff:viFitOff,lineMatch:lineMatch,tmEarly:function(t){ return tmEarly(t); },ocrTake:function(t,f,d){ return ocrTake(t,f,d); },dictFixT:function(t){ return dictFix(t); },viPlain:viPlain,micPressed:function(h,o){ micPressed(h,o); },guardKind:guardKind,guardSet:guardSet,voAhead:function(r){ voAhead(r); },voWarm:function(a,b,c,d){ voWarm(a,b,c,d); },S:S,GUARD:GUARD,flDraw:flDraw,fsNoOverlap:fsNoOverlap,fsUntangle:fsUntangle,flLayer:flLayer,videoBox:videoBox,flStart:flStart,flTick:flTick,flRead:flRead,flStill:flStill,fsRead:fsRead,ocrLoad:ocrLoad,video:video,flSkip:flSkip,dictJunk:dictJunk,fsWorth:fsWorth,flOwns:flOwns};   /* only for Hóng Sub's own layout test page */
+if(/[?&]hstest\b/.test(location.search)) window.__hsT={dict:function(){ dictLoad(); return !!DICT.common; },fsInk:function(r){ return fsInk(r); },fsEnPieces:function(b){ return fsEnPieces(b); },viAbbr:function(v,n){ return viAbbr(v,n); },fsLineGeom:function(it,k){ return fsLineGeom(it,k); },capsText:function(t){ return capsText(t); },tmLoad:function(n){ return tmLoad(n); },tm:function(){ return {n:S.tm.n,total:S.tm.total,rows:S.tm.rows,loading:S.tm.loading,last:S.tm.last,seq:S.tm.n}; },tmE:function(k){ return tmE(S.tm,k)||null; },tmK:function(i){ return tmK(S.tm,i); },tmI:function(k){ var i=tmI(S.tm,k); return i==null?null:i; },tmFind:function(t){ var r=tmFind(t); return r?r.vi:null; },vbox:function(){ var b=videoBox(); return {l:b.r.left+b.l,t:b.r.top+b.t,w:b.w,h:b.h}; },st:function(){ return S; },shot:function(){ return reportShot(); },reportText:function(){ return reportText(); },fsSig:function(){ return fsSig(); },psGameSeen:function(l){ return psGameSeen(l); },PS:function(){ return PS; },fsShort:function(){ return S.fsShort; },flFine:function(it){ return flFine(it); },flFineCorr:function(a,b){ return flFineCorr(a,b); },flPatch:function(g,it){ return flPatch(g,it); },cover:function(h){ return coverShow(h); },vid:function(){ return video; },tlNote:function(t){ tvTlNote(t); },gtxMany:function(a){ return gtxMany(a); },gtx:function(t){ return gtx(t); },verWall:function(c,e){ return verWall(c,e); },verGate:function(){ return verGate(); },geminiOwn:function(p){ return geminiOwn(p,null,SCHEMA_SUB); },badKeys:function(){ return Object.keys(S.badKey).map(function(k){ return k.slice(-4); }); },logT:function(){ return LOG.slice(-60); },askText:function(){ return askText.apply(null,arguments); },translateText:function(j){ return translateText(j); },textPrompt:function(a,b,c){ return textPrompt(a,b,c); },viSame:viSame,viFitOff:viFitOff,lineMatch:lineMatch,tmEarly:function(t){ return tmEarly(t); },ocrTake:function(t,f,d){ return ocrTake(t,f,d); },dictFixT:function(t){ return dictFix(t); },viPlain:viPlain,micPressed:function(h,o){ micPressed(h,o); },guardKind:guardKind,guardSet:guardSet,voAhead:function(r){ voAhead(r); },voWarm:function(a,b,c,d){ voWarm(a,b,c,d); },S:S,GUARD:GUARD,flDraw:flDraw,fsNoOverlap:fsNoOverlap,fsUntangle:fsUntangle,flLayer:flLayer,videoBox:videoBox,flStart:flStart,flTick:flTick,flRead:flRead,flStill:flStill,fsRead:fsRead,ocrLoad:ocrLoad,video:video,flSkip:flSkip,dictJunk:dictJunk,fsWorth:fsWorth,flOwns:flOwns};   /* only for Hóng Sub's own layout test page */
 window.addEventListener('resize',function(){ if(S.fl.on) flDraw(); });
 /* the small picture points under a box (160x90 grey picture) */
 function flRect(it){ var x0=Math.max(0,Math.floor(it.x*160)), y0=Math.max(0,Math.floor(it.y*90)), x1=Math.min(160,Math.ceil((it.x+it.w)*160)), y1=Math.min(90,Math.ceil((it.y+it.h)*90)); return [x0,y0,Math.max(x0+1,x1),Math.max(y0+1,y1)]; }
@@ -10475,7 +10490,7 @@ async function flRead0(my,first){
   all.forEach(function(b){ if(!blocks.some(function(k){ return fsDup(k,b); })) blocks.push(b); });
   /* the same text read as a paragraph and as one of its lines (or a piece of it) close by: only the paragraph */
   blocks=blocks.filter(function(b){ return !blocks.some(function(k){ return k!==b&&norm(k.en).length>norm(b.en).length&&fsNear(k,b)&&fsSameText(b.en,k.en); }); });
-  blocks.forEach(fsEnTidy);
+  blocks=[].concat.apply([],blocks.map(fsEnPieces));
   blocks=fsMergePara(blocks,flc);
   fsRowsAlign(blocks); fsLowCol(blocks);
   fsInkAll(blocks);
