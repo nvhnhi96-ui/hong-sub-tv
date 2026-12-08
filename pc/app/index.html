@@ -8610,8 +8610,17 @@ function fsSig(){
 }
 /* a box worth drawing over the game: not text that stays the same in Vietnamese (user names "@cal_zone", tags,
    addresses, numbers) and not a misread blur of letters ("Vvewcentposts"); those boxes only covered the picture */
+/* 8/12/2026 07:20 (shop, GTA VI: "không dịch các biển quảng cáo, bảng hiệu, các loại biển, tranh ảnh trên đường"): writing
+   in the game world (a shop sign, a billboard) sits in the middle of the screen with the scene around it, no menu panel;
+   the game's own texts are on plain panels or along the screen's edges (hints, objectives, money). Such a text is not
+   shown. A phone in the hand (plain bubbles) and menus (plain panels) are kept */
+function fsWorld(it){
+  if(!it||it.plain==null||it.plain>=FS_PLAIN) return false;
+  var cx=it.x+it.w/2, cy=it.y+it.h/2; return cx>0.18&&cx<0.82&&cy>0.1&&cy<0.8;
+}
 function fsWorth(it){
   var vi=String(it&&it.vi||'').trim(), en=String(it&&it.en||'').trim(); if(!vi) return false;
+  if(fsWorld(it)) return false;
   var nv=norm(vi).replace(/\s/g,''), ne=norm(en).replace(/\s/g,'');
   if(ne&&nv===ne) return false;
   if(/^[@#]\S+$|^https?:|^www\.|\.(com|net|org)\b/i.test(en)) return false;
@@ -9032,8 +9041,13 @@ function fsLineGeom(it,vw2h){
   var Fs=[], base=[];
   o.lr.forEach(function(r,i){
     if(r.ink){ var m=fsMeasG.measureText(String(E[i]||'').replace(/[^\x20-\x7E]/g,'')||'Ag'), a=(m.actualBoundingBoxAscent||72)/100, dd=Math.max(0,(m.actualBoundingBoxDescent||0)/100);
-      var F=(r.ink.b-r.ink.t)/Math.max(0.3,a+dd); Fs.push(F); base.push(r.ink.t+a*F); }
-    else { Fs.push(r.h*0.78); base.push(null); }   /* not measured: the reader's line box is a little taller than the letters */
+      var F=(r.ink.b-r.ink.t)/Math.max(0.3,a+dd);
+      /* 8/12/2026 07:20 (shop, GTA VI: "Giữ L2 ngắm" and the hint bar in letters far bigger than the game's): a line
+         with a button icon was measured with the icon, which is taller than the letters. Its letters are at most 55%
+         of the line box */
+      if(/\{\{\d+\}\}|\uE000/.test(String(E[i]||''))||it.ic&&it.ic.length) F=Math.min(F,r.h*0.55);
+      Fs.push(F); base.push(r.ink.t+a*F); }
+    else { Fs.push(r.h*(/\{\{\d+\}\}|\uE000/.test(String(E[i]||''))||it.ic&&it.ic.length?0.55:0.78)); base.push(null); }   /* not measured: the reader's line box is a little taller than the letters (much taller with a button icon in it) */
   });
   var srt=Fs.slice().sort(function(a,b){ return a-b; }), F=fsSzKeep(it,srt[Math.floor(srt.length/2)]);   /* one letter size for the whole text, like the English; the same as last time for the same text (fsSzKeep) */
   var one=o.lr.length===1, ik=one&&o.lr[0].ink, icR=one&&(it.al==='r'||!!(ik&&ik.ir!=null)), icL=one&&(it.al==='l'||!!(ik&&ik.il!=null));   /* a label with a button icon after it (or before it): the icon stays visible */
@@ -9057,7 +9071,11 @@ function fsLinesHtml(it,b,font,list){
   /* a longer Vietnamese line may first use the empty room beside it inside the same text (up to its widest line),
      or beside a one-line label up to the next text on its row, before its letters are squeezed */
   var grow=al==='right'?(it.gl||0):al==='center'?2*Math.min(it.gl||0,it.gr||0):(it.gr||0);   /* the empty panel beside the text, measured on the picture (fsRoom): the letters keep their size there */
-  var fr=G.length===1&&list?fsFree(it,list):null, fr1=fr?Math.min(Math.max(0.3*G[0].w,grow),al==='right'?fr.l:al==='center'?2*Math.min(fr.l,fr.r):fr.r):0;
+  /* 8/12/2026 07:20 (shop, GTA VI: "Map" written "BĐ" with plenty of room beside it): a short label (up to 3 words) may
+     take up to 1.5 times its own width of the free room beside it (up to the next text), before it is squeezed or
+     shortened; a longer line keeps the 30% */
+  var shortL=G.length===1&&String(it.en||'').trim().split(/\s+/).length<=3;
+  var fr=G.length===1&&list?fsFree(it,list):null, fr1=fr?Math.min(Math.max((shortL?1.5:0.3)*G[0].w,grow),al==='right'?fr.l:al==='center'?2*Math.min(fr.l,fr.r):fr.r):0;
   /* a list read as one block (menu rows next to each other): each row takes its own colours from the picture, so the
      highlighted row keeps its light box and the others their dark one, and they follow the cursor */
   if(!fsGameCol()) it.lc=null;   /* the dark box for every row (see fsGameCol) */
@@ -10203,7 +10221,7 @@ async function flRead0(my,first){
     /* 8/12/2026 (shop: "cần đúng màu nền game", GTA VI phone chats drawn in black boxes): a tilted bubble is read turned
        level (the edges are then the bubble, not the hand or the scenery around it), and a phone that sways in the hand is
        never still, so its plain bubble is taken from a little less plain (0.45) */
-    try{ var tr0=b.rot&&Math.abs(b.rot.a)>=0.044?b.rot:null, c=b.col||(tr0?zColorsRot(flc,tr0):zColors(flc,b)); if(c&&c.bg&&(c.plain>=FS_PLAIN||(tr0||flStill(b)>=0.92)&&c.plain>=0.22)){ b.bg=c.bg; b.fg=c.fg||''; if(c.plain>=0.55) fsRoom(flc,b); } }catch(e){}
+    try{ var tr0=b.rot&&Math.abs(b.rot.a)>=0.044?b.rot:null, c=b.col||(tr0?zColorsRot(flc,tr0):zColors(flc,b)); if(c&&c.bg&&(c.plain>=FS_PLAIN||(tr0||flStill(b)>=0.92)&&c.plain>=0.22)){ b.bg=c.bg; b.fg=c.fg||''; b.plain=1; if(c.plain>=0.55) fsRoom(flc,b); } else if(c) b.plain=c.plain; }catch(e){}   /* plain: below FS_PLAIN in the middle of the screen = writing in the game world (fsWorld) */
     if(!fsGameCol()){ b.bg=FS_DARK; b.fg='#ffffff'; }   /* a plain background (a panel, a phone screen): the same colours as the original; text over scenery: the dark box */
     add.push(b);
   });
