@@ -996,6 +996,14 @@ async function recognize(src,b,icons){
 function iconSlots(s,at,T,b,cut){
   var re=/\S+/g, m, toks=[], ins=[];
   while((m=re.exec(s))){ if(m.index>=cut) toks.push({t:m[0],i:m.index}); }
+  /* 8/12/2026 12:30 (shop, Sifu "PRESS ANY BUTTON" in wide-spaced letters: button pictures made of bits of letters
+     put between the words): a gap is a button only when it is much wider than the letters' own spacing, and not
+     when every gap between the words is that wide (the whole line is spaced out) */
+  var adv=[], nGap=0, nBig=0;
+  toks.forEach(function(o){ for(var c=1;c<o.t.length;c++){ var a0=at[o.i+c-1], a1=at[o.i+c]; if(a0!=null&&a1!=null) adv.push((a1-a0)/T*b.w); } });
+  adv.sort(function(x,y){ return x-y; }); var adv0=adv.length?adv[adv.length>>1]:0, gapMin=Math.max(b.h*1.2,adv0*3.2);
+  for(var q0=1;q0<toks.length;q0++){ var pe0=toks[q0-1].i+toks[q0-1].t.length-1; if(at[pe0]!=null&&at[toks[q0].i]!=null){ nGap++; if((at[toks[q0].i]-at[pe0])/T*b.w>gapMin) nBig++; } }
+  var allWide=nGap>=2&&nBig===nGap;
   for(var q=1;q<toks.length;q++){
     var tk=toks[q], prev=toks[q-1], pw=prev.t.replace(/[^A-Za-z]/g,'');
     var sym=(/^[^A-Za-zÀ-ỹ0-9]{1,2}$/.test(tk.t)||/^[\u0370-\u04FF]{1,2}$/.test(tk.t))&&!/^[.,!?;:'"“”‘’…\-–—\/&%+()\[\]#*=~]+$/.test(tk.t);   /* a Greek or Cyrillic letter is an icon read wrongly (✕ → α) */
@@ -1003,7 +1011,7 @@ function iconSlots(s,at,T,b,cut){
     if(/^[@©®OoQ0D][1-3]$/.test(tk.t)) sym=true;   /* L3 / R3 drawn as a stick icon, read "@3" */
     if((sym||letter)&&at[tk.i]!=null){ ins.push({i:tk.i,len:tk.t.length,cx:b.x+(at[tk.i]+0.5)/T*b.w,why:'read '+tk.t}); continue; }
     var pe=prev.i+prev.t.length-1;
-    if(at[pe]!=null&&at[tk.i]!=null){ var gap=(at[tk.i]-at[pe])/T*b.w; if(gap>b.h*1.2&&gap<b.h*4) ins.push({i:tk.i,len:0,cx:b.x+((at[pe]+at[tk.i])/2+0.5)/T*b.w,gw:gap,why:'gap '+(gap/b.h).toFixed(2)}); }
+    if(at[pe]!=null&&at[tk.i]!=null){ var gap=(at[tk.i]-at[pe])/T*b.w; if(!allWide&&gap>gapMin&&gap<b.h*4) ins.push({i:tk.i,len:0,cx:b.x+((at[pe]+at[tk.i])/2+0.5)/T*b.w,gw:gap,why:'gap '+(gap/b.h).toFixed(2)}); }
   }
   return ins;
 }
@@ -7688,6 +7696,10 @@ function fsEnPieces(b){
 }
 function fsViFix(it){
   if(!it||!it.vi||!it.en) return;
+  /* 8/12/2026 12:30 (shop, Sifu: "CHẶN/PHẢN CÔNG (DEFLECT/PARRY"): a label does not repeat its English in brackets */
+  if(wordsOf(it.en)<=6){ var enW=' '+norm(it.en)+' ';
+    it.vi=String(it.vi).replace(/\s*\(([^()]{2,40})(\)|$)/g,function(m,inner){ var ws=norm(inner).split(' ').filter(Boolean);
+      return ws.length&&/^[\x20-\x7e]+$/.test(inner)&&ws.filter(function(w){ return enW.indexOf(' '+w+' ')>=0; }).length>=ws.length*0.6?'':m; }).trim(); }
   /* 8/12/2026 09:10 (shop, GTA VI menu: "m Bản đồ", "+! t Cài đặt"): the menu icon before a label read as a letter or
      two; they are not words: left out of the Vietnamese */
   var jk=/^\s*((?:[^\sA-Z0-9]{1,3}\s+){1,2})(?=[A-Z])/.exec(it.en);
@@ -7698,7 +7710,20 @@ function fsViFix(it){
     for(var q0=1;q0<vw0.length;q0++){ var dd0=Math.abs(vw0.slice(0,q0).join(' ').length-vw0.slice(q0).join(' ').length); if(dd0<bd0){ bd0=dd0; cut0=q0; } }
     if(vw0.length>1) it.vi=vw0.slice(0,cut0).join(' ')+'\n'+vw0.slice(cut0).join(' '); }
 }
-function fsView(src){ src.forEach(fsViFix); fsTint(src); return fsNoOverlap(src.filter(function(it){ return it.vi&&!it.hid&&fsWorth(it); })); }   /* hid: the English under it changed, waiting to be read again (flTick) */
+/* 8/12/2026 12:30 (shop, Sifu: "PRESS ANY" and "BUTTON" read as two pieces, both given "NHẤN BẤT KỲ NÚT", drawn
+   twice side by side): pieces side by side on one line whose Vietnamese is the same, or one holding the other, are one
+   box over both */
+function fsSameLine(src){
+  for(var i=0;i<src.length;i++){ var a=src[i]; if(!a||!a.vi||a.drop) continue;
+    for(var j=0;j<src.length;j++){ var c=src[j]; if(j===i||!c||!c.vi||c.drop) continue;
+      var h=Math.max(a.h,c.h), sameRow=Math.abs((a.y+a.h/2)-(c.y+c.h/2))<h*0.5&&Math.min(a.h,c.h)>h*0.6, gap=Math.max(c.x-(a.x+a.w),a.x-(c.x+c.w));
+      if(!sameRow||gap>h*2.5/(16/9)) continue;
+      var na=norm(a.vi), nc=norm(c.vi); if(nc.length<3) continue;
+      if(na===nc||na.length>nc.length&&(' '+na+' ').indexOf(' '+nc+' ')>=0){ var x0=Math.min(a.x,c.x), x1=Math.max(a.x+a.w,c.x+c.w), y0=Math.min(a.y,c.y), y1=Math.max(a.y+a.h,c.y+c.h);
+        a.x=x0; a.w=x1-x0; a.y=y0; a.h=y1-y0; a.lr=null; c.drop=true; } } }
+  return src.filter(function(o){ return !o.drop; });
+}
+function fsView(src){ src.forEach(fsViFix); src=fsSameLine(src.map(function(o){ return o; })); fsTint(src); return fsNoOverlap(src.filter(function(it){ return it.vi&&!it.hid&&fsWorth(it); })); }   /* hid: the English under it changed, waiting to be read again (flTick) */
 /* the most height a box may take: its own plus a little (letters with marks above) only into the empty room below */
 function fsMaxH(it,bh){ var h=it.h*bh; return h+Math.min(Math.max(h*0.15+6,(it.gd||0)*bh),Math.max(0,(it.gb==null?1:it.gb)*bh-2)); }   /* gd: the empty panel under it (fsRoom) */
 /* ---------- how far screen text may be squeezed (7/12/2026, đợt 2 of the owner's plan: C1, C2, C3) ----------
@@ -7749,7 +7774,7 @@ function viAbbr(v,n){
   /* a word at a time, always in the longest part that can still be shortened: as many whole words kept as fit */
   var out=make();
   for(var guard=0;guard<40&&viVisLen(out)>n;guard++){
-    var pick=null, pl=-1; G.forEach(function(o){ if(o.w.length<=4&&o.k<Math.min(1,o.w.length-1)){   /* 10:20: a part of 5 words or more is several labels read as one ("D.XEM TRƯỚC R KHÔI PHỤC..."): never shortened this way */ var l=one(o).length; if(l>pl){ pl=l; pick=o; } } });
+    var pick=null, pl=-1; G.forEach(function(o){ if(o.w.length<=4&&o.k<Math.min(1,o.w.length-1)&&o.w.slice(1).join('').replace(/[^A-Za-zÀ-ỹ]/g,'').length>=3&&o.w[o.w.length-1].replace(/[^A-Za-zÀ-ỹ]/g,'').length>=3&&!o.w.some(function(x){ return x.replace(/[^A-Za-zÀ-ỹ]/g,'').length===1; })){   /* 12:30: "B.KỲ", "N.E" cannot be read: the word kept whole has 3 letters or more, no one-letter word */   /* 10:20: a part of 5 words or more is several labels read as one ("D.XEM TRƯỚC R KHÔI PHỤC..."): never shortened this way */ var l=one(o).length; if(l>pl){ pl=l; pick=o; } } });
     if(!pick) break; pick.k++; out=make();
   }
   if(out===v) return '';
@@ -8063,7 +8088,7 @@ function fsLineGeom(it,vw2h){
     var ub=r.ink?0:Math.min(r.h,(fa+fd)*F*1.15), t=r.ink?r.ink.t:r.y+(r.h-ub)/2, bt=r.ink?r.ink.b:t+ub, pad=Math.max(0.0015,(bt-t)*0.14), bl=base[i]!=null?base[i]:(r.y+r.h/2+(fa-fd)*F/2);
     var top=Math.min(t,bl-fa*F*0.8)-pad, bot=Math.max(bt,bl+fd*F*0.6)+pad, px=(bt-t)*0.25/vw2h;   /* the cover: the English letters and a little around them */
     var v=o.vi[i];
-    if(icR) v=String(v).replace(/(\s*(\{\{\d+\}\}|\[?\(?\b[LRC][123]\b\)?\]?|[✕○□△◯⨯]))+\s*$/,'');   /* the game's button stays, not drawn again */
+    if(icR) v=String(v).replace(/(\s*(\{\{\d+\}\}|\[(?:CROSS|CIRCLE|SQUARE|TRIANGLE|[LR][123]|LSTICK|RSTICK|UP|DOWN|LEFT|RIGHT|DPAD|TOUCHPAD|OPTIONS|CREATE|PS)\]|\(?\b[LRC][123]\b\)?|[✕○□△◯⨯]))+\s*$/,'');   /* the game's button stays, not drawn again */
     if(icL) v=String(v).replace(/^\s*((\{\{\d+\}\}|\[?\(?\b[LRC][123]\b\)?\]?|[✕○□△◯⨯])\s*)+/,'');
     var pl=icL?0:px, pr=icR?0:px, rx=r.x, rw=r.w;
     if(r.ink&&r.ink.ir!=null&&r.ink.ir<rx+rw){ rw=Math.max(0.004,r.ink.ir-rx+px*0.6); }   /* the icon seen in the picture after the words: the box ends before it */
@@ -8735,6 +8760,7 @@ function fsRoomHint(t){ t=String(t||''); if(t.indexOf('\n')>=0||t.length>40||t.s
 function fsPrompt(list){
   return 'You translate '+LN()+' text on a video game screen (menus, quest logs, item descriptions, tutorials, dialogue) for a Vietnamese player.\n'+
     'On-device OCR read these text blocks; each block keeps its line breaks. Fix obvious OCR mistakes before translating.\n'+
+    'A menu label or button hint is given in Vietnamese only: never repeat the English in brackets after it.\n'+
     list.map(function(t,i){ return '['+(i+1)+']'+fsRoomHint(t)+'\n'+t; }).join('\n')+'\n'+
     '{{1}}, {{2}}... are PlayStation controller button icons: keep every one of them, unchanged, at the matching place in the Vietnamese ("Hold {{1}} to sprint" → "Giữ {{1}} để chạy nhanh", "{{1}} Select {{2}} Back" → "{{1}} Chọn {{2}} Quay lại").\n'+
     'A lone letter or sign at the start or end of a short line or hint ("R", "L", "@", "©", "®", "O", "X") is a controller button icon the OCR misread: leave it out, never translate it as a word ("@ Move Camera" → "Di chuyển camera").\n'+
