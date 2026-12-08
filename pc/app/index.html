@@ -7770,9 +7770,9 @@ function fsKeepWord(b){ if(!b||b.ic&&b.ic.length) return false; var t=String(b.e
   var L=[GLOSS_UI,glossGameUi()], k=glossNorm(t);
   for(var i=0;i<L.length;i++){ var m=L[i]; for(var e in m) if(m.hasOwnProperty(e)&&glossNorm(m[e])===glossNorm(e)&&glossNorm(e)===k) return true; }
   return false; }
-function glossExact(t){
+function glossExact(t,order){
   var k=glossNorm(t); if(!k||k.length>60||/\n/.test(String(t).trim())) return '';
-  var lists=[glossMine(),glossGame(),glossGameUi(),GLOSS_UI];
+  var lists=order||[glossMine(),glossGame(),glossGameUi(),GLOSS_UI];
   for(var i=0;i<lists.length;i++){ var m=lists[i]; for(var e in m) if(m.hasOwnProperty(e)&&glossNorm(e)===k){
     var v=m[e], raw=String(t).trim(); if(raw===raw.toUpperCase()&&/[A-Z]/.test(raw)) v=v.toUpperCase();
     var tail=/[.!?…]+$/.exec(raw); return v+(tail&&!/[.!?…]$/.test(v)?tail[0]:''); } }
@@ -8775,8 +8775,22 @@ S.fs={on:false,items:[],busy:false,sig:null,still:0,timer:0,cache:new Map(),seq:
    dictionary, the game's names and menu labels, the shared store; only then what the AI made here; then the AI.
    The store answer for a text is remembered one minute (a menu is read again every few seconds). */
 var FSK=new Map();
+/* 8/12/2026 23:54 (shop: "kho dịch chung nhãn game ưu tiên", chose "kho chung lên đầu"): on screen the shared store
+   comes first (a line that matches exactly), then the game's ready-made names and menu labels, then the person's own
+   dictionary and the words common to all games; a store line that only looks alike comes after all of these. */
+function fsGlossOrd(t){ return glossExact(t,[glossGame(),glossGameUi(),glossMine(),GLOSS_UI]); }
+function fsStoreExact(text){
+  var e=tmZv(trKey(text),text); if(e) return e;
+  var L=lblNum(text); if(L){ var tv=tmZv(trKey(L.t),L.t); if(tv){ var nv=lblNumVi(L,tv); if(nv) return nv; } }
+  var lines=String(text).split('\n').filter(function(l){ return l.trim(); }); if(lines.length<2) return '';
+  var out=[]; for(var i=0;i<lines.length;i++){ var h=tmZv(trKey(lines[i]),lines[i])||fsGlossOrd(lines[i]); if(!h) return ''; out.push(h); }
+  return out.join('\n');
+}
 function fsStore(en){ var k=String(en||''), m=FSK.get(k), now=Date.now(); if(m&&now-m.t<60000) return m.v;
-  var v=tmZone(en)||''; if(v&&fsSameEn(en,v)) v=''; if(FSK.size>3000) FSK.clear(); FSK.set(k,{v:v,t:now}); return v; }
+  var v=fsStoreExact(en)||''; if(v&&!hasTok(v)) v=caseFix(en,punctFix(en,v));
+  if(!v) v=fsGlossOrd(en)||'';
+  if(!v) v=tmZone(en)||'';
+  if(v&&fsSameEn(en,v)) v=''; if(FSK.size>3000) FSK.clear(); FSK.set(k,{v:v,t:now}); return v; }
 function fsKnown(b){ var ic=b.ic&&b.ic.length;
   if(!ic){ var sh=fsStore(b.en); if(sh) return fsLinesLike(b.en,sh); }
   var c=S.fs.cache.get(norm(fsT(b))); if(c!=null&&(creditPair(b.en,c)||fsSameEn(b.en,c))) c=null; return c; }
