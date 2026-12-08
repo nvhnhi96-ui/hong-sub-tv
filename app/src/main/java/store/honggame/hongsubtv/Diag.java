@@ -226,14 +226,38 @@ final class Diag {
 
     private static String cut(String s, int n) { return s == null ? "" : s.length() > n ? s.substring(0, n) : s; }
 
-    /** at most 6 a day and 3 minutes apart: a TV that keeps failing must not fill the shop's list */
+    /** The customer's own "Gửi lỗi cho shop" button (8/12/2026): the TV had no way to send a report by hand. Sends the
+     *  diary of this run and the subtitle figures. Its own limit (1 minute apart, 10 a day), apart from the automatic ones.
+     *  Answers on the screen thread: the report id, "" when the limit stops it, null when it could not be sent. */
+    interface Done { void on(String rid); }
+
+    static void userReport(Context c, String code, Done done) {
+        Context ac = c.getApplicationContext();
+        Handler ui = new Handler(Looper.getMainLooper());
+        new Thread(() -> {
+            String rid = "TV" + Long.toString(System.currentTimeMillis() % 100000000L, 36).toUpperCase(Locale.US);
+            String head = "Khách gửi từ TV | mã TV " + code + " | mã báo lỗi " + rid;
+            String text = "Khách bấm Gửi lỗi cho shop trên TV.\n" + about(ac) + "\n" + (drew.isEmpty() ? "" : "chữ vừa hiện: " + drew + "\n") + counts() + "\n--- nhật ký ---\n" + diary(400, "\n");
+            Boolean ok = send(ac, "user", head, text, true);
+            String r = ok == null ? "" : ok ? rid : null;
+            ui.post(() -> done.on(r));
+        }, "hongsub-report").start();
+    }
+
     private static boolean send(Context ac, String kind, String head, String text) {
+        return Boolean.TRUE.equals(send(ac, kind, head, text, false));
+    }
+
+    /** automatic: at most 6 a day and 3 minutes apart, so a TV that keeps failing must not fill the shop's list.
+     *  by hand: 10 a day, 1 minute apart. null = held back by the limit. */
+    private static Boolean send(Context ac, String kind, String head, String text, boolean hand) {
         try {
             SharedPreferences p = sp(ac);
             long now = System.currentTimeMillis();
             String day = new java.text.SimpleDateFormat("yyyyMMdd", Locale.US).format(new java.util.Date(now));
-            int n = day.equals(p.getString("sentDay", "")) ? p.getInt("sentN", 0) : 0;
-            if (n >= 6 || now - p.getLong("sentAt", 0) < 3 * 60000L) return false;
+            String kD = hand ? "handDay" : "sentDay", kN = hand ? "handN" : "sentN", kA = hand ? "handAt" : "sentAt";
+            int n = day.equals(p.getString(kD, "")) ? p.getInt(kN, 0) : 0;
+            if (n >= (hand ? 10 : 6) || now - p.getLong(kA, 0) < (hand ? 60000L : 3 * 60000L)) return null;
             JSONObject o = new JSONObject().put("kind", kind).put("ver", "Android TV " + Updater.current(ac)).put("head", cut(head, 200)).put("text", cut(text, 60000));
             HttpURLConnection c = (HttpURLConnection) new URL(API).openConnection();
             c.setConnectTimeout(8000);
@@ -245,7 +269,7 @@ final class Diag {
             int code = c.getResponseCode();
             c.disconnect();
             if (code >= 200 && code < 300) {
-                p.edit().putString("sentDay", day).putInt("sentN", n + 1).putLong("sentAt", now).apply();
+                p.edit().putString(kD, day).putInt(kN, n + 1).putLong(kA, now).apply();
                 return true;
             }
         } catch (Throwable ignored) { }
