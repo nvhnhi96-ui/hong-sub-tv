@@ -70,7 +70,7 @@ def main():
     import numpy as np, soundfile as sf
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'voices'))
     from hs_voice import split_text
-    tts = Vieneu(backend='onnx', precision=os.environ.get('HS_VOICE_PREC', 'int8'))
+    tts = Vieneu(backend='onnx', precision=os.environ.get('HS_VOICE_PREC', 'fp32'))
     sr = getattr(tts, 'sample_rate', 48000)
     pv = []
     for label, vid in tts.list_preset_voices():
