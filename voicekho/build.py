@@ -4,17 +4,19 @@
      (locked, kind 's' = subtitles), in story order, each Vietnamese line once;
   2. ask the voice store who says each line (J Jason, L Lucia, M/F another man/woman, U unknown), 60 lines at a time
      with the lines around them;
-  3. Jason/Lucia lines: registered for ElevenLabs (made the first time a player needs one, within the monthly cap);
-     every other line: voiced now with the free VieNeu voice (man / woman / narrator) and uploaded.
+  3. every line is voiced now with a free VieNeu voice and uploaded (owner 09/12/2026: all free voices):
+     Jason Đức Trí, Lucia Trúc Ly (the scene demo of 08/12), other men / women a few voices taking turns.
 
   python build.py "<game key>" <start> <count> <part> <parts>
-  part/parts: this job does every parts-th window starting at part (several jobs share a game)."""
+  part/parts: this job does every parts-th window starting at part (several jobs share a game).
+  python build.py --dump "<game key>" <file>   download the game's lines once; the jobs then read them from KHO_FILE."""
 import sys, os, json, gzip, io, time, hashlib, subprocess, unicodedata, re, urllib.request, urllib.parse, tempfile
 
 STORE = 'https://hongsub-voice.nvhnhi96.workers.dev'
 KHO = 'https://honggame.store/wp-json/hgs-sub/v1/tm/file?game='
 UA = {'User-Agent': 'HongSub-voicekho/1.0'}
-ELEVEN = {'J': ('7hsfEc7irDn6E8br0qfw', 'Jason'), 'L': ('1l0C0QA9c9jN22EmWiB0', 'Lucia')}   # Lý Hải, Jade (owner heard them 08/12/2026)
+ELEVEN = {}                                # main characters on ElevenLabs: off, all free (09/12/2026)
+MAIN = {'J': 'Đức Trí', 'L': 'Trúc Ly'}    # free VieNeu voices of Jason and Lucia (scene demo 08/12/2026)
 
 def norm(t): return re.sub(r'\s+', ' ', unicodedata.normalize('NFC', t or '')).strip()
 def lhash(t): return hashlib.sha256(norm(t).encode('utf-8')).hexdigest()[:16]
@@ -45,6 +47,8 @@ def get(u, timeout=120, tries=6):
             print('  retry download', str(e)[:100]); time.sleep(5 + 10 * k)
 
 def kho_lines(game):
+    if os.environ.get('KHO_FILE'):
+        return json.load(open(os.environ['KHO_FILE'], encoding='utf-8'))
     m = json.loads(get(KHO + urllib.parse.quote(game)))
     rows = []
     for p in m.get('parts', []):
@@ -61,6 +65,11 @@ def kho_lines(game):
     return out
 
 def main():
+    if sys.argv[1] == '--dump':
+        lines = kho_lines(sys.argv[2])
+        if len(lines) < 100: raise SystemExit('the store gave only %d lines (store closed?)' % len(lines))
+        json.dump(lines, open(sys.argv[3], 'w', encoding='utf-8'), ensure_ascii=False)
+        print('kho:', len(lines), 'lines saved'); return
     game, start, count, part, parts = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4]), int(sys.argv[5])
     lines = kho_lines(game)
     print('kho:', len(lines), 'lines of the shop for', game)
@@ -81,8 +90,10 @@ def main():
     # other characters: a few voices taking turns by stretch of story (60 lines), so a conversation keeps its voices
     # and the city does not sound like one man; the narrator-like voice for lines nobody can tell
     pool = {'M': [n for n in ('Thiện Minh', 'Hải Đăng', 'Quang Sơn', 'Thái Sơn', 'Minh Triết') if n in names] or [v[0] for v in pv if v[1] == 'male'],
-            'F': [n for n in ('Trúc Ly', 'Mai Anh', 'Thùy Dung', 'Ngọc Huyền') if n in names] or [v[0] for v in pv if v[1] == 'female'],
+            'F': [n for n in ('Mai Anh', 'Thùy Dung', 'Ngọc Huyền') if n in names] or [v[0] for v in pv if v[1] == 'female'],
             'U': [n for n in ('Minh Đức',) if n in names] or [v[0] for v in pv if v[1] == 'male']}
+    for k, v in MAIN.items():
+        pool[k] = [v] if v in names else pool['M' if k == 'J' else 'F']
     print('pool:', pool)
 
     W = 60

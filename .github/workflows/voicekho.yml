@@ -1,7 +1,8 @@
 name: Kho long tieng chung
 
 # Fills the shared voice store (voicekho/) for one game. Runs on the kho-long-tieng branch only, so nothing here
-# builds or releases the apps.
+# builds or releases the apps. The game's lines are downloaded ONCE (job "lines", so the shop website is not asked
+# 60 times), then many jobs voice them side by side (GitHub runs up to 20 at a time, the rest wait their turn).
 on:
   push:
     branches: [ kho-long-tieng ]
@@ -13,15 +14,38 @@ permissions:
   id-token: write          # the voice store accepts uploads only with this repository's GitHub token (no password)
 
 jobs:
+  lines:
+    runs-on: ubuntu-latest
+    outputs:
+      parts: ${{ steps.p.outputs.parts }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: p
+        env:
+          PYTHONIOENCODING: utf-8
+        run: |
+          GAME=$(python -c "import json;print(json.load(open('voicekho/run.json'))['game'])")
+          python voicekho/build.py --dump "$GAME" lines.json
+          python -c "import json;n=json.load(open('voicekho/run.json')).get('parts',4);print('parts='+json.dumps(list(range(n))))" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lines
+          path: lines.json
+          retention-days: 3
+
   voice:
+    needs: lines
     runs-on: ubuntu-latest
     timeout-minutes: 350
     strategy:
       fail-fast: false
       matrix:
-        part: [0, 1, 2, 3]
+        part: ${{ fromJSON(needs.lines.outputs.parts) }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: lines
       - name: VieNeu
         run: |
           pip install --no-deps vieneu==3.8.4
@@ -31,8 +55,10 @@ jobs:
         env:
           PYTHONIOENCODING: utf-8
           PYTHONUNBUFFERED: '1'
+          KHO_FILE: lines.json
         run: |
           GAME=$(python -c "import json;print(json.load(open('voicekho/run.json'))['game'])")
           START=$(python -c "import json;print(json.load(open('voicekho/run.json'))['start'])")
           COUNT=$(python -c "import json;print(json.load(open('voicekho/run.json'))['count'])")
-          python voicekho/build.py "$GAME" "$START" "$COUNT" ${{ matrix.part }} 4
+          PARTS=$(python -c "import json;print(json.load(open('voicekho/run.json')).get('parts',4))")
+          python voicekho/build.py "$GAME" "$START" "$COUNT" ${{ matrix.part }} "$PARTS"
