@@ -8066,9 +8066,21 @@ function fsInk(r){
        about as wide as tall and taller than nearly all the letters (the tallest 10% left out: j, brackets) */
     var lr2=[], st2=-1; for(var c5=0;c5<=W;c5++){ var on=c5<W&&cols[c5]; if(on&&st2<0) st2=c5; if(!on&&st2>=0){ lr2.push([st2,c5]); st2=-1; } }
     if(lr2.length>=2) runs=lr2;
-    var rv=runs.map(vext), isIc=runs.map(function(q,i){ if(runs.length<2) return false; var w=q[1]-q[0], hq=rv[i];
-      var o=rv.filter(function(v,j){ return j!==i; }).sort(function(a,b){ return a-b; }), hr=o[Math.min(o.length-1,Math.floor(o.length*0.9))]||0;
-      return w>=lhp*0.45&&w<=lhp*1.9&&w<=hq*1.7&&w>=hq*0.5&&hr>0&&hq>=hr*1.12; });
+    /* 8/12/2026 19:20 (shop, GTA VI settings: "Độ nhạy quan sát ngang ty", "Q Rút Nhanh"): a letter with a stroke above
+       and below ("ty" at the end of "Sensitivity", the tail of "Q") was taken for a button, the line was cut before it,
+       the Vietnamese squeezed and the letters left showing. A button stands apart from the letters: the space on each
+       side of it (or the end of the line) is clearly wider than the space between two letters of a word. And the
+       letters' height is taken from the letters only: with ○ and ✕ in the line, the square □ beside them looked no taller
+       than "the letters" and was missed ("PHOTO STUDIO □ SELECT" became one label). */
+    var gaps=[]; for(var gi=1;gi<runs.length;gi++) gaps.push(runs[gi][0]-runs[gi-1][1]);
+    var gs=gaps.slice().sort(function(a,b){ return a-b; }), medGap=gs.length?gs[Math.floor(gs.length/2)]:0, sep=Math.max(lhp*0.08,medGap*2,2);
+    var rv=runs.map(vext), isIc=runs.map(function(){ return false; });
+    for(var pass=0;pass<3;pass++){
+      var next=runs.map(function(q,i){ if(runs.length<2) return false; var w=q[1]-q[0], hq=rv[i];
+        var o=rv.filter(function(v,j){ return j!==i&&!isIc[j]; }).sort(function(a,b){ return a-b; }), hr=o[Math.min(o.length-1,Math.floor(o.length*0.9))]||0;
+        var gl=i>0?q[0]-runs[i-1][1]:1e9, gr=i<runs.length-1?runs[i+1][0]-q[1]:1e9;
+        return w>=lhp*0.45&&w<=lhp*1.9&&w<=hq*1.7&&w>=hq*0.5&&hr>0&&hq>=hr*1.12&&gl>=sep&&gr>=sep; });
+      var same=next.every(function(v,i){ return v===isIc[i]; }); isIc=next; if(same) break; }
     if(isIc.every(Boolean)) isIc=isIc.map(function(){ return false; });   /* nothing but "icons": they are the letters */
     var fi=isIc.indexOf(false), li=isIc.lastIndexOf(false), skip=new Uint8Array(W), nic=0;
     if(fi>0){ xa=runs[fi][0]; icon|=1; }
@@ -8118,6 +8130,10 @@ function fsHintSplit(b){
   var r=b&&b.lr&&b.lr.length===1&&b.lr[0], ink=r&&r.ink;
   if(!ink||!ink.tg||String(b.en).indexOf('\n')>=0||fsTurn(b)) return [b];
   var tab=fsTabBand(b), G=tab&&ink.tgw&&ink.tgw.length>=2?ink.tgw:ink.tg;
+  /* 8/12/2026 19:24 (shop: "quy tắc thanh TAB này chỉ áp dụng cho thanh menu chứ không phải toàn bộ"): the line is cut
+     only in the tab bar at the top and in the row of button hints at the bottom of the picture; a settings row, a list,
+     a message keeps one box and the room beside it */
+  if(!tab&&b.y+b.h/2<0.7) return [b];
   if(G.length<2||!tab&&!(ink.ics&&ink.ics.length)) return [b];
   var tk=String(b.en).split(/\s+/).filter(function(t){ return t&&t!=='\uE000'&&!/^[B-HJ-Z]$/.test(t)&&/[A-Za-z0-9]/.test(t); });
   if(tk.length<G.length) return [b];
