@@ -152,6 +152,7 @@ async function meta(env) { const r = await env.DB.prepare('SELECT k,v FROM meta'
 const setMeta = (env, k, v) => env.DB.prepare('INSERT INTO meta(k,v) VALUES(?1,?2) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind(k, String(v));
 async function wp(env, path) {
   const r = await fetch((env.WP || 'https://honggame.store/wp-json/hgs-sub/v1/tm/cf/') + path + (path.includes('?') ? '&' : '?') + '_=' + Date.now(), { headers: { 'x-hgs-key': env.KEY, 'User-Agent': 'hongsub-kho' }, cf: { cacheTtl: 0 } });
+  if (r.status === 429) { const e = new Error('WordPress ' + path.split('?')[0] + ': HTTP 429'); e.busy = true; throw e; }
   if (!r.ok) throw new Error('WordPress ' + path.split('?')[0] + ': HTTP ' + r.status);
   return r.json();
 }
@@ -170,15 +171,20 @@ export async function sync(env, budgetMs = 45000) {
   const log = { full: 0, up: 0, del: 0 };
   try {
     let m = await meta(env);
+    /* the shop's web host refuses (429) an address that asks many times in a row, for some minutes (7/12/2026): a few
+       big pages a run, a pause between them, and after a refusal nothing for 5 minutes */
+    if (+m.pause > Date.now()) return { pause: true };
+    let pages = 0;
     if (!m.phase) {
       const h = await wp(env, 'head');
       if (!h.db) throw new Error('WordPress chưa có nhật ký thay đổi (chạy setup)');
       await env.DB.batch([setMeta(env, 'phase', 'full'), setMeta(env, 'rowid', 0), setMeta(env, 'chg', h.maxchg), setMeta(env, 'start', new Date().toISOString())]);
       m = await meta(env);
     }
-    while (Date.now() - t0 < budgetMs) {
+    while (Date.now() - t0 < budgetMs && pages < 6) {
+      if (pages++) await new Promise(ok => setTimeout(ok, 2500));
       if (m.phase === 'full') {
-        const d = await wp(env, 'rows?after=' + (+m.rowid || 0) + '&n=4000');
+        const d = await wp(env, 'rows?after=' + (+m.rowid || 0) + '&n=8000');
         const st = upserts(env, d.rows || []); st.push(setMeta(env, 'rowid', d.last));
         if (!d.more) st.push(setMeta(env, 'phase', 'chg'));
         await env.DB.batch(st); log.full += (d.rows || []).length;
@@ -192,7 +198,7 @@ export async function sync(env, budgetMs = 45000) {
         m.chg = d.last; if (!d.more) break;
       }
     }
-  } catch (e) { log.err = String(e && e.message || e); await setMeta(env, 'err', new Date().toISOString() + ' ' + log.err).run().catch(() => {}); }
+  } catch (e) { log.err = String(e && e.message || e); await env.DB.batch([setMeta(env, 'err', new Date().toISOString() + ' ' + log.err)].concat(e && e.busy ? [setMeta(env, 'pause', Date.now() + 300000)] : [])).catch(() => {}); }
   finally { await env.DB.prepare("DELETE FROM meta WHERE k='lock'").run().catch(() => {}); }
   return log;
 }
