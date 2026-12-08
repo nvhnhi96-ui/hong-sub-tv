@@ -6205,7 +6205,7 @@ async function ocrLang(){
      already in Vietnamese, read aloud only) lasts until Hóng Sub closes, so a game is never left untranslated. */
   var l0=load('lang','en'); if(!LANGS[l0]||l0==='vi'){ l0='en'; save('lang','en'); }
   sel.value=l0; save('viGames',{});
-  sel.addEventListener('change',function(){ save('lang',sel.value==='vi'?'en':sel.value); S.lastEn=''; S.lastOcr=''; S.fs&&S.fs.cache.clear(); S.zones.forEach(function(z){z.lastText=''; z.doneMask=null;}); ocrLang(); });
+  sel.addEventListener('change',function(){ save('lang',sel.value==='vi'?'en':sel.value); S.lastEn=''; S.lastOcr=''; S.fs&&S.fs.cache.clear(); try{ fsKnownReset(); }catch(e){} S.zones.forEach(function(z){z.lastText=''; z.doneMask=null;}); ocrLang(); });
 })();
 /* share of tokens that look like real English words: drops OCR junk like "fdrtglgbou" */
 var SHORTW=/^(a|i|o|an|am|as|at|be|by|do|go|he|hi|if|in|is|it|me|my|no|of|oh|ok|on|or|so|to|up|us|we|ya|ye|yo|mr|ms|dr|st)$/;
@@ -8307,14 +8307,14 @@ function guardSet(k){
     S.zones.forEach(function(z){ clearTimeout(ZT[z.id]); var had=!!z.vi; z.vi=''; z.items=null; z.lastText=''; z.doneMask=null; z.prevMask=null; z.pending=false; if(had) zTv(z); });
     zShow(); zList(); zPush();
     if(S.fl&&S.fl.items&&S.fl.items.length){ S.fl.items=[]; try{ flDraw(); }catch(e){} }
-    if(k==='map'&&mapTrOn()&&S.running){ S.fs.cache&&S.fs.cache.clear&&S.fs.cache.clear(); flStart(); status('run','Đang mở bản đồ: dịch chữ trên bản đồ, giữ nguyên địa danh. Đóng bản đồ là dịch phụ đề tiếp.'); return; }
+    if(k==='map'&&mapTrOn()&&S.running){ S.fs.cache&&S.fs.cache.clear&&S.fs.cache.clear(); try{ fsKnownReset(); }catch(e){} flStart(); status('run','Đang mở bản đồ: dịch chữ trên bản đồ, giữ nguyên địa danh. Đóng bản đồ là dịch phụ đề tiếp.'); return; }
     status('idle',k==='map'?'Tạm ngừng dịch vì đang mở bản đồ. Đóng bản đồ là dịch tiếp.':'Tạm ngừng dịch vì đang ở màn hình của máy PS. Vào game là dịch tiếp.');
     return; }
   if(!GUARD.kind) return;
   if(++GUARD.neg<2) return;                                                  /* two looks in a row without it: back in the game */
   var wasMap=GUARD.kind==='map';
   GUARD.kind=''; GUARD.neg=0; S.lastOcr=''; S.ocrMask=null; S.sentMask=null; S.prevMask=null; S.forceOcr=true;
-  if(wasMap){ S.fs.cache&&S.fs.cache.clear&&S.fs.cache.clear(); if(!fsLiveOn()) flStop(); else if(S.fl&&S.fl.items){ S.fl.items=[]; try{ flDraw(); }catch(e){} } }
+  if(wasMap){ S.fs.cache&&S.fs.cache.clear&&S.fs.cache.clear(); try{ fsKnownReset(); }catch(e){} if(!fsLiveOn()) flStop(); else if(S.fl&&S.fl.items){ S.fl.items=[]; try{ flDraw(); }catch(e){} } }
   log('dịch tiếp: đã vào lại game'); if(S.running) runStatus();
 }
 /* is the game being played? The whole picture, tiny and grey, is compared every 0.35 s: while playing, the world and the
@@ -8639,6 +8639,18 @@ var fsSx=fsSm.getContext('2d',{willReadFrequently:true});
 S.fs={on:false,items:[],busy:false,sig:null,still:0,timer:0,cache:new Map(),seq:0};
 /* the menu translations kept on this computer for each game (also after the app is closed): a menu seen before shows
    at once, with no AI and no wait. Only the AI's lines are kept. */
+/* 8/12/2026 (shop: "vào menu toàn mã AI dịch lại"): a menu label already translated on this device (by the AI, kept in
+   the device's own screen-text memory) came before the game's ready-made labels and the shared store, so the shop's
+   477 GTA VI menu labels never showed where the AI had once translated the label. Now the order is: the person's
+   dictionary, the game's names and menu labels, the shared store; only then what the AI made here; then the AI.
+   The store answer for a text is remembered one minute (a menu is read again every few seconds). */
+var FSK=new Map();
+function fsStore(en){ var k=String(en||''), m=FSK.get(k), now=Date.now(); if(m&&now-m.t<60000) return m.v;
+  var v=tmZone(en)||''; if(v&&fsSameEn(en,v)) v=''; if(FSK.size>3000) FSK.clear(); FSK.set(k,{v:v,t:now}); return v; }
+function fsKnown(b){ var ic=b.ic&&b.ic.length;
+  if(!ic){ var sh=fsStore(b.en); if(sh) return fsLinesLike(b.en,sh); }
+  var c=S.fs.cache.get(norm(fsT(b))); if(c!=null&&(creditPair(b.en,c)||fsSameEn(b.en,c))) c=null; return c; }
+function fsKnownReset(){ FSK.clear(); }
 function fscKey(){ var g=$('hsGame'), n=g&&g.value.trim(); return n?'fsc_'+gameKey(n):''; }
 function fscLoad(){ var k=fscKey(); if(k===S.fs.cacheK) return; S.fs.cacheK=k; S.fs.cache=new Map(); if(!k) return;
   var o=load(k,null); if(o&&typeof o==='object') Object.keys(o).forEach(function(e){ if(typeof o[e]==='string') S.fs.cache.set(e,o[e]); }); }
@@ -10077,7 +10089,7 @@ async function fsRun(){
         var b=it.box, n=Math.max(1,(it.en||'').split('\n').length), h=(b[2]-b[0])/1000;
         return {x:b[1]/1000,y:b[0]/1000,w:(b[3]-b[1])/1000,h:h,lh:h/n,en:it.en||'',vi:it.vi}; });
     } else {
-      var need=[]; blocks.forEach(function(b){ var c=S.fs.cache.get(norm(fsT(b))); if(c!=null&&(creditPair(b.en,c)||fsSameEn(b.en,c))) c=null; if(c==null&&!(b.ic&&b.ic.length)){ var sh=tmZone(b.en); if(sh&&!fsSameEn(b.en,sh)){ c=fsLinesLike(b.en,sh); S.fs.cache.set(norm(b.en),c); } } if(c!=null) b.vi=fsLinesLike(b.en,c); else need.push(b); });   /* lines in the shared store cost no AI call */
+      var need=[]; blocks.forEach(function(b){ var c=fsKnown(b); if(c!=null) b.vi=fsLinesLike(b.en,c); else need.push(b); });   /* lines in the shared store cost no AI call */
       if(S.fs.on&&my===S.fs.seq&&blocks.some(function(b){return b.vi;})){ S.fs.items=blocks; fsDraw(); }
       if(need.length){
         var vis;
@@ -10203,7 +10215,7 @@ function flDraw(){
   fsShortAsk(flLayer,view);
   if(!S.fs.on) fsOverlaySync();
 }
-if(/[?&]hstest\b/.test(location.search)) window.__hsT={phFind:function(){ return fsPhoneFind(fsSig()); },phKeep:function(b,P){ S.fph=P; return fsPhoneKeep(b); },phSplit:function(b,P){ S.fph=P; return fsPhoneSplit(b,flc); },phMerge:function(a,P){ S.fph=P; return fsPhoneMerge(a,flc); },flTick:function(){ flTick(S.fl.seq); },flSig:function(it){ return flPatch(fsSig(),it); },dict:function(){ dictLoad(); return !!DICT.common; },fsTabBand:function(b){ return fsTabBand(b); },fsHintSplit:function(b){ return fsHintSplit(b); },fsInk:function(r){ return fsInk(r); },fsEnPieces:function(b){ return fsEnPieces(b); },viAbbr:function(v,n){ return viAbbr(v,n); },fsLineGeom:function(it,k){ return fsLineGeom(it,k); },capsText:function(t){ return capsText(t); },tmLoad:function(n){ return tmLoad(n); },tm:function(){ return {n:S.tm.n,total:S.tm.total,rows:S.tm.rows,loading:S.tm.loading,last:S.tm.last,seq:S.tm.n}; },tmE:function(k){ return tmE(S.tm,k)||null; },tmK:function(i){ return tmK(S.tm,i); },tmI:function(k){ var i=tmI(S.tm,k); return i==null?null:i; },tmFind:function(t){ var r=tmFind(t); return r?r.vi:null; },vbox:function(){ var b=videoBox(); return {l:b.r.left+b.l,t:b.r.top+b.t,w:b.w,h:b.h}; },st:function(){ return S; },shot:function(){ return reportShot(); },reportText:function(){ return reportText(); },fsSig:function(){ return fsSig(); },psGameSeen:function(l){ return psGameSeen(l); },PS:function(){ return PS; },fsShort:function(){ return S.fsShort; },flFine:function(it){ return flFine(it); },flFineCorr:function(a,b){ return flFineCorr(a,b); },flPatch:function(g,it){ return flPatch(g,it); },cover:function(h){ return coverShow(h); },vid:function(){ return video; },tlNote:function(t){ tvTlNote(t); },gtxMany:function(a){ return gtxMany(a); },gtx:function(t){ return gtx(t); },verWall:function(c,e){ return verWall(c,e); },verGate:function(){ return verGate(); },geminiOwn:function(p){ return geminiOwn(p,null,SCHEMA_SUB); },badKeys:function(){ return Object.keys(S.badKey).map(function(k){ return k.slice(-4); }); },logT:function(){ return LOG.slice(-60); },askText:function(){ return askText.apply(null,arguments); },translateText:function(j){ return translateText(j); },textPrompt:function(a,b,c){ return textPrompt(a,b,c); },viSame:viSame,viFitOff:viFitOff,lineMatch:lineMatch,tmEarly:function(t){ return tmEarly(t); },ocrTake:function(t,f,d){ return ocrTake(t,f,d); },dictFixT:function(t){ return dictFix(t); },viPlain:viPlain,micPressed:function(h,o){ micPressed(h,o); },guardKind:guardKind,guardSet:guardSet,voAhead:function(r){ voAhead(r); },voWarm:function(a,b,c,d){ voWarm(a,b,c,d); },S:S,GUARD:GUARD,flDraw:flDraw,fsNoOverlap:fsNoOverlap,fsUntangle:fsUntangle,flLayer:flLayer,videoBox:videoBox,flStart:flStart,flTick:flTick,flRead:flRead,flStill:flStill,fsRead:fsRead,ocrLoad:ocrLoad,video:video,flSkip:flSkip,dictJunk:dictJunk,fsWorth:fsWorth,flOwns:flOwns};   /* only for Hóng Sub's own layout test page */
+if(/[?&]hstest\b/.test(location.search)) window.__hsT={fsKnown:fsKnown,fsCache:function(){ return S.fs.cache; },fsReset:fsKnownReset,phFind:function(){ return fsPhoneFind(fsSig()); },phKeep:function(b,P){ S.fph=P; return fsPhoneKeep(b); },phSplit:function(b,P){ S.fph=P; return fsPhoneSplit(b,flc); },phMerge:function(a,P){ S.fph=P; return fsPhoneMerge(a,flc); },flTick:function(){ flTick(S.fl.seq); },flSig:function(it){ return flPatch(fsSig(),it); },dict:function(){ dictLoad(); return !!DICT.common; },fsTabBand:function(b){ return fsTabBand(b); },fsHintSplit:function(b){ return fsHintSplit(b); },fsInk:function(r){ return fsInk(r); },fsEnPieces:function(b){ return fsEnPieces(b); },viAbbr:function(v,n){ return viAbbr(v,n); },fsLineGeom:function(it,k){ return fsLineGeom(it,k); },capsText:function(t){ return capsText(t); },tmLoad:function(n){ return tmLoad(n); },tm:function(){ return {n:S.tm.n,total:S.tm.total,rows:S.tm.rows,loading:S.tm.loading,last:S.tm.last,seq:S.tm.n}; },tmE:function(k){ return tmE(S.tm,k)||null; },tmK:function(i){ return tmK(S.tm,i); },tmI:function(k){ var i=tmI(S.tm,k); return i==null?null:i; },tmFind:function(t){ var r=tmFind(t); return r?r.vi:null; },vbox:function(){ var b=videoBox(); return {l:b.r.left+b.l,t:b.r.top+b.t,w:b.w,h:b.h}; },st:function(){ return S; },shot:function(){ return reportShot(); },reportText:function(){ return reportText(); },fsSig:function(){ return fsSig(); },psGameSeen:function(l){ return psGameSeen(l); },PS:function(){ return PS; },fsShort:function(){ return S.fsShort; },flFine:function(it){ return flFine(it); },flFineCorr:function(a,b){ return flFineCorr(a,b); },flPatch:function(g,it){ return flPatch(g,it); },cover:function(h){ return coverShow(h); },vid:function(){ return video; },tlNote:function(t){ tvTlNote(t); },gtxMany:function(a){ return gtxMany(a); },gtx:function(t){ return gtx(t); },verWall:function(c,e){ return verWall(c,e); },verGate:function(){ return verGate(); },geminiOwn:function(p){ return geminiOwn(p,null,SCHEMA_SUB); },badKeys:function(){ return Object.keys(S.badKey).map(function(k){ return k.slice(-4); }); },logT:function(){ return LOG.slice(-60); },askText:function(){ return askText.apply(null,arguments); },translateText:function(j){ return translateText(j); },textPrompt:function(a,b,c){ return textPrompt(a,b,c); },viSame:viSame,viFitOff:viFitOff,lineMatch:lineMatch,tmEarly:function(t){ return tmEarly(t); },ocrTake:function(t,f,d){ return ocrTake(t,f,d); },dictFixT:function(t){ return dictFix(t); },viPlain:viPlain,micPressed:function(h,o){ micPressed(h,o); },guardKind:guardKind,guardSet:guardSet,voAhead:function(r){ voAhead(r); },voWarm:function(a,b,c,d){ voWarm(a,b,c,d); },S:S,GUARD:GUARD,flDraw:flDraw,fsNoOverlap:fsNoOverlap,fsUntangle:fsUntangle,flLayer:flLayer,videoBox:videoBox,flStart:flStart,flTick:flTick,flRead:flRead,flStill:flStill,fsRead:fsRead,ocrLoad:ocrLoad,video:video,flSkip:flSkip,dictJunk:dictJunk,fsWorth:fsWorth,flOwns:flOwns};   /* only for Hóng Sub's own layout test page */
 window.addEventListener('resize',function(){ if(S.fl.on) flDraw(); });
 /* the small picture points under a box (160x90 grey picture) */
 function flRect(it){ var x0=Math.max(0,Math.floor(it.x*160)), y0=Math.max(0,Math.floor(it.y*90)), x1=Math.min(160,Math.ceil((it.x+it.w)*160)), y1=Math.min(90,Math.ceil((it.y+it.h)*90)); return [x0,y0,Math.max(x0+1,x1),Math.max(y0+1,y1)]; }
@@ -10679,8 +10691,7 @@ async function flRead0(my,first){
   var earlyN=0;
   if(early) setTimeout(function(){ S.fl.eMiss=earlyN?0:(S.fl.eMiss||0)+1; S.fl.eHits=(S.fl.eHits||0)+earlyN; },0);
   blocks.forEach(function(b){
-    if(early){ if(dictJunk(b.en)) return; var ce=S.fs.cache.get(norm(fsT(b)));   /* the early look: only text already translated */
-      if(ce==null){ var she=tmZone(b.en); if(!she||fsSameEn(b.en,she)) return; } else if(fsSameEn(b.en,ce)) return;
+    if(early){ if(dictJunk(b.en)) return; if(fsKnown(b)==null) return;   /* the early look: only text already translated */
       earlyN++; }
     /* moving things (signs going past) are not read. But text of the screen over moving scenery is: it is at the
        same place in two readings, a sign has moved on */
@@ -10728,7 +10739,7 @@ async function flRead0(my,first){
   var need=[];
   var hudN=0;
   add.forEach(function(b){ if(fsLblSkip(b)){ hudLearn(b); if(hudN<3&&hudFirst(b)){ hudN++; b.hudOnce=Date.now(); setTimeout(function(){ try{ flDraw(); fsOverlaySync&&fsOverlaySync(); }catch(e){} },3600); } else { b.lblSkip=1; return; } }   /* left as it is: not sent to the AI either (a HUD label met the first time: shown 3.5 s) */
-    var c=S.fs.cache.get(norm(fsT(b))); if(c==null&&!(b.ic&&b.ic.length)){ var gq=glossExact(b.en); if(gq) c=gq; } if(c!=null&&(creditPair(b.en,c)||fsSameEn(b.en,c))) c=null; if(c==null&&!(b.ic&&b.ic.length)){ var sh=tmZone(b.en); if(sh&&!fsSameEn(b.en,sh)){ c=fsLinesLike(b.en,sh); S.fs.cache.set(norm(b.en),c); } } if(c!=null) b.vi=fsLinesLike(b.en,c); else need.push(b); });
+    var c=fsKnown(b); if(c!=null) b.vi=fsLinesLike(b.en,c); else need.push(b); });
   /* text still being written (typed letter by letter, a line filling in) was read half-way, got a box and went to
      the AI; a moment later the longer text did the same, and again: pieces of sentences in boxes over each other,
      and the AI asked several times for one line. A new text with fresh changes inside it waits a moment: when the
@@ -11159,9 +11170,9 @@ if($('hsGlossSee')){
   $('hsGlossSeeL').addEventListener('click',function(e){ var b=e.target.closest('button[data-l]'); if(!b) return; var g=$('hsGloss');
     g.value=(g.value.replace(/\s+$/,'')?g.value.replace(/\s+$/,'')+'\n':'')+b.getAttribute('data-l'); g.dispatchEvent(new Event('change')); g.focus(); g.setSelectionRange(g.value.length,g.value.length); });
 }
-if($('hsGloss')) $('hsGloss').addEventListener('change',function(){ save('gloss_'+gameKey($('hsGame').value),this.value.replace(/\r/g,'')); setsChanged(); S.fs.cache&&S.fs.cache.clear&&S.fs.cache.clear(); glossUi(); });
+if($('hsGloss')) $('hsGloss').addEventListener('change',function(){ save('gloss_'+gameKey($('hsGame').value),this.value.replace(/\r/g,'')); setsChanged(); S.fs.cache&&S.fs.cache.clear&&S.fs.cache.clear(); try{ fsKnownReset(); }catch(e){} glossUi(); });
 $('hsGame').addEventListener('change',glossUi); $('hsPreset').addEventListener('change',glossUi); glossUi();
-$('hsGame').addEventListener('change',function(){ setTimeout(fullGamesUi,0); }); $('hsPreset').addEventListener('change',function(){ setTimeout(fullGamesUi,0); }); fullGamesUi();
+$('hsGame').addEventListener('change',function(){ setTimeout(fullGamesUi,0); }); $('hsGame').addEventListener('change',function(){ try{ fsKnownReset(); }catch(e){} }); $('hsPreset').addEventListener('change',function(){ setTimeout(fullGamesUi,0); }); fullGamesUi();
 (function(){ var f=$('hsTmFit'); if(f){ f.checked=load('tmFit',true); f.addEventListener('change',function(){ save('tmFit',this.checked); }); } })();
 (function(){ var c=$('hsTmShare'); if(c){ var v=load('tmShare',null); if(v!==null) c.checked=v; c.addEventListener('change',function(){ save('tmShare',this.checked); }); }
   tmLoad($('hsGame').value); tmPlayedUi(); tmGamesUi(); })();
