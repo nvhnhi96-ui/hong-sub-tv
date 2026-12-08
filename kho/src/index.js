@@ -1,0 +1,228 @@
+/* Hóng Sub: kho dịch chung trên Cloudflare (hongsub-kho), 08/12/2026.
+   Shop owner: "đẩy kho chung lên Cloudflare, không để khách tải về nữa".
+   The app no longer downloads a game's whole store. For each line it reads it asks here; the answer is that line (exact, or
+   nearly the same when the reader misread a letter) and the next lines of the store, which the app keeps in memory only.
+   A device and a network address get a daily number of lines, so nobody can copy the whole store through here.
+
+   The store itself stays in WordPress (honggame.store, table hgs_tm): every other part (players adding lines, the shop's
+   own files, labels voted by 2 machines, the admin pages) keeps writing there. This worker copies it into D1 every minute
+   (wp/kho-dich-chung-cloudflare.php: a first full copy, then the change log kept by MySQL triggers).
+
+   POST /q      {g, dev, t:[texts], k:[keys], hs:[seq fingerprints], w:0|1}  -> {r:[[id,kind,en,vi,who,gd,std,lk],...]}
+   POST /which  {t:[lines]}                                                  -> {games:[{g,hits,lk}]}   (no text)
+   GET  /admin/stat|/admin/sync  with header x-hgs-key                        (shop only)
+   Bodies are sent as text/plain so the browser sends them without an extra CORS round trip. */
+
+const WIN = 30;                 // lines after a line found
+const CAP_DEV = 20000;          // lines a device may receive a day
+const CAP_IP = 150000;          // lines a network address may receive a day
+const SHARED = 'zz nhan chung'; // labels shared by 3 games or more
+
+/* ---------- the same keys as the app (pc/web.html: norm, trKey, seqHash, tmGame) ---------- */
+export function norm(s) { return String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim(); }
+export function trKey(s) { return norm(s).replace(/ /g, ''); }
+export function seqHash(k) { let a = 0x811c9dc5 | 0, b = 0x9747b28c | 0; for (let i = 0; i < k.length; i++) { const c = k.charCodeAt(i); a = Math.imul(a ^ c, 0x01000193); b = Math.imul(b ^ c, 0x5bd1e995); b ^= b >>> 13; } return (a >>> 0).toString(36) + '.' + (b >>> 0).toString(36); }
+export function gameOf(n) { return String(n || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, ' ').trim().slice(0, 80); }
+/* 53-bit hash (cyrb53): a number SQLite keeps as an INTEGER */
+export function h53(str, seed = 0) {
+  let h1 = 0xdeadbeef ^ seed, h2 = 0x41c6ce57 ^ seed;
+  for (let i = 0; i < str.length; i++) { const ch = str.charCodeAt(i); h1 = Math.imul(h1 ^ ch, 2654435761); h2 = Math.imul(h2 ^ ch, 1597334677); }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return 4294967296 * (2097151 & h2) + (h1 >>> 0);
+}
+export const hk = (kind, ck) => h53(kind + '|' + ck);
+/* near matches: 3 words at the start, in the middle and at the end. A misread letter changes one word, so at least one of
+   the three stays as it was (two, in a line of 7 words or more) */
+export function anchors(text) {
+  const w = norm(text).split(' ').filter(Boolean);
+  if (w.length < 4) return [null, null, null];
+  const m = Math.max(0, Math.floor(w.length / 2) - 1);
+  return [h53('a|' + w.slice(0, 3).join(' ')), h53('m|' + w.slice(m, m + 3).join(' ')), h53('b|' + w.slice(-3).join(' '))];
+}
+/* one stored row -> the columns kept in D1 */
+export function dbRow(r) {
+  const [id, g, kind, en, vi, who, gd, std, lk] = r, ck = trKey(en), [a1, a2, a3] = kind === 's' ? anchors(en) : [null, null, null];
+  return [id, g, kind, en, vi, who || '', gd || '', std ? 1 : 0, lk ? 1 : 0, hk(kind, ck), a1, a2, a3, kind === 's' ? seqHash(ck) : null];
+}
+
+/* the forms a line on screen may have in the store (as the app's tmFind0 looks: whole, without "NAME:", line by line,
+   sentence by sentence, a label with its numbers written NUM) */
+const NAME = /^([A-Z][A-Za-z0-9' .\-]{1,24}):\s+([\s\S]{4,})$/;
+export function forms(text) {
+  const t = String(text || '').trim(), main = [t], more = [];
+  const m = NAME.exec(t); if (m) main.push(m[2]);
+  const L = t.split('\n').map(s => s.trim()).filter(Boolean);
+  if (L.length >= 2 && L.length <= 6) L.forEach(l => { more.push(l); const m2 = NAME.exec(l); if (m2) more.push(m2[2]); });
+  const one = t.replace(/\s*\n\s*/g, ' ');
+  if (L.length >= 2) more.push(one);
+  const parts = one.split(/(?<=[.!?…。！？])\s+(?=[A-Z"'“(¿¡]|$)/).map(s => s.trim()).filter(s => s.length > 1);
+  if (parts.length >= 2 && parts.length <= 6) parts.forEach(p => more.push(p));
+  if (/\d/.test(t) && !/\n/.test(t) && t.split(/\s+/).length <= 6 && !/[.!?]["”’)]*$/.test(t)) { const n = (t.match(/\d[\d,.]*/g) || []).length; if (n && n <= 3) more.push(t.replace(/\d[\d,.]*/g, 'NUM')); }
+  return { main: main.map(trKey).filter(k => k.length >= 2), more: more.map(trKey).filter(k => k.length >= 2) };
+}
+function pairs(s) { const n = s.length - 1, a = new Array(Math.max(0, n)); for (let i = 0; i < n; i++) a[i] = s.charCodeAt(i) * 65536 + s.charCodeAt(i + 1); return a.sort((x, y) => x - y); }
+export function dice(a, b) {
+  if (a.length < 2 || b.length < 2) return a === b ? 1 : 0;
+  const x = pairs(a), y = pairs(b); let i = 0, j = 0, h = 0;
+  while (i < x.length && j < y.length) { if (x[i] === y[j]) { h++; i++; j++; } else if (x[i] < y[j]) i++; else j++; }
+  return 2 * h / (x.length + y.length);
+}
+
+const COLS = 'id,kind,en,vi,who,gd,std,lk';
+const out = r => [r.id, r.kind, r.en, r.vi, r.who, r.gd, r.std, r.lk];
+const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400' };
+const json = (o, st = 200) => new Response(JSON.stringify(o), { status: st, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...cors } });
+const today = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);   // Vietnam's day
+
+async function lookup(env, ctx, req, b) {
+  const g = gameOf(b.g); if (g.length < 2) return json({ r: [] });
+  const texts = (Array.isArray(b.t) ? b.t : []).slice(0, 12).map(x => String(x || '').slice(0, 1500));
+  const keys = (Array.isArray(b.k) ? b.k : []).slice(0, 8).map(x => trKey(x)).filter(k => k.length >= 2);
+  const hs = (Array.isArray(b.hs) ? b.hs : []).slice(0, 16).map(x => String(x).slice(0, 30));
+  const wantWin = b.w !== 0;
+  const ip = req.headers.get('cf-connecting-ip') || '';
+  const dev = String(b.dev || '').slice(0, 64) || ip, day = today(), kd = day + '|d|' + dev, ki = day + '|i|' + ip;
+
+  const F = texts.map(forms);
+  const sKeys = new Set(keys), zKeys = new Set();
+  F.forEach(f => { f.main.concat(f.more).forEach(k => { sKeys.add(k); zKeys.add(k); }); });
+  const hks = [...[...sKeys].map(k => hk('s', k)), ...[...zKeys].map(k => hk('z', k))];
+
+  const q1 = [
+    env.DB.prepare(`SELECT ${COLS},hk,g FROM l WHERE hk IN (SELECT value FROM json_each(?1)) AND g IN (?2, ?3)`).bind(JSON.stringify(hks), g, SHARED),
+    env.DB.prepare('SELECT d,n FROM u WHERE d IN (?1, ?2)').bind(kd, ki),
+  ];
+  if (hs.length) q1.push(env.DB.prepare(`SELECT ${COLS},hk FROM l WHERE g=?1 AND sh IN (SELECT value FROM json_each(?2))`).bind(g, JSON.stringify(hs)));
+  const r1 = await env.DB.batch(q1);
+  let rows = r1[0].results || [];
+  const used = {}; (r1[1].results || []).forEach(x => { used[x.d] = x.n; });
+  const over = (used[kd] || 0) > CAP_DEV || (used[ki] || 0) > CAP_IP, way = (used[kd] || 0) > 2 * CAP_DEV || (used[ki] || 0) > 2 * CAP_IP;
+  if (way) return json({ r: [], cap: 2 });
+  /* this game's own line first, the shared labels only where the game has none */
+  const byHk = new Map(); rows.forEach(r => { const o = byHk.get(r.hk); if (!o || (o.g === SHARED && r.g !== SHARED) || (!o.lk && r.lk && r.g === g)) byHk.set(r.hk, r); });
+  const got = new Map(); const take = r => { if (!got.has(r.id)) got.set(r.id, r); };
+  for (const r of byHk.values()) take(r);
+  if (!over && r1[2]) (r1[2].results || []).forEach(take);
+
+  if (!over) {
+    const q2 = [], wins = [];
+    const hitId = k => { const r = byHk.get(hk('s', k)); return r && r.g === g ? r.id : 0; };
+    keys.forEach(k => { const id = hitId(k); if (id && wantWin && wins.length < 2 && !wins.includes(id)) wins.push(id); });
+    const near = [];
+    F.forEach((f, i) => {
+      let id = 0; for (const k of f.main) { id = hitId(k); if (id) break; }
+      if (!id) for (const k of f.more) { id = hitId(k); if (id) break; }
+      if (id) { if (wantWin && wins.length < 2 && !wins.includes(id)) wins.push(id); return; }
+      const main = f.main[f.main.length - 1]; if (!main || main.length < 10 || near.length >= 3) return;   // without "NAME:" when there is one
+      const [a1, a2, a3] = anchors(texts[i].replace(NAME, '$2')); if (a1 == null) return;
+      near.push({ k: main, i: q2.length });
+      q2.push(env.DB.prepare(`SELECT * FROM (SELECT ${COLS} FROM l WHERE g=?1 AND a1=?2 LIMIT 30) UNION ALL SELECT * FROM (SELECT ${COLS} FROM l WHERE g=?1 AND a2=?3 LIMIT 30) UNION ALL SELECT * FROM (SELECT ${COLS} FROM l WHERE g=?1 AND a3=?4 LIMIT 30)`).bind(g, a1, a2, a3));
+    });
+    const w0 = q2.length;
+    wins.forEach(id => q2.push(env.DB.prepare(`SELECT ${COLS} FROM l WHERE g=?1 AND id>?2 AND kind='s' ORDER BY id LIMIT ${WIN}`).bind(g, id)));
+    if (q2.length) {
+      const r2 = await env.DB.batch(q2);
+      near.forEach(n => {
+        const c = (r2[n.i].results || []).map(r => ({ r, s: dice(n.k, trKey(r.en)) })).filter(x => x.s >= 0.7).sort((x, y) => y.s - x.s).slice(0, 4);
+        c.forEach(x => take(x.r));
+      });
+      for (let i = w0; i < r2.length; i++) (r2[i].results || []).forEach(take);
+    }
+  }
+  const res = [...got.values()];
+  if (res.length) ctx.waitUntil(env.DB.batch([kd, ki].map(d => env.DB.prepare('INSERT INTO u(d,n) VALUES(?1,?2) ON CONFLICT(d) DO UPDATE SET n=n+excluded.n').bind(d, res.length))).catch(() => {}));
+  return json({ r: res.map(out), cap: over ? 1 : 0 });
+}
+
+/* which game these lines belong to: only how many lines each game has, never a line */
+async function which(env, b) {
+  const ks = [...new Set((Array.isArray(b.t) ? b.t : []).slice(0, 12).map(x => trKey(String(x || '').replace(NAME, '$2'))).filter(k => k.length >= 12))];
+  if (!ks.length) return json({ games: [] });
+  const r = await env.DB.prepare("SELECT g, lk FROM l WHERE hk IN (SELECT value FROM json_each(?1)) AND kind='s'").bind(JSON.stringify(ks.map(k => hk('s', k)))).all();
+  const m = {}; (r.results || []).forEach(x => { if (x.g === SHARED) return; const o = m[x.g] || (m[x.g] = { g: x.g, hits: 0, lk: 0 }); o.hits++; o.lk += x.lk ? 1 : 0; });
+  return json({ games: Object.values(m).sort((a, b2) => (b2.lk - a.lk) || (b2.hits - a.hits)).slice(0, 5), n: ks.length });
+}
+
+/* ---------- copying the store from WordPress ---------- */
+/* the tables (kho/schema.sql), made on the first run */
+const SCHEMA = "CREATE TABLE IF NOT EXISTS l (id INTEGER PRIMARY KEY, g TEXT NOT NULL, kind TEXT NOT NULL, en TEXT, vi TEXT, who TEXT, gd TEXT, std INTEGER, lk INTEGER, hk INTEGER, a1 INTEGER, a2 INTEGER, a3 INTEGER, sh TEXT);\nCREATE INDEX IF NOT EXISTS l_hk ON l(hk);\nCREATE INDEX IF NOT EXISTS l_g ON l(g, id);\nCREATE INDEX IF NOT EXISTS l_a1 ON l(g, a1) WHERE a1 IS NOT NULL;\nCREATE INDEX IF NOT EXISTS l_a2 ON l(g, a2) WHERE a2 IS NOT NULL;\nCREATE INDEX IF NOT EXISTS l_a3 ON l(g, a3) WHERE a3 IS NOT NULL;\nCREATE INDEX IF NOT EXISTS l_sh ON l(g, sh) WHERE sh IS NOT NULL;\nCREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);\nCREATE TABLE IF NOT EXISTS u (d TEXT PRIMARY KEY, n INTEGER NOT NULL DEFAULT 0);";
+async function ensure(env) { if (ensure.done) return; await env.DB.exec(SCHEMA); ensure.done = true; }
+async function meta(env) { const r = await env.DB.prepare('SELECT k,v FROM meta').all(); const m = {}; (r.results || []).forEach(x => { m[x.k] = x.v; }); return m; }
+const setMeta = (env, k, v) => env.DB.prepare('INSERT INTO meta(k,v) VALUES(?1,?2) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind(k, String(v));
+async function wp(env, path) {
+  const r = await fetch((env.WP || 'https://honggame.store/wp-json/hgs-sub/v1/tm/cf/') + path + (path.includes('?') ? '&' : '?') + '_=' + Date.now(), { headers: { 'x-hgs-key': env.KEY, 'User-Agent': 'hongsub-kho' }, cf: { cacheTtl: 0 } });
+  if (!r.ok) throw new Error('WordPress ' + path.split('?')[0] + ': HTTP ' + r.status);
+  return r.json();
+}
+const UPSERT = "INSERT INTO l(id,g,kind,en,vi,who,gd,std,lk,hk,a1,a2,a3,sh) SELECT value->>0,value->>1,value->>2,value->>3,value->>4,value->>5,value->>6,value->>7,value->>8,value->>9,value->>10,value->>11,value->>12,value->>13 FROM json_each(?1) WHERE true ON CONFLICT(id) DO UPDATE SET g=excluded.g,kind=excluded.kind,en=excluded.en,vi=excluded.vi,who=excluded.who,gd=excluded.gd,std=excluded.std,lk=excluded.lk,hk=excluded.hk,a1=excluded.a1,a2=excluded.a2,a3=excluded.a3,sh=excluded.sh";
+export function upserts(env, rows) {
+  const st = []; let cur = [], size = 0;
+  for (const r of rows) { const d = dbRow(r), s = JSON.stringify(d).length; if (cur.length && size + s > 700000) { st.push(env.DB.prepare(UPSERT).bind(JSON.stringify(cur))); cur = []; size = 0; } cur.push(d); size += s; }
+  if (cur.length) st.push(env.DB.prepare(UPSERT).bind(JSON.stringify(cur)));
+  return st;
+}
+export async function sync(env, budgetMs = 45000) {
+  await ensure(env);
+  const t0 = Date.now(), now = Date.now();
+  const lk = await env.DB.prepare("INSERT INTO meta(k,v) VALUES('lock',?1) ON CONFLICT(k) DO UPDATE SET v=excluded.v WHERE CAST(meta.v AS INTEGER) < ?2").bind(String(now), now - 90000).run();
+  if (!lk.meta || !lk.meta.changes) return { busy: true };
+  const log = { full: 0, up: 0, del: 0 };
+  try {
+    let m = await meta(env);
+    if (!m.phase) {
+      const h = await wp(env, 'head');
+      if (!h.db) throw new Error('WordPress chưa có nhật ký thay đổi (chạy setup)');
+      await env.DB.batch([setMeta(env, 'phase', 'full'), setMeta(env, 'rowid', 0), setMeta(env, 'chg', h.maxchg), setMeta(env, 'start', new Date().toISOString())]);
+      m = await meta(env);
+    }
+    while (Date.now() - t0 < budgetMs) {
+      if (m.phase === 'full') {
+        const d = await wp(env, 'rows?after=' + (+m.rowid || 0) + '&n=4000');
+        const st = upserts(env, d.rows || []); st.push(setMeta(env, 'rowid', d.last));
+        if (!d.more) st.push(setMeta(env, 'phase', 'chg'));
+        await env.DB.batch(st); log.full += (d.rows || []).length;
+        m.rowid = d.last; if (!d.more) m.phase = 'chg';
+      } else {
+        const d = await wp(env, 'chg?after=' + (+m.chg || 0) + '&n=2000');
+        const st = upserts(env, d.up || []);
+        if ((d.del || []).length) st.push(env.DB.prepare('DELETE FROM l WHERE id IN (SELECT value FROM json_each(?1))').bind(JSON.stringify(d.del)));
+        st.push(setMeta(env, 'chg', d.last)); st.push(setMeta(env, 'synced', new Date().toISOString()));
+        await env.DB.batch(st); log.up += (d.up || []).length; log.del += (d.del || []).length;
+        m.chg = d.last; if (!d.more) break;
+      }
+    }
+  } catch (e) { log.err = String(e && e.message || e); await setMeta(env, 'err', new Date().toISOString() + ' ' + log.err).run().catch(() => {}); }
+  finally { await env.DB.prepare("DELETE FROM meta WHERE k='lock'").run().catch(() => {}); }
+  return log;
+}
+
+export default {
+  async fetch(req, env, ctx) {
+    const u = new URL(req.url);
+    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+    try {
+      if (req.method === 'POST' && (u.pathname === '/q' || u.pathname === '/which')) {
+        let b = {}; try { b = JSON.parse(await req.text()); } catch (e) { return json({ err: 'bad' }, 400); }
+        return u.pathname === '/q' ? await lookup(env, ctx, req, b) : await which(env, b);
+      }
+      if (u.pathname.startsWith('/admin/')) {
+        if (!env.KEY || req.headers.get('x-hgs-key') !== env.KEY) return json({ err: 'no' }, 403);
+        if (u.pathname === '/admin/sync') return json(await sync(env, Math.min(25000, +u.searchParams.get('ms') || 20000)));
+        if (u.pathname === '/admin/stat') {
+          const [n, gs, uu] = await env.DB.batch([env.DB.prepare('SELECT COUNT(*) n FROM l'), env.DB.prepare('SELECT g, COUNT(*) n FROM l GROUP BY g ORDER BY n DESC LIMIT 15'), env.DB.prepare('SELECT d,n FROM u ORDER BY n DESC LIMIT 10')]);
+          return json({ rows: n.results[0].n, games: gs.results, meta: await meta(env), top: uu.results });
+        }
+        if (u.pathname === '/admin/reset' && req.method === 'POST') { await env.DB.batch([env.DB.prepare('DELETE FROM meta'), env.DB.prepare('DELETE FROM l')]); return json({ ok: true }); }
+      }
+      if (u.pathname === '/') return json({ ok: true, name: 'hongsub-kho' });
+      return json({ err: 'not found' }, 404);
+    } catch (e) { return json({ err: String(e && e.message || e) }, 500); }
+  },
+  async scheduled(ev, env, ctx) {
+    ctx.waitUntil((async () => {
+      await sync(env, 45000);
+      if (new Date().getUTCMinutes() === 7) await env.DB.prepare('DELETE FROM u WHERE d < ?1').bind(new Date(Date.now() - 2 * 86400e3 + 7 * 3600e3).toISOString().slice(0, 10)).run();
+    })());
+  },
+};
