@@ -8936,7 +8936,18 @@ function fsShare(c,k){
   }
 }
 /* what is drawn of a list of boxes: translated, worth showing, one box per text, none over another */
-function fsView(src){ fsTint(src); return fsNoOverlap(src.filter(function(it){ return it.vi&&!it.hid&&fsWorth(it); })); }   /* hid: the English under it changed, waiting to be read again (flTick) */
+/* 8/12/2026 08:15 (shop, GTA VI menu: "Cửa hàng trò chơi" again in a column of 4 lines beside its icon): the
+     translation came back on two lines for a one-line English label. A one-line English is one Vietnamese line
+     (smaller, squeezed, then shortened, never wrapped); a short label on two lines keeps two lines, split evenly */
+function fsViFix(it){
+  if(!it||!it.vi||!it.en) return;
+  var enN=it.en.split('\n').length, viN=it.vi.split('\n').length;
+  if(enN===1&&viN>1&&wordsOf(it.en)<=6) it.vi=it.vi.split('\n').map(function(x){ return x.trim(); }).filter(Boolean).join(' ');
+  else if(enN===2&&viN!==2&&wordsOf(it.en.replace(/\n/g,' '))<=4){ var vw0=it.vi.replace(/\s+/g,' ').trim().split(' '), cut0=1, bd0=1e9;
+    for(var q0=1;q0<vw0.length;q0++){ var dd0=Math.abs(vw0.slice(0,q0).join(' ').length-vw0.slice(q0).join(' ').length); if(dd0<bd0){ bd0=dd0; cut0=q0; } }
+    if(vw0.length>1) it.vi=vw0.slice(0,cut0).join(' ')+'\n'+vw0.slice(cut0).join(' '); }
+}
+function fsView(src){ src.forEach(fsViFix); fsTint(src); return fsNoOverlap(src.filter(function(it){ return it.vi&&!it.hid&&fsWorth(it); })); }   /* hid: the English under it changed, waiting to be read again (flTick) */
 /* the most height a box may take: its own plus a little (letters with marks above) only into the empty room below */
 function fsMaxH(it,bh){ var h=it.h*bh; return h+Math.min(Math.max(h*0.15+6,(it.gd||0)*bh),Math.max(0,(it.gb==null?1:it.gb)*bh-2)); }   /* gd: the empty panel under it (fsRoom) */
 /* ---------- how far screen text may be squeezed (7/12/2026, đợt 2 of the owner's plan: C1, C2, C3) ----------
@@ -8960,24 +8971,48 @@ function fsShortK(it){ return norm(it&&it.en||'').slice(0,80); }
 /* 8/12/2026 07:29, the shop's rule for a short or small tab: the words before the last one become their capital
    initial and a dot, the last word stays whole: "Hiển Thị" -> "H.Thị", "Sơ Đồ Phím" -> "S.Đ.Phím". The fewest words are
    cut that make it fit; all capitals stay all capitals ("HIỂN THỊ" -> "H.THỊ") */
+/* the shop's rule for a short tab or label (8/12/2026): each word before the last as its first letter in capitals with a
+   dot, the last word whole ("Hiển Thị" -> "H.Thị"), taken a word at a time until it fits. 08:15: "và" becomes "&" and
+   each part on either side of it is shortened on its own ("Hiển thị và Camera" -> "H.Thị & Camera"); a row of button
+   hints ("Xem trước tạm dừng [R3] Khôi phục tất cả [O] Quay lại [O]") shortens each label between the buttons, the
+   buttons kept. When nothing fits n letters, the shortest is still used if it saves a tenth: the letters then get a
+   little smaller, the words keep their meaning (the AI wrote "Hiển thị cam"). */
+/* 8/12/2026 08:24 (shop: "viết tắt cần phải hiểu được", "X.T.T.DỪNG" cannot be read): first the short words players
+   use anyway, then at most ONE word of each part as its first letter ("H.Thị", "S.Đồ phím"); never a row of letters */
+var VI_SHORTW=[['trò chơi','game'],['tất cả','hết'],['tạm dừng','dừng'],['máy ảnh','camera'],['điều khiển','phím'],['tiếp tục','tiếp'],['xác nhận','chọn'],['thiết lập','cài']].map(function(r){ return [new RegExp('(^|[\\s&])('+r[0]+')(?=[\\s&]|$)','gi'),r[1]]; });
+var VI_ICR=/(\{\{\d+\}\}|\[(?:CROSS|CIRCLE|SQUARE|TRIANGLE|L[123]|R[123]|LSTICK|RSTICK|UP|DOWN|LEFT|RIGHT|TOUCHPAD|OPTIONS|CREATE|PS)\]|)/;
+function viVisLen(v){ return String(v||'').split(VI_ICR).reduce(function(a,p,i){ return a+(i%2?2:p.length); },0); }
 function viAbbr(v,n){
-  v=String(v||'').trim(); var w=v.split(/\s+/); if(w.length<2||w.length>5) return '';
+  v=String(v||'').trim(); if(!v||v.indexOf('\n')>=0) return '';
+  var L0=viVisLen(v); if(L0<=n) return '';
   var up=v===v.toUpperCase()&&v!==v.toLowerCase();
-  for(var k=1;k<w.length;k++){
-    var head=w.slice(0,k).map(function(x){ return x.charAt(0).toUpperCase()+'.'; }).join(''), rest=w.slice(k).join(' ');
-    var s=head+rest.charAt(0).toUpperCase()+rest.slice(1); if(up) s=s.toUpperCase();
-    if(s.length<=n) return s;
+  var sw=v; VI_SHORTW.forEach(function(r){ sw=sw.replace(r[0],function(all,pre,m){ return pre+(m===m.toUpperCase()?r[1].toUpperCase():m.charAt(0)===m.charAt(0).toUpperCase()?r[1].charAt(0).toUpperCase()+r[1].slice(1):r[1]); }); });
+  if(sw!==v&&viVisLen(sw)<=n) return sw;
+  var parts=sw.split(VI_ICR), G=[];
+  var segs=parts.map(function(p,i){ if(i%2) return null; return p.replace(/\s+(và|VÀ|Và)\s+/g,' & ').split(/\s*&\s*/).map(function(g){ var o={w:g.trim().split(/\s+/).filter(Boolean),k:0}; G.push(o); return o; }); });
+  function cap(x){ return x.charAt(0).toUpperCase()+x.slice(1); }
+  function one(o){ var w=o.w, k=Math.min(o.k,w.length-1); if(w.length<2||k<1) return w.join(' ');
+    return w.slice(0,k).map(function(x){ return x.charAt(0).toUpperCase()+'.'; }).join('')+cap(w.slice(k).join(' ')); }
+  function make(){ var out=parts.map(function(p,i){ if(i%2) return p; var sg=segs[i]; if(!sg.some(function(o){ return o.w.length; })) return p;
+      return (/^\s/.test(p)?' ':'')+sg.map(one).join(' & ')+(/\s$/.test(p)?' ':''); }).join(''); return up?out.toUpperCase():out; }
+  /* a word at a time, always in the longest part that can still be shortened: as many whole words kept as fit */
+  var out=make();
+  for(var guard=0;guard<40&&viVisLen(out)>n;guard++){
+    var pick=null, pl=-1; G.forEach(function(o){ if(o.k<Math.min(1,o.w.length-1)){ var l=one(o).length; if(l>pl){ pl=l; pick=o; } } });
+    if(!pick) break; pick.k++; out=make();
   }
-  return '';
+  if(out===v) return '';
+  if(/([A-Za-zÀ-ỹ]\.){2,}/.test(out)) return '';
+  return viVisLen(out)<=n||viVisLen(out)<=L0*0.9?out:'';
 }
 function fsShorten(it,n){
   if(!it||!it.vi||it.shortTried||n<2) return; var k=fsShortK(it); if(!k) return; it.shortTried=1;
   if(S.fsShort[k]){ if(S.fsShort[k]!==it.vi){ it.vi=S.fsShort[k]; later(function(){ S.fs.on?fsDraw():flDraw(); },0); } return; }
   if(String(it.vi).indexOf('\n')<0){ var ab=viAbbr(it.vi,n); if(ab){ log('chữ trên màn hình: viết tắt cho vừa chỗ: "'+it.vi+'" → "'+ab+'"'); S.fsShort[k]=ab; it.vi=ab; later(function(){ S.fs.on?fsDraw():flDraw(); },0); return; } }
   if(!(keys().length||groqKeys().length||(typeof vipOn==='function'&&vipOn()))) return;
-  var en=fsT(it), pr=fsPrompt([en])+'\nIMPORTANT: this text has room for only '+n+' letters on the screen. Its translation "'+String(it.vi).replace(/"/g,"'")+'" is too long. Write it shorter, at most '+n+' letters, like a game menu would (short words, an abbreviation if needed), same meaning, every {{1}} kept.';
+  var en=fsT(it), pr=fsPrompt([en])+'\nIMPORTANT: this text has room for only '+n+' letters on the screen. Its translation "'+String(it.vi).replace(/"/g,"'")+'" is too long. Write it shorter, at most '+n+' letters, like a game menu would (short words, an abbreviation if needed), same meaning, every {{1}} kept. It must stay easy to understand for a Vietnamese player: whole short words (English words players know like game, camera, menu are fine), at most ONE word shortened to its first letter with a dot ("H.Thị"), never several initials in a row like "X.T.T.Dừng", never a cut word like "Cam".';
   askText(pr,en,SCHEMA_FSI,SHAPE_FSI,false,'fast').then(function(r){
-    var v=r&&r.items&&r.items[0]&&String(r.items[0].vi||'').trim(); if(!v) return; v=fsVi(it,v);
+    var v=r&&r.items&&r.items[0]&&String(r.items[0].vi||'').trim(); if(!v) return; v=fsVi(it,v); if(!v||/([A-Za-zÀ-ỹ]\.){2,}/.test(v)) return;
     if(v&&v.length<String(it.vi).length){ log('chữ trên màn hình: viết ngắn lại cho vừa chỗ: "'+String(it.vi).replace(/\s+/g,' ').slice(0,40)+'" → "'+v.replace(/\s+/g,' ').slice(0,40)+'"'); S.fsShort[k]=v; it.vi=v; S.fs.on?fsDraw():flDraw(); }
   },function(){});
 }
@@ -8988,7 +9023,7 @@ function fsShortAsk(layer,view){
     [].forEach.call(kids,function(el,i){ var it=view[i]; if(!it||it.shortTried) return;
       var pcs=el.dataset.lines?[].slice.call(el.children):[el]; if(pcs.length!==1||el.dataset.para) return; var d=pcs[0]; if(!d.dataset.tight) return;
       var need=+d.dataset.need||0, room=+d.dataset.roomw||0; if(!(need>0&&room>0)) return;
-      fsShorten(it,Math.max(2,Math.floor(String(it.vi).length*room/need))); });
+      fsShorten(it,Math.max(2,Math.floor(viVisLen(it.vi)*room/need))); });
   }catch(e){}
 }
 function fsShortUse(list){ list.forEach(function(it){ var v=it&&it.vi&&S.fsShort[fsShortK(it)]; if(v&&v!==it.vi){ it.vi=v; it.shortTried=1; } }); }
@@ -9035,6 +9070,15 @@ function fsSameSize(layer){
     else P.push({d:el,box:null});
   });
   P.forEach(function(p){ p.f0=+p.d.dataset.f0||0; p.f=parseFloat(p.d.style.fontSize)||0; });
+  /* 8/12/2026 08:15 (shop, GTA VI settings: the chosen tab "HIỂN THỊ VÀ CAMERA" in letters twice the size of the tabs
+     beside it, over them): a label more than 30% bigger than two or more labels of one size on its own row, close
+     beside it, takes their size */
+  var capped=[];
+  P.forEach(function(p){ var r=p.d.getBoundingClientRect(); p.cy=(r.top+r.bottom)/2; p.hh=r.height; p.l=r.left; p.r=r.right; });
+  P.forEach(function(p){ if(!(p.f0>0)) return;
+    var m=P.filter(function(o){ return o!==p&&o.f0>0&&Math.abs(o.cy-p.cy)<Math.max(p.hh,o.hh)*0.5&&Math.min(Math.abs(o.l-p.r),Math.abs(p.l-o.r))<p.f0*4; }).map(function(o){ return o.f0; }).sort(function(a,b){ return a-b; });
+    if(m.length<2||m[m.length-1]>m[0]*1.15) return; var md=m[m.length>>1];
+    if(p.f0>md*1.3){ p.f0=md; p.d.dataset.f0=md; if(p.f>md){ p.f=md; p.d.style.fontSize=md.toFixed(1)+'px'; if(p.box){ if(capped.indexOf(p.box)<0) capped.push(p.box); } else if(p.d.dataset.one) fsLabelPlace(p.d); } } });
   P=P.filter(function(p){ return p.f0>0&&p.f>0&&String(p.d.textContent||'').trim(); }).sort(function(a,b){ return a.f0-b.f0; });
   var redo=[];
   for(var i=0;i<P.length;){
@@ -9051,6 +9095,7 @@ function fsSameSize(layer){
     }
     i=j+1;
   }
+  capped.forEach(function(bx){ [].forEach.call(bx.children,function(d){ fsLineW(d); }); if(redo.indexOf(bx)<0) redo.push(bx); });
   redo.forEach(fsLinesBox);
 }
 /* letters at most 12% smaller; then the words go onto another line, and the box grows down to hold them */
@@ -9162,27 +9207,46 @@ var fsInkCv=document.createElement('canvas'), fsInkG=fsInkCv.getContext('2d',{wi
 function fsInk(r){
   try{
     var vw=video.videoWidth, vh=video.videoHeight; if(!vw||!vh) return null;
-    var py=r.h*0.35, sx=Math.max(0,r.x*vw), sy=Math.max(0,(r.y-py)*vh), sw=Math.min(vw-sx,r.w*vw), sh=Math.min(vh-sy,(r.h+2*py)*vh);
+    /* 8/12/2026 08:15: a little past both ends too (a tight box cuts through the first and last letter, and then no plain
+       background was found at its ends: the line was not measured, its box kept the reader's tall box) */
+    var py=r.h*0.35, pxx=r.h*vh*0.25, sx=Math.max(0,r.x*vw-pxx), sy=Math.max(0,(r.y-py)*vh), sw=Math.min(vw-sx,r.w*vw+2*pxx), sh=Math.min(vh-sy,(r.h+2*py)*vh);
     if(sw<8||sh<6) return null;
     var k=Math.min(1,600/sw,200/sh), W=Math.max(8,Math.round(sw*k)), H=Math.max(6,Math.round(sh*k));
     fsInkCv.width=W; fsInkCv.height=H; fsInkG.drawImage(video,sx,sy,sw,sh,0,0,W,H);
     var d=fsInkG.getImageData(0,0,W,H).data;
-    /* the background: the most common colour along the left and right ends */
-    var bins={}, best=null, bn=0;
-    for(var y=0;y<H;y++) [0,1,W-2,W-1].forEach(function(x){ var o=(y*W+x)*4, key=(d[o]>>4)+','+(d[o+1]>>4)+','+(d[o+2]>>4); bins[key]=(bins[key]||0)+1; if(bins[key]>bn){ bn=bins[key]; best=[d[o],d[o+1],d[o+2]]; } });
-    if(!best) return null;
-    var near=0; for(var y3=0;y3<H;y3++) [0,1,W-2,W-1].forEach(function(x){ var o=(y3*W+x)*4; if(Math.abs(d[o]-best[0])+Math.abs(d[o+1]-best[1])+Math.abs(d[o+2]-best[2])<70) near++; });
+    /* the background: the most common colour along the left and right ends. 8/12/2026 08:15 (shop, GTA VI: "Hold L2 to
+       aim" on a see-through panel over a busy street was not measured, its box stayed tall): each end has its own
+       colour (the panel shows a different street colour on each side); a letter differs from both */
+    function sideBg(xs){ var bins={}, best=null, bn=0;
+      for(var y=0;y<H;y++) xs.forEach(function(x){ var o=(y*W+x)*4, key=(d[o]>>4)+','+(d[o+1]>>4)+','+(d[o+2]>>4); bins[key]=(bins[key]||0)+1; if(bins[key]>bn){ bn=bins[key]; best=[d[o],d[o+1],d[o+2]]; } });
+      if(!best) return null; var nr=0; for(var y3=0;y3<H;y3++) xs.forEach(function(x){ var o=(y3*W+x)*4; if(Math.abs(d[o]-best[0])+Math.abs(d[o+1]-best[1])+Math.abs(d[o+2]-best[2])<70) nr++; });
+      return {c:best,near:nr}; }
+    var BL=sideBg([0,1]), BR=sideBg([W-2,W-1]);
+    if(!BL||!BR) return null;
+    var near=BL.near+BR.near, best=BL.c, bestR=BR.c;
     if(near<H*4*0.5) return null;                                         /* no plain background around the line: not measured */
     var ink=new Uint8Array(W*H);
-    for(var y2=0;y2<H;y2++) for(var x=0;x<W;x++){ var o2=(y2*W+x)*4; if(Math.abs(d[o2]-best[0])+Math.abs(d[o2+1]-best[1])+Math.abs(d[o2+2]-best[2])>110) ink[y2*W+x]=1; }
+    for(var y2=0;y2<H;y2++) for(var x=0;x<W;x++){ var o2=(y2*W+x)*4;
+      if(Math.abs(d[o2]-best[0])+Math.abs(d[o2+1]-best[1])+Math.abs(d[o2+2]-best[2])>110&&Math.abs(d[o2]-bestR[0])+Math.abs(d[o2+1]-bestR[1])+Math.abs(d[o2+2]-bestR[2])>110) ink[y2*W+x]=1; }
+    /* 8/12/2026 08:15 (shop, GTA VI settings: the chosen tab "DISPLAY & CAMERA", dark letters on a white tab, was
+       measured as tall as the whole white tab: 54 against 29 for the others): when "ink" fills most of the middle
+       rows, it is a filled shape behind the letters. Its own colour is the background then */
+    var mi=0, mn2=0, bins2={}, b2=null, bn2=0;
+    for(var y7=Math.round(H*0.3);y7<Math.round(H*0.7);y7++) for(var x7=0;x7<W;x7++){ mn2++; if(ink[y7*W+x7]){ mi++; var o7=(y7*W+x7)*4, k7=(d[o7]>>4)+','+(d[o7+1]>>4)+','+(d[o7+2]>>4); bins2[k7]=(bins2[k7]||0)+1; if(bins2[k7]>bn2){ bn2=bins2[k7]; b2=[d[o7],d[o7+1],d[o7+2]]; } } }
+    if(mn2&&mi>mn2*0.45&&b2){ for(var y8=0;y8<H;y8++) for(var x8=0;x8<W;x8++){ var o8=(y8*W+x8)*4; ink[y8*W+x8]=Math.abs(d[o8]-b2[0])+Math.abs(d[o8+1]-b2[1])+Math.abs(d[o8+2]-b2[2])>110?1:0; } }
     /* a button icon at either end of the line (a round or square picture set apart from the words) is taller than the
        letters: it is left out, so the Vietnamese gets the letters' height, not the icon's */
     var cols=[], lhp=r.h*vh*k, gapMin=Math.max(2,lhp*0.3), y0c=Math.round(H*0.15), y1c=Math.round(H*0.85);
+    /* 8/12/2026 08:15: the rows of the text itself first (the band of ink rows nearest the middle): a busy picture just
+       above or below a see-through panel is outside it and makes no column look like ink */
+    (function(){ var need0=Math.max(2,W*0.01), rp=[]; for(var yq=0;yq<H;yq++){ var cq=0; for(var xq=0;xq<W;xq++) cq+=ink[yq*W+xq]; rp.push(cq>=need0); }
+      var md=Math.round(H/2), tq=-1, bq=-1; for(var aq=0;aq<H;aq++){ if(!rp[aq]) continue; var eq=aq; while(eq+1<H&&(rp[eq+1]||rp[eq+2]&&eq+2<H)) eq++; if(aq<=md+H*0.2&&eq>=md-H*0.2&&(tq<0||eq-aq>bq-tq)){ tq=aq; bq=eq; } aq=eq; }
+      if(tq>=0&&bq-tq>=2){ y0c=Math.max(y0c,tq); y1c=Math.min(y1c,bq+1); if(y1c-y0c<3){ y0c=tq; y1c=bq+1; } } })();
     for(var cx=0;cx<W;cx++){ var cc=0; for(var cy=y0c;cy<y1c;cy++) cc+=ink[cy*W+cx]; cols.push(cc>0); }
     var runs=[], st=-1, lastOn=-1;
     for(var c2=0;c2<W;c2++){ if(!cols[c2]) continue; if(st<0) st=c2; else if(c2-lastOn-1>=gapMin){ runs.push([st,lastOn+1]); st=c2; } lastOn=c2; }
     if(st>=0) runs.push([st,lastOn+1]);
-    function vext(q){ var tp=H, bm=-1; for(var yy=0;yy<H;yy++){ for(var xx=q[0];xx<q[1];xx++) if(ink[yy*W+xx]){ if(yy<tp) tp=yy; bm=yy; break; } } return bm<0?0:bm-tp+1; }
+    function vext(q){ var tp=H, bm=-1; for(var yy=y0c;yy<y1c;yy++){   /* in the middle rows only: a busy picture above and below a see-through panel is not a letter */ for(var xx=q[0];xx<q[1];xx++) if(ink[yy*W+xx]){ if(yy<tp) tp=yy; bm=yy; break; } } return bm<0?0:bm-tp+1; }
     var xa=0, xb=W, icon=0;
     /* an icon: about as wide as the line is tall, set apart, and taller than the letters beside it (✕ ○ L3 in a ring).
        8/12/2026 (the shop: "chỉ đo kích thước chữ, không đo nút tay cầm"): looked for anywhere in the line, not only at
@@ -9254,7 +9318,10 @@ function fsLineGeom(it,vw2h){
   var srt=Fs.slice().sort(function(a,b){ return a-b; }), F=fsSzKeep(it,srt[Math.floor(srt.length/2)]);   /* one letter size for the whole text, like the English; the same as last time for the same text (fsSzKeep) */
   var one=o.lr.length===1, ik=one&&o.lr[0].ink, icR=one&&(it.al==='r'||!!(ik&&ik.ir!=null)), icL=one&&(it.al==='l'||!!(ik&&ik.il!=null));   /* a label with a button icon after it (or before it): the icon stays visible */
   return o.lr.map(function(r,i){
-    var t=r.ink?r.ink.t:r.y, bt=r.ink?r.ink.b:r.y+r.h, pad=Math.max(0.0015,(bt-t)*0.14), bl=base[i]!=null?base[i]:(r.y+r.h/2+(fa-fd)*F/2);
+    /* 8/12/2026 08:15 (shop: "chữ đã nhỏ nhưng khung chưa nhỏ", "Giữ L2 để ngắm" small in a tall grey box): a line not
+       measured is covered over its letters' band (the English letters are about as tall as the size taken), centred in
+       the reader's box, not over the whole box (much taller with a button icon in it) */
+    var ub=r.ink?0:Math.min(r.h,(fa+fd)*F*1.15), t=r.ink?r.ink.t:r.y+(r.h-ub)/2, bt=r.ink?r.ink.b:t+ub, pad=Math.max(0.0015,(bt-t)*0.14), bl=base[i]!=null?base[i]:(r.y+r.h/2+(fa-fd)*F/2);
     var top=Math.min(t,bl-fa*F*0.8)-pad, bot=Math.max(bt,bl+fd*F*0.6)+pad, px=(bt-t)*0.25/vw2h;   /* the cover: the English letters and a little around them */
     var v=o.vi[i];
     if(icR) v=String(v).replace(/(\s*(\{\{\d+\}\}|\[?\(?\b[LRC][123]\b\)?\]?|[✕○□△◯⨯]))+\s*$/,'');   /* the game's button stays, not drawn again */
@@ -9277,7 +9344,11 @@ function fsLinesHtml(it,b,font,list){
      take up to 1.5 times its own width of the free room beside it (up to the next text), before it is squeezed or
      shortened; a longer line keeps the 30% */
   var shortL=G.length===1&&String(it.en||'').trim().split(/\s+/).length<=3;
-  var fr=G.length===1&&list?fsFree(it,list):null, fr1=fr?Math.min(Math.max((shortL?1.5:0.3)*G[0].w,grow),al==='right'?fr.l:al==='center'?2*Math.min(fr.l,fr.r):fr.r):0;
+  /* 8/12/2026 08:15 (shop, GTA VI settings: "Xem trước tạm dừng ⓡ Khôi phục tất cả ⓞ Quay lại ⓞ" reached far left of
+     the English bar, over the buttons): a row of button hints stays inside the English bar; too long, it is shortened
+     by the shop's rule (each label between the buttons) */
+  var hintRow=G.length===1&&((String(G[0].vi||'').match(new RegExp(VI_ICR.source,'g'))||[]).length>=2||(it.ic||[]).length>=2);
+  var fr=G.length===1&&list?fsFree(it,list):null, fr1=fr&&!hintRow?Math.min(Math.max((shortL?1.5:0.3)*G[0].w,grow),al==='right'?fr.l:al==='center'?2*Math.min(fr.l,fr.r):fr.r):0;
   /* a list read as one block (menu rows next to each other): each row takes its own colours from the picture, so the
      highlighted row keeps its light box and the others their dark one, and they follow the cursor */
   if(!fsGameCol()) it.lc=null;   /* the dark box for every row (see fsGameCol) */
@@ -10150,6 +10221,7 @@ function flSkip(b,hud){
   if((S.zones||[]).some(function(z){ return z.on!==false&&fsOverlap(z,b)>0.3; })) return true;
   if(!b.panel&&S.lastRaw&&Date.now()-(S.lastShownAt||0)<15000&&(similar(b.en,S.lastRaw)||dice(b.en,S.lastRaw)>0.7)) return true;
   if(notiLike(b.en)||viPlain(b.en)||viLike(b.en)||rpBanner(b)) return true;   /* Vietnamese on the screen: left as it is, no box over it */
+  if(S.flSign&&GUARD.kind!=='map'&&!b.panel){ var sg=S.flSign[norm(b.en)]; if(sg&&Date.now()-sg<600000) return true; }   /* seen moving with the scene: a sign */
   if(!hud&&signLike(b)) return true;   /* hud: the same words at the same place while the picture under them moved on: text of the screen, not a sign */
   if(hintLow(b)) return true;
   return false;
@@ -10184,6 +10256,10 @@ function signLike(b){
   if(/[.!?…]["”’)\]]*$/.test(en)||/[a-z].*[.!?…,]\s+[A-Za-z]/.test(en)) return false;   /* a sentence is meant to be read */
   if(GLOSS_UI_N[glossNorm(en)]||glossExact(en)) return false;                          /* a game menu word */
   if(objLike(en)) return false;                                                         /* an objective ("Go to the warehouse"): no sign says that */
+  /* 8/12/2026 08:15: words run together by the reader ("MAKEGLOBALPAYMENTS HERE": big shop lettering) in the middle
+     of the picture are a sign even on a plain board */
+  var cx=b.x+b.w/2, cy=b.y+b.h/2, glued=(en.match(/[A-Za-z]{13,}/g)||[]).some(function(w){ return !(DICT.common&&DICT.common[w.toLowerCase()])&&!glossExact(w); });
+  if(glued&&cx>0.15&&cx<0.85&&cy>0.08&&cy<0.78) return true;
   if((c.plain||0)>=0.5) return false;                                                   /* on a panel: the game's own interface */
   return true;
 }
@@ -10406,6 +10482,14 @@ async function flRead0(my,first){
     var mv=!first&&flStill(b)<0.7, c0=null;
     if(mv){ c0=cOld.filter(function(k){ return cNow-k.at<15000&&Math.abs(k.x+k.w/2-b.x-b.w/2)<cTol&&Math.abs(k.y+(k.h||0)/2-b.y-b.h/2)<cTol&&(fsSameText(k.en,b.en)||dice(k.en,b.en)>0.8); })[0]; if(c0) c0.hit=1; }
     var hud=!!(c0&&cNow-c0.at>=600);
+    /* 8/12/2026 08:15 (shop, GTA VI: "MAKE GLOBAL PAYMENTS HERE", "CASH HERE" on the shop's signs translated, on their
+       plain sign boards): the same words seen again at another place AND height on the screen, or another size (the
+       camera moved, the sign with the scene) are a sign in the game world: not translated for the next 10 minutes.
+       A list scrolled (up or down only) or a tab bar slid (sideways only) does not count, nor the map */
+    var sk=norm(b.en); if(sk.length>=4&&GUARD.kind!=='map'&&!b.panel&&!(b.ic&&b.ic.length)){ var P0=S.flPos||(S.flPos={n:0,m:{}}), q0=P0.m[sk];
+      if(q0&&cNow-q0.at<30000&&!(S.flSign&&S.flSign[sk])){ var ddx=Math.abs(q0.x+q0.w/2-b.x-b.w/2), ddy=Math.abs(q0.y+q0.h/2-b.y-b.h/2), dh=Math.abs(q0.h-b.h)/Math.max(q0.h,b.h);
+        if(ddx>0.015&&ddy>0.01||dh>0.15&&(ddx>0.005||ddy>0.005)){ (S.flSign||(S.flSign={}))[sk]=cNow; log('chữ trên màn hình: "'+String(b.en).replace(/\s+/g,' ').slice(0,30)+'" chạy theo cảnh (biển hiệu, chữ trên tường), không dịch'); } }
+      if(P0.n>400){ P0.m={}; P0.n=0; } if(!P0.m[sk]) P0.n++; P0.m[sk]={x:b.x,y:b.y,w:b.w,h:b.h,at:cNow}; }
     var seenOnce=function(){ if(!conf) cNew.push(c0||{en:b.en,x:b.x,y:b.y,w:b.w,h:b.h,at:cNow}); };
     if(flSkip(b,hud)){ if(mv&&!hud&&!flSkip(b,true)) seenOnce(); return; }   /* a few words that may be a sign: the second look tells */
     if(mv&&!hud){ seenOnce(); return; }
