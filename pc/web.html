@@ -1279,7 +1279,9 @@ function subFont(){ var k=subFontKey(); fontLoad(k); return FONTS[k].css; }
    a game's font is not the app's font. So the letters are measured on the picture: the rows of the line where the
    ink is dense are the body of the lower-case letters (x, a, e), or of the capitals in ALL-CAPS text. The
    Vietnamese is then drawn so its own lower-case letters (or capitals) are exactly that tall. */
-function capsText(t){ var L=String(t||'').replace(/[^A-Za-z]/g,''); if(L.length<3) return false; return L.replace(/[^A-Z]/g,'').length/L.length>0.7; }
+/* 8/12/2026 (the shop's rule): a text with capitals and small letters is sized by the kind there is more of. More
+   capitals: the capitals' height; more small letters: the small letters' body. (Was: capitals only above 70%.) */
+function capsText(t){ var L=String(t||'').replace(/[^A-Za-z]/g,''); if(!L.length) return false; var up=L.replace(/[^A-Z]/g,'').length; return up>=L.length-up; }
 function letterBody(g,x,y,w,h){
   x=Math.max(0,Math.round(x)); y=Math.max(0,Math.round(y)); w=Math.round(w); h=Math.round(h);
   if(w<8||h<6) return 0;
@@ -7887,17 +7889,35 @@ function fsInk(r){
     if(st>=0) runs.push([st,lastOn+1]);
     function vext(q){ var tp=H, bm=-1; for(var yy=0;yy<H;yy++){ for(var xx=q[0];xx<q[1];xx++) if(ink[yy*W+xx]){ if(yy<tp) tp=yy; bm=yy; break; } } return bm<0?0:bm-tp+1; }
     var xa=0, xb=W, icon=0;
-    /* an icon: about as wide as the line is tall, set apart, and taller than the letters beside it (✕ ○ L3 in a ring) */
-    function iconRun(q,rest){ var w=q[1]-q[0], hq=vext(q), hr=0; rest.forEach(function(z){ hr=Math.max(hr,vext(z)); }); return w>=lhp*0.45&&w<=lhp*1.9&&hr>0&&hq>=hr*1.12; }
-    if(runs.length>=2&&iconRun(runs[runs.length-1],runs.slice(0,-1))){ xb=runs[runs.length-2][1]; icon|=2; }
-    if(runs.length>=2+(icon?1:0)&&iconRun(runs[0],runs.slice(1,icon?-1:undefined))){ xa=runs[1][0]; icon|=1; }
-    var rows=[], need=Math.max(2,(xb-xa)*0.01);
-    for(var y4=0;y4<H;y4++){ var c=0; for(var x4=xa;x4<xb;x4++) c+=ink[y4*W+x4]; rows.push(c>=need); }
+    /* an icon: about as wide as the line is tall, set apart, and taller than the letters beside it (✕ ○ L3 in a ring).
+       8/12/2026 (the shop: "chỉ đo kích thước chữ, không đo nút tay cầm"): looked for anywhere in the line, not only at
+       its ends ("Press ◉ to toggle", "Giữ L2 ngắm"); every icon is left out of the measure, only the letters count */
+    /* split at every empty column (letter by letter: an icon close to a word is often nearer than a space): an icon is
+       about as wide as tall and taller than nearly all the letters (the tallest 10% left out: j, brackets) */
+    var lr2=[], st2=-1; for(var c5=0;c5<=W;c5++){ var on=c5<W&&cols[c5]; if(on&&st2<0) st2=c5; if(!on&&st2>=0){ lr2.push([st2,c5]); st2=-1; } }
+    if(lr2.length>=2) runs=lr2;
+    var rv=runs.map(vext), isIc=runs.map(function(q,i){ if(runs.length<2) return false; var w=q[1]-q[0], hq=rv[i];
+      var o=rv.filter(function(v,j){ return j!==i; }).sort(function(a,b){ return a-b; }), hr=o[Math.min(o.length-1,Math.floor(o.length*0.9))]||0;
+      return w>=lhp*0.45&&w<=lhp*1.9&&w<=hq*1.7&&w>=hq*0.5&&hr>0&&hq>=hr*1.12; });
+    if(isIc.every(Boolean)) isIc=isIc.map(function(){ return false; });   /* nothing but "icons": they are the letters */
+    var fi=isIc.indexOf(false), li=isIc.lastIndexOf(false), skip=new Uint8Array(W), nic=0;
+    if(fi>0){ xa=runs[fi][0]; icon|=1; }
+    if(li>=0&&li<runs.length-1){ xb=runs[li][1]; icon|=2; }
+    runs.forEach(function(q,i){ if(!isIc[i]) return; nic++; for(var xs=q[0];xs<q[1];xs++) skip[xs]=1; });
+    var rows=[], cnt=[], need=Math.max(2,(xb-xa)*0.01);
+    for(var y4=0;y4<H;y4++){ var c=0; for(var x4=xa;x4<xb;x4++) if(!skip[x4]) c+=ink[y4*W+x4]; cnt.push(c); rows.push(c>=need); }
     /* the band of letter rows nearest the middle (small gaps inside allowed) */
     var mid=Math.round(H/2), t=-1, bt=-1;
     for(var a=0;a<H;a++){ if(!rows[a]) continue; var e=a; while(e+1<H&&(rows[e+1]||rows[e+2]&&e+2<H)) e++; if(a<=mid+H*0.2&&e>=mid-H*0.2&&(t<0||e-a>bt-t)){ t=a; bt=e; } a=e; }
     if(t<0||bt-t<2) return null;
-    return {t:(sy+t/k)/vh, b:(sy+(bt+1)/k)/vh, il:icon&1?(sx+xa/k)/vw:null, ir:icon&2?(sx+xb/k)/vw:null};
+    /* the letters' body: the rows where most of the ink is (the small letters' body, or the capitals when every letter
+       is one). Its top is the small letters' top, its bottom the baseline; the thin rows above (capitals, ascenders)
+       and below (g, p, y) are left out */
+    var mx=0; for(var y5=t;y5<=bt;y5++) mx=Math.max(mx,cnt[y5]);
+    var dt=-1, db=-1, ct=-1, gp=0;
+    for(var y6=t;y6<=bt;y6++){ if(cnt[y6]>=mx*0.5){ if(ct<0) ct=y6; gp=0; if(dt<0||y6-ct>db-dt){ dt=ct; db=y6; } } else if(ct>=0&&++gp>1){ ct=-1; gp=0; } }
+    var body=db-dt>=2?{xt:(sy+dt/k)/vh, bl:(sy+(db+1)/k)/vh}:{};
+    return {t:(sy+t/k)/vh, b:(sy+(bt+1)/k)/vh, xt:body.xt, bl:body.bl, nic:nic, il:icon&1?(sx+xa/k)/vw:null, ir:icon&2?(sx+xb/k)/vw:null};
   }catch(e){ return null; }
 }
 function fsInkAll(list){ list.forEach(function(it){ if(fsTurn(it)) return; var E=String(it.en||'').split('\n'), lr=it.lr||(E.length===1?[{x:it.x,y:it.y,w:it.w,h:it.h}]:null); if(!lr||lr.length!==E.length) return; if(!it.lr) it.lr=lr; lr.forEach(function(r){ if(!r.ink) r.ink=fsInk(r); }); }); }
@@ -7922,12 +7942,18 @@ function fsLineGeom(it,vw2h){
   var Fs=[], base=[];
   o.lr.forEach(function(r,i){
     if(r.ink){ var m=fsMeasG.measureText(String(E[i]||'').replace(/[^\x20-\x7E]/g,'')||'Ag'), a=(m.actualBoundingBoxAscent||72)/100, dd=Math.max(0,(m.actualBoundingBoxDescent||0)/100);
-      var F=(r.ink.b-r.ink.t)/Math.max(0.3,a+dd);
+      var F=(r.ink.b-r.ink.t)/Math.max(0.3,a+dd), bl0=r.ink.t+a*F;
+      /* 8/12/2026 07:39 (the shop's rule): letters only, by the kind there is more of. More small letters: the small
+         letters' body measured in the picture against the small letters' body of Hóng Sub's font; more capitals: the
+         capitals' height (top of the letters to the baseline) against its capitals. A measure far from the whole
+         letters' one (a body not found right) is not used */
+      if(r.ink.bl!=null&&/[A-Za-z]/.test(E[i]||'')){ var caps=capsText(E[i]), ref=caps?r.ink.bl-r.ink.t:r.ink.bl-r.ink.xt, F1=ref/fontRatio(font,caps);
+        if(F1>F*0.72&&F1<F*1.3){ F=F1; bl0=r.ink.bl; } }
       /* 8/12/2026 07:20 (shop, GTA VI: "Giữ L2 ngắm" and the hint bar in letters far bigger than the game's): a line
-         with a button icon was measured with the icon, which is taller than the letters. Its letters are at most 55%
-         of the line box */
-      if(/\{\{\d+\}\}|\uE000/.test(String(E[i]||''))||it.ic&&it.ic.length) F=Math.min(F,r.h*0.55);
-      Fs.push(F); base.push(r.ink.t+a*F); }
+         with a button icon was measured with the icon, which is taller than the letters. When no icon was found in
+         the picture to leave out, its letters are at most 55% of the line box */
+      if(!r.ink.nic&&(/\{\{\d+\}\}|\uE000/.test(String(E[i]||''))||it.ic&&it.ic.length)) F=Math.min(F,r.h*0.55);
+      Fs.push(F); base.push(bl0); }
     else { Fs.push(r.h*(/\{\{\d+\}\}|\uE000/.test(String(E[i]||''))||it.ic&&it.ic.length?0.55:0.78)); base.push(null); }   /* not measured: the reader's line box is a little taller than the letters (much taller with a button icon in it) */
   });
   var srt=Fs.slice().sort(function(a,b){ return a-b; }), F=fsSzKeep(it,srt[Math.floor(srt.length/2)]);   /* one letter size for the whole text, like the English; the same as last time for the same text (fsSzKeep) */
@@ -8751,7 +8777,7 @@ function flDraw(){
   fsShortAsk(flLayer,view);
   if(!S.fs.on) fsOverlaySync();
 }
-if(/[?&]hstest\b/.test(location.search)) window.__hsT={tmLoad:function(n){ return tmLoad(n); },tm:function(){ return {n:S.tm.n,total:S.tm.total,rows:S.tm.rows,loading:S.tm.loading,last:S.tm.last,seq:S.tm.n}; },tmE:function(k){ return tmE(S.tm,k)||null; },tmK:function(i){ return tmK(S.tm,i); },tmI:function(k){ var i=tmI(S.tm,k); return i==null?null:i; },tmFind:function(t){ var r=tmFind(t); return r?r.vi:null; },vbox:function(){ var b=videoBox(); return {l:b.r.left+b.l,t:b.r.top+b.t,w:b.w,h:b.h}; },st:function(){ return S; },shot:function(){ return reportShot(); },reportText:function(){ return reportText(); },fsSig:function(){ return fsSig(); },psGameSeen:function(l){ return psGameSeen(l); },PS:function(){ return PS; },fsShort:function(){ return S.fsShort; },flFine:function(it){ return flFine(it); },flFineCorr:function(a,b){ return flFineCorr(a,b); },flPatch:function(g,it){ return flPatch(g,it); },cover:function(h){ return coverShow(h); },vid:function(){ return video; },tlNote:function(t){ tvTlNote(t); },gtxMany:function(a){ return gtxMany(a); },gtx:function(t){ return gtx(t); },verWall:function(c,e){ return verWall(c,e); },verGate:function(){ return verGate(); },geminiOwn:function(p){ return geminiOwn(p,null,SCHEMA_SUB); },badKeys:function(){ return Object.keys(S.badKey).map(function(k){ return k.slice(-4); }); },logT:function(){ return LOG.slice(-60); },askText:function(){ return askText.apply(null,arguments); },translateText:function(j){ return translateText(j); },textPrompt:function(a,b,c){ return textPrompt(a,b,c); },viSame:viSame,viFitOff:viFitOff,lineMatch:lineMatch,tmEarly:function(t){ return tmEarly(t); },ocrTake:function(t,f,d){ return ocrTake(t,f,d); },dictFixT:function(t){ return dictFix(t); },viPlain:viPlain,micPressed:function(h,o){ micPressed(h,o); },guardKind:guardKind,guardSet:guardSet,voAhead:function(r){ voAhead(r); },voWarm:function(a,b,c,d){ voWarm(a,b,c,d); },S:S,GUARD:GUARD,flDraw:flDraw,fsNoOverlap:fsNoOverlap,fsUntangle:fsUntangle,flLayer:flLayer,videoBox:videoBox,flStart:flStart,flTick:flTick,flRead:flRead,flStill:flStill,fsRead:fsRead,ocrLoad:ocrLoad,video:video,flSkip:flSkip,dictJunk:dictJunk,fsWorth:fsWorth,flOwns:flOwns};   /* only for Hóng Sub's own layout test page */
+if(/[?&]hstest\b/.test(location.search)) window.__hsT={fsInk:function(r){ return fsInk(r); },fsLineGeom:function(it,k){ return fsLineGeom(it,k); },capsText:function(t){ return capsText(t); },tmLoad:function(n){ return tmLoad(n); },tm:function(){ return {n:S.tm.n,total:S.tm.total,rows:S.tm.rows,loading:S.tm.loading,last:S.tm.last,seq:S.tm.n}; },tmE:function(k){ return tmE(S.tm,k)||null; },tmK:function(i){ return tmK(S.tm,i); },tmI:function(k){ var i=tmI(S.tm,k); return i==null?null:i; },tmFind:function(t){ var r=tmFind(t); return r?r.vi:null; },vbox:function(){ var b=videoBox(); return {l:b.r.left+b.l,t:b.r.top+b.t,w:b.w,h:b.h}; },st:function(){ return S; },shot:function(){ return reportShot(); },reportText:function(){ return reportText(); },fsSig:function(){ return fsSig(); },psGameSeen:function(l){ return psGameSeen(l); },PS:function(){ return PS; },fsShort:function(){ return S.fsShort; },flFine:function(it){ return flFine(it); },flFineCorr:function(a,b){ return flFineCorr(a,b); },flPatch:function(g,it){ return flPatch(g,it); },cover:function(h){ return coverShow(h); },vid:function(){ return video; },tlNote:function(t){ tvTlNote(t); },gtxMany:function(a){ return gtxMany(a); },gtx:function(t){ return gtx(t); },verWall:function(c,e){ return verWall(c,e); },verGate:function(){ return verGate(); },geminiOwn:function(p){ return geminiOwn(p,null,SCHEMA_SUB); },badKeys:function(){ return Object.keys(S.badKey).map(function(k){ return k.slice(-4); }); },logT:function(){ return LOG.slice(-60); },askText:function(){ return askText.apply(null,arguments); },translateText:function(j){ return translateText(j); },textPrompt:function(a,b,c){ return textPrompt(a,b,c); },viSame:viSame,viFitOff:viFitOff,lineMatch:lineMatch,tmEarly:function(t){ return tmEarly(t); },ocrTake:function(t,f,d){ return ocrTake(t,f,d); },dictFixT:function(t){ return dictFix(t); },viPlain:viPlain,micPressed:function(h,o){ micPressed(h,o); },guardKind:guardKind,guardSet:guardSet,voAhead:function(r){ voAhead(r); },voWarm:function(a,b,c,d){ voWarm(a,b,c,d); },S:S,GUARD:GUARD,flDraw:flDraw,fsNoOverlap:fsNoOverlap,fsUntangle:fsUntangle,flLayer:flLayer,videoBox:videoBox,flStart:flStart,flTick:flTick,flRead:flRead,flStill:flStill,fsRead:fsRead,ocrLoad:ocrLoad,video:video,flSkip:flSkip,dictJunk:dictJunk,fsWorth:fsWorth,flOwns:flOwns};   /* only for Hóng Sub's own layout test page */
 window.addEventListener('resize',function(){ if(S.fl.on) flDraw(); });
 /* the small picture points under a box (160x90 grey picture) */
 function flRect(it){ var x0=Math.max(0,Math.floor(it.x*160)), y0=Math.max(0,Math.floor(it.y*90)), x1=Math.min(160,Math.ceil((it.x+it.w)*160)), y1=Math.min(90,Math.ceil((it.y+it.h)*90)); return [x0,y0,Math.max(x0+1,x1),Math.max(y0+1,y1)]; }
@@ -8804,7 +8830,7 @@ function flFollow(g){
   var fx=bx+sub(at(bx-1,by),best,at(bx+1,by)), fy=by+sub(at(bx,by-1),best,at(bx,by+1)), ddx=fx/160, ddy=fy/90, moved=false;
   M.forEach(function(o){ var c=o['c'+bx+'_'+by]; if(!(c<=7&&c<=o.c0*0.6)) return;   /* this box's text is not there: it stays */
     var it=o.it;
-    it.x+=ddx; it.y+=ddy; if(it.lr) it.lr.forEach(function(l){ l.x+=ddx; l.y+=ddy; if(l.ink){ l.ink.t+=ddy; l.ink.b+=ddy; if(l.ink.il!=null) l.ink.il+=ddx; if(l.ink.ir!=null) l.ink.ir+=ddx; } });
+    it.x+=ddx; it.y+=ddy; if(it.lr) it.lr.forEach(function(l){ l.x+=ddx; l.y+=ddy; if(l.ink){ l.ink.t+=ddy; l.ink.b+=ddy; if(l.ink.xt!=null) l.ink.xt+=ddy; if(l.ink.bl!=null) l.ink.bl+=ddy; if(l.ink.il!=null) l.ink.il+=ddx; if(l.ink.ir!=null) l.ink.ir+=ddx; } });
     if(it.rot){ if(it.rot.cx!=null) it.rot.cx+=ddx; if(it.rot.cy!=null) it.rot.cy+=ddy; }
     it.sig=flPatch(g,it); it.miss=0; it.chk=false; moved=true; });
   return moved;
