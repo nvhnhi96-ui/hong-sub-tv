@@ -5783,6 +5783,33 @@ function tmJunk(e){ return junkPair(e.en,e.vi)||actPrompt(e.en); }   /* a button
 function junkPair(en,vi){ var a=deTone(en), b=deTone(vi); return !b||a===b||creditPair(en,vi); }   /* not translated, or a modder's credit put in place of a line */
 function creditPair(en,vi){ var a=deTone(en), b=deTone(vi); return /viet ?hoa|red team|nhom dich|ban dich boi|dich boi/.test(b)&&!/viet ?hoa|red team|translat/.test(a); }   /* not translated, or a modder's credit put in place of a line */
 function deTone(x){ return String(x).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/gi,'d').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(); }
+/* Jason and Lucia (GTA VI): anh/em to each other in every situation, never tao/mày (shop's rule, 08/12/2026). With the
+   game's speaker names on ("Jason: ...") the speaker is known; the one spoken to is taken as the other of the two when the
+   line calls them by name (Lu, Lucia / Jay, Jason), or when the last other speaker within 15 s was that one and the line
+   calls nobody else. Only tao/mày (and tụi tao) change, in curses too ("đ*t mẹ anh"). */
+S.spkH=[];
+function jlWho(s){ s=String(s||'').trim().toLowerCase(); return /^(jason|jay)$/.test(s)?'J':/^(lucia|lu)$/.test(s)?'L':s?'O':''; }
+function jlPair(en,res){
+  try{
+    if(!res||!res.vi||!/grand theft auto vi|gta ?(6|vi)\b/i.test(String((S.tm&&S.tm.name)||($('hsGame')&&$('hsGame').value)||''))) return res;
+    var m=/^\s*([A-Za-z][A-Za-z0-9' .\-]{1,24}):\s+([\s\S]*)$/.exec(String(en||'')), who=jlWho(res.speaker||(m&&m[1])), body=m?m[2]:String(en||''), now=Date.now(), prev=null;
+    for(var i=S.spkH.length-1;i>=0;i--){ var h=S.spkH[i]; if(now-h.at>15000) break; if(h.w!==who){ prev=h.w; break; } }
+    if(who){ S.spkH.push({w:who,at:now}); if(S.spkH.length>20) S.spkH.shift(); }
+    if(who!=='J'&&who!=='L') return res;
+    var other=who==='J'?'L':'J';
+    var callsOther=(who==='J'?/\b(Lu|Lucia)\b/:/\b(Jay|Jason)\b/).test(body)||/\b(babe|baby|honey|sweetheart)\b/i.test(body);
+    var callsSomeone=/\b(Cal|Donnie|Brian|Boobie|Dre|Raul|Bae|Roxy|Kat|Shayna|Mia|Tommy|Mattia|Giorgio|Gallo|Andr[eé]s|Yasmani|Kenton|Shirley|Lori|Karim|Andrea|man|bro|dude|ma'?am|sir|officer|asshole|motherfucker|bitch|lady|buddy|pal|guys|y'all)\b/i.test(body);
+    if(!(callsOther||(prev===other&&!callsSomeone))) return res;
+    var me=who==='J'?'anh':'em', you=who==='J'?'em':'anh';
+    var cap=function(w,t){ return w.length>1&&w===w.toUpperCase()?t.toUpperCase():(w.charAt(0)!==w.charAt(0).toLowerCase()?t.charAt(0).toUpperCase()+t.slice(1):t); };
+    var v=String(res.vi);
+    var v2=v.replace(/(^|[^\p{L}])(tụi|bọn) (tao)(?![\p{L}])/giu,function(a,p,t,w){ return p+t+' '+cap(w,me); })
+            .replace(/(^|[^\p{L}*])(tao|mày)(?![\p{L}])/giu,function(a,p,w){ return p+cap(w,/^t/i.test(w)?me:you); });
+    if(v2===v) return res;
+    log('Jason và Lucia luôn xưng anh/em: '+v+' → '+v2);
+    var r={}; for(var k in res) r[k]=res[k]; r.vi=v2; return r;
+  }catch(e){ return res; }
+}
 function tmHit(r){ S.tm.hits++; S.miss=[]; return r; }
 /* playing one game with another one chosen (06/12/2026: GTA VI played with "007 First Light" chosen, 72 lines sent to the
    AI with the wrong game's notes): long lines missing from this game's store are looked up in the other games' stores;
@@ -6566,6 +6593,7 @@ async function translateText(j){
     S.perf.t=Math.round(performance.now()-t1);
     if(S.via==='free') countFree();
     rememberSents(j.text);
+    if(res&&res.vi) res=jlPair(j.text,res);
     log('dịch ('+S.via+', '+S.perf.t+'ms): '+(res?res.vi:'(trống)'));
     if(res){ res._nl=j.nl||1; res._enl=j.enl||null; res._lp=j.lp||null; res._pc=j.pc||null; res._t0=j.t0; res._tq=j.tq; res._tr=Date.now(); res._via=S.via; }
     takeResult(res,j.seq,j.text);
