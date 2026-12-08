@@ -4612,6 +4612,7 @@ async function aiVoice(text,voice){
 var spSeq=0, spAudio=null;
 function stopSpeak(){
   spSeq++; if(spAudio){try{spAudio.pause();}catch(e){} spAudio=null;}
+  if(typeof VK!=='undefined'&&VK){ VK.gen++; VK.q=Promise.resolve(); if(VK.aud){ try{ VK.aud.pause(); }catch(e){} VK.aud=null; } }
   if(D) D.speak('','',1); else { if(PH){ try{ PH.stopSpeak(); }catch(e){} } if('speechSynthesis' in window) speechSynthesis.cancel(); ggStop(); }
 }
 /* the Google voice on the web page: honggame.store passes it on (at most ~200 letters a request) */
@@ -4797,6 +4798,60 @@ function spDup(t,ch){
   if(n) S.spD[ch]={n:n,at:now};
   return false;
 }
+/* ---------- kho lồng tiếng chung (shared voice store), 08/12/2026 ----------
+   Like the kho dịch chung for text: a line of a game with a voice store is played from a clip made once for every
+   player (main characters ElevenLabs, the others a free VieNeu voice), so it sounds the same everywhere and no AI is
+   asked on this device. A line with no clip (yet), or a game with no voice store, is read with this device's voice as
+   before. Only in the automatic voice choice ("auto"): a voice the person picked (for the game or a character) wins.
+   Every line keeps its turn: clips and this device's voice never talk over each other. */
+var VK={base:'https://hongsub-voice.nvhnhi96.workers.dev',g:'',on:false,at:0,c:{},n:0,q:Promise.resolve(),aud:null,gen:0};
+function vkCheck(){
+  var g=S.tm&&S.tm.g; if(!g||(g===VK.g&&Date.now()-VK.at<600e3)) return;
+  VK.g=g; VK.at=Date.now(); VK.on=false;
+  fetch(VK.base+'/g?game='+encodeURIComponent(g)).then(function(r){ return r.json(); }).then(function(m){ if(VK.g===g&&m&&m.n>0){ VK.on=true; log('game này có kho lồng tiếng chung'); } }).catch(function(){});
+}
+function vkUse(){ if(!load('voiceKho',true)) return false; vkCheck(); var m=voiceMode(); return (m==='auto'||m==='ai')&&VK.on&&VK.g===(S.tm&&S.tm.g); }
+function vkHash(t){
+  var n=String(t||'').normalize('NFC').replace(/\s+/g,' ').trim();
+  return crypto.subtle.digest('SHA-256',new TextEncoder().encode(n)).then(function(d){ return Array.from(new Uint8Array(d)).slice(0,8).map(function(b){ return b.toString(16).padStart(2,'0'); }).join(''); });
+}
+function vkGet(vi){                                   /* -> a playable address of the clip, or null; asked once per line */
+  var g=VK.g, key=g+'|'+vi; if(VK.c[key]) return VK.c[key];
+  var p=vkHash(vi).then(function(h){ return fetch(VK.base+'/a/'+encodeURIComponent(g)+'/'+h); })
+    .then(function(r){ return r.ok?r.blob():null; }).then(function(b){ return b&&b.size>200?URL.createObjectURL(b):null; }).catch(function(){ return null; });
+  VK.c[key]=p; if(++VK.n>500){ VK.c={}; VK.n=0; }
+  return p;
+}
+function vkEntry(res){ try{ var T=S.tm; if(!T||!T.P||!res) return null; var e=tmE(T,res._k||trKey(res._src||res.en||'')); return e&&e.vi&&!tmJunk(e)?e:null; }catch(x){ return null; } }
+function vkAhead(res){                                /* the next lines the shared store expects: their clips are fetched while this one plays */
+  try{ var T=S.tm, i0=tmI(T,res._k||trKey(res._src||res.en||'')); if(i0==null) return;
+    for(var i=i0+1,n=0;i<T.n&&i<=i0+4&&n<2;i++){ var e=tmE(T,tmK(T,i)); if(e&&e.vi&&!tmJunk(e)){ vkGet(e.vi); n++; } } }catch(x){}
+}
+function vkSpeak(res,fallback){
+  var e=vkEntry(res), got=e?vkGet(e.vi):Promise.resolve(null), my=VK.gen, t0=Date.now();
+  if(e) vkAhead(res);
+  VK.q=VK.q.then(function(){
+    if(my!==VK.gen) return;
+    return Promise.race([got,new Promise(function(r){ setTimeout(function(){ r(null); },1200); })]).then(function(url){
+      if(my!==VK.gen) return;
+      if(!url){ fallback(); return; }
+      return new Promise(function(done){
+        var idle=Date.now();                          /* this device's voice still reading the line before: wait for it */
+        (function go(){
+          if(my!==VK.gen) return done();
+          if(!D&&'speechSynthesis' in window&&speechSynthesis.speaking&&Date.now()-idle<8000) return setTimeout(go,120);
+          var a=new Audio(url), late=Date.now()-t0; VK.aud=a;
+          a.playbackRate=Math.max(0.5,Math.min(1.8,(parseFloat($('hsRate').value)||1)*(late>2500?1.2:1)));   /* behind: a little faster, every line read in full */
+          var fin=function(){ if(VK.aud===a) VK.aud=null; done(); };
+          a.onended=fin; a.onerror=function(){ fallback(); fin(); };
+          a.play().then(function(){ log('đọc bằng kho lồng tiếng'); }).catch(function(){ fallback(); fin(); });
+          setTimeout(fin,30000);
+        })();
+      });
+    });
+  }).catch(function(){});
+  return true;
+}
 function speak(t,res){
   if(!t) return;
   if(SEQ.pred&&!SEQ.pred.say&&res&&trKey(seqBody(res.en||''))===trKey(SEQ.pred.en)){ SEQ.pred.say=[t,res]; return; }   /* a guessed line: read aloud once the reading confirms it */
@@ -4812,7 +4867,7 @@ function speak(t,res){
   var clipTv=where!=='pc'&&tvClipOn();
   if(where==='tv'&&!clipTv) return;            /* the TV reads it with its own voice (said in the subtitle message) */
   var src=(res&&(res._src||res.en))||S.lastRaw||'';
-  if(!clipTv){ devSpeak(t,mode,g,who,null,true,src); return; }
+  if(!clipTv){ if(vkUse()&&vkSpeak(res,function(){ devSpeak(t,mode,g,who,null,true,src); })) return; devSpeak(t,mode,g,who,null,true,src); return; }
   /* the TV plays the voice of this computer: the line is made here once, sent over the home network */
   var ce=castOf(who), pitch=ce&&castAutoOn()?(ce.p||1):1;
   var pcVoice=devPick(mode,g,castAutoOn()?who:''), sel=tvVoiceSel(), tvV=sel==='same'?pcVoice:sel, same=tvV===pcVoice;
