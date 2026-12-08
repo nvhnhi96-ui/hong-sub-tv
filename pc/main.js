@@ -802,17 +802,39 @@ async function vcPrune() {
 function vcKey(kind, text, voice, rk) { return require('crypto').createHash('sha1').update([kind, voice || '', rk || '', String(text).normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}?]+/gu, ' ').trim()].join('\u0001')).digest('hex'); }
 function vcHas(key) { return vc.mem.has(key) || vcIdx().has(key); }
 /* make(): {buf, mime, ra (the reading speed is set when it plays), fb (another voice read it: not kept on disk)} or null */
+/* G1 (7/12/2026, learnt from Dịch Phụ Đề Game): Hóng Sub's own voice, the Windows voices and the AI voice came out at
+   different loudness, one line loud and the next one quiet. Every WAV line is brought to the same loudness when it is
+   made (speech about -20 dB, quiet parts between words not counted), never louder than the clip can take without
+   clipping and never more than 4 times louder or 4 times quieter: the same on this computer and in the clip sent to the TV.
+   MP3 lines (the online voices) are left as they come. */
+function wavLevel(buf) {
+  try {
+    if (!buf || buf.length < 64 || buf.toString('ascii', 0, 4) !== 'RIFF' || buf.toString('ascii', 8, 12) !== 'WAVE') return buf;
+    let o = 12, fmt = null, data = null;
+    while (o + 8 <= buf.length) { const id = buf.toString('ascii', o, o + 4), n = buf.readUInt32LE(o + 4); if (id === 'fmt ') fmt = o + 8; else if (id === 'data') { data = { at: o + 8, n: Math.min(n, buf.length - o - 8) }; break; } o += 8 + n + (n & 1); }
+    if (!fmt || !data || buf.readUInt16LE(fmt) !== 1 || buf.readUInt16LE(fmt + 14) !== 16) return buf;
+    const N = data.n >> 1; let sq = 0, cnt = 0, pk = 0;
+    for (let i = 0; i < N; i++) { const v = buf.readInt16LE(data.at + i * 2), a = v < 0 ? -v : v; if (a > pk) pk = a; if (a > 500) { sq += v * v; cnt++; } }
+    if (cnt < 400 || !pk) return buf;
+    const rms = Math.sqrt(sq / cnt), g = Math.max(0.25, Math.min(4, 3277 / rms, 31000 / pk));
+    if (Math.abs(g - 1) < 0.08) return buf;
+    const out = Buffer.from(buf);
+    for (let i = 0; i < N; i++) { const v = Math.round(buf.readInt16LE(data.at + i * 2) * g); out.writeInt16LE(Math.max(-32768, Math.min(32767, v)), data.at + i * 2); }
+    return out;
+  } catch (e) { return buf; }
+}
 function vcGet(key, make) {
   const had = vc.mem.get(key);
   if (had) { vc.mem.delete(key); vc.mem.set(key, had); return had; }
   const p = (async () => {
     const f = vcIdx().get(key);
     if (f) {
-      try { const buf = await fs.promises.readFile(path.join(vcDir(), f)); if (buf.length >= 200) { const bm = /\.b(\d+)\./.exec(f); return { buf, mime: /mp3$/.test(f) ? 'audio/mpeg' : 'audio/wav', ra: f.charAt(41) === 'a', bk: bm ? +bm[1] / 100 : 1 }; } } catch (e) { /* ignore */ }
+      try { const buf = await fs.promises.readFile(path.join(vcDir(), f)); if (buf.length >= 200) { const bm = /\.b(\d+)\./.exec(f); return { buf: /mp3$/.test(f) ? buf : wavLevel(buf), mime: /mp3$/.test(f) ? 'audio/mpeg' : 'audio/wav', ra: f.charAt(41) === 'a', bk: bm ? +bm[1] / 100 : 1 }; } } catch (e) { /* ignore */ }
       vc.idx.delete(key);
     }
     const r = await make();
     if (!r || !r.buf || r.buf.length < 200) return null;
+    if (r.mime !== 'audio/mpeg') r.buf = wavLevel(r.buf);   /* G1: one loudness for every voice */
     if (!r.fb) {
       const name = key + '.' + (r.ra ? 'a' : 'n') + (r.bk && Math.abs(r.bk - 1) > 0.001 ? '.b' + Math.round(r.bk * 100) : '') + '.' + (r.mime === 'audio/mpeg' ? 'mp3' : 'wav');
       fs.promises.writeFile(path.join(vcDir(), name), r.buf).then(() => { vc.idx.set(key, name); }, () => {});

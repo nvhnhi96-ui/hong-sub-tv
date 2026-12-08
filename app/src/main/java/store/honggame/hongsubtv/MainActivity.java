@@ -28,7 +28,9 @@ public class MainActivity extends Activity {
     private Prefs prefs;
     private TextView codeView, ipView;
     private TextView statusView, verView;
-    private Button permBtn, runBtn, testBtn, codeBtn;
+    private Button permBtn, runBtn, testBtn, codeBtn, repBtn;
+    private TextView repLbl;
+    private boolean repBusy;
     private final android.os.Handler tick = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable ticker = new Runnable() { @Override public void run() { refresh(); tick.postDelayed(this, 2000); } };
 
@@ -196,7 +198,13 @@ public class MainActivity extends Activity {
         LinearLayout r4 = row();
         codeBtn = button("Đổi mã TV", false, v -> { prefs.newCode(); applyLive(); });
         r4.addView(codeBtn);
+        // 8/12/2026: the TV had no way to send a report by hand
+        repBtn = button("Gửi lỗi cho shop", false, v -> sendReport());
+        r4.addView(repBtn);
         right.addView(r4);
+        repLbl = text("", 15, MUTED, false);
+        repLbl.setPadding(0, dp(6), 0, 0);
+        right.addView(repLbl);
 
         TextView help = text("Cần hỗ trợ cài đặt? Vào nhóm Telegram Hóng Sub (t.me/honggamesub) để được hướng dẫn.", 14, MUTED, false);
         help.setPadding(0, dp(18), 0, 0);
@@ -265,5 +273,20 @@ public class MainActivity extends Activity {
             statusView.setTextColor(Color.WHITE);
             statusView.setText("Bấm \"Bật phụ đề\" để bắt đầu.");
         }
+    }
+
+    private void sendReport() {
+        if (repBusy) return;
+        repBusy = true;
+        repBtn.setEnabled(false);
+        repLbl.setText("Đang gửi…");
+        Diag.log("khách bấm Gửi lỗi cho shop");
+        Diag.userReport(this, prefs.code(), rid -> {
+            repBusy = false;
+            repBtn.setEnabled(true);
+            if (rid == null) repLbl.setText("Chưa gửi được. Kiểm tra mạng của TV rồi bấm lại.");
+            else if (rid.isEmpty()) repLbl.setText("Vừa gửi rồi, chờ 1 phút rồi bấm lại.");
+            else repLbl.setText("Đã gửi cho shop. Mã báo lỗi: " + rid + ". Nhắn mã này cho shop qua Zalo/Telegram.");
+        });
     }
 }
