@@ -919,7 +919,22 @@ function pill(t,keep){ if($('home').className!=='off'){ $('pill').className=''; 
 
 /* ---------- settings panel: arrows to move and change, OK to open, Back to close ---------- */
 var panelOn=false, fi=0, newCode=0;
+/* 8/12/2026 07:29 (shop: "trên tivi không có nút báo lỗi"): the customer reading on the TV can send a problem report
+   from the TV's settings (OK on the remote, then this row): the TV's diary, its model, version, code and picture source.
+   The picture of the game is not in it (the TV cannot photograph its HDMI input); a report from the phone or computer
+   that sends to this TV has the picture */
+var repAt=0, repMsg='';
+function tvReport(){
+  if(Date.now()-repAt<60000){ repMsg='Vừa gửi, chờ 1 phút rồi gửi lại'; return; }
+  repAt=Date.now(); repMsg='Đang gửi...';
+  var rid=Date.now().toString(36);
+  var text='Hóng Sub - báo lỗi\nGửi từ TV (khách bấm "Gửi lỗi cho shop" trên TV)\nThời gian: '+new Date().toLocaleString()+'\nBản: App TV '+(window.tizen?'Samsung':window.PalmSystem?'LG':'trình duyệt')+' '+VERSION+'\nTV: '+navigator.userAgent+'\nMã TV: '+P.code+'\nIP của TV: '+(myIp||'chưa biết')+'\nHình từ: '+(P.src?'HDMI '+P.src:'không hiện hình')+'\nMã báo lỗi: '+rid+'\n\nNhật ký TV:\n'+TL.join('\n');
+  var body={kind:'user',ver:('App TV '+(window.tizen?'Samsung':window.PalmSystem?'LG':'web')+' '+VERSION).slice(0,60),head:('Khách gửi từ TV | mã TV '+P.code+' | '+(TL.slice(-1)[0]||'')).slice(0,200),text:text.slice(-60000)};
+  try{ xhr('POST','https://honggame.store/wp-json/hgs-sub/v1/report',body,function(ok){ repMsg=!ok?'Chưa gửi được, kiểm tra mạng của TV':'Đã gửi. Mã báo lỗi: '+rid; try{ draw(); }catch(e){} }); }catch(e){ repMsg='Chưa gửi được'; }
+  tlog('khách gửi báo lỗi từ TV, mã '+rid);
+}
 var ROWS=[
+  {k:'rep',t:'Gửi lỗi cho shop',v:function(){ return repMsg||'Bấm OK để gửi'; },act:function(){ tvReport(); }},
   {k:'src',t:'Hình từ',v:function(){ return P.src?'HDMI '+P.src:'Không hiện hình'; },ch:function(d){ P.src=(P.src+d+5)%5; save('src',P.src); P.srcPick=true; save('srcPick',true); setSource(P.src); }},
   {k:'ip',t:'IP của TV',v:function(){ return myIp||'chưa biết'; },act:function(){ ipAsk(); }},
   {k:'code',t:'Mã TV',v:function(){ return newCode?'Bấm OK lần nữa để đổi':P.code; },act:function(){ if(!newCode){ newCode=1; draw(); return; } newCode=0; P.code=''; for(var i=0;i<6;i++) P.code+=ALPHA.charAt(Math.floor(Math.random()*ALPHA.length)); save('code',P.code); lastSeq=-1; codeDraw(); hello(); draw(); }},
