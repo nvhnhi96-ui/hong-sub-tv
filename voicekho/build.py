@@ -37,11 +37,18 @@ def post(path, data, ctype='application/json', extra=None, tries=4):
             if k == tries - 1: raise
             print('  retry', path.split('?')[0], str(e)[:120]); time.sleep(3 + 5 * k)
 
+def get(u, timeout=120, tries=6):
+    for k in range(tries):
+        try: return urllib.request.urlopen(urllib.request.Request(u, headers=UA), timeout=timeout).read()
+        except Exception as e:
+            if k == tries - 1: raise
+            print('  retry download', str(e)[:100]); time.sleep(5 + 10 * k)
+
 def kho_lines(game):
-    m = json.load(urllib.request.urlopen(urllib.request.Request(KHO + urllib.parse.quote(game), headers=UA), timeout=60))
+    m = json.loads(get(KHO + urllib.parse.quote(game)))
     rows = []
     for p in m.get('parts', []):
-        raw = urllib.request.urlopen(urllib.request.Request(p['u'], headers=UA), timeout=300).read()
+        raw = get(p['u'], 300)
         try: raw = gzip.decompress(raw)
         except OSError: pass
         rows += json.loads(raw.decode('utf-8'))
@@ -70,12 +77,13 @@ def main():
         meta = tts.get_preset_voice(vid) if hasattr(tts, 'get_preset_voice') else {}
         pv.append((vid, meta.get('gender', ''), meta.get('region', ''), meta.get('description', '')))
     print('VieNeu voices:', [(v[0], v[1], v[2]) for v in pv])
-    def pick(g, south=True):
-        c = [v for v in pv if v[1] == g]
-        s = [v for v in c if 'south' in (v[2] or '').lower() or 'nam' == (v[2] or '').lower()]
-        return ((s if south and s else c) or pv)[0][0]
-    cast = {'M': pick('male'), 'F': pick('female'), 'U': pick('male')}
-    print('cast:', cast)
+    names = [v[0] for v in pv]
+    # other characters: a few voices taking turns by stretch of story (60 lines), so a conversation keeps its voices
+    # and the city does not sound like one man; the narrator-like voice for lines nobody can tell
+    pool = {'M': [n for n in ('Thiện Minh', 'Hải Đăng', 'Quang Sơn', 'Thái Sơn', 'Minh Triết') if n in names] or [v[0] for v in pv if v[1] == 'male'],
+            'F': [n for n in ('Trúc Ly', 'Mai Anh', 'Thùy Dung', 'Ngọc Huyền') if n in names] or [v[0] for v in pv if v[1] == 'female'],
+            'U': [n for n in ('Minh Đức',) if n in names] or [v[0] for v in pv if v[1] == 'male']}
+    print('pool:', pool)
 
     W = 60
     stats = {'J': 0, 'L': 0, 'M': 0, 'F': 0, 'U': 0, 'voiced': 0, 'secs': 0.0}
@@ -89,6 +97,7 @@ def main():
         try: lab = post('/tag', {'lines': send}).get('labels', {})
         except Exception as e: print('  tag failed:', e); lab = {}
         prem = []
+        cast = {k: v[(start // W + w0 // W) % len(v)] for k, v in pool.items()}
         for j, x in enumerate(win):
             L = lab.get(str(len(before) + j), 'U')
             if L == 'U' and x['gd'] in ('male', 'female'): L = 'M' if x['gd'] == 'male' else 'F'
