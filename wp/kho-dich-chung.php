@@ -223,6 +223,28 @@ add_action('rest_api_init', function () {
     register_rest_route('hgs-sub/v1', '/tm/which', array('methods' => 'POST', 'permission_callback' => '__return_true', 'callback' => 'hgs_tm_which'));
 });
 
+// Hong Sub: xoa kho cu cua mot game, chi giu cau shop da nap (q>=3); all=1 xoa ca kho. Sao luu vao bang hgs_tm_bak truoc.
+// Chi quan tri vien. 08/12/2026 (chu shop: kho GTA VI chi giu ban dich cua shop)
+if (!function_exists('hgs_tm_purge')) {
+    function hgs_tm_purge($req) {
+        global $wpdb; $t = hgs_tm_table(); $b = $wpdb->prefix . 'hgs_tm_bak';
+        $g = hgs_tm_game((string) $req->get_param('game')); $all = (string) $req->get_param('all') === '1';
+        if (strlen($g) < 2) return new WP_Error('bad', 'thieu ten game', array('status' => 400));
+        $wpdb->query("CREATE TABLE IF NOT EXISTS $b LIKE $t");
+        $cond = $all ? '' : ' AND q<3';
+        $bk = $wpdb->query($wpdb->prepare("INSERT IGNORE INTO $b SELECT * FROM $t WHERE g=%s" . $cond, $g));
+        if ($bk === false) return new WP_Error('bak', 'chua sao luu duoc, khong xoa', array('status' => 500));
+        $n = $wpdb->query($wpdb->prepare("DELETE FROM $t WHERE g=%s" . $cond, $g));
+        delete_transient('hgs_tm_games2');
+        return array('ok' => true, 'game' => $g, 'backed_up' => (int) $bk, 'deleted' => (int) $n,
+                     'left' => (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM $t WHERE g=%s", $g)));
+    }
+}
+add_action('rest_api_init', function () {
+    register_rest_route('hgs-sub/v1', '/tm/purge', array('methods' => 'POST', 'callback' => 'hgs_tm_purge',
+        'permission_callback' => function () { return current_user_can('manage_options'); }));
+});
+
 // Hong Sub: nap ban dich co san (vd ban Viet hoa cua mot game) vao kho dich chung. Chi quan tri vien.
 if (!function_exists('hgs_tm_import')) {
     function hgs_tm_markall($req) {
