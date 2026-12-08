@@ -147,6 +147,14 @@ span.hs-key{height:auto;width:auto;padding:0 .3em;font-size:.82em;line-height:1.
 textarea.hs-in{resize:vertical;min-height:60px}
 /* the game boxes (notes, dictionary, rules) open up while being edited */
 textarea.hs-grow{transition:min-height .15s ease}
+.hs-gsee{margin-top:8px}
+.hs-gsee > summary{cursor:pointer;font-weight:700;color:var(--accent,#2563eb)}
+.hs-gsee .hs-in{margin-top:8px}
+.hs-gsl{max-height:340px;overflow:auto;border:1px solid var(--line);border-radius:10px;font-size:14px}
+.hs-gsl h4{margin:0;padding:8px 10px 4px;font-size:13px;color:var(--muted);position:sticky;top:0;background:var(--card,#fff)}
+.hs-gsl button{display:block;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);padding:6px 10px;cursor:pointer}
+.hs-gsl button:hover,.hs-gsl button:focus{background:rgba(37,99,235,.08)}
+.hs-gsl b{font-weight:600}
 textarea.hs-grow:focus{min-height:min(55vh,460px);font-size:1.05em;line-height:1.45}
 select.hs-in{cursor:pointer;margin:0!important}
 .hs-need{margin:2px 0 8px;padding:7px 10px;border-radius:8px;border-left:3px solid var(--brand);background:var(--sunk)}.hs-need .cnt{font-weight:700}.hs-need.ok .cnt{color:#2EA36B}
@@ -447,6 +455,11 @@ html.hs-phone .hs-gw,html.hs-phone #hsMobile,html.hs-phone #hsPip,html.hs-phone 
           <label for="hsGloss">Từ điển riêng của game này</label>
           <textarea class="hs-in hs-grow" id="hsGloss" rows="3" spellcheck="false" placeholder="Wasted = Toang rồi&#10;Vice City = Vice City"></textarea>
           <p class="hs-note">Mỗi dòng một từ: <b>tiếng Anh = tiếng Việt</b>. Chữ nào đúng y một từ trong này (menu, nút, thông báo) được dịch ngay, không cần AI; trong câu dài, AI luôn dùng đúng các từ này. Muốn giữ nguyên tên, ghi giống nhau hai bên (Vice City = Vice City). Muốn giọng đọc tên đúng, thêm cách đọc sau dấu |: <b>Kratos = Kratos | đọc: Cra-tốt</b>. <span id="hsGlossN"></span></p>
+          <details class="hs-gsee" id="hsGlossSee"><summary id="hsGlossSeeT">Xem các từ đã dịch sẵn</summary>
+            <input class="hs-in" id="hsGlossQ" type="search" autocomplete="off" spellcheck="false" placeholder="Tìm từ, VD: safe, cảnh sát">
+            <p class="hs-note" style="margin:6px 0">Bấm một dòng để chép xuống ô của bạn ở trên rồi sửa: từ của bạn luôn được dùng trước.</p>
+            <div id="hsGlossSeeL" class="hs-gsl"></div>
+          </details>
         </div>
         <div class="hs-f">
           <label for="hsStyle">Phong cách dịch</label>
@@ -9995,8 +10008,28 @@ function gameList(){ $('hsGameList').innerHTML=Object.keys(GAMES).map(function(k
 $('hsGame').value=load('hsGame',''); $('hsNotes').value=load('hsNotes',''); gameList(); presetList(); styleLoad(); castUi();
 /* Từ điển riêng: kept per game; shown again when the game changes */
 function glossUi(){ var g=$('hsGloss'); if(!g) return; g.value=load('gloss_'+gameKey($('hsGame').value),'');
-  var n=Object.keys(glossGame()).length, m=Object.keys(glossParse(g.value)).length, el=$('hsGlossN');
-  if(el) el.textContent='Có sẵn: '+Object.keys(GLOSS_UI).length+' từ chung của game'+(n?', '+n+' tên và từ riêng của '+$('hsGame').value.trim():'')+(m?'; của bạn: '+m+' từ':'')+'.'; }
+  var n=Object.keys(glossGame()).length, u=Object.keys(glossGameUi()).length, m=Object.keys(glossParse(g.value)).length, el=$('hsGlossN'), nm=$('hsGame').value.trim();
+  if(el) el.textContent='Có sẵn: '+Object.keys(GLOSS_UI).length+' từ chung của game'+(u?', '+u+' nhãn menu, nút của '+nm:'')+(n?', '+n+' tên và từ riêng của '+nm:'')+(m?'; của bạn: '+m+' từ':'')+'.';
+  var t=$('hsGlossSeeT'); if(t) t.textContent='Xem các từ đã dịch sẵn ('+(Object.keys(GLOSS_UI).length+u+n)+')';
+  if($('hsGlossSee')&&$('hsGlossSee').open) glossSee(); }
+/* the ready-made words (the game's menu and button labels, its names and terms, the words common to all games): shown so
+   they can be checked, and a tap copies one into the person's own box to change it */
+function glossSee(){
+  var L=$('hsGlossSeeL'); if(!L) return; var q=glossNorm($('hsGlossQ').value||''), nm=$('hsGame').value.trim(), out=[], shown=0;
+  [[nm?'Nhãn menu, nút của '+nm:'',glossGameUi()],[nm?'Tên và từ riêng của '+nm:'',glossGame()],['Từ chung của mọi game',GLOSS_UI]].forEach(function(gp){
+    var o=gp[1], ks=Object.keys(o).filter(function(e){ return !q||glossNorm(e).indexOf(q)>=0||glossNorm(o[e]).indexOf(q)>=0; });
+    if(!gp[0]||!ks.length) return; ks.sort(function(a,b){ return a.toLowerCase()<b.toLowerCase()?-1:1; });
+    out.push('<h4>'+esc(gp[0])+' ('+ks.length+')</h4>');
+    ks.forEach(function(e){ if(shown++<1500) out.push('<button type="button" data-l="'+esc(e+' = '+o[e])+'"><b>'+esc(e)+'</b> = '+esc(o[e])+'</button>'); });
+  });
+  var top=L.scrollTop; L.innerHTML=out.join('')||'<p class="hs-note" style="padding:8px 10px;margin:0">Không có từ nào khớp.</p>'; L.scrollTop=top;
+}
+if($('hsGlossSee')){
+  $('hsGlossSee').addEventListener('toggle',function(){ if(this.open) glossSee(); });
+  $('hsGlossQ').addEventListener('input',glossSee);
+  $('hsGlossSeeL').addEventListener('click',function(e){ var b=e.target.closest('button[data-l]'); if(!b) return; var g=$('hsGloss');
+    g.value=(g.value.replace(/\s+$/,'')?g.value.replace(/\s+$/,'')+'\n':'')+b.getAttribute('data-l'); g.dispatchEvent(new Event('change')); g.focus(); g.setSelectionRange(g.value.length,g.value.length); });
+}
 if($('hsGloss')) $('hsGloss').addEventListener('change',function(){ save('gloss_'+gameKey($('hsGame').value),this.value.replace(/\r/g,'')); setsChanged(); S.fs.cache&&S.fs.cache.clear&&S.fs.cache.clear(); glossUi(); });
 $('hsGame').addEventListener('change',glossUi); $('hsPreset').addEventListener('change',glossUi); glossUi();
 $('hsGame').addEventListener('change',function(){ setTimeout(fullGamesUi,0); }); $('hsPreset').addEventListener('change',function(){ setTimeout(fullGamesUi,0); }); fullGamesUi();
