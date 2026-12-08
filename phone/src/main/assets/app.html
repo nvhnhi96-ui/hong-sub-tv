@@ -3221,11 +3221,17 @@ async function camAudio(dev){
     log('capture card: lấy tiếng game từ '+(a.label||'cổng tiếng của card')); return s;
   }catch(e){ log('capture card: không lấy được tiếng ('+e.name+')'); return null; }
 }
+/* 8/12/2026 (Nhi, iPhone 1117/1118: "tiếng game vẫn chưa có trên app điện thoại"): the diary showed the game's sound
+   received and decoded ("đã có tiếng game (running)"), yet nothing was heard. On iPhone and iPad, WebKit plays Web Audio
+   as "ambient" sound: the ring/silent switch mutes it, whatever the app sets for itself (WebKit bug 237322; the fix
+   WebKit gives is navigator.audioSession.type = "playback", iOS 17+). The game's sound is set to play like a video's:
+   heard with the switch on silent. Not while the microphone is in use (that needs "play-and-record"). */
+function audioPlayback(){ try{ var a=navigator.audioSession; if(a&&a.type!=='playback'&&a.type!=='play-and-record'){ a.type='playback'; if(!S.aSessLog){ S.aSessLog=1; log('tiếng game: phát như video (nghe được cả khi iPhone gạt im lặng)'); } } }catch(e){} }
 function camAudioPlay(st){
   try{
     if(S.camSrc){ try{ S.camSrc.disconnect(); }catch(e){} S.camSrc=null; }
     if(!st||!st.getAudioTracks().length) return;
-    if(!PS.actx) PS.actx=new AudioContext({sampleRate:48000,latencyHint:'interactive'});
+    audioPlayback(); if(!PS.actx) PS.actx=new AudioContext({sampleRate:48000,latencyHint:'interactive'});
     if(PS.actx.state==='suspended') PS.actx.resume().catch(function(){});
     var src=PS.actx.createMediaStreamSource(st); src.connect(psOut());
     if(PS.vtap) src.connect(PS.vtap);                                     /* the voice reader hears the characters */
@@ -7078,6 +7084,33 @@ function tmJunk(e){ return junkPair(e.en,e.vi)||actPrompt(e.en); }   /* a button
 function junkPair(en,vi){ var a=deTone(en), b=deTone(vi); return !b||a===b||creditPair(en,vi); }   /* not translated, or a modder's credit put in place of a line */
 function creditPair(en,vi){ var a=deTone(en), b=deTone(vi); return /viet ?hoa|red team|nhom dich|ban dich boi|dich boi/.test(b)&&!/viet ?hoa|red team|translat/.test(a); }   /* not translated, or a modder's credit put in place of a line */
 function deTone(x){ return String(x).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/gi,'d').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(); }
+/* Jason and Lucia (GTA VI): anh/em to each other in every situation, never tao/mày (shop's rule, 08/12/2026). With the
+   game's speaker names on ("Jason: ...") the speaker is known; the one spoken to is taken as the other of the two when the
+   line calls them by name (Lu, Lucia / Jay, Jason), or when the last other speaker within 15 s was that one and the line
+   calls nobody else. Only tao/mày (and tụi tao) change, in curses too ("đ*t mẹ anh"). */
+S.spkH=[];
+function jlWho(s){ s=String(s||'').trim().toLowerCase(); return /^(jason|jay)$/.test(s)?'J':/^(lucia|lu)$/.test(s)?'L':s?'O':''; }
+function jlPair(en,res){
+  try{
+    if(!res||!res.vi||!/grand theft auto vi|gta ?(6|vi)\b/i.test(String((S.tm&&S.tm.name)||($('hsGame')&&$('hsGame').value)||''))) return res;
+    var m=/^\s*([A-Za-z][A-Za-z0-9' .\-]{1,24}):\s+([\s\S]*)$/.exec(String(en||'')), who=jlWho(res.speaker||(m&&m[1])), body=m?m[2]:String(en||''), now=Date.now(), prev=null;
+    for(var i=S.spkH.length-1;i>=0;i--){ var h=S.spkH[i]; if(now-h.at>15000) break; if(h.w!==who){ prev=h.w; break; } }
+    if(who){ S.spkH.push({w:who,at:now}); if(S.spkH.length>20) S.spkH.shift(); }
+    if(who!=='J'&&who!=='L') return res;
+    var other=who==='J'?'L':'J';
+    var callsOther=(who==='J'?/\b(Lu|Lucia)\b/:/\b(Jay|Jason)\b/).test(body)||/\b(babe|baby|honey|sweetheart)\b/i.test(body);
+    var callsSomeone=/\b(Cal|Donnie|Brian|Boobie|Dre|Raul|Bae|Roxy|Kat|Shayna|Mia|Tommy|Mattia|Giorgio|Gallo|Andr[eé]s|Yasmani|Kenton|Shirley|Lori|Karim|Andrea|man|bro|dude|ma'?am|sir|officer|asshole|motherfucker|bitch|lady|buddy|pal|guys|y'all)\b/i.test(body);
+    if(!(callsOther||(prev===other&&!callsSomeone))) return res;
+    var me=who==='J'?'anh':'em', you=who==='J'?'em':'anh';
+    var cap=function(w,t){ return w.length>1&&w===w.toUpperCase()?t.toUpperCase():(w.charAt(0)!==w.charAt(0).toLowerCase()?t.charAt(0).toUpperCase()+t.slice(1):t); };
+    var v=String(res.vi);
+    var v2=v.replace(/(^|[^\p{L}])(tụi|bọn) (tao)(?![\p{L}])/giu,function(a,p,t,w){ return p+t+' '+cap(w,me); })
+            .replace(/(^|[^\p{L}*])(tao|mày)(?![\p{L}])/giu,function(a,p,w){ return p+cap(w,/^t/i.test(w)?me:you); });
+    if(v2===v) return res;
+    log('Jason và Lucia luôn xưng anh/em: '+v+' → '+v2);
+    var r={}; for(var k in res) r[k]=res[k]; r.vi=v2; return r;
+  }catch(e){ return res; }
+}
 function tmHit(r){ S.tm.hits++; S.miss=[]; return r; }
 /* playing one game with another one chosen (06/12/2026: GTA VI played with "007 First Light" chosen, 72 lines sent to the
    AI with the wrong game's notes): long lines missing from this game's store are looked up in the other games' stores;
@@ -7861,6 +7894,7 @@ async function translateText(j){
     S.perf.t=Math.round(performance.now()-t1);
     if(S.via==='free') countFree();
     rememberSents(j.text);
+    if(res&&res.vi) res=jlPair(j.text,res);
     log('dịch ('+S.via+', '+S.perf.t+'ms): '+(res?res.vi:'(trống)'));
     if(res){ res._nl=j.nl||1; res._enl=j.enl||null; res._lp=j.lp||null; res._pc=j.pc||null; res._t0=j.t0; res._tq=j.tq; res._tr=Date.now(); res._via=S.via; }
     takeResult(res,j.seq,j.text);
@@ -10755,7 +10789,7 @@ function reportText(){
   var info=['Hóng Sub - báo lỗi', 'Thời gian: '+new Date().toLocaleString('vi-VN'), 'Bản: '+ver, 'Trình duyệt: '+navigator.userAgent,
     'Game: '+$('hsGame').value, 'App bị tắt ngang: '+(load('outN',0)?load('outN',0)+' lần, gần nhất '+load('outLast',''):'chưa lần nào'), 'Tốc độ dịch (từ lúc thấy chữ tới lúc hiện): '+speedSum(), 'Cỡ chữ trên màn hình: '+fsSizeSum(), 'Giọng đọc trễ (từ lúc câu hiện tới lúc bắt đầu đọc): '+voLagSum(),'Mã Gemini: '+gKeys().length+' mã'+(vipOn()?' + VIP':'')+', mã Groq: '+groqKeys().length+' mã (đã che)', 'Cách đọc: '+readMode()+(ocrOn()?' (bộ đọc chữ sẵn sàng, chạy '+(HsOcr.where?HsOcr.where():'?')+')':''),
     'Nguồn hình: '+(!S.stream?'chưa có':PS.stream&&S.stream===PS.stream?'PS chơi trong Hóng Sub':S.demo?'chạy thử':(S.stream.getVideoTracks()[0]||{}).label),
-    'PS: '+(typeof PS==='undefined'||!DPS?'không có':JSON.stringify({psn:!!(PS.acc&&PS.acc.loggedIn),helper:PS.acc&&PS.acc.helper,may:(Array.isArray(PS.hosts)?PS.hosts:[]).map(function(h){return h.name+' '+h.addr+' '+h.state+(h.registered?' ghép':'');}),dang:PS.host?PS.host.name:'',goi:PS.pk||0,khung:PS.frames||0,hinhKhung:PS.stallN||0,tayCamAo:{bat:!!VP.on,cham:VP.taps||0,gui:PS.padN||0,coNut:PS.padOn||0,khongToi:PS.padDrop||0,chiXem:!!($('hsPsWatch')&&$('hsPsWatch').checked)},giai:PS.codec||'',lan:PS.retry||0,loi:PS.err||'',tuongLua:!!PS.fwNeed})), 'Giọng: '+voiceMode()+', số giọng Việt: '+viVoices().length+(D&&!MAC?', giọng Windows: '+((winVoices||[]).filter(function(v){ return /^win:/.test(v.id||''); }).map(function(v){ return v.name+' ('+(v.lang||'?')+')'; }).join('; ')||'không có'):'')+', đọc phụ đề: '+($('hsSpeak').checked?'bật':'TẮT')+', đọc ở: '+speakWhere()+', giọng dùng: '+(D?devPick(voiceMode()==='ai'?'auto':voiceMode(),'',''):'trình duyệt')+(D&&D.speakState?', lần đọc gần nhất: '+JSON.stringify(D.speakState()):''),
+    'PS: '+(typeof PS==='undefined'||!DPS?'không có':JSON.stringify({psn:!!(PS.acc&&PS.acc.loggedIn),helper:PS.acc&&PS.acc.helper,may:(Array.isArray(PS.hosts)?PS.hosts:[]).map(function(h){return h.name+' '+h.addr+' '+h.state+(h.registered?' ghép':'');}),dang:PS.host?PS.host.name:'',goi:PS.pk||0,khung:PS.frames||0,hinhKhung:PS.stallN||0,tayCamAo:{bat:!!VP.on,cham:VP.taps||0,gui:PS.padN||0,coNut:PS.padOn||0,khongToi:PS.padDrop||0,chiXem:!!($('hsPsWatch')&&$('hsPsWatch').checked)},giai:PS.codec||'',lan:PS.retry||0,loi:PS.err||'',tuongLua:!!PS.fwNeed,tieng:{tatTieng:typeof gameMuted==='function'?gameMuted():!!load('gameMute',false),phat:PS.actx?PS.actx.state:'',goiRa:PS.aOut||0,kieu:(navigator.audioSession&&navigator.audioSession.type)||''}})), 'Giọng: '+voiceMode()+', số giọng Việt: '+viVoices().length+(D&&!MAC?', giọng Windows: '+((winVoices||[]).filter(function(v){ return /^win:/.test(v.id||''); }).map(function(v){ return v.name+' ('+(v.lang||'?')+')'; }).join('; ')||'không có'):'')+', đọc phụ đề: '+($('hsSpeak').checked?'bật':'TẮT')+', đọc ở: '+speakWhere()+', giọng dùng: '+(D?devPick(voiceMode()==='ai'?'auto':voiceMode(),'',''):'trình duyệt')+(D&&D.speakState?', lần đọc gần nhất: '+JSON.stringify(D.speakState()):''),
     'TV: '+JSON.stringify({loai:S.tvType,ban:S.tvVer||'',lan:S.tvOk===true?'co':'khong',ma:tvCode(),ip:tvIp(),dt:S.lanPc||'',thayQuaMang:S.tvSeen?Math.round((Date.now()-S.tvSeen)/1000)+'s':'chua',thayThang:S.tvLanSeen?Math.round((Date.now()-S.tvLanSeen)/1000)+'s':'chua',relayLoi:S.relayBad?Math.round((Date.now()-S.relayBad)/1000)+'s':'khong',lgIp:load('mpLgIp',''),tzIp:load('mpTzIp',''),khacMau:S.tvDiffN||0,cauGui:S.tvSid||0,guiGanNhat:S.tvLookSent?S.tvLookSent.sid+' '+S.tvLookSent.col+' cỡ '+S.tvLookSent.size:'',quaMa10s:RB.t.filter(function(t){ return Date.now()-t<10000; }).length,dangCho:RQ.q.length,biTuChoi:Object.keys(RB.again).length,oChu:S.fsTvStat?S.fsTvStat.sent+'/'+S.fsTvStat.all:''}),
     'Nhật ký TV'+(S.tvTl?' (nhận lúc '+new Date(S.tvTlAt).toLocaleTimeString('vi-VN')+'):\n  '+String(S.tvTl).split(' | ').join('\n  '):': chưa nhận được'),
     'Cài đặt: '+JSON.stringify({docTruocCauDau:S.partN||0,khopSomTuKho:S.earlyN||0,thuTuGame:seqOn()?{cau:SEQ.h.length,khopSom:SEQ.early,suaDocLech:SEQ.fix,doanDung:SEQ.ok,doanSai:SEQ.bad,tat:SEQ.off}:'không có',nhinNhanh:S.lookN||0,tuDichChuKhac:!!fsLiveOn(),cheDoChuManHinh:fsMode(),choiMuot:psSmoothOn(),lamNet:psSharpOn()&&!PS.gfail,hinhPs:(PS.hv?'H.265':(PS.want265?'H.264 (máy PS không gửi H.265)':'H.264'))+(load('noHevc',0)?', máy không giải được H.265':''),chuManHinhDocSom:(S.fl&&S.fl.eHits)||0,nhoChoHud:(function(){ try{ return hudMap().r.length; }catch(e){ return 0; } })(),chuManHinhChoPhuDe:(S.fl&&S.fl.subWaitN)||0,micDichMenu:micMenuOn(),tocDoChuManHinh:(function(){ var a=(S.fl&&S.fl.spd||[]).slice().sort(function(x,y){ return x-y; }); return a.length?'giữa '+(a[a.length>>1]/1000).toFixed(1)+'s, chậm nhất '+(a[a.length-1]/1000).toFixed(1)+'s ('+a.length+' lần)':'chưa có'; })(),dangChay:!!(S.fl&&S.fl.on),soLanDoc:(S.fl&&S.fl.reads)||0,choVi:(S.fl&&S.fl.why)||'',dichBanDo:!!mapTrOn(),deChuViet:!!coverOn(),khungOmSat:!!($('hsSubSpot')&&$('hsSubSpot').checked),phuDeNoi:!!($('dkOvl')&&$('dkOvl').checked),coChu:+($('hsSize')&&$('hsSize').value||0),chinhCauKho:!!tmFitOn(),gopKho:!!($('hsTmShare')&&$('hsTmShare').checked),docKipLoi:!!fitOn(),tocDoDoc:+($('hsRate')&&$('hsRate').value||1),giongTv:tvVoiceSel(),phongCach:styleKey(),luatRieng:(gameRules()||'').length+' chữ',ghiChu:($('hsNotes').value||'').length+' chữ'}),
@@ -12700,7 +12734,7 @@ function psAudioHeader(h){
      in every case; only "Tắt tiếng game" makes it quiet. */
   try{
     if(PS.actx&&PS.actx.state==='closed') PS.actx=null;
-    if(!PS.actx) PS.actx=new AudioContext({sampleRate:h.rate||48000,latencyHint:'interactive'});
+    audioPlayback(); if(!PS.actx) PS.actx=new AudioContext({sampleRate:h.rate||48000,latencyHint:'interactive'});
     if(PS.actx.state==='suspended') PS.actx.resume().catch(function(){});
     if(PS.adec){ try{PS.adec.close();}catch(e){} }
     PS.aframe=h.frame_size||480; PS.arate=h.rate||48000; PS.ats=0; PS.anext=0;
