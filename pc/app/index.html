@@ -3523,6 +3523,7 @@ var eyc=document.createElement('canvas');
 async function zEye(z,cv,r,en,n){
   var plain=String(en).replace(/\{\{\d+\}\}/g,' ').replace(/\s+/g,' ').trim(), k=zKey('eye|'+plain);
   if(S.zcache[k]&&hasTok(S.zcache[k])&&!/viet ?hoa|red team/.test(deTone(S.zcache[k]))) return zTok(S.zcache[k]);
+  if(tmRemote()&&!tmZone(plain)) await tmAskW([plain],800,{w:0});
   var shared=tmZone(plain); if(shared&&hasTok(shared)){ zCache(k,shared); return zTok(shared); }
   var W=cv.width, H=cv.height, px=0.03, py=0.06;
   var x0=Math.max(0,(r.x-px)*W), y0=Math.max(0,(r.y-py)*H), x1=Math.min(W,(r.x+r.w+px)*W), y1=Math.min(H,(r.y+r.h+py)*H), sc=Math.min(1,1024/Math.max(1,x1-x0));
@@ -3683,6 +3684,7 @@ async function zTranslate0(z,text){
   if(S.zcache[k]&&creditPair(text,S.zcache[k])){ delete S.zcache[k]; save('zcache',S.zcache); }
   if(S.zcache[k]) return {vi:S.zcache[k],via:'nhớ'};
   /* the shared store: the whole area as one entry, or every line of it found (a menu, a list of items) */
+  if(tmRemote()&&!tmZone(text)) await tmAskW([text],800,{w:0});
   var shared=tmZone(text); if(shared){ zCache(k,shared); return {vi:shared,via:'kho chung'}; }
   var r=await askText(zPrompt(z,text),text,{type:'OBJECT',properties:{vi:{type:'STRING'}},required:['vi']},'{"vi":""}',true);
   var vi=(r&&r.vi||'').trim(); if(vi){ zCache(k,vi); tmAdd('z',text,vi,'','',S.via); }
@@ -6743,138 +6745,65 @@ function tmPutLocal(kind,en,vi,who,gd,std,lk){
        way (too slow), so its list is not kept either: only how many there are */
     var b=Math.round(k.length/6), L=S.tm.bk[b]; if(!L) L=S.tm.bk[b]=[]; if(L.push){ if(L.length>=12000) S.tm.bk[b]={length:12001}; else L.push(k); } }   /* lk: a line the shop locked (its own translation file, 06/12/2026): shown word for word, the moment it is recognised, never rewritten by AI */
 }
-/* while translating: the lines other players of the same game added in the last minutes, every 3 minutes */
-async function tmTop(){
-  var my=S.tm; if(!S.running||!my||!my.g||my.loading||my.last==null) return;
-  try{ var r=await fetch(TMAPI+'pack?game='+encodeURIComponent(my.g)+'&since='+my.last,{cache:'no-store'}); if(!r.ok) return;
-    var d=await r.json(); if(S.tm!==my) return; var got=0;
-    (d.lines||[]).forEach(function(l){ tmPutLocal(l[0],l[1],l[2],l[3],l[4],l[5],l[6]); got++; });
-    if(d.last) my.last=d.last; if(d.total!=null) my.total=d.total; if(got){ log('kho dịch chung: thêm '+got+' câu người khác vừa dịch'); tmUi(); }
-  }catch(e){}
-}
-setInterval(tmTop,180000);
-/* a small store on this device with no 5 MB limit (IndexedDB). The store of a big game (GTA VI: 78,000 lines, over
-   10 MB) never fitted in localStorage: saving it failed without a word, so every start downloaded the whole store again
-   (11/2026: the phone app showed "13.289 câu", it was still downloading) */
+/* a small store on this device with no 5 MB limit (IndexedDB), for the labels shared by every game */
 function kvDb(){ return S.kvP||(S.kvP=new Promise(function(ok){ try{ var q=indexedDB.open('hongsub-kv',1); q.onupgradeneeded=function(){ q.result.createObjectStore('kv'); }; q.onsuccess=function(){ ok(q.result); }; q.onerror=q.onblocked=function(){ ok(null); }; }catch(e){ ok(null); } })); }
 function kvGet(k){ return kvDb().then(function(db){ if(!db) return null; return new Promise(function(ok){ try{ var q=db.transaction('kv').objectStore('kv').get(k); q.onsuccess=function(){ ok(q.result==null?null:q.result); }; q.onerror=function(){ ok(null); }; }catch(e){ ok(null); } }); }); }
 function kvSet(k,v){ return kvDb().then(function(db){ if(!db) return false; return new Promise(function(ok){ try{ var tx=db.transaction('kv','readwrite'); tx.objectStore('kv').put(v,k); tx.oncomplete=function(){ ok(true); }; tx.onerror=tx.onabort=function(){ ok(false); }; }catch(e){ ok(false); } }); }); }
-/* ---------- the shared store from ready-made files (7/12/2026) ----------
-   A big game's store (20,000 lines and more) is written out on honggame.store as compressed files
-   (wp/kho-dich-chung-file-nen.php: 40,000 lines a file), which the web server hands out directly: GTA VI is 15 files, about 20 MB in all,
-   instead of 60 requests that each started WordPress and read the database (about 75 MB and a minute or more, and a
-   load on the shop's website with every new machine). One request says which files there are; the lines newer than
-   the files still come through /tm/pack. No files, a machine that cannot unpack, or any error: the old way. */
-async function tmFile(g){
-  try{ var r=await fetch(TMAPI+'file?game='+encodeURIComponent(g),{cache:'no-store'}); if(!r.ok) return null; var j=await r.json();
-    if(!j||!Array.isArray(j.parts)||!j.parts.length) return null;
-    if(j.at&&Date.now()/1000-j.at>3*86400) return null;   /* files not renewed for days: lines fixed since then would be missed */
-    return j; }catch(e){ return null; }
-}
 function kvDel(k){ return kvDb().then(function(db){ if(!db) return false; return new Promise(function(ok){ try{ var tx=db.transaction('kv','readwrite'); tx.objectStore('kv').delete(k); tx.oncomplete=function(){ ok(true); }; tx.onerror=tx.onabort=function(){ ok(false); }; }catch(e){ ok(false); } }); }); }
-/* one file of the store: its bytes as the server sent them (kept on the machine like that), and its lines */
-async function tmBytes(u){ var r=await fetch(u); if(!r.ok) throw new Error('HTTP '+r.status); return new Uint8Array(await r.arrayBuffer()); }
-async function tmUnpack(buf){
-  var txt;
-  if(buf.length>2&&buf[0]===0x1f&&buf[1]===0x8b) txt=await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
-  else txt=new TextDecoder('utf-8').decode(buf);   /* a server that unpacked it on the way */
-  var a=JSON.parse(txt); if(!Array.isArray(a)) throw new Error('file hỏng'); return a;
+/* ---------- the shared store lives on the server (08/12/2026) ----------
+   Shop owner: "đẩy kho chung lên Cloudflare, không để khách tải về nữa". A game's store is no longer downloaded (GTA VI was
+   15 files, 20 MB, kept on the machine: anyone could copy the shop's own translations). Each line read on screen is asked
+   of hongsub-kho (Cloudflare, kho/src/index.js): it answers with that line (exactly, or nearly the same when a letter was
+   misread) and the next 30 lines of the store, which this page keeps in memory only, for this game, until it is closed.
+   The next lines are then found here at once (0 ms), as before. A device gets a number of lines a day; nothing is ever
+   written to the machine. The old copies kept on machines are deleted (tmForget).
+   The labels shared by 3 games or more ("Continue", "Back") are still kept here: they are the words of any game. */
+var KHO='https://hongsub-kho.nvhnhi96.workers.dev/';
+function tmRemote(){ return true; }
+S.ka={at:{},p:{},n:0,fly:0,cap:0};
+function tmAskKey(g,x){ return g+'|'+trKey(x); }
+/* ask the server for these texts (o.k: store keys, o.hs: fingerprints of the game's next lines, o.w:0 no next lines).
+   A text asked in the last 10 minutes is not asked again (its answer, if any, is in memory). Resolves when answered. */
+function tmAsk(texts,o){
+  o=o||{}; var my=S.tm, g=my&&my.g; if(!g||g.length<2) return Promise.resolve(false);
+  if(S.ka.cap>=2&&Date.now()-S.ka.capAt<600000) return Promise.resolve(false);   /* the day's lines are used up: ask again later */
+  var now=Date.now(), t=[], wait=[], ks=[];
+  (texts||[]).forEach(function(x){ x=String(x||'').trim(); if(trKey(x).length<2) return; var k=tmAskKey(g,x);
+    if(S.ka.p[k]){ wait.push(S.ka.p[k]); return; } if(S.ka.at[k]&&now-S.ka.at[k]<600000) return; if(t.length<12){ t.push(x); ks.push(k); } });
+  var kk=(o.k||[]).filter(function(k){ var q=g+'|k|'+k; if(S.ka.at[q]&&now-S.ka.at[q]<600000) return false; S.ka.at[q]=now; return true; }).slice(0,8);
+  var hs=(o.hs||[]).filter(function(h){ var q=g+'|h|'+h; if(S.ka.at[q]&&now-S.ka.at[q]<600000) return false; S.ka.at[q]=now; return true; }).slice(0,16);
+  if(!t.length&&!kk.length&&!hs.length) return wait.length?Promise.all(wait).then(function(){ return true; }):Promise.resolve(false);
+  if(S.ka.fly>=4&&!o.must) return wait.length?Promise.all(wait).then(function(){ return true; }):Promise.resolve(false);   /* many questions in flight: the line asks again when it is translated */
+  S.ka.fly++; var t0=Date.now();
+  var p=fetch(KHO+'q',{method:'POST',body:JSON.stringify({g:g,dev:vipDev(),t:t,k:kk,hs:hs,w:o.w===0?0:1})})   /* text/plain: no extra round trip for CORS */
+    .then(function(r){ return r.ok?r.json():null; })
+    .then(function(d){
+      if(!d||S.tm!==my) return false;
+      var n0=my.n; (d.r||[]).forEach(function(l){ tmPutLocal(l[1],l[2],l[3],l[4],l[5],l[6],l[7]); });
+      S.ka.n++; S.ka.ms=Date.now()-t0; if(d.cap&&!S.ka.cap){ log('kho dịch chung: máy này đã dùng nhiều câu của kho hôm nay, ngày mai dùng tiếp đầy đủ'); } if(d.cap){ S.ka.cap=d.cap; S.ka.capAt=Date.now(); }
+      if(my.n>n0){ try{ FSK.clear(); }catch(e){} if(S.ka.n<=3||S.ka.n%25===0) log('kho dịch chung (máy chủ): '+(my.n-n0)+' câu trong '+S.ka.ms+'ms'); }
+      return true; })
+    .catch(function(e){ if(!S.ka.errAt||Date.now()-S.ka.errAt>60000){ S.ka.errAt=Date.now(); log('kho dịch chung: chưa hỏi được máy chủ ('+String((e&&e.message)||e).slice(0,50)+'), câu này dịch bằng AI'); } return false; })
+    .then(function(v){ S.ka.fly--; ks.forEach(function(k){ delete S.ka.p[k]; S.ka.at[k]=Date.now(); }); return v; });
+  ks.forEach(function(k){ S.ka.p[k]=p; });
+  return wait.length?Promise.all(wait.concat([p])).then(function(){ return true; }):p;
 }
-/* 7/12/2026: the copy kept on the machine. It was ONE value holding every line (GTA VI: 600,000 rows, about 75 MB):
-   reading it back at each start cost 530 MB for a few seconds (measured), on top of the store itself. Now a store that
-   comes as files is kept as those very files (the bytes as downloaded, 1.3 MB each, 20 MB for GTA VI), read back one
-   at a time; the lines newer than the files are few and are simply asked again. A file whose last line number is still
-   the one on the server is not downloaded again; the others (in practice the last one, which grows) are. Once a week
-   (20 hours for a small store) everything is fetched again, because a line that was fixed keeps its number.
-   A store that does not come as files (a small game) is kept as its lines, as before. */
+/* the same, waiting at most ms */
+function tmAskW(texts,ms,o){ return Promise.race([tmAsk(texts,o),new Promise(function(ok){ setTimeout(function(){ ok(false); },ms); })]); }
+/* the copies of the store kept on this machine by the older versions are deleted, once */
+function tmForget(){
+  if(S.tmOldGone) return; S.tmOldGone=true;
+  try{ localStorage.removeItem('hst.tmpack'); }catch(e){}
+  kvGet('tmpack2').then(function(k){ var n=k&&Array.isArray(k.parts)?k.parts.length:0; kvDel('tmpack2'); kvDel('tmpack'); for(var i=0;i<Math.max(n,40);i++) kvDel('tmf'+i); if(k) log('kho dịch chung: đã xóa bản kho cũ lưu trong máy (giờ hỏi trên máy chủ)'); }).catch(function(){});
+}
+function tmTop(){}   /* the lines other players add are on the server: every question gets them */
 async function tmLoad(name){
-  tmcLoad();
-  var g=tmGame(name); seqLoad(g); if(g===S.tm.g&&(S.tm.loading||S.tm.n||S.tm.total===0&&S.tm.g)) return;
-  S.tm={g:g,name:String(name||'').trim(),P:tpNew(),zmap:{},bk:{},bg:{},n:0,total:-1,loading:false,hits:0,out:S.tm.out,outT:S.tm.outT,err:''};
-  tmUi(); if(g.length<2) return;
-  var my=S.tm; my.loading=true; tmUi();
-  var take=function(a){ for(var i=0;i<a.length;i++){ var l=a[i]; tmPutLocal(l[0],l[1],l[2],l[3],l[4],l[5],l[6]); } };
-  var nap=function(ms){ return new Promise(function(ok){ setTimeout(ok,ms); }); };
-  var kept=null, raw=[], fp=[], since=0, got=0, gp=0, fails=0, rows0=0, had=false, stale=false, at0=0, filed=false, saveOk=true;
-  try{ kept=await kvGet('tmpack2'); }catch(e){ kept=null; }
-  if(S.tm!==my) return;
-  if(!S.tmOldGone){ S.tmOldGone=true; kvDel('tmpack'); try{ localStorage.removeItem('hst.tmpack'); }catch(e){} }   /* the copy kept the old way is never read again (reading it was the 530 MB) */
-  if(kept&&kept.g!==g){ if(Array.isArray(kept.parts)) for(var d=0;d<kept.parts.length;d++) kvDel('tmf'+d); kept=null; }
-  var kp=kept&&Array.isArray(kept.parts)?kept.parts:null, kl=kept&&!kp&&Array.isArray(kept.lines)&&kept.lines[0]&&kept.lines[0].length>6?kept.lines:null;
-  if(kept&&!kp&&!kl) kept=null;
-  if(kept){ had=true; at0=kept.at||0; stale=!at0||Date.now()-at0>((kept.rows||(kl?kl.length:0))>100000?7*24:20)*36e5; }
-  var keepF=function(){ return kvSet('tmpack2',{g:g,v:2,last:fp.length?fp[fp.length-1].last:0,total:my.total,rows:rows0,at:stale||!had?Date.now():(at0||Date.now()),parts:fp}); };
-  var keepL=function(){ return kvSet('tmpack2',{g:g,last:since,total:my.total,at:stale||!had?Date.now():(at0||Date.now()),lines:raw}); };
-  try{
-    var fm=typeof DecompressionStream!=='undefined'?await tmFile(g):null; if(S.tm!==my) return;
-    if(kp&&!stale){
-      /* the files kept here that the server still has unchanged (same last line number) are read from this machine */
-      var same=kp.length; if(fm){ same=0; while(same<kp.length&&same<fm.parts.length&&kp[same].last===fm.parts[same].last) same++; }
-      try{
-        for(var ki=0;ki<same;ki++){
-          var kb=await kvGet('tmf'+ki); if(S.tm!==my) return; if(!kb) throw new Error('thiếu file '+ki);
-          var ka=await tmUnpack(new Uint8Array(kb)); if(S.tm!==my) return;
-          take(ka); rows0+=ka.length; ka=null; kb=null; fp.push({last:kp[ki].last,n:kp[ki].n}); since=kp[ki].last;
-          my.rows=rows0; my.total=Math.max(my.total,kept.total||0); tmUi(); await nap(0); if(S.tm!==my) return;
-        }
-      }catch(e){ if(S.tm!==my) return; log('kho dịch chung: bản lưu trong máy đọc được '+fp.length+'/'+kp.length+' file ('+String((e&&e.message)||e).slice(0,50)+'), phần còn lại tải lại'); }
-      filed=true;
-    }
-    else if(kl&&!stale&&!fm){ raw=kl; take(raw); since=kept.last||0; my.total=Math.max(my.total,kept.total||0); my.rows=raw.length; tmUi(); }
-    else if(kept&&!fm){ if(kl){ take(kl); my.total=Math.max(my.total,kept.total||0); tmUi(); } }   /* too old, and no files to fetch: the old lines show while everything is fetched again */
-    kl=null; if(kept) kept.lines=null;
-    if(fm){
-      filed=true;
-      var pi=fp.length;   /* the first file not read from this machine */
-      if(pi<fm.parts.length&&(pi===0||fm.parts[pi-1].last===since)){
-        var tF=Date.now(), nF=0; if(fm.total) my.total=Math.max(my.total,fm.total); tmUi();
-        /* one file after the other, never in a burst: the shop's web host refuses (429) a machine that asks many
-           times in a row, and goes on refusing for a while. A refused file waits and is asked again, twice. */
-        for(;pi<fm.parts.length;pi++){
-          var fb=null;
-          for(var ft=0;!fb;ft++){ try{ fb=await tmBytes(fm.parts[pi].u); }catch(e){ if(S.tm!==my) return; if(ft>=2||!/HTTP (429|5\d\d)|fetch|network|load failed/i.test(String(e&&e.message))) throw e; await nap(ft?12000:4000); if(S.tm!==my) return; } }
-          if(S.tm!==my) return;
-          var fl=await tmUnpack(fb); if(S.tm!==my) return;
-          take(fl); got+=fl.length; nF+=fl.length; rows0+=fl.length; since=fm.parts[pi].last; my.rows=rows0; tmUi();
-          /* kept right away, file by file: an app closed midway goes on from the next file */
-          if(saveOk){ saveOk=await kvSet('tmf'+fp.length,fb.buffer); if(saveOk){ fp.push({last:since,n:fl.length}); my.last=since; saveOk=await keepF(); } }
-          fl=null; fb=null;
-          await nap(200); if(S.tm!==my) return;
-        }
-        if(kp) for(var dx=fp.length;dx<kp.length;dx++) kvDel('tmf'+dx);
-        if(!saveOk) log('kho dịch chung: chưa lưu được vào máy, lần mở sau sẽ tải lại');
-        log('kho dịch chung: '+nF+' câu lấy từ file nén trong '+((Date.now()-tF)/1000).toFixed(1)+' giây');
-      }
-    }
-  }catch(e){ if(S.tm!==my) return; log('kho dịch chung: chưa lấy được file nén ('+String((e&&e.message)||e).slice(0,60)+'), tải tiếp theo cách cũ'); }
-  try{
-    for(var page=0;page<80;page++){
-      var d=null;
-      /* a page that fails (the phone's network drops for a moment) is asked again; the download goes on from the
-         last line received, it never starts over */
-      try{ var r=await fetch(TMAPI+'pack?game='+encodeURIComponent(g)+'&since='+since,{cache:'no-store'}); if(!r.ok) throw new Error('HTTP '+r.status); d=await r.json(); }
-      catch(e){ if(S.tm!==my) return; if(++fails>6) throw e; my.err=e.message; tmUi(); await nap(Math.min(20000,2000*fails)); if(S.tm!==my) return; page--; continue; }
-      if(S.tm!==my) return;   /* the game was changed meanwhile */
-      my.err='';
-      if(d.total!=null) my.total=d.total;
-      (d.lines||[]).forEach(function(l){ tmPutLocal(l[0],l[1],l[2],l[3],l[4],l[5],l[6]); if(!filed) raw.push(l); got++; gp++; });
-      since=d.last||since; my.rows=filed?rows0+gp:raw.length; tmUi();
-      if(!d.more) break;
-      /* a store fetched from the start this way: saved every 20 pages, so an app closed midway goes on from there next time */
-      if(!filed&&(stale||!had)&&page%20===19){ my.last=since; await keepL(); }
-    }
-    my.last=since;
-    log('kho dịch chung: '+my.n+' câu có sẵn cho '+my.name+(had&&!stale?' (lấy thêm '+got+' câu mới)':had?' (tải lại cả kho, có cả các câu đã được sửa)':''));
-    tmWarm(my);
-    /* a store kept as files: the few lines newer than the files are simply asked again next time */
-    if(!filed&&(got||!had||stale)) keepL().then(function(ok){ if(!ok) log('kho dịch chung: chưa lưu được vào máy, lần mở sau sẽ tải lại'); raw=[]; });
-  }catch(e){
-    my.err=e.message; log('kho dịch chung chưa tải hết: '+e.message+' (được '+my.n+' câu)');
-    /* what was received is kept: the next start goes on from there */
-    if(got&&!filed){ my.last=since; keepL(); }
-    my.part=true;
-  }
-  finally{ my.loading=false; if(S.tm===my) tmUi(); }
+  tmcLoad(); tmForget();
+  var g=tmGame(name); seqLoad(g); if(g===S.tm.g&&S.tm.remote) return;
+  S.tm={g:g,name:String(name||'').trim(),P:tpNew(),zmap:{},bk:{},bg:{},n:0,total:-1,loading:false,hits:0,out:S.tm.out,outT:S.tm.outT,err:'',remote:1};
+  S.ka.at={}; tmUi(); if(g.length<2) return;
+  /* where the player stopped last time: that line and the next ones, so the first lines show at once */
+  var p=load('tmpos',null); if(p&&p.g===g&&p.k) tmAsk([],{k:[p.k]});
 }
 /* a line read now that is in the store: the same words, or almost (the reader missed a letter) */
 /* a line from the shared store: the whole line, or without the speaker's name in front, or sentence by sentence
@@ -7252,6 +7181,8 @@ function seqAt(k){
   var nx={}; SEQ.pos.forEach(function(i){ (SEQ.x[i]||[]).forEach(function(n){ nx[n]=1; }); });
   var inter=c.filter(function(i){ return nx[i]; });
   SEQ.pos=inter.length?inter:c.slice(0,24); SEQ.curAt=Date.now();
+  /* the store is on the server (08/12/2026): the lines that can come next, asked now by their fingerprints */
+  if(tmRemote()){ var hn={}; SEQ.pos.forEach(function(i){ (SEQ.x[i]||[]).forEach(function(j){ hn[SEQ.h[j]]=1; }); }); var ha=Object.keys(hn).filter(function(h){ return !SEQ.h2k[h]; }); if(ha.length) tmAsk([],{hs:ha.slice(0,16)}); }
 }
 /* the lines that can come right after the current one, as keys of the store (at most 6; none when unknown) */
 function seqNext(){
@@ -7572,6 +7503,7 @@ function tmUi(){
   var el=$('hsTmState'); if(!el) return;
   var T=S.tm, txt;
   if(!T.g) txt='Chọn game để dùng kho dịch chung.';
+  else if(T.remote) txt=T.name+': dùng kho dịch chung trên máy chủ của shop. Câu nào có sẵn trong kho hiện ngay, không tốn lượt mã'+(T.hits?' (đã dùng '+T.hits+' câu)':'')+'.';
   else if(T.loading&&!T.n) txt='Đang tải câu dịch sẵn của '+T.name+'...';
   else if(T.err&&!T.n) txt='Chưa tải được kho dịch chung ('+T.err+'). Vẫn dịch bình thường.';
   else if(T.n&&T.loading&&T.total>0&&T.rows<T.total) txt=T.name+': đang tải kho dịch chung, được '+Math.min(99,Math.round(T.rows/T.total*100))+'% ('+T.n.toLocaleString('vi-VN')+' câu)'+(T.err?', mạng chập chờn, đang thử lại':'')+'. Câu đã tải dùng được ngay.';
@@ -7591,27 +7523,18 @@ var GD={miss:[],seen:0,busy:false,packs:{},tried:{}};
 function gdKey(t){ var m=/^([A-Z][A-Za-z0-9' .\-]{1,24}):\s+([\s\S]{4,})$/.exec(String(t).trim()); return trKey(m?m[2]:t); }
 function gdSee(text,hit){
   if(!text||String(text).length<8) return;
-  GD.miss.push({k:gdKey(text),hit:!!hit}); if(GD.miss.length>10) GD.miss.shift();
-  var miss=GD.miss.filter(function(x){ return !x.hit; });
+  GD.miss.push({k:gdKey(text),t:String(text),hit:!!hit}); if(GD.miss.length>10) GD.miss.shift();
+  var miss=GD.miss.filter(function(x){ return !x.hit; }); GD.missT=miss.map(function(x){ return x.t; });
   if(GD.busy||GD.miss.length<8||miss.length<6) return;
   if(Date.now()-(GD.at||0)<120000) return; GD.at=Date.now();
   gdCheck(miss.map(function(x){ return x.k; }));
 }
-async function gdPack(name){
-  if(GD.packs[name]) return GD.packs[name];
-  var set={}, since=0;
-  for(var page=0;page<((PH||IOS)?2:8);page++){   /* phones: the first 20,000 lines are enough to tell */
-    var r=await fetch(TMAPI+'pack?game='+encodeURIComponent(name)+'&since='+since,{cache:'no-store'}); if(!r.ok) break;
-    var d=await r.json(); (d.lines||[]).forEach(function(l){ if(l&&l[1]) set[gdKey(l[1])]=1; }); since=d.last||since; if(!d.more) break;
-  }
-  return GD.packs[name]=set;
-}
+/* 08/12/2026: the stores are on the server: it says which game has these lines (how many, never the lines) */
 async function gdCheck(keys){
   var cur=tmGame($('hsGame').value), best=null, bestN=0; GD.busy=true;
   try{
-    for(var i=0;i<FULL_GAMES.length;i++){ var n=FULL_GAMES[i].n; if(tmGame(n)===cur||GD.tried[n]>2) continue;
-      var set=await gdPack(n), c=keys.filter(function(k){ return set[k]; }).length;
-      if(c>bestN){ bestN=c; best=n; } }
+    var r=await fetch(KHO+'which',{method:'POST',body:JSON.stringify({t:GD.missT||[]})}), d=r.ok?await r.json():null;
+    (d&&d.games||[]).forEach(function(x){ if(best||x.g===cur) return; var f=FULL_GAMES.filter(function(F){ return tmGame(F.n)===x.g&&!(GD.tried[F.n]>2); })[0]; if(f){ best=f.n; bestN=x.hits; } });
   }catch(e){ log('kiểm tra game đang chơi lỗi: '+e.message); }
   GD.busy=false;
   if(best&&bestN>=Math.max(3,Math.ceil(keys.length*0.5))){
@@ -7739,6 +7662,9 @@ async function translateText(j){
   var t1=performance.now(), ck=trKey(j.text);
   S.busyTexts.push(j.text);
   try{
+    /* the shared store is on the server (08/12/2026): a line not in memory yet is asked there first (usually already
+       asked when it was read, see ocrTake), at most 0.9 s */
+    if(tmRemote()&&S.tm.g&&!glossExact(j.text)&&!tmNowExact(j.text)&&!tmFind(j.text,true)) await tmAskW([j.text],900,{must:1});
     var gx=glossExact(j.text), lkd=!gx&&tmLocked(j.text), res=gx?{en:String(j.text).trim(),vi:gx}:(S.trCache[ck]&&!lkd?JSON.parse(JSON.stringify(S.trCache[ck])):null);   /* lkd: an older translation remembered here never comes before the shop's own line */
     if(gx){ S.via='gloss'; log('có trong từ điển, không cần AI (0ms)'); }
     else if(res){ S.via=S.via||'gemini'; log('dịch lại câu đã có (0ms)'); }
@@ -8070,6 +7996,7 @@ function ocrTake(txt,force,done){
     if(!(GUARD.st>S.hintAt&&GUARD.at>GUARD.st)){ S.cand=null; GUARD.next=0; S.forceOcr=true; return; }
   }
   S.hintAt=0;
+  if(tmRemote()&&S.tm.g&&!tmNowExact(txt)) tmAsk([txt]);   /* the store is on the server: asked now, found by the time the line is translated */
   if(!force&&!done){ var sqf=seqFix(txt); if(sqf) txt=sqf; }
   var complete=/[.!?…"”'’)\]]\s*$/.test(txt);
   if(!force&&!complete&&!done){
@@ -10181,6 +10108,7 @@ async function fsRun(){
         return {x:b[1]/1000,y:b[0]/1000,w:(b[3]-b[1])/1000,h:h,lh:h/n,en:it.en||'',vi:it.vi}; });
     } else {
       var need=[]; blocks.forEach(function(b){ var c=fsKnown(b); if(c!=null) b.vi=fsLinesLike(b.en,c); else need.push(b); });   /* lines in the shared store cost no AI call */
+      if(need.length&&tmRemote()){ need.forEach(function(b){ FSK.delete(String(b.en||'')); }); await tmAskW(need.map(function(b){ return b.en; }),900,{w:0,must:1}); need=need.filter(function(b){ var c=fsKnown(b); if(c!=null){ b.vi=fsLinesLike(b.en,c); return false; } return true; }); }   /* the store is on the server (08/12/2026) */
       if(S.fs.on&&my===S.fs.seq&&blocks.some(function(b){return b.vi;})){ S.fs.items=blocks; fsDraw(); }
       if(need.length){
         var vis;
@@ -10306,7 +10234,7 @@ function flDraw(){
   fsShortAsk(flLayer,view);
   if(!S.fs.on) fsOverlaySync();
 }
-if(/[?&]hstest\b/.test(location.search)) window.__hsT={hintPlace:function(i,l){ return fsHintPlace(i,l); },hintCut:function(t){ return fsHintCut(t); },hintRow:function(b){ return fsHintRow(b); },splitList:function(l){ return fsSplitList(l); },dropDist:function(l){ fsDropDist(l); return l; },mergePara:function(l){ var sc=Math.min(1,960/video.videoWidth); flc.width=Math.round(video.videoWidth*sc); flc.height=Math.round(video.videoHeight*sc); flcx.drawImage(video,0,0,flc.width,flc.height); return fsMergePara(l,flc); },fsKnown:fsKnown,fsCache:function(){ return S.fs.cache; },fsReset:fsKnownReset,phFind:function(){ return fsPhoneFind(fsSig()); },phKeep:function(b,P){ S.fph=P; return fsPhoneKeep(b); },phSplit:function(b,P){ S.fph=P; return fsPhoneSplit(b,flc); },phMerge:function(a,P){ S.fph=P; return fsPhoneMerge(a,flc); },flTick:function(){ flTick(S.fl.seq); },flSig:function(it){ return flPatch(fsSig(),it); },dict:function(){ dictLoad(); return !!DICT.common; },fsTabBand:function(b){ return fsTabBand(b); },fsHintSplit:function(b){ return fsHintSplit(b); },fsInk:function(r){ return fsInk(r); },fsEnPieces:function(b){ return fsEnPieces(b); },viAbbr:function(v,n){ return viAbbr(v,n); },fsLineGeom:function(it,k){ return fsLineGeom(it,k); },capsText:function(t){ return capsText(t); },tmLoad:function(n){ return tmLoad(n); },tm:function(){ return {n:S.tm.n,total:S.tm.total,rows:S.tm.rows,loading:S.tm.loading,last:S.tm.last,seq:S.tm.n}; },tmE:function(k){ return tmE(S.tm,k)||null; },tmK:function(i){ return tmK(S.tm,i); },tmI:function(k){ var i=tmI(S.tm,k); return i==null?null:i; },tmFind:function(t){ var r=tmFind(t); return r?r.vi:null; },vbox:function(){ var b=videoBox(); return {l:b.r.left+b.l,t:b.r.top+b.t,w:b.w,h:b.h}; },st:function(){ return S; },shot:function(){ return reportShot(); },reportText:function(){ return reportText(); },fsSig:function(){ return fsSig(); },psGameSeen:function(l){ return psGameSeen(l); },PS:function(){ return PS; },fsShort:function(){ return S.fsShort; },flFine:function(it){ return flFine(it); },flFineCorr:function(a,b){ return flFineCorr(a,b); },flPatch:function(g,it){ return flPatch(g,it); },cover:function(h){ return coverShow(h); },vid:function(){ return video; },tlNote:function(t){ tvTlNote(t); },gtxMany:function(a){ return gtxMany(a); },gtx:function(t){ return gtx(t); },verWall:function(c,e){ return verWall(c,e); },verGate:function(){ return verGate(); },geminiOwn:function(p){ return geminiOwn(p,null,SCHEMA_SUB); },badKeys:function(){ return Object.keys(S.badKey).map(function(k){ return k.slice(-4); }); },logT:function(){ return LOG.slice(-60); },askText:function(){ return askText.apply(null,arguments); },translateText:function(j){ return translateText(j); },textPrompt:function(a,b,c){ return textPrompt(a,b,c); },viSame:viSame,viFitOff:viFitOff,lineMatch:lineMatch,tmEarly:function(t){ return tmEarly(t); },ocrTake:function(t,f,d){ return ocrTake(t,f,d); },dictFixT:function(t){ return dictFix(t); },viPlain:viPlain,micPressed:function(h,o){ micPressed(h,o); },guardKind:guardKind,guardSet:guardSet,voAhead:function(r){ voAhead(r); },voWarm:function(a,b,c,d){ voWarm(a,b,c,d); },S:S,GUARD:GUARD,flDraw:flDraw,fsNoOverlap:fsNoOverlap,fsUntangle:fsUntangle,flLayer:flLayer,videoBox:videoBox,flStart:flStart,flTick:flTick,flRead:flRead,flStill:flStill,fsRead:fsRead,ocrLoad:ocrLoad,video:video,flSkip:flSkip,dictJunk:dictJunk,fsWorth:fsWorth,flOwns:flOwns};   /* only for Hóng Sub's own layout test page */
+if(/[?&]hstest\b/.test(location.search)) window.__hsT={hintPlace:function(i,l){ return fsHintPlace(i,l); },hintCut:function(t){ return fsHintCut(t); },hintRow:function(b){ return fsHintRow(b); },splitList:function(l){ return fsSplitList(l); },dropDist:function(l){ fsDropDist(l); return l; },mergePara:function(l){ var sc=Math.min(1,960/video.videoWidth); flc.width=Math.round(video.videoWidth*sc); flc.height=Math.round(video.videoHeight*sc); flcx.drawImage(video,0,0,flc.width,flc.height); return fsMergePara(l,flc); },fsKnown:fsKnown,fsCache:function(){ return S.fs.cache; },fsReset:fsKnownReset,phFind:function(){ return fsPhoneFind(fsSig()); },phKeep:function(b,P){ S.fph=P; return fsPhoneKeep(b); },phSplit:function(b,P){ S.fph=P; return fsPhoneSplit(b,flc); },phMerge:function(a,P){ S.fph=P; return fsPhoneMerge(a,flc); },flTick:function(){ flTick(S.fl.seq); },flSig:function(it){ return flPatch(fsSig(),it); },dict:function(){ dictLoad(); return !!DICT.common; },fsTabBand:function(b){ return fsTabBand(b); },fsHintSplit:function(b){ return fsHintSplit(b); },fsInk:function(r){ return fsInk(r); },fsEnPieces:function(b){ return fsEnPieces(b); },viAbbr:function(v,n){ return viAbbr(v,n); },fsLineGeom:function(it,k){ return fsLineGeom(it,k); },capsText:function(t){ return capsText(t); },tmLoad:function(n){ return tmLoad(n); },tmAsk:function(t,o){ return tmAsk(t,o); },tm:function(){ return {n:S.tm.n,total:S.tm.total,rows:S.tm.rows,loading:S.tm.loading,last:S.tm.last,seq:S.tm.n}; },tmE:function(k){ return tmE(S.tm,k)||null; },tmK:function(i){ return tmK(S.tm,i); },tmI:function(k){ var i=tmI(S.tm,k); return i==null?null:i; },tmFind:function(t){ var r=tmFind(t); return r?r.vi:null; },vbox:function(){ var b=videoBox(); return {l:b.r.left+b.l,t:b.r.top+b.t,w:b.w,h:b.h}; },st:function(){ return S; },shot:function(){ return reportShot(); },reportText:function(){ return reportText(); },fsSig:function(){ return fsSig(); },psGameSeen:function(l){ return psGameSeen(l); },PS:function(){ return PS; },fsShort:function(){ return S.fsShort; },flFine:function(it){ return flFine(it); },flFineCorr:function(a,b){ return flFineCorr(a,b); },flPatch:function(g,it){ return flPatch(g,it); },cover:function(h){ return coverShow(h); },vid:function(){ return video; },tlNote:function(t){ tvTlNote(t); },gtxMany:function(a){ return gtxMany(a); },gtx:function(t){ return gtx(t); },verWall:function(c,e){ return verWall(c,e); },verGate:function(){ return verGate(); },geminiOwn:function(p){ return geminiOwn(p,null,SCHEMA_SUB); },badKeys:function(){ return Object.keys(S.badKey).map(function(k){ return k.slice(-4); }); },logT:function(){ return LOG.slice(-60); },askText:function(){ return askText.apply(null,arguments); },translateText:function(j){ return translateText(j); },textPrompt:function(a,b,c){ return textPrompt(a,b,c); },viSame:viSame,viFitOff:viFitOff,lineMatch:lineMatch,tmEarly:function(t){ return tmEarly(t); },ocrTake:function(t,f,d){ return ocrTake(t,f,d); },dictFixT:function(t){ return dictFix(t); },viPlain:viPlain,micPressed:function(h,o){ micPressed(h,o); },guardKind:guardKind,guardSet:guardSet,voAhead:function(r){ voAhead(r); },voWarm:function(a,b,c,d){ voWarm(a,b,c,d); },S:S,GUARD:GUARD,flDraw:flDraw,fsNoOverlap:fsNoOverlap,fsUntangle:fsUntangle,flLayer:flLayer,videoBox:videoBox,flStart:flStart,flTick:flTick,flRead:flRead,flStill:flStill,fsRead:fsRead,ocrLoad:ocrLoad,video:video,flSkip:flSkip,dictJunk:dictJunk,fsWorth:fsWorth,flOwns:flOwns};   /* only for Hóng Sub's own layout test page */
 window.addEventListener('resize',function(){ if(S.fl.on) flDraw(); });
 /* the small picture points under a box (160x90 grey picture) */
 function flRect(it){ var x0=Math.max(0,Math.floor(it.x*160)), y0=Math.max(0,Math.floor(it.y*90)), x1=Math.min(160,Math.ceil((it.x+it.w)*160)), y1=Math.min(90,Math.ceil((it.y+it.h)*90)); return [x0,y0,Math.max(x0+1,x1),Math.max(y0+1,y1)]; }
@@ -10912,6 +10840,9 @@ async function flRead0(my,first){
   if(S.card&&add.some(function(b){ return /^\s*no\s*signal\s*$/i.test(b.en); })) status('warn','Card ghi hình báo No Signal: chưa nhận được hình từ PS5. Kiểm tra dây HDMI từ PS5 cắm vào cổng HDMI IN của card, PS5 đang bật, và đã tắt HDCP (Cài đặt › Hệ thống › HDMI).');   /* the card's own "No Signal" screen */
   log('chữ trên màn hình: '+add.length+' khối mới'+(need.length?' ('+need.length+' cần dịch)':'')+': '+add.map(function(b){ return b.en.replace(/\s+/g,' ').slice(0,40); }).join(' | ').slice(0,200));
   S.fl.busy=false;
+  /* the store is on the server (08/12/2026): the texts not in memory are asked there before any AI */
+  if(need.length&&tmRemote()&&S.tm.g){ need.forEach(function(b){ FSK.delete(String(b.en||'')); }); await tmAskW(need.map(function(b){ return b.en; }),900,{w:0,must:1}); if(my!==S.fl.seq) return;
+    var kHit=0; need=need.filter(function(b){ var c=fsKnown(b); if(c!=null){ b.vi=fsLinesLike(b.en,c); kHit++; return false; } return true; }); if(kHit){ log('chữ trên màn hình: '+kHit+' khối có trong kho dịch chung (máy chủ)'); flDraw(); } }
   if(!need.length){   /* all of it already translated (this machine or the shared store): the time it took, for reports */
     if(add.some(function(b){ return b.vi&&!b.lblSkip; })){ var tN0=Date.now(), sc0=function(a){ return (Math.max(0,a)/1000).toFixed(1); }, tot0=tN0-tm.ch;
       (S.fl.spd=S.fl.spd||[]).push(tot0); if(S.fl.spd.length>30) S.fl.spd.shift();
