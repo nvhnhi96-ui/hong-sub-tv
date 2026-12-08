@@ -1,0 +1,38 @@
+name: Kho long tieng chung
+
+# Fills the shared voice store (voicekho/) for one game. Runs on the kho-long-tieng branch only, so nothing here
+# builds or releases the apps.
+on:
+  push:
+    branches: [ kho-long-tieng ]
+    paths: [ 'voicekho/run.json' ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write          # the voice store accepts uploads only with this repository's GitHub token (no password)
+
+jobs:
+  voice:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - name: VieNeu
+        run: |
+          pip install --no-deps vieneu==3.8.4
+          pip install "sea-g2p>=0.9.1" "onnxruntime>=1.20.0" numpy soundfile soxr "kaldi-native-fbank>=1.20" "tokenizers>=0.20" huggingface_hub PyYAML
+          sudo apt-get install -y ffmpeg >/dev/null
+      - name: Fill the store
+        env:
+          PYTHONIOENCODING: utf-8
+          PYTHONUNBUFFERED: '1'
+        run: |
+          GAME=$(python -c "import json;print(json.load(open('voicekho/run.json'))['game'])")
+          START=$(python -c "import json;print(json.load(open('voicekho/run.json'))['start'])")
+          COUNT=$(python -c "import json;print(json.load(open('voicekho/run.json'))['count'])")
+          python voicekho/build.py "$GAME" "$START" "$COUNT" ${{ matrix.part }} 4
