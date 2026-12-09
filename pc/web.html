@@ -5675,8 +5675,57 @@ function kvDel(k){ return kvDb().then(function(db){ if(!db) return false; return
    The labels shared by 3 games or more ("Continue", "Back") are still kept here: they are the words of any game. */
 var KHO='https://hongsub-kho.nvhnhi96.workers.dev/';
 function tmRemote(){ return true; }
-S.ka={at:{},p:{},n:0,fly:0,cap:0};
+S.ka={at:{},p:{},n:0,fly:0,cap:0,rem:{},tail:{}};
 function tmAskKey(g,x){ return g+'|'+trKey(x); }
+/* ---------- 9/12/2026: "kho dịch chung trên cloud vẫn có độ trễ ít so với tải về sẵn, có cách nào hiện sẵn luôn" ----------
+   The shop chose three things (none puts the whole store on the machine):
+   1. the next lines run ahead of the player: the server tells each run of next lines it sends (win). Once the player is
+      on a line of a run (so he is going through the story) and fewer than 120 lines of it are left, the 250 lines after
+      the run are asked, in the background: the story's lines are always already here when they come.
+   2. the connection to the server is kept ready (khoWarm, every 45 s while translating), and the server answers a
+      question another player just asked from its own memory (kho/src/index.js).
+   3. the store's lines this player has already seen (shown on his screen, never the lines sent ahead) are kept on this
+      device, scrambled, per game: at most 6,000 a game, 30 days. Played again, or after the app is reopened, they show at
+      once. A line shown from there asks the server once for itself and its next lines (any fix to it comes then). */
+function tmRunTake(d){
+  try{ if(!d||!d.win||!d.win.length) return; var R=S.ka.rem, byId={};
+    if(Object.keys(R).length>30000) R=S.ka.rem={};
+    (d.r||[]).forEach(function(l){ byId[l[0]]=l; });
+    d.win.forEach(function(w){ var ids=w&&w[0]; if(!ids||!ids.length) return; var last=byId[ids[ids.length-1]], tail=!w[1]&&last?trKey(last[2]):'';
+      for(var i=0;i<ids.length;i++){ var l=byId[ids[i]]; if(l&&l[1]==='s') R[trKey(l[2])]={left:ids.length-1-i,tail:tail}; } });
+  }catch(e){} }
+function tmRoll(k){
+  try{ var g=S.tm&&S.tm.g; if(!g||!k) return; var R=S.ka.rem[k];
+    if(!R){ if(SEEN.from[k]){ delete SEEN.from[k]; tmAsk([],{k:[k]}); } return; }   /* a line known from this device: its next lines */
+    if(!R.tail||R.left>120||S.ka.tail[R.tail]) return;
+    var t=R.tail; S.ka.tail[t]=1;
+    tmAsk([],{k:[t],wn:250,must:1}).then(function(ok){ if(!ok&&S.tm.g===g){ delete S.ka.tail[t]; delete S.ka.at[g+'|k|'+t]; } });
+  }catch(e){} }
+var SEEN={g:'',m:null,from:{},t:0};
+function seenSeed(g){ var x=0x811c9dc5, s=vipDev()+'|seen|'+g; for(var i=0;i<s.length;i++){ x^=s.charCodeAt(i); x=Math.imul(x,0x01000193); } return (x>>>0)||1; }
+function seenMix(a,g){ var x=seenSeed(g); for(var i=0;i<a.length;i++){ x^=x<<13; x^=x>>>17; x^=x<<5; a[i]^=x&65535; } return a; }
+function seenPack(m,g){ var t=JSON.stringify(m), a=new Uint16Array(t.length); for(var i=0;i<t.length;i++) a[i]=t.charCodeAt(i); return seenMix(a,g).buffer; }
+function seenOpen(b,g){ try{ var a=seenMix(new Uint16Array(b.slice(0)),g), t=''; for(var i=0;i<a.length;i+=8192) t+=String.fromCharCode.apply(null,a.subarray(i,i+8192)); return JSON.parse(t); }catch(e){ return null; } }
+function seenLoad(g){
+  SEEN={g:g,m:{},from:{},t:0}; if(!g||g.length<2) return;
+  kvGet('seen|'+g).then(function(b){
+    if(SEEN.g!==g||S.tm.g!==g||!b||!b.byteLength) return; var m=seenOpen(b,g); if(!m||typeof m!=='object') return;
+    var old=Date.now()-30*86400e3, L=Object.keys(m).filter(function(k){ return m[k]&&m[k][6]>old; }).sort(function(a,c){ return m[a][6]-m[c][6]; }), n=0;
+    L.forEach(function(k){ var e=m[k]; if(!SEEN.m[k]) SEEN.m[k]=e; if(tmE(S.tm,k)) return; tmPutLocal('s',e[0],e[1],e[2],e[3],e[4],e[5]); if(tmE(S.tm,k)){ SEEN.from[k]=1; n++; } });
+    if(n){ try{ FSK.clear(); }catch(e){} log('kho dịch chung: '+n+' câu bạn đã gặp có sẵn trong máy (hiện ngay)'); }
+  }).catch(function(){});
+}
+function seenAdd(k){
+  try{ var g=S.tm&&S.tm.g; if(!g||SEEN.g!==g||!SEEN.m) return; var e=tmE(S.tm,k); if(!e||!e.en||!e.vi) return;
+    SEEN.m[k]=[e.en,e.vi,e.who||'',e.gd||'',e.std?1:0,e.lk?1:0,Date.now()];
+    if(!SEEN.t) SEEN.t=setTimeout(seenFlush,15000);
+  }catch(x){} }
+function seenFlush(){
+  SEEN.t=0; var g=SEEN.g, m=SEEN.m; if(!g||!m) return;
+  var ks=Object.keys(m); if(ks.length>6000){ ks.sort(function(a,c){ return m[c][6]-m[a][6]; }).slice(6000).forEach(function(k){ delete m[k]; }); }
+  kvSet('seen|'+g,seenPack(m,g)); }
+window.addEventListener('pagehide',function(){ if(SEEN.t){ clearTimeout(SEEN.t); seenFlush(); } });
+document.addEventListener('visibilitychange',function(){ if(document.hidden&&SEEN.t){ clearTimeout(SEEN.t); seenFlush(); } });
 /* ask the server for these texts (o.k: store keys, o.hs: fingerprints of the game's next lines, o.w:0 no next lines).
    A text asked in the last 10 minutes is not asked again (its answer, if any, is in memory). Resolves when answered. */
 function tmAsk(texts,o){
@@ -5689,12 +5738,12 @@ function tmAsk(texts,o){
   var hs=(o.hs||[]).filter(function(h){ var q=g+'|h|'+h; if(S.ka.at[q]&&now-S.ka.at[q]<600000) return false; S.ka.at[q]=now; return true; }).slice(0,16);
   if(!t.length&&!kk.length&&!hs.length) return wait.length?Promise.all(wait).then(function(){ return true; }):Promise.resolve(false);
   if(S.ka.fly>=4&&!o.must) return wait.length?Promise.all(wait).then(function(){ return true; }):Promise.resolve(false);   /* many questions in flight: the line asks again when it is translated */
-  S.ka.fly++; var t0=Date.now();
-  var p=fetch(KHO+'q',{method:'POST',body:JSON.stringify({g:g,dev:vipDev(),t:t,k:kk,hs:hs,w:o.w===0?0:1})})   /* text/plain: no extra round trip for CORS */
+  S.ka.fly++; var t0=Date.now(); S.ka.last=t0;
+  var p=fetch(KHO+'q',{method:'POST',body:JSON.stringify({g:g,dev:vipDev(),t:t,k:kk,hs:hs,w:o.w===0?0:1,wn:o.wn||undefined})})   /* text/plain: no extra round trip for CORS */
     .then(function(r){ return r.ok?r.json():null; })
     .then(function(d){
       if(!d||S.tm!==my) return false;
-      var n0=my.n; (d.r||[]).forEach(function(l){ tmPutLocal(l[1],l[2],l[3],l[4],l[5],l[6],l[7]); });
+      var n0=my.n; (d.r||[]).forEach(function(l){ tmPutLocal(l[1],l[2],l[3],l[4],l[5],l[6],l[7]); }); tmRunTake(d);
       S.ka.n++; S.ka.ms=Date.now()-t0; if(d.cap&&!S.ka.cap){ log('kho dịch chung: máy này đã dùng nhiều câu của kho hôm nay, ngày mai dùng tiếp đầy đủ'); } if(d.cap){ S.ka.cap=d.cap; S.ka.capAt=Date.now(); }
       if(my.n>n0){ try{ FSK.clear(); }catch(e){} if(S.ka.n<=3||S.ka.n%25===0) log('kho dịch chung (máy chủ): '+(my.n-n0)+' câu trong '+S.ka.ms+'ms'); }
       return true; })
@@ -5716,9 +5765,11 @@ async function tmLoad(name){
   tmcLoad(); tmForget();
   var g=tmGame(name); seqLoad(g); if(g===S.tm.g&&S.tm.remote) return;
   S.tm={g:g,name:String(name||'').trim(),P:tpNew(),zmap:{},bk:{},bg:{},n:0,total:-1,loading:false,hits:0,out:S.tm.out,outT:S.tm.outT,err:'',remote:1};
-  S.ka.at={}; tmUi(); if(g.length<2) return;
+  S.ka.at={}; S.ka.rem={}; S.ka.tail={}; if(SEEN.t){ clearTimeout(SEEN.t); seenFlush(); } tmUi(); if(g.length<2) return;
+  seenLoad(g);
   /* where the player stopped last time: that line and the next ones, so the first lines show at once */
-  var p=load('tmpos',null); if(p&&p.g===g&&p.k) tmAsk([],{k:[p.k]});
+  var p=load('tmpos',null); if(p&&p.g===g&&p.k) tmAsk([],{k:[p.k],wn:120});
+  try{ S.ka.warm=0; khoWarm(); }catch(e){}
 }
 /* a line read now that is in the store: the same words, or almost (the reader missed a letter) */
 /* a line from the shared store: the whole line, or without the speaker's name in front, or sentence by sentence
@@ -6157,7 +6208,7 @@ function seqCheck(txt){
   if(SEQ.bad>=3&&SEQ.bad>SEQ.ok*0.34){ SEQ.off=true; log('đoán trước: sai nhiều, tắt trong lần chơi này (khớp sớm theo thứ tự vẫn dùng)'); }
   return false;
 }
-function tmPos(k){ S.tm.pos=k; try{ seqAt(k); }catch(e){} clearTimeout(S.tmPosT); S.tmPosT=setTimeout(function(){ save('tmpos',{g:S.tm.g,k:k}); },5000); }
+function tmPos(k){ S.tm.pos=k; try{ seqAt(k); }catch(e){} seenAdd(k); tmRoll(k); clearTimeout(S.tmPosT); S.tmPosT=setTimeout(function(){ save('tmpos',{g:S.tm.g,k:k}); },5000); }
 function tmPre(n){
   var T=S.tm; if(!S.running||!tmFitOn()||!(groqKeys().length||keys().length)||tmVipSkip()) return;
   if(!T.n||!T.P){ if((n||0)<3) setTimeout(function(){ tmPre((n||0)+1); },4000); return; }
@@ -9476,9 +9527,11 @@ function flEStill(b){ var bt=S.fl.eBt, es=S.fl.eS; if(!bt||!b) return 0;
   for(var y=y0;y<=y1;y++) for(var x=x0;x<=x1;x++){ var k=y*40+x; if(es[k]<6) continue; n++; if(bt[k]>=2) s++; }
   return n?s/n:0; }
 /* the shared store's server answers the first question after a quiet while slowly (0.86 s, then 0.17 s; measured
-   9/12/2026 from Vietnam): a small question every 4 minutes while translating keeps it ready */
-function khoWarm(){ var g=S.tm&&S.tm.g; if(!g||g.length<2||Date.now()-(S.ka.warm||0)<240000) return; S.ka.warm=Date.now();
+   9/12/2026 from Vietnam): a small question every 45 s while translating keeps the connection and the server ready
+   (was every 4 minutes; 9/12/2026 "hiện sẵn luôn"). Not when a real question went out within that time. */
+function khoWarm(){ var g=S.tm&&S.tm.g, now=Date.now(); if(!g||g.length<2||now-Math.max(S.ka.warm||0,S.ka.last||0)<45000) return; S.ka.warm=now;
   try{ fetch(KHO+'q',{method:'POST',body:JSON.stringify({g:g,dev:vipDev(),t:[],w:0})}).catch(function(){}); }catch(e){} }
+setInterval(function(){ try{ if(S.running&&!document.hidden) khoWarm(); }catch(e){} },15000);   /* subtitles only (no screen text): kept ready too */
 function flTick(my){
   if(!S.fl.on||my!==S.fl.seq) return;
   S.fl.timer=later(function(){ flTick(my); },300);

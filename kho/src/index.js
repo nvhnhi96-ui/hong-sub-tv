@@ -8,12 +8,15 @@
    own files, labels voted by 2 machines, the admin pages) keeps writing there. This worker copies it into D1 every minute
    (wp/kho-dich-chung-cloudflare.php: a first full copy, then the change log kept by MySQL triggers).
 
-   POST /q      {g, dev, t:[texts], k:[keys], hs:[seq fingerprints], w:0|1}  -> {r:[[id,kind,en,vi,who,gd,std,lk],...]}
+   POST /q      {g, dev, t:[texts], k:[keys], hs:[seq fingerprints], w:0|1, wn}  -> {r:[[id,kind,en,vi,who,gd,std,lk],...], win:[[[ids],end],...]}
+                win: each run of next lines, in the store's order (end 1: the game's store ends there). wn: how many next lines
+                (40 by default; up to 250 when the app asks for the lines after the end of a run the player is going through)
    POST /which  {t:[lines]}                                                  -> {games:[{g,hits,lk}]}   (no text)
    GET  /admin/stat|/admin/sync  with header x-hgs-key                        (shop only)
    Bodies are sent as text/plain so the browser sends them without an extra CORS round trip. */
 
-const WIN = 30;                 // lines after a line found
+const WIN = 40;                 // lines after a line found
+const WIN_MAX = 250;            // lines after a line, when the app asks for more (the player is going through the run: 9/12/2026)
 const CAP_DEV = 20000;          // lines a device may receive a day
 const CAP_IP = 150000;          // lines a network address may receive a day
 const SHARED = 'zz nhan chung'; // labels shared by 3 games or more
@@ -71,18 +74,38 @@ export function dice(a, b) {
 
 const COLS = 'id,kind,en,vi,who,gd,std,lk';
 const out = r => [r.id, r.kind, r.en, r.vi, r.who, r.gd, r.std, r.lk];
-const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400' };
-const json = (o, st = 200) => new Response(JSON.stringify(o), { status: st, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...cors } });
+const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400', 'Access-Control-Expose-Headers': 'Server-Timing', 'Timing-Allow-Origin': '*' };
+const json = (o, st = 200, h = {}) => new Response(JSON.stringify(o), { status: st, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...cors, ...h } });
 const today = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);   // Vietnam's day
+
+/* 9/12/2026 ("hiện sẵn luôn"): the same question asked again within 2 minutes on this Cloudflare machine (another player
+   of the same game, near Vietnam) is answered from memory, without the database: no wait for D1. The day's line count
+   of the device and its network is known here from its last question, and is still added to in the database. */
+const MEM = new Map(), USE = new Map();
+const MEM_MS = 120000, MEM_N = 4000;
+function memGet(k) { const e = MEM.get(k); if (!e) return null; if (Date.now() - e.t > MEM_MS) { MEM.delete(k); return null; } return e; }
+function memPut(k, v) { MEM.set(k, { t: Date.now(), v }); if (MEM.size > MEM_N) { for (const x of MEM.keys()) { MEM.delete(x); if (MEM.size <= MEM_N * 0.9) break; } } }
+function useOf(k) { const e = USE.get(k); return e && Date.now() - e.t < 600000 ? e : null; }
+function useAdd(k, n, base) { const e = useOf(k); USE.set(k, { t: base != null || !e ? Date.now() : e.t, n: (base != null ? base : e ? e.n : 0) + n }); if (USE.size > 20000) USE.clear(); }
+const count = (env, ctx, kd, ki, n) => { if (n) ctx.waitUntil(env.DB.batch([kd, ki].map(d => env.DB.prepare('INSERT INTO u(d,n) VALUES(?1,?2) ON CONFLICT(d) DO UPDATE SET n=n+excluded.n').bind(d, n))).catch(() => {})); };
 
 async function lookup(env, ctx, req, b) {
   const g = gameOf(b.g); if (g.length < 2) return json({ r: [] });
   const texts = (Array.isArray(b.t) ? b.t : []).slice(0, 12).map(x => String(x || '').slice(0, 1500));
   const keys = (Array.isArray(b.k) ? b.k : []).slice(0, 8).map(x => trKey(x)).filter(k => k.length >= 2);
   const hs = (Array.isArray(b.hs) ? b.hs : []).slice(0, 16).map(x => String(x).slice(0, 30));
-  const wantWin = b.w !== 0;
+  const wantWin = b.w !== 0, wn = Math.max(WIN, Math.min(WIN_MAX, Math.floor(+b.wn) || WIN));
   const ip = req.headers.get('cf-connecting-ip') || '';
   const dev = String(b.dev || '').slice(0, 64) || ip, day = today(), kd = day + '|d|' + dev, ki = day + '|i|' + ip;
+  const mk = JSON.stringify([g, texts, keys, hs, wantWin ? wn : 0]);
+  if (texts.length || keys.length || hs.length) {
+    const m = memGet(mk), ud = useOf(kd), ui = useOf(ki);
+    if (m && ud && ui && ud.n <= CAP_DEV && ui.n <= CAP_IP) {
+      const n = m.v.r.length; useAdd(kd, n); useAdd(ki, n); count(env, ctx, kd, ki, n);
+      return json({ ...m.v, cap: 0 }, 200, { 'Server-Timing': 'mem;dur=0' });
+    }
+  }
+  const T0 = Date.now(); let T1 = 0, T2 = 0;
 
   const F = texts.map(forms);
   const sKeys = new Set(keys), zKeys = new Set();
@@ -94,9 +117,10 @@ async function lookup(env, ctx, req, b) {
     env.DB.prepare('SELECT d,n FROM u WHERE d IN (?1, ?2)').bind(kd, ki),
   ];
   if (hs.length) q1.push(env.DB.prepare(`SELECT ${COLS},hk FROM l WHERE g=?1 AND sh IN (SELECT value FROM json_each(?2))`).bind(g, JSON.stringify(hs)));
-  const r1 = await env.DB.batch(q1);
+  const r1 = await env.DB.batch(q1); T1 = Date.now() - T0;
   let rows = r1[0].results || [];
   const used = {}; (r1[1].results || []).forEach(x => { used[x.d] = x.n; });
+  useAdd(kd, 0, used[kd] || 0); useAdd(ki, 0, used[ki] || 0);
   const over = (used[kd] || 0) > CAP_DEV || (used[ki] || 0) > CAP_IP, way = (used[kd] || 0) > 2 * CAP_DEV || (used[ki] || 0) > 2 * CAP_IP;
   if (way) return json({ r: [], cap: 2 });
   /* this game's own line first, the shared labels only where the game has none */
@@ -105,6 +129,7 @@ async function lookup(env, ctx, req, b) {
   for (const r of byHk.values()) take(r);
   if (!over && r1[2]) (r1[2].results || []).forEach(take);
 
+  const win = [];
   if (!over) {
     const q2 = [], wins = [];
     const hitId = k => { const r = byHk.get(hk('s', k)); return r && r.g === g ? r.id : 0; };
@@ -120,19 +145,20 @@ async function lookup(env, ctx, req, b) {
       q2.push(env.DB.prepare(`SELECT * FROM (SELECT ${COLS} FROM l WHERE g=?1 AND a1=?2 LIMIT 30) UNION ALL SELECT * FROM (SELECT ${COLS} FROM l WHERE g=?1 AND a2=?3 LIMIT 30) UNION ALL SELECT * FROM (SELECT ${COLS} FROM l WHERE g=?1 AND a3=?4 LIMIT 30)`).bind(g, a1, a2, a3));
     });
     const w0 = q2.length;
-    wins.forEach(id => q2.push(env.DB.prepare(`SELECT ${COLS} FROM l WHERE g=?1 AND id>?2 AND kind='s' ORDER BY id LIMIT ${WIN}`).bind(g, id)));
+    wins.forEach(id => q2.push(env.DB.prepare(`SELECT ${COLS} FROM l WHERE g=?1 AND id>?2 AND kind='s' ORDER BY id LIMIT ?3`).bind(g, id, wn)));
     if (q2.length) {
-      const r2 = await env.DB.batch(q2);
+      const t2 = Date.now(), r2 = await env.DB.batch(q2); T2 = Date.now() - t2;
       near.forEach(n => {
         const c = (r2[n.i].results || []).map(r => ({ r, s: dice(n.k, trKey(r.en)) })).filter(x => x.s >= 0.7).sort((x, y) => y.s - x.s).slice(0, 4);
         c.forEach(x => take(x.r));
       });
-      for (let i = w0; i < r2.length; i++) (r2[i].results || []).forEach(take);
+      for (let i = w0; i < r2.length; i++) { const L = r2[i].results || []; L.forEach(take); if (L.length) win.push([L.map(r => r.id), L.length < wn ? 1 : 0]); }
     }
   }
-  const res = [...got.values()];
-  if (res.length) ctx.waitUntil(env.DB.batch([kd, ki].map(d => env.DB.prepare('INSERT INTO u(d,n) VALUES(?1,?2) ON CONFLICT(d) DO UPDATE SET n=n+excluded.n').bind(d, res.length))).catch(() => {}));
-  return json({ r: res.map(out), cap: over ? 1 : 0 });
+  const res = [...got.values()], body = { r: res.map(out), win };
+  useAdd(kd, res.length); useAdd(ki, res.length); count(env, ctx, kd, ki, res.length);
+  if (!over) memPut(mk, body);
+  return json({ ...body, cap: over ? 1 : 0 }, 200, { 'Server-Timing': `d1a;dur=${T1}` + (T2 ? `, d1b;dur=${T2}` : '') });
 }
 
 /* which game these lines belong to: only how many lines each game has, never a line */
