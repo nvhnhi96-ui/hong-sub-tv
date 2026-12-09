@@ -103,5 +103,11 @@ r = await call('/q', { g: '', dev: 'd5', t: ['We need to get out of here right n
 assert(r.r.length === 1 && r.r[0][8] === '*', 'a line several games have says * (no game)');
 r = await call('/q', { g: 'Grand Theft Auto VI', dev: 'd4', t: [line(31)] }, '9.9.9.2');
 assert(r.r.every(x => x.length === 8), 'the chosen game\'s own lines carry no game');
+db.prepare("INSERT INTO l(id,g,kind,en,vi,who,gd,std,lk) VALUES(901,'grand theft auto vi','z','Pause Menu','Menu tạm dừng','','',1,1)").run();
+db.prepare("INSERT INTO l(id,g,kind,en,vi,who,gd,std,lk) VALUES(902,'grand theft auto vi','s','Pause the game now please.','x','','',1,1)").run();
+r = await call('/labels', { g: 'Grand Theft Auto VI', dev: 'd6' }, '9.9.9.4');
+assert(r.r.length === 1 && r.r[0][0] === 901 && r.r[0][1] === 'z', 'labels: only the game\'s locked menu labels (no story line, no unlocked label)');
+r = await call('/labels', { g: 'other game', dev: 'd6' }, '9.9.9.4');
+assert(r.r.length === 0, 'labels: another game has none locked');
 const res = await W.fetch(new Request('https://x/admin/stat'), env, ctx); assert(res.status === 403, 'admin needs the key');
 console.log('all passed');

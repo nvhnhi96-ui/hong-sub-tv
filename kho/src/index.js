@@ -14,6 +14,8 @@
                 have it (9/12/2026)
                 win: each run of next lines, in the store's order (end 1: the game's store ends there). wn: how many next lines
                 (40 by default; up to 250 when the app asks for the lines after the end of a run the player is going through)
+   POST /labels {g, dev}                                                     -> {r:[...]}  the game's menu labels the shop locked (kind z), once
+                when the game is chosen; the app keeps them in memory only (9/12/2026, shop proposal D)
    POST /which  {t:[lines]}                                                  -> {games:[{g,hits,lk}]}   (no text)
    GET  /admin/stat|/admin/sync  with header x-hgs-key                        (shop only)
    Bodies are sent as text/plain so the browser sends them without an extra CORS round trip. */
@@ -93,6 +95,23 @@ function memPut(k, v) { MEM.set(k, { t: Date.now(), v }); if (MEM.size > MEM_N) 
 function useOf(k) { const e = USE.get(k); return e && Date.now() - e.t < 600000 ? e : null; }
 function useAdd(k, n, base) { const e = useOf(k); USE.set(k, { t: base != null || !e ? Date.now() : e.t, n: (base != null ? base : e ? e.n : 0) + n }); if (USE.size > 20000) USE.clear(); }
 const count = (env, ctx, kd, ki, n) => { if (n) ctx.waitUntil(env.DB.batch([kd, ki].map(d => env.DB.prepare('INSERT INTO u(d,n) VALUES(?1,?2) ON CONFLICT(d) DO UPDATE SET n=n+excluded.n').bind(d, n))).catch(() => {})); };
+
+/* 9/12/2026 16:49 (shop, proposal D: "có trong kho dịch chung mà xuất hiện quá lâu"): the game's own menu labels the
+   shop locked (kind 'z', lk) are sent once when the game is chosen, so the first menu shows them with no question per
+   label. Only those labels (GTA VI: about 500, a few tens of KB), never the story's lines; counted like other lines. */
+async function labels(env, ctx, req, b) {
+  const g = gameOf(b.g); if (g.length < 2) return json({ r: [] });
+  const ip = req.headers.get('cf-connecting-ip') || '';
+  const dev = String(b.dev || '').slice(0, 64) || ip, day = today(), kd = day + '|d|' + dev, ki = day + '|i|' + ip;
+  const [uu, rr] = await env.DB.batch([
+    env.DB.prepare('SELECT d,n FROM u WHERE d IN (?1, ?2)').bind(kd, ki),
+    env.DB.prepare(`SELECT ${COLS} FROM l WHERE g=?1 AND kind='z' AND lk=1 ORDER BY id LIMIT 3000`).bind(g),
+  ]);
+  const used = {}; (uu.results || []).forEach(x => { used[x.d] = x.n; });
+  if ((used[kd] || 0) > CAP_DEV || (used[ki] || 0) > CAP_IP) return json({ r: [], cap: 1 });
+  const res = (rr.results || []).map(out); count(env, ctx, kd, ki, res.length);
+  return json({ r: res, n: res.length });
+}
 
 async function lookup(env, ctx, req, b) {
   /* 9/12/2026 ("khỏi chọn game lúc đầu"): no game chosen yet (g ''): the lines are looked for in the whole store, and
@@ -260,9 +279,9 @@ export default {
     const u = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     try {
-      if (req.method === 'POST' && (u.pathname === '/q' || u.pathname === '/which')) {
+      if (req.method === 'POST' && (u.pathname === '/q' || u.pathname === '/which' || u.pathname === '/labels')) {
         let b = {}; try { b = JSON.parse(await req.text()); } catch (e) { return json({ err: 'bad' }, 400); }
-        return u.pathname === '/q' ? await lookup(env, ctx, req, b) : await which(env, b);
+        return u.pathname === '/q' ? await lookup(env, ctx, req, b) : u.pathname === '/labels' ? await labels(env, ctx, req, b) : await which(env, b);
       }
       if (u.pathname.startsWith('/admin/')) {
         if (!env.KEY || req.headers.get('x-hgs-key') !== env.KEY) return json({ err: 'no' }, 403);
