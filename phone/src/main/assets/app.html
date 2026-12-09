@@ -9831,7 +9831,7 @@ function fsUntangle(layer){
   /* every piece drawn: a box, or one Vietnamese line of a text drawn line by line (those were left out before, and
      two texts drawn line by line could lie over each other: a menu row over the next row) */
   var kids=[];
-  [].forEach.call(layer.children,function(el){ if(el.dataset.rot) return; if(el.dataset.lines){ [].forEach.call(el.children,function(d){ kids.push(d); }); } else kids.push(el); });
+  [].forEach.call(layer.children,function(el){ if(el.dataset.rot||el.dataset.tilt) return; if(el.dataset.lines){ [].forEach.call(el.children,function(d){ kids.push(d); }); } else kids.push(el); });
   function rc(el){ return el.getBoundingClientRect(); }
   function hit(a,b){ var r=rc(a), q=rc(b); return Math.min(r.right,q.right)-Math.max(r.left,q.left)>1&&Math.min(r.bottom,q.bottom)-Math.max(r.top,q.top)>1; }
   /* smaller letters until the text fits its box, at most 30% smaller (never under 7px): past that the box grows to
@@ -9914,6 +9914,9 @@ function fsLinesOf(it){
   /* 7/12/2026 (Windows report 22:02, GTA VI menu: "Game store" drawn as "Cửa / hàng / trò / chơi" in a narrow column):
      a one-line English label whose translation came back on two lines is drawn as one line, over its English line */
   if(E.length===1&&V.length>1) V=[V.map(function(s){ return s.trim(); }).filter(Boolean).join(' ')];
+  /* 9/12/2026 23:13: a phone bubble of several lines with its Vietnamese in one piece is drawn the same way (one text
+     over the bubble, anchored on the English's first letter), not as a box over the whole place */
+  if(it.inPh&&E.length>1&&V.length!==E.length){ var vj=V.map(function(s){ return s.trim(); }).filter(Boolean).join(' '); V=E.map(function(_,i){ return i?'':vj; }); }
   return lr&&lr.length===E.length&&V.length===E.length?{lr:lr,vi:V}:null;
 }
 /* where the English letters really are in a line (their ink, read from the game's picture at full size): the
@@ -9977,8 +9980,15 @@ function fsInk(r){
     if(fi>0){ xa=runs[fi][0]; icon|=1; }
     if(li>=0&&li<runs.length-1){ xb=runs[li][1]; icon|=2; }
     runs.forEach(function(q,i){ if(!isIc[i]) return; nic++; for(var xs=q[0];xs<q[1];xs++) skip[xs]=1; });
-    var rows=[], cnt=[], need=Math.max(2,(xb-xa)*0.01);
-    for(var y4=0;y4<H;y4++){ var c=0; for(var x4=xa;x4<xb;x4++) if(!skip[x4]) c+=ink[y4*W+x4]; cnt.push(c); rows.push(c>=need); }
+    /* 9/12/2026 23:13 (the shop's rule: "chỉ đo phần chữ, đo câu, đo văn bản, không đo icon, không đo biểu tượng, không
+       đo nút bấm"): a thin upright stroke much taller than the tallest letters (a "|" between two hints, the side of a
+       button's frame) is not a letter: left out of the measure. So is a row inked almost from end to end (the top or
+       bottom edge of a button's frame, a line under a tab): letters always have gaps between them */
+    var nbar=0; runs.forEach(function(q,i){ if(isIc[i]||runs.length<4||q[1]-q[0]>Math.max(2,lhp*0.12)) return;
+      var o=rv.filter(function(v,j){ return j!==i&&!isIc[j]; }).sort(function(a,b){ return a-b; }), p9=o[Math.min(o.length-1,Math.floor(o.length*0.9))]||0;
+      if(p9>0&&rv[i]>p9*1.2){ nbar++; for(var xs2=q[0];xs2<q[1];xs2++) skip[xs2]=1; } });
+    var rows=[], cnt=[], need=Math.max(2,(xb-xa)*0.01), wid=0; for(var xw=xa;xw<xb;xw++) if(!skip[xw]) wid++;
+    for(var y4=0;y4<H;y4++){ var c=0; for(var x4=xa;x4<xb;x4++) if(!skip[x4]) c+=ink[y4*W+x4]; var rule=wid>20&&c>=wid*0.85; cnt.push(rule?0:c); rows.push(c>=need&&!rule); }
     /* the band of letter rows nearest the middle (small gaps inside allowed) */
     var mid=Math.round(H/2), t=-1, bt=-1;
     for(var a=0;a<H;a++){ if(!rows[a]) continue; var e=a; while(e+1<H&&(rows[e+1]||rows[e+2]&&e+2<H)) e++; if(a<=mid+H*0.2&&e>=mid-H*0.2&&(t<0||e-a>bt-t)){ t=a; bt=e; } a=e; }
@@ -10147,10 +10157,11 @@ function fsLineGeom(it,vw2h){
   /* 9/12/2026 19:34 (shop, a phone held a little turned: "Nóng lòng quá..." measured at 34 where the bubbles beside it
      are 19-25, then squeezed 40%): a slightly turned line's level box is taller than its letters by the slant over its
      width; that part is not letters */
-  var tA=Math.abs(Math.tan((it.rot&&Math.abs(it.rot.a)<0.4&&it.rot.a)||0));
+  it.tiltA=fsTiltA(it,vw2h);   /* 23:13: a leaning bubble read level: its lines are as much taller than their letters */
+  var tA=Math.abs(Math.tan((it.rot&&Math.abs(it.rot.a)<0.4&&it.rot.a)||it.tiltA||0));
   function slant(r){ return tA>0.01?Math.max(0.45,(r.h-tA*r.w*vw2h)/r.h):1; }
   o.lr.forEach(function(r,i){
-    if(r.ink){ var m=fsMeasG.measureText(String(E[i]||'').replace(/[^\x20-\x7E]/g,'')||'Ag'), a=(m.actualBoundingBoxAscent||72)/100, dd=Math.max(0,(m.actualBoundingBoxDescent||0)/100);
+    if(r.ink){ var m=fsMeasG.measureText(String(E[i]||'').replace(/\{\{\d+\}\}|\[(?:CROSS|CIRCLE|SQUARE|TRIANGLE|[LR][123]|LSTICK|RSTICK|TOUCHPAD|OPTIONS|CREATE|PS)\]/g,'').replace(/[^\x20-\x7E]/g,'').replace(/\s+/g,' ').trim()||'Ag'), a=(m.actualBoundingBoxAscent||72)/100, dd=Math.max(0,(m.actualBoundingBoxDescent||0)/100);
       var F=(r.ink.b-r.ink.t)/Math.max(0.3,a+dd), bl0=r.ink.t+a*F;
       /* 8/12/2026 07:39 (the shop's rule): letters only, by the kind there is more of. More small letters: the small
          letters' body measured in the picture against the small letters' body of Hóng Sub's font; more capitals: the
@@ -10166,7 +10177,12 @@ function fsLineGeom(it,vw2h){
       Fs.push(F*slant(r)); base.push(bl0); }
     else { Fs.push(r.h*(/\{\{\d+\}\}|\uE000/.test(String(E[i]||''))||it.ic&&it.ic.length?0.55:0.78)*slant(r)); base.push(null); }   /* not measured: the reader's line box is a little taller than the letters (much taller with a button icon in it) */
   });
-  var srt=Fs.slice().sort(function(a,b){ return a-b; }), F=fsSzKeep(it,srt[Math.floor(srt.length/2)]);   /* one letter size for the whole text, like the English; the same as last time for the same text (fsSzKeep) */
+  /* 9/12/2026 23:13 (the shop's rule: the size is measured on the words, the sentence, the text; not on icons, symbols
+     or buttons): a line with hardly any letters ("$$$", "♥ ♥", a button alone) does not vote on the text's size when
+     other lines have words */
+  var lett=E.map(function(e){ return (String(e||'').replace(/\{\{\d+\}\}|\[[A-Z0-9]+\]/g,'').match(/[A-Za-z\u00C0-\u1EF9]/g)||[]).length>=2; });
+  var Fv=lett.some(Boolean)?Fs.filter(function(v,i){ return lett[i]; }):Fs;
+  var srt=Fv.slice().sort(function(a,b){ return a-b; }), F=fsSzKeep(it,srt[Math.floor(srt.length/2)]);   /* one letter size for the whole text, like the English; the same as last time for the same text (fsSzKeep) */
   var one=o.lr.length===1, ik=one&&o.lr[0].ink, icR=one&&(it.al==='r'||!!(ik&&ik.ir!=null)), icL=one&&(it.al==='l'||!!(ik&&ik.il!=null));   /* a label with a button icon after it (or before it): the icon stays visible */
   return o.lr.map(function(r,i){
     /* 8/12/2026 08:15 (shop: "chữ đã nhỏ nhưng khung chưa nhỏ", "Giữ L2 để ngắm" small in a tall grey box): a line not
@@ -10184,6 +10200,52 @@ function fsLineGeom(it,vw2h){
     if(r.ink&&r.ink.il!=null&&r.ink.il>rx){ var nx=r.ink.il-px*0.6; rw=Math.max(0.004,rx+rw-nx); rx=nx; }
     return {x:rx-pl,w:rw+pl+pr,y:top,h:bot-top,f:F,pt:bl-fa*F-top,lh:(fa+fd)*F,vi:v,rh:r.h,rx:r.x,rw:r.w,ry:r.y};
   });
+}
+/* 9/12/2026 23:13 (the shop's rule, "neo chữ"): the Vietnamese starts where the English starts. A text set on the left
+   (messages, paragraphs, a bubble on the left) has its first letter over the English's first letter and grows to the
+   right; a text set on the right (my own bubble) ends where the English ends and grows to the left; a centred one
+   (buttons, tabs, the hint row under a menu) keeps its centre, as the hint row's rule does. One anchor per text, so
+   the two rules never pull the same text */
+/* a phone bubble whose lines were read level although the phone leans (no angle from the reader): the angle from where
+   its lines start (a bubble on the left: every line starts on the same margin) or end (on the right). Only with 3
+   lines or more that sit on one straight margin, and a lean that shows (2.5 to 17 degrees). Returns the leaning box:
+   its top corner on the anchored side over the English's first line, its width along the lines, its height */
+function fsTiltA(it,vw2h){
+  try{
+    var lr=it.lr; if(!it.inPh||!lr||lr.length<3||(it.rot&&Math.abs(it.rot.a)>=0.044)) return 0; var R=it.al==='r';
+    var P=lr.map(function(r){ return {x:(R?r.x+r.w:r.x)*vw2h, y:r.y+r.h/2}; });
+    var n=P.length, my=P.reduce(function(a,p){ return a+p.y; },0)/n, mx=P.reduce(function(a,p){ return a+p.x; },0)/n, sxy=0, syy=0;
+    P.forEach(function(p){ sxy+=(p.y-my)*(p.x-mx); syy+=(p.y-my)*(p.y-my); }); if(syy<=0) return 0;
+    var m=sxy/syy, a=-Math.atan(m); if(Math.abs(a)<0.044||Math.abs(a)>0.3) return 0;
+    var hp=Math.min.apply(null,lr.map(function(r){ return r.h; })), res=Math.max.apply(null,P.map(function(p){ return Math.abs(p.x-(mx+m*(p.y-my))); }));
+    if(res>hp*0.35) return 0;   /* the starts are not on one margin: not a leaning bubble */
+    /* the lines of a leaning text are taller the longer they are (each one's level box holds its slope): checked, so a
+       margin that only looks slanted (lines of a list set one under another) is not taken for a lean */
+    var lng=lr.reduce(function(a,r){ return r.w>a.w?r:a; }), sht=lr.reduce(function(a,r){ return r.w<a.w?r:a; });
+    if(lng.w-sht.w>hp*3/vw2h&&lng.h-sht.h<(lng.w-sht.w)*vw2h*Math.abs(Math.tan(a))*0.4) return 0;
+    return a;
+  }catch(e){ return 0; }
+}
+/* a phone bubble whose lines were read level although the phone leans (no angle from the reader): the angle from where
+   its lines start (a bubble on the left: every line starts on the same margin) or end (on the right), fsTiltA. Returns
+   the leaning box: its top corner on the anchored side over the English's first line, its width along the lines, its
+   height */
+function fsTiltOf(it,G,b){
+  try{
+    var a=it.tiltA; if(!a||!G||G.length<3||fsTurn(it)) return null; var R=it.al==='r';
+    var hp=G[0].lh*b.h, sn=Math.sin(a), cs=Math.cos(a), as=Math.abs(sn);
+    var L=G.map(function(g){ return Math.max(hp,(g.rw*b.w-hp*as)/cs); }), W=Math.max.apply(null,L)+6;
+    var g0=G[0], X0=g0.rx*b.w, Y0=g0.ry*b.h, px=X0-Math.min(0,-hp*sn), py=Y0-Math.min(0,L[0]*sn);   /* the first line's top-left corner */
+    var ax=R?px+L[0]*cs:px, ay=R?py+L[0]*sn:py, n=G.length;
+    var H=((G[n-1].ry+G[n-1].rh/2)-(g0.ry+g0.rh/2))*b.h*cs+hp*1.15, ph=S.fph||S.fphLast, wm=W;
+    if(ph) wm=Math.max(W,(R?ax-(ph.x+ph.w*0.03)*b.w:(ph.x+ph.w*0.97)*b.w-ax)/cs);
+    return {a:a, l:R?ax-W:ax-3, t:ay, w:W, h:H, wm:wm};
+  }catch(e){ return null; }
+}
+function fsAnchorPad(g,al,b){
+  if(al==='left'){ var pl=Math.max(0,Math.min(10,(g.rx-g.x)*b.w)); return pl>2?'padding-left:'+pl.toFixed(1)+'px;':''; }
+  if(al==='right'){ var pr=Math.max(0,Math.min(10,(g.x+g.w-g.rx-g.rw)*b.w)); return pr>2?'padding-right:'+pr.toFixed(1)+'px;':''; }
+  return '';
 }
 function fsLinesHtml(it,b,font,list){
   var G=fsLineGeom(it,b.w/b.h); if(!G) return '';
@@ -10224,28 +10286,40 @@ function fsLinesHtml(it,b,font,list){
        would, up to three quarters of it, on its own side) before its letters get smaller */
     var phP=it.inPh?S.fph||S.fphLast:null, wmax=0, phR=it.al==='r';
     if(phP){ if(fsBubFull(it)&&it.bubB>y1) y1=Math.min(it.bubB,phP.y+phP.h);
-      var pl0=phP.x-phP.w*0.05, pr0=phP.x+phP.w*1.05;   /* 19:34: the phone's place found on a turned phone is a little narrow: a box is only kept from running far past it */ x0=Math.max(x0,pl0); x1=Math.min(x1,pr0); if(x1-x0<0.01){ x0=pl0; x1=pr0; }
+      var pl0=phP.x-phP.w*0.05, pr0=phP.x+phP.w*1.05, far=phP.w*0.2;   /* 19:34: the phone's place found on a turned phone is a little narrow: a box is only kept from running far past it */
+      /* 23:13 (shop, "neo chữ": a bubble's Vietnamese started right of the English, the English letters showing on its
+         left): the side the text starts from is the English's own start, never moved in by the phone's place (found a
+         little narrow); only the side it grows to is kept inside the phone */
+      if(al==='left'){ x0=Math.max(x0,phP.x-far); x1=Math.min(x1,pr0); } else if(al==='right'){ x0=Math.max(x0,pl0); x1=Math.min(x1,phP.x+phP.w+far); } else { x0=Math.max(x0,pl0); x1=Math.min(x1,pr0); }
+      if(x1-x0<0.01){ x0=pl0; x1=pr0; }
       wmax=Math.max(x1-x0,Math.min(phP.w*(G.length===1?0.92:0.76),phR?x1-(phP.x+phP.w*0.03):(phP.x+phP.w*0.97)-x0))*b.w; }
     var Fm=G[0].f, LH=G[0].lh, H0=(y1-y0)*b.h, tx=G.map(function(g){ return String(g.vi||'').trim(); }).filter(Boolean).join(' ');
+    var bxL=x0*b.w, bxT=y0*b.h, bxW=(x1-x0)*b.w, pt0=Math.max(0,G[0].pt*b.h), rotS='', tl=it.inPh?fsTiltOf(it,G,b):null;
+    var rx0=Math.min.apply(null,G.map(function(g){ return g.rx; })), rx1=Math.max.apply(null,G.map(function(g){ return g.rx+g.rw; }));
+    var padS=al==='left'?fsAnchorPad({rx:rx0,x:x0,rw:0,w:0},al,b):al==='right'?fsAnchorPad({rx:rx1,rw:0,x:x1,w:0},al,b):'';
+    if(tl){   /* 23:13 (shop: "lệch chiều so với chữ gốc"): the bubble's lines lean with the phone; the box leans the same way, its first letter on the English's first letter */
+      bxL=tl.l; bxT=tl.t; bxW=tl.w; H0=tl.h; pt0=0; padS='';
+      rotS=';transform:rotate('+tl.a.toFixed(4)+'rad);transform-origin:'+(al==='right'?'right':'left')+' top';
+      if(wmax) wmax=Math.max(bxW,tl.wm); }
     /* at least as tall as the English paragraph: a Vietnamese that fits in fewer lines still covers every English line
        (12/2026: "breed exotic animals." stayed in English under a two-line Vietnamese) */
-    var pi='<div class="hs-fllp" style="min-height:'+H0.toFixed(1)+'px;box-sizing:border-box;width:'+((x1-x0)*b.w)+'px;font-size:'+Math.max(7,Fm*b.h).toFixed(1)+'px;line-height:'+(LH*b.h).toFixed(1)+'px;padding-top:'+Math.max(0,G[0].pt*b.h).toFixed(1)+'px;text-align:'+al+(it.bg?';background:'+it.bg+';border-radius:.3em':'')+(it.fg?';color:'+it.fg:'')+'">'+(it.ic&&it.ic.length?zIcHtml(tx,it.ic):escB(tx))+'</div>';
+    var pi='<div class="hs-fllp" style="min-height:'+H0.toFixed(1)+'px;box-sizing:border-box;width:'+bxW.toFixed(1)+'px;font-size:'+Math.max(7,Fm*b.h).toFixed(1)+'px;line-height:'+(LH*b.h).toFixed(1)+'px;padding-top:'+pt0.toFixed(1)+'px;'+padS+'text-align:'+al+(it.bg?';background:'+it.bg+';border-radius:.3em':'')+(it.fg?';color:'+it.fg:'')+'">'+(it.ic&&it.ic.length?zIcHtml(tx,it.ic):escB(tx))+'</div>';
     /* it keeps to the original paragraph's place: taller only into the empty panel measured under it (and a little),
        smaller letters before it would run over the title above, a label beside it or the next block (12/2026) */
     /* and never down into the next text under it (12/2026 'Nhà Của Jason': the paragraph ran over the first row of
        the list under it, 'Sửa Bậc Thềm'): smaller letters instead */
     var mxh=H0+Math.min(H0*0.35,Math.max(H0*0.08,(it.gd||0)*b.h));
     /* a bubble: down to the next bubble or the phone's bottom edge, then smaller letters (to 60%), never English */
-    if(it.inPh&&S.fph) mxh=Math.max(H0,(S.fph.y+S.fph.h-y0)*b.h-2);
+    if(it.inPh&&S.fph) mxh=Math.max(H0,(S.fph.y+S.fph.h)*b.h-bxT-2);
     (list||[]).forEach(function(o){ if(o===it||!o.vi) return; var ox=Math.min(o.x+o.w,x1)-Math.max(o.x,x0), oy=o.y-y1;
       if(ox>0.004&&o.y>y0+(y1-y0)*0.6&&oy>-(y1-y0)*0.3) mxh=Math.min(mxh,Math.max(H0,(o.y-y0)*b.h-1)); });
-    return '<div class="hs-fsb hs-flb hs-fll" data-lines="1" data-para="1"'+(it.inPh?' data-ph="1"':'')+(it.inPh&&G.length===1&&!fsBubFull(it)?' data-ph1="1"':'')+(wmax?' data-wmax="'+wmax.toFixed(1)+'" data-phr="'+(phR?1:'')+'"':'')+' data-maxh="'+mxh.toFixed(1)+'" style="left:'+(b.l+x0*b.w)+'px;top:'+(b.t+y0*b.h)+'px;width:'+((x1-x0)*b.w)+'px;font-family:'+font+'">'+pi+'</div>';
+    return '<div class="hs-fsb hs-flb hs-fll" data-lines="1" data-para="1"'+(it.inPh?' data-ph="1"':'')+(it.inPh&&G.length===1&&!fsBubFull(it)?' data-ph1="1"':'')+(wmax?' data-wmax="'+wmax.toFixed(1)+'" data-phr="'+(phR?1:'')+'"':'')+(tl?' data-tilt="1"':'')+' data-maxh="'+mxh.toFixed(1)+'" style="left:'+(b.l+bxL)+'px;top:'+(b.t+bxT)+'px;width:'+bxW+'px;font-family:'+font+rotS+'">'+pi+'</div>';
   }
   G.forEach(function(g,gi){
     var t=g.vi; if(!String(t).trim()) return;
     var lc=it.lc&&it.lc[gi], lbg=lc?lc.bg:it.bg, lfg=lc?lc.fg:it.fg;
     var W=g.w*b.w, room=(G.length>1?(al==='right'?g.x-x0:al==='center'?2*Math.min(g.x-x0,x1-g.x-g.w):x1-g.x-g.w)+grow:fr1)*b.w;
-    h+='<div class="hs-fll1" data-w="'+W+'" data-room="'+Math.max(0,room)+'" data-al="'+al+'"'+(G.length===1||!it.tab?' data-rh="'+(g.rh*b.h).toFixed(1)+'" data-ex="'+(b.l+g.rx*b.w).toFixed(1)+'" data-er="'+(b.l+(g.rx+g.rw)*b.w).toFixed(1)+'" data-ey="'+(b.t+(g.ry+g.rh/2)*b.h).toFixed(1)+'"':'')+(it.tab||it.hint||it.hbar?' data-tab="1"':'')+' style="left:'+((g.x-x0)*b.w)+'px;top:'+((g.y-y0)*b.h)+'px;height:'+(g.h*b.h)+'px;padding-top:'+Math.max(0,g.pt*b.h)+'px;line-height:'+(g.lh*b.h)+'px;min-width:'+W+'px;font-size:'+Math.max(7,g.f*b.h).toFixed(1)+'px;text-align:'+al+(lbg?';background:'+lbg+';border-radius:.22em'+(lbg===FS_DARK?';box-shadow:0 0 .45em .2em '+lbg:''):'')+(lfg?';color:'+lfg:'')+'">'+(it.ic&&it.ic.length?zIcHtml(t,it.ic):escB(t))+'</div>';
+    h+='<div class="hs-fll1" data-w="'+W+'" data-room="'+Math.max(0,room)+'" data-al="'+al+'"'+(G.length===1||!it.tab?' data-rh="'+(g.rh*b.h).toFixed(1)+'" data-ex="'+(b.l+g.rx*b.w).toFixed(1)+'" data-er="'+(b.l+(g.rx+g.rw)*b.w).toFixed(1)+'" data-ey="'+(b.t+(g.ry+g.rh/2)*b.h).toFixed(1)+'"':'')+(it.tab||it.hint||it.hbar?' data-tab="1"':'')+' style="left:'+((g.x-x0)*b.w)+'px;top:'+((g.y-y0)*b.h)+'px;height:'+(g.h*b.h)+'px;padding-top:'+Math.max(0,g.pt*b.h)+'px;'+fsAnchorPad(g,al,b)+'line-height:'+(g.lh*b.h)+'px;min-width:'+W+'px;font-size:'+Math.max(7,g.f*b.h).toFixed(1)+'px;text-align:'+al+(lbg?';background:'+lbg+';border-radius:.22em'+(lbg===FS_DARK?';box-shadow:0 0 .45em .2em '+lbg:''):'')+(lfg?';color:'+lfg:'')+'">'+(it.ic&&it.ic.length?zIcHtml(t,it.ic):escB(t))+'</div>';
   });
   return '<div class="hs-fsb hs-flb hs-fll" data-lines="1"'+(it.hbar?' data-hbar="1"':'')+' style="left:'+(b.l+x0*b.w)+'px;top:'+(b.t+y0*b.h)+'px;width:'+((x1-x0)*b.w)+'px;height:'+((y1-y0)*b.h)+'px;font-family:'+font+'">'+h+'</div>';
 }
@@ -10334,15 +10408,17 @@ function fsCut(el){
   return over(el);
 }
 function fsSnap(el,it){
-  if(el.dataset&&el.dataset.rot){   /* a turned box: drawn level, then turned like on the page */
+  if(el.dataset&&(el.dataset.rot||el.dataset.tilt)){   /* a turned box: drawn level, then turned like on the page (a leaning bubble, 9/12 23:13: turned round its anchored top corner) */
     var tf=el.style.transform, ang=parseFloat((/rotate\(([-\d.e]+)rad\)/.exec(tf)||[])[1])||0;
     el.style.transform='none'; var lv; try{ lv=fsSnap1(el,it,true); } finally { el.style.transform=tf; }
     if(!lv||!ang) return lv&&{img:lv.cv.toDataURL('image/png'),x:lv.x,y:lv.y,w:lv.w,h:lv.h};
-    var c=Math.abs(Math.cos(ang)), sn=Math.abs(Math.sin(ang)), W=lv.cv.width, H=lv.cv.height, BW=Math.ceil(W*c+H*sn), BH=Math.ceil(W*sn+H*c);
-    var out=document.createElement('canvas'); out.width=BW; out.height=BH; var g=out.getContext('2d');
-    g.translate(BW/2,BH/2); g.rotate(ang); g.drawImage(lv.cv,-W/2,-H/2);
-    var vb=videoBox(), pw=lv.w*vb.w, ph=lv.h*vb.h, bw=pw*c+ph*sn, bh=pw*sn+ph*c, mx=lv.x*vb.w+pw/2, my=lv.y*vb.h+ph/2;
-    return {img:out.toDataURL('image/png'),x:(mx-bw/2)/vb.w,y:(my-bh/2)/vb.h,w:bw/vb.w,h:bh/vb.h};
+    var ox=el.dataset.tilt?(/right/.test(el.style.transformOrigin)?1:0):0.5, oy=el.dataset.tilt?0:0.5;
+    var W=lv.cv.width, H=lv.cv.height, c=Math.cos(ang), sn=Math.sin(ang), mnx=1e9, mny=1e9, mxx=-1e9, mxy=-1e9;
+    [[0,0],[W,0],[W,H],[0,H]].forEach(function(q){ var dx=q[0]-ox*W, dy=q[1]-oy*H, X=dx*c-dy*sn, Y=dx*sn+dy*c; mnx=Math.min(mnx,X); mny=Math.min(mny,Y); mxx=Math.max(mxx,X); mxy=Math.max(mxy,Y); });
+    var BW=Math.ceil(mxx-mnx), BH=Math.ceil(mxy-mny), out=document.createElement('canvas'); out.width=BW; out.height=BH; var g=out.getContext('2d');
+    g.translate(-mnx,-mny); g.rotate(ang); g.drawImage(lv.cv,-ox*W,-oy*H);
+    var vb=videoBox(), pw=lv.w*vb.w, ph=lv.h*vb.h, k=W/Math.max(1,pw), Ox=lv.x*vb.w+ox*pw, Oy=lv.y*vb.h+oy*ph;
+    return {img:out.toDataURL('image/png'),x:(Ox+mnx/k)/vb.w,y:(Oy+mny/k)/vb.h,w:BW/k/vb.w,h:BH/k/vb.h};
   }
   var s1=fsSnap1(el,it,false); return s1&&{img:s1.cv.toDataURL('image/png'),x:s1.x,y:s1.y,w:s1.w,h:s1.h};
 }
@@ -11072,7 +11148,7 @@ function flDraw(){
   fsShortAsk(flLayer,view);
   if(!S.fs.on) fsOverlaySync();
 }
-if(/[?&]hstest\b/.test(location.search)) window.__hsT={tmJunk:function(k,e){ return tmShareJunk(k,e); },lblNear:function(t){ return fsLblNear(t); },lblRun:function(b){ return fsLblRun(b); },lblFix:function(n){ return fsLblFix(n); },lblAsk:function(n){ return fsLblAsk(n); },bubCut:function(a,c,t){ return fsBubCut(flc,a,c,t||0); },bubSpan:function(b){ fsBubSpan(b,flc); return b.bubB; },flcGrab:function(){ var sc=Math.min(1,960/video.videoWidth); flc.width=Math.round(video.videoWidth*sc); flc.height=Math.round(video.videoHeight*sc); flcx.drawImage(video,0,0,flc.width,flc.height); FLC_N++; return [flc.width,flc.height]; },viFix:function(it){ fsViFix(it); return it.vi; },dictLoad:function(){ dictLoad(); return !!DICT.common; },nameLn:function(t){ return fsNameLn(t); },picArea:function(){ return picArea(); },camRect:function(r){ return camRect(r); },jlPair:jlPair,jlRole:jlRole,jlVoice:jlVoice,jlVo:function(){ return S.jlVo; },ptPush:function(f,t){ PT.hist.push({t:t||Date.now(),f:f}); },ptClear:function(){ PT.hist.length=0; },sayEn:function(t){ return sayEn(t); },sayAsk:function(){ return sayAsk(); },sayQ:function(){ return SAYQ.slice(); },sameBox:function(a,b){ return fsSameBox(a,b); },noOverlap:function(l){ return fsNoOverlap(l); },hintPlace:function(i,l){ return fsHintPlace(i,l); },hintCut:function(t){ return fsHintCut(t); },hintRow:function(b){ return fsHintRow(b); },splitList:function(l){ return fsSplitList(l); },dropDist:function(l){ fsDropDist(l); return l; },mergePara:function(l){ var sc=Math.min(1,960/video.videoWidth); flc.width=Math.round(video.videoWidth*sc); flc.height=Math.round(video.videoHeight*sc); flcx.drawImage(video,0,0,flc.width,flc.height); return fsMergePara(l,flc); },fsKnown:fsKnown,fsCache:function(){ return S.fs.cache; },fsReset:fsKnownReset,phFind:function(){ return fsPhoneFind(fsSig()); },phKeep:function(b,P){ S.fph=P; return fsPhoneKeep(b); },phSplit:function(b,P){ S.fph=P; return fsPhoneSplit(b,flc); },phMerge:function(a,P){ S.fph=P; return fsPhoneMerge(a,flc); },flTick:function(){ flTick(S.fl.seq); },flSig:function(it){ return flPatch(fsSig(),it); },dict:function(){ dictLoad(); return !!DICT.common; },fsTabBand:function(b){ return fsTabBand(b); },fsHintSplit:function(b){ return fsHintSplit(b); },fsInk:function(r){ return fsInk(r); },fsEnPieces:function(b){ return fsEnPieces(b); },viAbbr:function(v,n){ return viAbbr(v,n); },fsLineGeom:function(it,k){ return fsLineGeom(it,k); },capsText:function(t){ return capsText(t); },tmLoad:function(n){ return tmLoad(n); },tmAsk:function(t,o){ return tmAsk(t,o); },tm:function(){ return {n:S.tm.n,total:S.tm.total,rows:S.tm.rows,loading:S.tm.loading,last:S.tm.last,seq:S.tm.n}; },tmE:function(k){ return tmE(S.tm,k)||null; },tmK:function(i){ return tmK(S.tm,i); },tmI:function(k){ var i=tmI(S.tm,k); return i==null?null:i; },tmFind:function(t){ var r=tmFind(t); return r?r.vi:null; },vbox:function(){ var b=videoBox(); return {l:b.r.left+b.l,t:b.r.top+b.t,w:b.w,h:b.h}; },st:function(){ return S; },shot:function(){ return reportShot(); },reportText:function(){ return reportText(); },fsSig:function(){ return fsSig(); },psGameSeen:function(l){ return psGameSeen(l); },PS:function(){ return PS; },fsShort:function(){ return S.fsShort; },flFine:function(it){ return flFine(it); },flFineCorr:function(a,b){ return flFineCorr(a,b); },flPatch:function(g,it){ return flPatch(g,it); },cover:function(h){ return coverShow(h); },vid:function(){ return video; },tlNote:function(t){ tvTlNote(t); },gtxMany:function(a){ return gtxMany(a); },gtx:function(t){ return gtx(t); },verWall:function(c,e){ return verWall(c,e); },verGate:function(){ return verGate(); },geminiOwn:function(p){ return geminiOwn(p,null,SCHEMA_SUB); },badKeys:function(){ return Object.keys(S.badKey).map(function(k){ return k.slice(-4); }); },logT:function(){ return LOG.slice(-60); },askText:function(){ return askText.apply(null,arguments); },translateText:function(j){ return translateText(j); },textPrompt:function(a,b,c){ return textPrompt(a,b,c); },viSame:viSame,viFitOff:viFitOff,lineMatch:lineMatch,tmEarly:function(t){ return tmEarly(t); },ocrTake:function(t,f,d){ return ocrTake(t,f,d); },dictFixT:function(t){ return dictFix(t); },viPlain:viPlain,micPressed:function(h,o){ micPressed(h,o); },guardKind:guardKind,guardSet:guardSet,voAhead:function(r){ voAhead(r); },voWarm:function(a,b,c,d){ voWarm(a,b,c,d); },S:S,GUARD:GUARD,flDraw:flDraw,fsNoOverlap:fsNoOverlap,fsUntangle:fsUntangle,flLayer:flLayer,videoBox:videoBox,flStart:flStart,flTick:flTick,flRead:flRead,flStill:flStill,fsRead:fsRead,ocrLoad:ocrLoad,video:video,flSkip:flSkip,dictJunk:dictJunk,fsWorth:fsWorth,flOwns:flOwns};   /* only for Hóng Sub's own layout test page */
+if(/[?&]hstest\b/.test(location.search)) window.__hsT={tiltOf:function(it){ var b=videoBox(), G=fsLineGeom(it,b.w/b.h); return {G:G&&G.map(function(g){ return [g.rx,g.ry,g.rw,g.rh,g.lh]; }),t:fsTiltOf(it,G,b),turn:!!fsTurn(it)}; },tmJunk:function(k,e){ return tmShareJunk(k,e); },lblNear:function(t){ return fsLblNear(t); },lblRun:function(b){ return fsLblRun(b); },lblFix:function(n){ return fsLblFix(n); },lblAsk:function(n){ return fsLblAsk(n); },bubCut:function(a,c,t){ return fsBubCut(flc,a,c,t||0); },bubSpan:function(b){ fsBubSpan(b,flc); return b.bubB; },flcGrab:function(){ var sc=Math.min(1,960/video.videoWidth); flc.width=Math.round(video.videoWidth*sc); flc.height=Math.round(video.videoHeight*sc); flcx.drawImage(video,0,0,flc.width,flc.height); FLC_N++; return [flc.width,flc.height]; },viFix:function(it){ fsViFix(it); return it.vi; },dictLoad:function(){ dictLoad(); return !!DICT.common; },nameLn:function(t){ return fsNameLn(t); },picArea:function(){ return picArea(); },camRect:function(r){ return camRect(r); },jlPair:jlPair,jlRole:jlRole,jlVoice:jlVoice,jlVo:function(){ return S.jlVo; },ptPush:function(f,t){ PT.hist.push({t:t||Date.now(),f:f}); },ptClear:function(){ PT.hist.length=0; },sayEn:function(t){ return sayEn(t); },sayAsk:function(){ return sayAsk(); },sayQ:function(){ return SAYQ.slice(); },sameBox:function(a,b){ return fsSameBox(a,b); },noOverlap:function(l){ return fsNoOverlap(l); },hintPlace:function(i,l){ return fsHintPlace(i,l); },hintCut:function(t){ return fsHintCut(t); },hintRow:function(b){ return fsHintRow(b); },splitList:function(l){ return fsSplitList(l); },dropDist:function(l){ fsDropDist(l); return l; },mergePara:function(l){ var sc=Math.min(1,960/video.videoWidth); flc.width=Math.round(video.videoWidth*sc); flc.height=Math.round(video.videoHeight*sc); flcx.drawImage(video,0,0,flc.width,flc.height); return fsMergePara(l,flc); },fsKnown:fsKnown,fsCache:function(){ return S.fs.cache; },fsReset:fsKnownReset,phFind:function(){ return fsPhoneFind(fsSig()); },phKeep:function(b,P){ S.fph=P; return fsPhoneKeep(b); },phSplit:function(b,P){ S.fph=P; return fsPhoneSplit(b,flc); },phMerge:function(a,P){ S.fph=P; return fsPhoneMerge(a,flc); },flTick:function(){ flTick(S.fl.seq); },flSig:function(it){ return flPatch(fsSig(),it); },dict:function(){ dictLoad(); return !!DICT.common; },fsTabBand:function(b){ return fsTabBand(b); },fsHintSplit:function(b){ return fsHintSplit(b); },fsInk:function(r){ return fsInk(r); },fsEnPieces:function(b){ return fsEnPieces(b); },viAbbr:function(v,n){ return viAbbr(v,n); },fsLineGeom:function(it,k){ return fsLineGeom(it,k); },capsText:function(t){ return capsText(t); },tmLoad:function(n){ return tmLoad(n); },tmAsk:function(t,o){ return tmAsk(t,o); },tm:function(){ return {n:S.tm.n,total:S.tm.total,rows:S.tm.rows,loading:S.tm.loading,last:S.tm.last,seq:S.tm.n}; },tmE:function(k){ return tmE(S.tm,k)||null; },tmK:function(i){ return tmK(S.tm,i); },tmI:function(k){ var i=tmI(S.tm,k); return i==null?null:i; },tmFind:function(t){ var r=tmFind(t); return r?r.vi:null; },vbox:function(){ var b=videoBox(); return {l:b.r.left+b.l,t:b.r.top+b.t,w:b.w,h:b.h}; },st:function(){ return S; },shot:function(){ return reportShot(); },reportText:function(){ return reportText(); },fsSig:function(){ return fsSig(); },psGameSeen:function(l){ return psGameSeen(l); },PS:function(){ return PS; },fsShort:function(){ return S.fsShort; },flFine:function(it){ return flFine(it); },flFineCorr:function(a,b){ return flFineCorr(a,b); },flPatch:function(g,it){ return flPatch(g,it); },cover:function(h){ return coverShow(h); },vid:function(){ return video; },tlNote:function(t){ tvTlNote(t); },gtxMany:function(a){ return gtxMany(a); },gtx:function(t){ return gtx(t); },verWall:function(c,e){ return verWall(c,e); },verGate:function(){ return verGate(); },geminiOwn:function(p){ return geminiOwn(p,null,SCHEMA_SUB); },badKeys:function(){ return Object.keys(S.badKey).map(function(k){ return k.slice(-4); }); },logT:function(){ return LOG.slice(-60); },askText:function(){ return askText.apply(null,arguments); },translateText:function(j){ return translateText(j); },textPrompt:function(a,b,c){ return textPrompt(a,b,c); },viSame:viSame,viFitOff:viFitOff,lineMatch:lineMatch,tmEarly:function(t){ return tmEarly(t); },ocrTake:function(t,f,d){ return ocrTake(t,f,d); },dictFixT:function(t){ return dictFix(t); },viPlain:viPlain,micPressed:function(h,o){ micPressed(h,o); },guardKind:guardKind,guardSet:guardSet,voAhead:function(r){ voAhead(r); },voWarm:function(a,b,c,d){ voWarm(a,b,c,d); },S:S,GUARD:GUARD,flDraw:flDraw,fsNoOverlap:fsNoOverlap,fsUntangle:fsUntangle,flLayer:flLayer,videoBox:videoBox,flStart:flStart,flTick:flTick,flRead:flRead,flStill:flStill,fsRead:fsRead,ocrLoad:ocrLoad,video:video,flSkip:flSkip,dictJunk:dictJunk,fsWorth:fsWorth,flOwns:flOwns};   /* only for Hóng Sub's own layout test page */
 window.addEventListener('resize',function(){ if(S.fl.on) flDraw(); });
 /* the small picture points under a box (160x90 grey picture) */
 function flRect(it){ var x0=Math.max(0,Math.floor(it.x*160)), y0=Math.max(0,Math.floor(it.y*90)), x1=Math.min(160,Math.ceil((it.x+it.w)*160)), y1=Math.min(90,Math.ceil((it.y+it.h)*90)); return [x0,y0,Math.max(x0+1,x1),Math.max(y0+1,y1)]; }
