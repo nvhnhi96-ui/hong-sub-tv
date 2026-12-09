@@ -9,7 +9,7 @@ set -e
 EXPECT="${1:-up}"
 OUT="${2:-build-sim}"
 cd "$(dirname "$0")/.."
-[ -f web/index.html ] || { echo "ios/web/index.html is missing: build the page first"; exit 2; }
+[ -f web/index.html ] || { echo "ios/web/index.html is missing: build the page first (python3 ios/store_page.py)"; exit 2; }
 [ -f build-rp/iphonesimulator/libhsrp_all.a ] || HSRP_SIM_ARCHS=arm64 ./build-rp.sh iphonesimulator >/dev/null
 xcodegen generate >/dev/null
 xcodebuild -quiet -project HongSub.xcodeproj -scheme HongSub -configuration Release -sdk iphonesimulator \
