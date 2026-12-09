@@ -1763,6 +1763,8 @@ html.hs-phone .gp-two{grid-template-columns:1fr}
               <p class="hs-note">Áp dụng cho giọng đọc trên máy này và cho giọng có sẵn của TV (TV cần app Hóng Sub bản mới).</p>
             </div>
             <label class="hs-sw dk-sw">Đọc kịp lời nhân vật (câu dài thì tự đọc nhanh hơn) <input type="checkbox" id="hsFit"></label>
+            <label class="hs-sw dk-sw">Lồng tiếng có sẵn (game có kho giọng: đọc ngay, mỗi nhân vật một giọng) <input type="checkbox" id="hsVoiceKho" checked></label>
+            <p class="hs-note" id="hsVoiceKhoNote"></p>
             <p class="hs-note" id="hsVoiceTip" hidden></p>
           </div>
         </div>
@@ -5969,6 +5971,7 @@ async function aiVoice(text,voice){
 var spSeq=0, spAudio=null;
 function stopSpeak(){
   spSeq++; if(spAudio){try{spAudio.pause();}catch(e){} spAudio=null;}
+  if(typeof vkStop==='function') vkStop();
   if(D) D.speak('','',1); else { if(PH){ try{ PH.stopSpeak(); }catch(e){} } if('speechSynthesis' in window) speechSynthesis.cancel(); ggStop(); }
 }
 /* the Google voice on the web page: honggame.store passes it on (at most ~200 letters a request) */
@@ -6154,12 +6157,83 @@ function spDup(t,ch){
   if(n) S.spD[ch]={n:n,at:now};
   return false;
 }
+/* ---------- kho lồng tiếng chung (9/12/2026, shop: "đưa lên Hóng Sub") ----------
+   For a game with a shared voice store (hongsub-voice at Cloudflare, voicekho/ on the kho-long-tieng branch; first GTA
+   VI, 425,327 lines voiced with free VieNeu voices, a voice per character), the voice of a line is already made: it is
+   played the moment the Vietnamese shows, no voice is made on the device, so the reading no longer lags. The next
+   lines are fetched while one plays. A line not in the store is read with the voice chosen in the app, as before.
+   Every line is read in full, in order; when the voice is late it plays faster (voBoost), like the other voices.
+   "Lồng tiếng có sẵn" (on by default) turns it off. */
+var VK={host:'https://hongsub-voice.nvhnhi96.workers.dev',has:{},asked:{},clips:{},q:[],cur:null,busyTo:0,miss:0};
+function vkOn(){ var c=$('hsVoiceKho'); return c?c.checked:load('vkOn',true)!==false; }
+function vkGame(){ var g=S.tm&&S.tm.g; if(!g) return ''; if(VK.has[g]==null&&!VK.asked[g]){ VK.asked[g]=1;
+    fetch(VK.host+'/g?game='+encodeURIComponent(g)).then(function(r){ return r.json(); }).then(function(j){ VK.has[g]=!!(j&&j.n>0); if(VK.has[g]) log('game này có kho lồng tiếng sẵn ('+j.n+' câu): đọc bằng giọng có sẵn'); vkUi(); })
+      .catch(function(){ delete VK.asked[g]; }); }
+  return VK.has[g]?g:''; }
+function vkNorm(t){ return String(t||'').normalize('NFC').replace(/\s+/g,' ').trim(); }
+async function vkHash(t){ var d=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(vkNorm(t))); return Array.from(new Uint8Array(d)).slice(0,8).map(function(b){ return b.toString(16).padStart(2,'0'); }).join(''); }
+/* the clip of one Vietnamese line: a blob URL, or null when the store has no voice for it (kept: asked once) */
+function vkClip(g,t){
+  var k=g+'|'+vkNorm(t); if(VK.clips[k]) return VK.clips[k];
+  var p=vkHash(t).then(function(h){ return fetch(VK.host+'/a/'+encodeURIComponent(g)+'/'+h); })
+    .then(function(r){ return r.ok?r.blob():null; }).then(function(b){ return b&&b.size>200?URL.createObjectURL(b):null; })
+    .catch(function(){ delete VK.clips[k]; return null; });
+  VK.clips[k]=p; var ks=Object.keys(VK.clips); if(ks.length>400) ks.slice(0,100).forEach(function(x){ Promise.resolve(VK.clips[x]).then(function(u){ if(u) try{ URL.revokeObjectURL(u); }catch(e){} }); delete VK.clips[x]; });
+  return p;
+}
+/* the line as the shared store has it (its voice was made from that), then the words on screen */
+function vkTexts(t,res){
+  var a=[]; try{ var k=res&&(res._k||trKey(res._src||res.en||'')), e=k&&tmE(S.tm,k); if(e&&e.vi) a.push(e.vi); }catch(x){}
+  if(res&&res.vi) a.push(res.vi); a.push(t);
+  return a.filter(function(x,i){ return x&&a.findIndex(function(y){ return vkNorm(y)===vkNorm(x); })===i; });
+}
+function vkFind(g,texts){ return texts.reduce(function(p,x){ return p.then(function(u){ return u||vkClip(g,x); }); },Promise.resolve(null)); }
+/* the next lines of the store, fetched while this one plays (no wait between two lines) */
+function vkAhead(g,res){
+  try{ var T=S.tm; if(!T||!T.P||!res) return; var k=res._k||trKey(res._src||res.en||''), i0=tmI(T,k); if(i0==null) return;
+    for(var i=i0+1,n=0;i<T.n&&i<=i0+6&&n<4;i++){ var e=tmE(T,tmK(T,i)); if(!e||!e.vi||tmJunk(e)) continue; vkClip(g,e.vi); n++; } }catch(x){}
+}
+function vkStop(){ VK.q.length=0; if(VK.cur){ try{ VK.cur.pause(); }catch(e){} VK.cur=null; } VK.busyTo=0; }
+function vkPlaying(){ return !!(VK.cur&&!VK.cur.paused)||Date.now()<VK.busyTo; }
+/* one queue for the lines of a game with a store: a clip plays here; a line without one is read by the app's voice,
+   and the next clip waits about as long as that reading takes, so two voices never talk at once */
+function vkNext(){
+  if(VK.cur||Date.now()<VK.busyTo) return;
+  var it=VK.q[0]; if(!it) return;
+  it.p.then(function(u){
+    if(VK.q[0]!==it||VK.cur) return; VK.q.shift();
+    if(!u){ it.fb(); var r=parseFloat($('hsRate').value)||1; VK.busyTo=Date.now()+String(it.t).length/(13*r)*1000+300; setTimeout(vkNext,VK.busyTo-Date.now()+20); return; }
+    var a=new Audio(u); VK.cur=a; try{ a.preservesPitch=true; }catch(e){}
+    a.playbackRate=Math.max(0.5,Math.min(3,(parseFloat($('hsRate').value)||1)*voBoost(Date.now()-it.at)));
+    var done=function(){ if(VK.cur===a){ VK.cur=null; vkNext(); } };
+    a.onended=done; a.onerror=function(){ if(VK.cur===a){ VK.cur=null; it.fb(); vkNext(); } };
+    a.play().catch(function(){ if(VK.cur===a){ VK.cur=null; it.fb(); vkNext(); } });
+  });
+}
+/* speak() hands a line here first: true when the store's voice will read it (on this device) */
+function vkSpeak(t,res,fb){
+  if(!vkOn()) return false; var g=vkGame(); if(!g) return false;
+  var texts=vkTexts(t,res), it={t:t,at:Date.now(),fb:fb,p:vkFind(g,texts)};
+  it.p.then(function(u){ if(u){ VK.miss=0; } else if(++VK.miss===1||VK.miss%20===0) log('kho lồng tiếng chưa có giọng câu này, đọc bằng giọng đã chọn'); });
+  VK.q.push(it); vkNext(); vkAhead(g,res);
+  return true;
+}
+/* the TV (Android TV over the home network) plays the store's voice too, sent from here like the computer's voice */
+function vkTv(t,res){
+  if(!vkOn()||S.tvType!=='android'||!tvClipOn()) return null; var g=vkGame(); if(!g) return null;
+  return vkFind(g,vkTexts(t,res)).then(function(u){ if(!u) return null;
+    return fetch(u).then(function(r){ return r.blob(); }).then(function(b){ return new Promise(function(ok){ var fr=new FileReader(); fr.onload=function(){ ok({ok:1,b64:String(fr.result).split(',')[1],mime:b.type||'audio/mpeg',bk:1}); }; fr.onerror=function(){ ok(null); }; fr.readAsDataURL(b); }); }); }).catch(function(){ return null; });
+}
+function vkUi(){ var n=$('hsVoiceKhoNote'); if(!n) return; var g=S.tm&&S.tm.g;
+  n.textContent=!vkOn()?'Đang tắt: đọc bằng giọng đã chọn ở trên.':g&&VK.has[g]?'Game này có lồng tiếng sẵn: đọc ngay khi hiện phụ đề, mỗi nhân vật một giọng.':'Game đang chơi chưa có lồng tiếng sẵn (hiện có GTA VI). Game chưa có thì đọc bằng giọng đã chọn ở trên.'; }
+(function(){ var c=$('hsVoiceKho'); if(!c) return; c.checked=load('vkOn',true)!==false; c.addEventListener('change',function(){ save('vkOn',c.checked); if(!c.checked) vkStop(); log((c.checked?'bật':'tắt')+' lồng tiếng có sẵn'); vkUi(); }); vkUi(); setInterval(function(){ vkGame(); vkUi(); },5000); })();
 function speak(t,res){
   if(!t) return;
   if(SEQ.pred&&!SEQ.pred.say&&res&&trKey(seqBody(res.en||''))===trKey(SEQ.pred.en)){ SEQ.pred.say=[t,res]; return; }   /* a guessed line: read aloud once the reading confirms it */
   if($('hsSpeak').checked&&spDup(t,'dev')){ log('không đọc lại: câu giống câu vừa đọc'); return; }
   if(!$('hsSpeak').checked){ if(!S.speakOffLog||Date.now()-S.speakOffLog>60000){ S.speakOffLog=Date.now(); log('không đọc: mục Đọc phụ đề đang tắt'); } return; }
   log('đọc ('+speakWhere()+'): '+String(t).replace(/\s+/g,' ').slice(0,60));
+  var t0vk=t;                                   /* the line as shown: the kho lồng tiếng finds its voice by these words */
   var t1=glossSay(t); if(t1!==t){ t=t1; log('đọc tên theo từ điển riêng: '+String(t).replace(/\s+/g,' ').slice(0,60)); }   /* G5 */
   var t2=sayEn(t); if(t2!==t){ t=t2; if(!S.sayEnLog||Date.now()-S.sayEnLog>20000){ S.sayEnLog=Date.now(); log('đọc từ tiếng Anh như người Việt nói: '+String(t).replace(/\s+/g,' ').slice(0,60)); } }
   voAhead(res);
@@ -6168,8 +6242,16 @@ function speak(t,res){
   var ch=castOf(who);
   if(ch){ if(ch.g) g=ch.g; if(ch.v&&mode==='auto') mode=ch.v; }
   var clipTv=where!=='pc'&&tvClipOn();
-  if(where==='tv'&&!clipTv) return;            /* the TV reads it with its own voice (said in the subtitle message) */
   var src=(res&&(res._src||res.en))||S.lastRaw||'';
+  /* kho lồng tiếng: the line's voice is already made (a game with a store, e.g. GTA VI) */
+  if(where==='pc'||(where==='both'&&!clipTv)){ if(vkSpeak(t0vk,res,function(){ devSpeak(t,mode,g,who,null,true,src); })) return; }
+  else if(clipTv&&S.tvType==='android'&&vkGame()){
+    var vkp=vkTv(t0vk,res);
+    if(vkp){ var dev=where==='both'&&vkSpeak(t0vk,res,function(){ devSpeak(t,mode,g,who,null,true,src); });
+      S.clipQ=(S.clipQ||Promise.resolve()).then(function(){ return vkp.then(function(c){ if(c) tvSay(c,parseFloat($('hsRate').value)||1,1); else if(!dev&&where==='both') devSpeak(t,mode,g,who,null,true,src); else if(!c){ var mk=clipMaker(); if(mk) return Promise.resolve(mk(t,tvVoiceSel()==='same'?devPick(mode,g,castAutoOn()?who:''):tvVoiceSel())).then(function(c2){ if(c2&&c2.ok) tvSay(c2,parseFloat($('hsRate').value)||1,1); }).catch(function(){}); } }); }).catch(function(){});
+      return; }
+  }
+  if(where==='tv'&&!clipTv) return;            /* the TV reads it with its own voice (said in the subtitle message) */
   if(!clipTv){ devSpeak(t,mode,g,who,null,true,src); return; }
   /* the TV plays the voice of this computer: the line is made here once, sent over the home network */
   var ce=castOf(who), pitch=ce&&castAutoOn()?(ce.p||1):1;
@@ -12787,7 +12869,7 @@ function voReadyText(){
 /* 16 kHz mono frames, then a simple speaking / quiet detector that follows the background sound of the game */
 function voFeed(buf){
   var ch=buf.numberOfChannels, n=buf.length, a=buf.getChannelData(0), b=ch>1?buf.getChannelData(1):null, r=VO.ratio;
-  var selfVoice=VO.src!=='ps'&&(Date.now()<VO.muteUntil||(typeof speechSynthesis!=='undefined'&&speechSynthesis.speaking)||(spAudio&&!spAudio.paused));
+  var selfVoice=VO.src!=='ps'&&(Date.now()<VO.muteUntil||(typeof speechSynthesis!=='undefined'&&speechSynthesis.speaking)||(spAudio&&!spAudio.paused)||(typeof vkPlaying==='function'&&vkPlaying()));
   for(var p=VO.pos; p<n; p+=r){
     var i=p|0, v=b?(a[i]+b[i])*0.5:a[i];
     VO.acc[VO.accN++]=v;
