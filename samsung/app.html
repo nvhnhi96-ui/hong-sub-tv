@@ -219,7 +219,7 @@ html.see,html.see body{background:transparent!important}
 <script>
 (function(){
 'use strict';
-var VERSION='1.0.596';
+var VERSION='1.0.597';
 var RELAY='https://honggame.store/wp-json/hgs-sub/v1/';
 var ALPHA='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 var $=function(id){ return document.getElementById(id); };
@@ -503,6 +503,7 @@ function applyLook(){
   $('sub').className=($('sub').className.indexOf('on')>=0?'on ':'')+(P.pos==='top'?'top':'')+(cov?' cov':'');
   fitLines();
 }
+var spkVku=null, spkEn='';
 var spkTxt=null, lineCols=null, nameCols=null, whoCol='';   /* several people talking at once: the colour of each line; the colour of each line's "Name:" and of the speaker's name (the words keep the subtitle colour) */
 /* what the TV can tell Hóng Sub about itself (7/12/2026): how many messages came by each way, and the last subtitle
    as it stands on the screen (colour, letter size, place). It rides on every "alive", in front of the diary, so the
@@ -525,7 +526,7 @@ function showLine(who,vi,en,hold,readIt){
   $('en').innerHTML=P.en&&en?esc(en):''; $('en').style.display=P.en&&en?'block':'none';
   $('sub').className='on'+(P.pos==='top'?' top':'')+(cov?' cov':''); coverPlace(); fitLines(); drewNote();
   clearTimeout(hideT); hideT=setTimeout(function(){ $('sub').className=(P.pos==='top'?'top':'')+(cov?' cov':''); },hold);
-  if(readIt) say(typeof spkTxt==='string'?spkTxt:vi); spkTxt=null;
+  spkEn=en||''; if(readIt) say(typeof spkTxt==='string'?spkTxt:vi,spkVku); spkTxt=null; spkVku=null;
 }
 
 /* ---------- translations of the extra areas ---------- */
@@ -675,6 +676,10 @@ function ttsLoad(it){
   var c=ac(); if(!c){ it.done=true; return; }
   var u=it.url||ttsUrl(it.t,it.wp), viaCf=!it.url&&u.indexOf(NR_HOST)>=0;
   var x=new XMLHttpRequest(), fin=function(buf){ if(it.done) return;
+    if(!buf&&it.vk){ if(it.alt&&it.alt.length){ it.url=it.alt.shift(); ttsLoad(it); return; }
+      var ch=chunks(it.fbT||''); it.vk=0; it.url=null; it.fit=0; it.t=ch[0]||''; var i0=aq.indexOf(it);   /* not in the store: the voice used before */
+      ch.slice(1).forEach(function(cc,k){ var n={t:cc,rate:it.rate,done:false,buf:null,at:it.at}; if(i0>=0) aq.splice(i0+1+k,0,n); else aq.push(n); ttsLoad(n); });
+      if(!it.t){ it.done=true; if(aq[0]===it) playNext(); return; } ttsLoad(it); return; }
     if(!buf&&viaCf&&!it.wp){ ttsCfOff=Date.now()+10*60e3; it.wp=1; tlog('giọng Google: Cloudflare không trả lời, dùng honggame.store 10 phút'); ttsLoad(it); return; }   /* once more, the old way */
     it.buf=buf||null; it.done=true; if(aq[0]===it) playNext(); };
   try{
@@ -692,7 +697,9 @@ function playNext(){
   var it=aq.shift(), c=ac();
   if(!it.buf||!c){ playNext(); return; }
   var s=c.createBufferSource(), cur={src:s};
-  s.buffer=it.buf; if(s.playbackRate){ var pr=Math.min(3,(it.rate||1)*boost(it.at?Date.now()-it.at:0)); if(pr!==1) s.playbackRate.value=pr; }   /* the speed the computer set, also when lines wait (25/11/2026: no catching up, no line left out) */
+  s.buffer=it.buf; if(s.playbackRate){ var pr=Math.min(3,(it.rate||1)*boost(it.at?Date.now()-it.at:0));
+    if(it.fit&&it.buf.duration){ var left=Math.max(it.fit*0.7,it.fit-(Date.now()-it.at)/1000), wq=aq.length; if(wq) left=left/(1+0.2*Math.min(3,wq)); pr=Math.min(1.9,Math.max(pr,it.buf.duration/left)); }   /* kho lồng tiếng: end about when the character stops */
+    if(pr!==1) s.playbackRate.value=pr; }   /* the speed the computer set, also when lines wait (25/11/2026: no catching up, no line left out) */
   /* volume set on the computer: above 100% the voice is amplified, with a limiter so it does not crackle */
   var g=(P.vol||150)/100, out=c.destination;
   if(g!==1&&c.createGain){ try{ var gn=c.createGain(); gn.gain.value=g; var lim=c.createDynamicsCompressor?c.createDynamicsCompressor():null;
@@ -713,8 +720,22 @@ function sayK(){ return Math.max(0.7,Math.min(2.4,sayRt/1.1)); }
 /* 12/2026 (the owner's choice: "đọc nhanh hơn, vẫn đọc đủ"): faster from 2.5 s late (1.15x, up to 1.6x at 12 s late), every line read */
 function boost(lag){ if(lag>2500) catchOn=true; else if(lag<1200) catchOn=false; return catchOn?1.15+0.45*Math.min(1,Math.max(0,lag-2500)/9500):1; }
 var saidN=0, saidLast='';   /* for tests: how many lines were read aloud */
-function say(t){ saidN++; saidLast=String(t||'');
+/* ---------- kho lồng tiếng chung (9/12/2026, shop: "vẫn thấy ko kịp" while reading on the TV LG) ----------
+   For a game with a shared voice store (first GTA VI) the computer / phone sends with each line the addresses of its
+   made voice (vku, at hongsub-voice on Cloudflare). The TV plays that voice: one character one voice, no waiting for a
+   voice to be made. Its speed comes from its real length and the time the character talks (from the English line),
+   never slower than the speed set, at most 1.9x; every line still read in full. No clip there: read as before. */
+function vkWords(t){ return String(t||'').split(/\s+/).filter(function(w){ return /[A-Za-z0-9]/.test(w); }).length; }
+function sayVk(t,vku){
+  var c=ac(); if(!c) return false;
+  if(aq.length>=80) aq.splice(0,aq.length-60);
+  var win=Math.max(1.2,vkWords(spkEn)*0.36+0.4)+0.6;
+  var it={url:vku[0],alt:vku.slice(1),fbT:String(t||''),fit:win,rate:sayK(),done:false,buf:null,at:Date.now(),vk:1};
+  aq.push(it); ttsLoad(it); playNext(); return true;
+}
+function say(t,vku){ saidN++; saidLast=String(t||'');
   if(!t) return;
+  if(vku&&vku.length&&sayVk(t,vku)) return;
   if(window.speechSynthesis&&viVoice){
     var ss=window.speechSynthesis;
     var busy=ss.speaking||ss.pending;                 /* every line read in full: it waits its turn, faster when lines wait */
@@ -861,6 +882,7 @@ function handle(j){
     if(same&&ns>0&&ns===subSid&&Date.now()-subAt<30000){ if(vi===subVi){ RX.dup++; return; } again=true; } }   /* this very line again: not shown nor read twice; with better words: shown, not read again */
   if(vi){ if(j.hasOwnProperty('sid')){ subSid=+j.sid||0; if(j.snd){ subSnd=String(j.snd); sndLast[subSnd]={sid:subSid,at:Date.now()}; } } if(kind!=='notice') subVi=vi; subAt=Date.now(); subCleared=false; RX.subs++; }
   if(again) readIt=false;
+  spkVku=readIt&&j.vku&&j.vku.length?j.vku.slice(0,3):null;   /* 9/12/2026: the kho lồng tiếng's voice of this line (GTA VI...) */
   spkTxt=typeof j.spk==='string'?j.spk:null; if(spkTxt==='') readIt=false;   /* 6/12/2026: only the new line is read (the line before, kept above in grey, and a box of several people were read again) */
   if(vi) showLine(j.who||'',vi,j.en||'',Math.max(4500,Math.min(12000,vi.length*110)),readIt);
 }
