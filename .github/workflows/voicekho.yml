@@ -12,6 +12,7 @@ on:
 permissions:
   contents: read
   id-token: write          # the voice store accepts uploads only with this repository's GitHub token (no password)
+  actions: read            # a re-run can take the lines saved by an earlier run (run.json "lines_run")
 
 jobs:
   lines:
@@ -20,12 +21,20 @@ jobs:
       parts: ${{ steps.p.outputs.parts }}
     steps:
       - uses: actions/checkout@v4
+      - id: lr
+        run: echo "run=$(python -c "import json;print(json.load(open('voicekho/run.json')).get('lines_run',''))")" >> "$GITHUB_OUTPUT"
+      - if: steps.lr.outputs.run != ''
+        uses: actions/download-artifact@v4   # the old store download is closed (09/12/2026): reuse the lines an earlier run saved
+        with:
+          name: lines
+          run-id: ${{ steps.lr.outputs.run }}
+          github-token: ${{ github.token }}
       - id: p
         env:
           PYTHONIOENCODING: utf-8
         run: |
           GAME=$(python -c "import json;print(json.load(open('voicekho/run.json'))['game'])")
-          python voicekho/build.py --dump "$GAME" lines.json
+          [ -s lines.json ] || python voicekho/build.py --dump "$GAME" lines.json
           python -c "import json;r=json.load(open('voicekho/run.json'));print('parts='+json.dumps(r.get('only') or list(range(r.get('parts',4)))))" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
