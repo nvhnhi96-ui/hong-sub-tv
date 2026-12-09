@@ -70,6 +70,8 @@ def main():
         if len(lines) < 100: raise SystemExit('the store gave only %d lines (store closed?)' % len(lines))
         json.dump(lines, open(sys.argv[3], 'w', encoding='utf-8'), ensure_ascii=False)
         print('kho:', len(lines), 'lines saved'); return
+    global SUB
+    SUB = tuple(int(v) for v in os.environ['SUB'].split('/')) if os.environ.get('SUB') else None
     game, start, count, part, parts = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4]), int(sys.argv[5])
     lines = kho_lines(game)
     print('kho:', len(lines), 'lines of the shop for', game)
@@ -101,6 +103,7 @@ def main():
     t0 = time.time()
     for wi, w0 in enumerate(range(0, len(work), W)):
         if wi % parts != part: continue
+        if SUB and (wi // parts) % SUB[1] != SUB[0]: continue   # a re-run split into smaller jobs (SUB="i/k")
         win = work[w0:w0 + W]
         ctx0 = max(0, start + w0 - 8)            # a few lines before, so the first lines of the window have context
         before = lines[ctx0:start + w0]
