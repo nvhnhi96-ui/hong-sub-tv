@@ -8903,9 +8903,57 @@ function fsLineGeom(it,vw2h){
    its lines start (a bubble on the left: every line starts on the same margin) or end (on the right). Only with 3
    lines or more that sit on one straight margin, and a lean that shows (2.5 to 17 degrees). Returns the leaning box:
    its top corner on the anchored side over the English's first line, its width along the lines, its height */
+/* 9/12/2026 23:37 (the shop: "neo câu đầu để định hướng"): the lean of a line read level, from its own letters in the
+   picture: the line through the feet of its letters (the baseline), read on a plain background (a bubble) and a line
+   long enough to show it */
+function fsInkSlope(r){
+  try{
+    var vw=video.videoWidth, vh=video.videoHeight; if(!vw||!vh) return null;
+    var sx=Math.max(0,r.x*vw), sy=Math.max(0,r.y*vh), sw=Math.min(vw-sx,r.w*vw), sh=Math.min(vh-sy,r.h*vh);
+    if(sw<sh*2.2||sw<60) return null;
+    var k=Math.min(1,600/sw,200/sh), W=Math.max(8,Math.round(sw*k)), H=Math.max(6,Math.round(sh*k));
+    fsInkCv.width=W; fsInkCv.height=H; fsInkG.drawImage(video,sx,sy,sw,sh,0,0,W,H);
+    var d=fsInkG.getImageData(0,0,W,H).data, bins={}, best=null, bn=0;
+    for(var y=0;y<H;y++) for(var x=0;x<W;x+=Math.max(1,W>>5)){ var o=(y*W+x)*4, key=(d[o]>>4)+','+(d[o+1]>>4)+','+(d[o+2]>>4); bins[key]=(bins[key]||0)+1; if(bins[key]>bn){ bn=bins[key]; best=[d[o],d[o+1],d[o+2]]; } }
+    if(!best) return null;
+    /* each letter on its own (the pieces of ink that touch), its foot on the baseline. Pieces under another piece belong to
+       the next line (a turned line's level box also holds some of it); thin long pieces are a bubble's edge, not letters;
+       small ones (' . the dot of i) and the feet far off the line (g, y, p) do not count */
+    var M=new Uint8Array(W*H);
+    for(var q=0;q<W*H;q++){ var o2=q*4; if(Math.abs(d[o2]-best[0])+Math.abs(d[o2+1]-best[1])+Math.abs(d[o2+2]-best[2])>110) M[q]=1; }
+    var lab=new Int32Array(W*H), C=[], st=[];
+    for(var s0=0;s0<W*H;s0++){ if(!M[s0]||lab[s0]) continue; var c={x0:1e9,x1:-1,y0:1e9,y1:-1,n:0}; C.push(c); lab[s0]=C.length; st.push(s0);
+      while(st.length){ var pp=st.pop(), px=pp%W, py=(pp-px)/W; c.n++; if(px<c.x0)c.x0=px; if(px>c.x1)c.x1=px; if(py<c.y0)c.y0=py; if(py>c.y1)c.y1=py;
+        if(px>0&&M[pp-1]&&!lab[pp-1]){ lab[pp-1]=C.length; st.push(pp-1); } if(px<W-1&&M[pp+1]&&!lab[pp+1]){ lab[pp+1]=C.length; st.push(pp+1); }
+        if(py>0&&M[pp-W]&&!lab[pp-W]){ lab[pp-W]=C.length; st.push(pp-W); } if(py<H-1&&M[pp+W]&&!lab[pp+W]){ lab[pp+W]=C.length; st.push(pp+W); } }
+      if(C.length>400) return null; }
+    C=C.filter(function(c){ var w=c.x1-c.x0+1, h=c.y1-c.y0+1; return c.n>=4&&w<=H*1.5&&h<H*0.95; });
+    C=C.filter(function(c){ return !C.some(function(o){ return o!==c&&o.y1<c.y0&&Math.min(o.x1,c.x1)-Math.max(o.x0,c.x0)>=Math.min(c.x1-c.x0,o.x1-o.x0)*0.5; }); });
+    var hs=C.map(function(c){ return c.y1-c.y0+1; }).sort(function(a,b){ return a-b; }), mh=hs[hs.length>>1]||0;
+    C=C.filter(function(c){ return c.y1-c.y0+1>=mh*0.45; });
+    if(C.length<6) return null;
+    var Pt=C.map(function(c){ return [(c.x0+c.x1)/2, c.y1]; }), sl=[];
+    for(var i=0;i<Pt.length;i++) for(var j=i+1;j<Pt.length;j++){ var ddx=Pt[j][0]-Pt[i][0]; if(Math.abs(ddx)>=W*0.2) sl.push((Pt[j][1]-Pt[i][1])/ddx); }
+    if(sl.length<8) return null; sl.sort(function(a,b){ return a-b; });
+    var m=sl[sl.length>>1], ib=Pt.map(function(p){ return p[1]-m*p[0]; }).sort(function(a,b){ return a-b; }), b0=ib[ib.length>>1];
+    var on=Pt.filter(function(p){ return Math.abs(p[1]-(m*p[0]+b0))<=Math.max(2,mh*0.2); }).length;
+    if(on<Pt.length*0.6) return null;   /* the feet are not on one line: no lean read */
+    return Math.atan(m);
+  }catch(e){ return null; }
+}
 function fsTiltA(it,vw2h){
   try{
-    var lr=it.lr; if(!it.inPh||!lr||lr.length<3||(it.rot&&Math.abs(it.rot.a)>=0.044)) return 0; var R=it.al==='r';
+    var lr=it.lr; if(!it.inPh||!lr||!lr.length||(it.rot&&Math.abs(it.rot.a)>=0.044)) return 0; var R=it.al==='r';
+    /* the first line sets the lean ("neo câu đầu để định hướng"); the margin of 3 lines or more checks it */
+    var e0=String(it.en||'').split('\n')[0].trim();
+    if(lr[0].sl===undefined) lr[0].sl=e0.length>=12&&e0.split(/\s+/).length>=3?fsInkSlope(lr[0]):null;   /* a line long enough to show its lean */
+    var a1=lr[0].sl, am=lr.length>=3?fsTiltM(it,lr,vw2h,R):0;
+    if(a1!=null&&Math.abs(a1)>=0.05&&Math.abs(a1)<=0.3) return am&&Math.abs(am-a1)>0.08?0:a1;
+    return a1!=null&&Math.abs(a1)<0.03?0:am;   /* the first line reads level: level, whatever the margin looks like */
+  }catch(e){ return 0; }
+}
+function fsTiltM(it,lr,vw2h,R){
+  try{
     var P=lr.map(function(r){ return {x:(R?r.x+r.w:r.x)*vw2h, y:r.y+r.h/2}; });
     var n=P.length, my=P.reduce(function(a,p){ return a+p.y; },0)/n, mx=P.reduce(function(a,p){ return a+p.x; },0)/n, sxy=0, syy=0;
     P.forEach(function(p){ sxy+=(p.y-my)*(p.x-mx); syy+=(p.y-my)*(p.y-my); }); if(syy<=0) return 0;
@@ -8925,7 +8973,7 @@ function fsTiltA(it,vw2h){
    height */
 function fsTiltOf(it,G,b){
   try{
-    var a=it.tiltA; if(!a||!G||G.length<3||fsTurn(it)) return null; var R=it.al==='r';
+    var a=it.tiltA; if(!a||!G||!G.length||fsTurn(it)) return null; var R=it.al==='r';
     var hp=G[0].lh*b.h, sn=Math.sin(a), cs=Math.cos(a), as=Math.abs(sn);
     var L=G.map(function(g){ return Math.max(hp,(g.rw*b.w-hp*as)/cs); }), W=Math.max.apply(null,L)+6;
     var g0=G[0], X0=g0.rx*b.w, Y0=g0.ry*b.h, px=X0-Math.min(0,-hp*sn), py=Y0-Math.min(0,L[0]*sn);   /* the first line's top-left corner */
@@ -9841,7 +9889,7 @@ function flDraw(){
   fsShortAsk(flLayer,view);
   if(!S.fs.on) fsOverlaySync();
 }
-if(/[?&]hstest\b/.test(location.search)) window.__hsT={tiltOf:function(it){ var b=videoBox(), G=fsLineGeom(it,b.w/b.h); return {G:G&&G.map(function(g){ return [g.rx,g.ry,g.rw,g.rh,g.lh]; }),t:fsTiltOf(it,G,b),turn:!!fsTurn(it)}; },tmJunk:function(k,e){ return tmShareJunk(k,e); },lblNear:function(t){ return fsLblNear(t); },lblRun:function(b){ return fsLblRun(b); },lblFix:function(n){ return fsLblFix(n); },lblAsk:function(n){ return fsLblAsk(n); },bubCut:function(a,c,t){ return fsBubCut(flc,a,c,t||0); },bubSpan:function(b){ fsBubSpan(b,flc); return b.bubB; },flcGrab:function(){ var sc=Math.min(1,960/video.videoWidth); flc.width=Math.round(video.videoWidth*sc); flc.height=Math.round(video.videoHeight*sc); flcx.drawImage(video,0,0,flc.width,flc.height); FLC_N++; return [flc.width,flc.height]; },viFix:function(it){ fsViFix(it); return it.vi; },dictLoad:function(){ dictLoad(); return !!DICT.common; },nameLn:function(t){ return fsNameLn(t); },picArea:function(){ return picArea(); },camRect:function(r){ return camRect(r); },jlPair:jlPair,jlRole:jlRole,jlVoice:jlVoice,jlVo:function(){ return S.jlVo; },ptPush:function(f,t){ PT.hist.push({t:t||Date.now(),f:f}); },ptClear:function(){ PT.hist.length=0; },sayEn:function(t){ return sayEn(t); },sayAsk:function(){ return sayAsk(); },sayQ:function(){ return SAYQ.slice(); },sameBox:function(a,b){ return fsSameBox(a,b); },noOverlap:function(l){ return fsNoOverlap(l); },hintPlace:function(i,l){ return fsHintPlace(i,l); },hintCut:function(t){ return fsHintCut(t); },hintRow:function(b){ return fsHintRow(b); },splitList:function(l){ return fsSplitList(l); },dropDist:function(l){ fsDropDist(l); return l; },mergePara:function(l){ var sc=Math.min(1,960/video.videoWidth); flc.width=Math.round(video.videoWidth*sc); flc.height=Math.round(video.videoHeight*sc); flcx.drawImage(video,0,0,flc.width,flc.height); return fsMergePara(l,flc); },fsKnown:fsKnown,fsCache:function(){ return S.fs.cache; },fsReset:fsKnownReset,phFind:function(){ return fsPhoneFind(fsSig()); },phKeep:function(b,P){ S.fph=P; return fsPhoneKeep(b); },phSplit:function(b,P){ S.fph=P; return fsPhoneSplit(b,flc); },phMerge:function(a,P){ S.fph=P; return fsPhoneMerge(a,flc); },flTick:function(){ flTick(S.fl.seq); },flSig:function(it){ return flPatch(fsSig(),it); },dict:function(){ dictLoad(); return !!DICT.common; },fsTabBand:function(b){ return fsTabBand(b); },fsHintSplit:function(b){ return fsHintSplit(b); },fsInk:function(r){ return fsInk(r); },fsEnPieces:function(b){ return fsEnPieces(b); },viAbbr:function(v,n){ return viAbbr(v,n); },fsLineGeom:function(it,k){ return fsLineGeom(it,k); },capsText:function(t){ return capsText(t); },tmLoad:function(n){ return tmLoad(n); },tmAsk:function(t,o){ return tmAsk(t,o); },tm:function(){ return {n:S.tm.n,total:S.tm.total,rows:S.tm.rows,loading:S.tm.loading,last:S.tm.last,seq:S.tm.n}; },tmE:function(k){ return tmE(S.tm,k)||null; },tmK:function(i){ return tmK(S.tm,i); },tmI:function(k){ var i=tmI(S.tm,k); return i==null?null:i; },tmFind:function(t){ var r=tmFind(t); return r?r.vi:null; },vbox:function(){ var b=videoBox(); return {l:b.r.left+b.l,t:b.r.top+b.t,w:b.w,h:b.h}; },st:function(){ return S; },shot:function(){ return reportShot(); },reportText:function(){ return reportText(); },fsSig:function(){ return fsSig(); },psGameSeen:function(l){ return psGameSeen(l); },PS:function(){ return PS; },fsShort:function(){ return S.fsShort; },flFine:function(it){ return flFine(it); },flFineCorr:function(a,b){ return flFineCorr(a,b); },flPatch:function(g,it){ return flPatch(g,it); },cover:function(h){ return coverShow(h); },vid:function(){ return video; },tlNote:function(t){ tvTlNote(t); },gtxMany:function(a){ return gtxMany(a); },gtx:function(t){ return gtx(t); },verWall:function(c,e){ return verWall(c,e); },verGate:function(){ return verGate(); },geminiOwn:function(p){ return geminiOwn(p,null,SCHEMA_SUB); },badKeys:function(){ return Object.keys(S.badKey).map(function(k){ return k.slice(-4); }); },logT:function(){ return LOG.slice(-60); },askText:function(){ return askText.apply(null,arguments); },translateText:function(j){ return translateText(j); },textPrompt:function(a,b,c){ return textPrompt(a,b,c); },viSame:viSame,viFitOff:viFitOff,lineMatch:lineMatch,tmEarly:function(t){ return tmEarly(t); },ocrTake:function(t,f,d){ return ocrTake(t,f,d); },dictFixT:function(t){ return dictFix(t); },viPlain:viPlain,micPressed:function(h,o){ micPressed(h,o); },guardKind:guardKind,guardSet:guardSet,voAhead:function(r){ voAhead(r); },voWarm:function(a,b,c,d){ voWarm(a,b,c,d); },S:S,GUARD:GUARD,flDraw:flDraw,fsNoOverlap:fsNoOverlap,fsUntangle:fsUntangle,flLayer:flLayer,videoBox:videoBox,flStart:flStart,flTick:flTick,flRead:flRead,flStill:flStill,fsRead:fsRead,ocrLoad:ocrLoad,video:video,flSkip:flSkip,dictJunk:dictJunk,fsWorth:fsWorth,flOwns:flOwns};   /* only for Hóng Sub's own layout test page */
+if(/[?&]hstest\b/.test(location.search)) window.__hsT={inkSlope:function(r){ return fsInkSlope(r); },tiltOf:function(it){ var b=videoBox(), G=fsLineGeom(it,b.w/b.h); return {G:G&&G.map(function(g){ return [g.rx,g.ry,g.rw,g.rh,g.lh]; }),t:fsTiltOf(it,G,b),turn:!!fsTurn(it)}; },tmJunk:function(k,e){ return tmShareJunk(k,e); },lblNear:function(t){ return fsLblNear(t); },lblRun:function(b){ return fsLblRun(b); },lblFix:function(n){ return fsLblFix(n); },lblAsk:function(n){ return fsLblAsk(n); },bubCut:function(a,c,t){ return fsBubCut(flc,a,c,t||0); },bubSpan:function(b){ fsBubSpan(b,flc); return b.bubB; },flcGrab:function(){ var sc=Math.min(1,960/video.videoWidth); flc.width=Math.round(video.videoWidth*sc); flc.height=Math.round(video.videoHeight*sc); flcx.drawImage(video,0,0,flc.width,flc.height); FLC_N++; return [flc.width,flc.height]; },viFix:function(it){ fsViFix(it); return it.vi; },dictLoad:function(){ dictLoad(); return !!DICT.common; },nameLn:function(t){ return fsNameLn(t); },picArea:function(){ return picArea(); },camRect:function(r){ return camRect(r); },jlPair:jlPair,jlRole:jlRole,jlVoice:jlVoice,jlVo:function(){ return S.jlVo; },ptPush:function(f,t){ PT.hist.push({t:t||Date.now(),f:f}); },ptClear:function(){ PT.hist.length=0; },sayEn:function(t){ return sayEn(t); },sayAsk:function(){ return sayAsk(); },sayQ:function(){ return SAYQ.slice(); },sameBox:function(a,b){ return fsSameBox(a,b); },noOverlap:function(l){ return fsNoOverlap(l); },hintPlace:function(i,l){ return fsHintPlace(i,l); },hintCut:function(t){ return fsHintCut(t); },hintRow:function(b){ return fsHintRow(b); },splitList:function(l){ return fsSplitList(l); },dropDist:function(l){ fsDropDist(l); return l; },mergePara:function(l){ var sc=Math.min(1,960/video.videoWidth); flc.width=Math.round(video.videoWidth*sc); flc.height=Math.round(video.videoHeight*sc); flcx.drawImage(video,0,0,flc.width,flc.height); return fsMergePara(l,flc); },fsKnown:fsKnown,fsCache:function(){ return S.fs.cache; },fsReset:fsKnownReset,phFind:function(){ return fsPhoneFind(fsSig()); },phKeep:function(b,P){ S.fph=P; return fsPhoneKeep(b); },phSplit:function(b,P){ S.fph=P; return fsPhoneSplit(b,flc); },phMerge:function(a,P){ S.fph=P; return fsPhoneMerge(a,flc); },flTick:function(){ flTick(S.fl.seq); },flSig:function(it){ return flPatch(fsSig(),it); },dict:function(){ dictLoad(); return !!DICT.common; },fsTabBand:function(b){ return fsTabBand(b); },fsHintSplit:function(b){ return fsHintSplit(b); },fsInk:function(r){ return fsInk(r); },fsEnPieces:function(b){ return fsEnPieces(b); },viAbbr:function(v,n){ return viAbbr(v,n); },fsLineGeom:function(it,k){ return fsLineGeom(it,k); },capsText:function(t){ return capsText(t); },tmLoad:function(n){ return tmLoad(n); },tmAsk:function(t,o){ return tmAsk(t,o); },tm:function(){ return {n:S.tm.n,total:S.tm.total,rows:S.tm.rows,loading:S.tm.loading,last:S.tm.last,seq:S.tm.n}; },tmE:function(k){ return tmE(S.tm,k)||null; },tmK:function(i){ return tmK(S.tm,i); },tmI:function(k){ var i=tmI(S.tm,k); return i==null?null:i; },tmFind:function(t){ var r=tmFind(t); return r?r.vi:null; },vbox:function(){ var b=videoBox(); return {l:b.r.left+b.l,t:b.r.top+b.t,w:b.w,h:b.h}; },st:function(){ return S; },shot:function(){ return reportShot(); },reportText:function(){ return reportText(); },fsSig:function(){ return fsSig(); },psGameSeen:function(l){ return psGameSeen(l); },PS:function(){ return PS; },fsShort:function(){ return S.fsShort; },flFine:function(it){ return flFine(it); },flFineCorr:function(a,b){ return flFineCorr(a,b); },flPatch:function(g,it){ return flPatch(g,it); },cover:function(h){ return coverShow(h); },vid:function(){ return video; },tlNote:function(t){ tvTlNote(t); },gtxMany:function(a){ return gtxMany(a); },gtx:function(t){ return gtx(t); },verWall:function(c,e){ return verWall(c,e); },verGate:function(){ return verGate(); },geminiOwn:function(p){ return geminiOwn(p,null,SCHEMA_SUB); },badKeys:function(){ return Object.keys(S.badKey).map(function(k){ return k.slice(-4); }); },logT:function(){ return LOG.slice(-60); },askText:function(){ return askText.apply(null,arguments); },translateText:function(j){ return translateText(j); },textPrompt:function(a,b,c){ return textPrompt(a,b,c); },viSame:viSame,viFitOff:viFitOff,lineMatch:lineMatch,tmEarly:function(t){ return tmEarly(t); },ocrTake:function(t,f,d){ return ocrTake(t,f,d); },dictFixT:function(t){ return dictFix(t); },viPlain:viPlain,micPressed:function(h,o){ micPressed(h,o); },guardKind:guardKind,guardSet:guardSet,voAhead:function(r){ voAhead(r); },voWarm:function(a,b,c,d){ voWarm(a,b,c,d); },S:S,GUARD:GUARD,flDraw:flDraw,fsNoOverlap:fsNoOverlap,fsUntangle:fsUntangle,flLayer:flLayer,videoBox:videoBox,flStart:flStart,flTick:flTick,flRead:flRead,flStill:flStill,fsRead:fsRead,ocrLoad:ocrLoad,video:video,flSkip:flSkip,dictJunk:dictJunk,fsWorth:fsWorth,flOwns:flOwns};   /* only for Hóng Sub's own layout test page */
 window.addEventListener('resize',function(){ if(S.fl.on) flDraw(); });
 /* the small picture points under a box (160x90 grey picture) */
 function flRect(it){ var x0=Math.max(0,Math.floor(it.x*160)), y0=Math.max(0,Math.floor(it.y*90)), x1=Math.min(160,Math.ceil((it.x+it.w)*160)), y1=Math.min(90,Math.ceil((it.y+it.h)*90)); return [x0,y0,Math.max(x0+1,x1),Math.max(y0+1,y1)]; }
@@ -9992,7 +10040,7 @@ function fsDropDist(blocks){
         if(nx-r.x<lh*1.2) return; r.w=r.x+r.w-nx; r.x=nx; E[i]=m[2]; }
       else { var ex=oR!=null?oR:r.x+r.w*(1-g.measureText('   '+m2[2]).width/Math.max(1,g.measureText('  '+t).width));
         if(r.x+r.w-ex<lh*1.2) return; r.w=ex-r.x; E[i]=m2[1]; }
-      r.ink=null; ch=true; });
+      r.ink=null; r.sl=undefined; ch=true; });
     if(!ch) return;
     b.lr=lr; b.en=E.join('\n'); delete b.et; delete b.ic;
     var x0=Math.min.apply(null,lr.map(function(r){ return r.x; })), x1=Math.max.apply(null,lr.map(function(r){ return r.x+r.w; })); b.x=x0; b.w=x1-x0;
