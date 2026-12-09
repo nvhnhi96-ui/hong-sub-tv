@@ -26,17 +26,19 @@ rows.push([204, 'other game', 's', 'Line number 5 of the story, we go to the bea
 rows.push([205, 'other game', 's', 'Go now, Jay.', 'Đi ngay, Jay.', '', '', 0, 0]);
 rows.push([206, 'other game', 's', 'The storm is coming over the old harbour tonight, stay inside.', 'Bão đang tới cảng cũ tối nay, ở trong nhà đi.', '', '', 1, 0]);
 rows.push([207, 'other game', 'z', 'Map Legend', 'Chú giải bản đồ', '', '', 1, 0]);
+rows.push([208, 'game three', 's', 'We need to get out of here right now.', 'Phải ra khỏi đây ngay.', '', '', 0, 0]);
+rows.push([209, 'other game', 's', 'We need to get out of here right now.', 'Ra khỏi đây ngay thôi.', '', '', 0, 0]);
 let chgs = [];
 globalThis.fetch = async (url, o) => {
   assert(o.headers['x-hgs-key'] === env.KEY, 'WordPress asked with the key');
   const u = new URL(url), p = u.pathname.split('/').pop(), after = +u.searchParams.get('after');
-  const body = p === 'head' ? { db: true, maxid: 207, maxchg: 0 }
+  const body = p === 'head' ? { db: true, maxid: 209, maxchg: 0 }
     : p === 'rows' ? (() => { const r = rows.filter(x => x[0] > after).slice(0, 150); return { rows: r, last: r.length ? r[r.length - 1][0] : after, more: rows.filter(x => x[0] > after).length > 150 }; })()
     : { up: chgs.filter(c => c.c > after && c.row).map(c => c.row), del: chgs.filter(c => c.c > after && !c.row).map(c => c.id), last: Math.max(after, ...chgs.map(c => c.c)), more: false };
   return new Response(JSON.stringify(body), { status: 200 });
 };
 console.log(await sync(env, 5000));
-assert(db.prepare('SELECT COUNT(*) n FROM l').get().n === 207, 'whole store copied');
+assert(db.prepare('SELECT COUNT(*) n FROM l').get().n === 209, 'whole store copied');
 chgs = [{ c: 1, row: [3, 'grand theft auto vi', 's', line(3), 'SỬA', 'Jason', 'male', 1, 1] }, { c: 2, id: 4 }];
 console.log(await sync(env, 5000));
 assert(db.prepare('SELECT vi FROM l WHERE id=3').get().vi === 'SỬA', 'a changed line follows');
@@ -83,7 +85,7 @@ assert(r.r.length > 1, 'another device on the same network still gets lines');
 r = await call('/q', { g: 'Grand Theft Auto VI', dev: 'd3', t: [line(5)] }, '9.9.9.1');
 assert(r.r.some(x => x[0] === 5) && !r.r.some(x => x[0] === 204), 'the chosen game\'s own line wins over another game\'s');
 r = await call('/q', { g: 'Grand Theft Auto VI', dev: 'd3', t: ['The storm is coming over the old harbour tonight, stay inside.'] }, '9.9.9.1');
-assert(r.r.length === 1 && r.r[0][0] === 206 && r.r[0][3].startsWith('Bão'), 'a sentence only another game has is found there');
+assert(r.r[0][0] === 206 && r.r[0][3].startsWith('Bão') && r.r[0][8] === 'other game', 'a sentence only another game has is found there, with its game');
 r = await call('/q', { g: 'Wrong Game', dev: 'd3', t: ['Jason: ' + line(31)] }, '9.9.9.1');
 assert(r.r.some(x => x[0] === 31), 'wrong game chosen: the line is still found in the whole store');
 assert(r.win.length === 1 && r.win[0][0][0] === 32 && r.win[0][0].length === 40, 'and the next lines come from the game it is in');
@@ -97,6 +99,8 @@ assert(r.r.find(x => x[0] === 203)[8] === 'grand theft auto vi', 'another game\'
 r = await call('/q', { g: '', dev: 'd4', t: ['Jason: ' + line(31), 'Hey, you ready to go? Let\'s move before the cops show up.'] }, '9.9.9.2');
 assert(r.r.some(x => x[0] === 31 && x[8] === 'grand theft auto vi') && r.r.some(x => x[0] === 203), 'no game chosen: lines found in the whole store, with their game');
 assert(r.r.filter(x => x[0] > 31 && x[0] <= 71).every(x => x[8] === 'grand theft auto vi') && r.win.length >= 1, 'and the next lines of that game, with their game');
+r = await call('/q', { g: '', dev: 'd5', t: ['We need to get out of here right now.'] }, '9.9.9.3');
+assert(r.r.length === 1 && r.r[0][8] === '*', 'a line several games have says * (no game)');
 r = await call('/q', { g: 'Grand Theft Auto VI', dev: 'd4', t: [line(31)] }, '9.9.9.2');
 assert(r.r.every(x => x.length === 8), 'the chosen game\'s own lines carry no game');
 const res = await W.fetch(new Request('https://x/admin/stat'), env, ctx); assert(res.status === 403, 'admin needs the key');

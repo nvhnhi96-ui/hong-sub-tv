@@ -10,7 +10,8 @@
    (wp/kho-dich-chung-cloudflare.php: a first full copy, then the change log kept by MySQL triggers).
 
    POST /q      {g, dev, t:[texts], k:[keys], hs:[seq fingerprints], w:0|1, wn}  -> {r:[[id,kind,en,vi,who,gd,std,lk(,game)],...], win:[[[ids],end],...]}
-                g may be '' (no game chosen); a line of another game than g carries that game (9/12/2026)
+                g may be '' (no game chosen); a line of another game than g carries that game, or '*' when several games
+                have it (9/12/2026)
                 win: each run of next lines, in the store's order (end 1: the game's store ends there). wn: how many next lines
                 (40 by default; up to 250 when the app asks for the lines after the end of a run the player is going through)
    POST /which  {t:[lines]}                                                  -> {games:[{g,hits,lk}]}   (no text)
@@ -142,8 +143,10 @@ async function lookup(env, ctx, req, b) {
   const got = new Map(); const take = r => { if (!got.has(r.id)) got.set(r.id, r); };
   for (const r of byHk.values()) take(r);
   /* the other games' line, only where the chosen game (and the shared labels) has none; the shop's own line first */
-  const alt = new Map();
-  if (iX >= 0) (r1[iX].results || []).forEach(r => { if (!byHk.has(r.hk) && !alt.has(r.hk)) alt.set(r.hk, r); });
+  const alt = new Map(), altGs = new Map();
+  if (iX >= 0) (r1[iX].results || []).forEach(r => { if (byHk.has(r.hk)) return; if (!alt.has(r.hk)) alt.set(r.hk, r); (altGs.get(r.hk) || altGs.set(r.hk, new Set()).get(r.hk)).add(r.g); });
+  /* a line several games have ("What are you doing here?") says '*', not a game: it tells nothing of the game being played */
+  const many = new Set(); for (const [h, r] of alt) if (altGs.get(h).size > 1) many.add(r.id);
   for (const r of alt.values()) take(r);
   if (!over && hs.length && r1[iH]) (r1[iH].results || []).forEach(take);
 
@@ -178,7 +181,7 @@ async function lookup(env, ctx, req, b) {
     }
   }
   /* a line of another game than the one chosen carries that game's name: the app learns which game is being played */
-  const res = [...got.values()], body = { r: res.map(r => r.g && r.g !== g && r.g !== SHARED ? [...out(r), r.g] : out(r)), win };
+  const res = [...got.values()], body = { r: res.map(r => r.g && r.g !== g && r.g !== SHARED ? [...out(r), many.has(r.id) ? '*' : r.g] : out(r)), win };
   useAdd(kd, res.length); useAdd(ki, res.length); count(env, ctx, kd, ki, res.length);
   if (!over) memPut(mk, body);
   return json({ ...body, cap: over ? 1 : 0 }, 200, { 'Server-Timing': `d1a;dur=${T1}` + (T2 ? `, d1b;dur=${T2}` : '') + (alt.size ? `, alt;desc="${alt.size}"` : '') });
