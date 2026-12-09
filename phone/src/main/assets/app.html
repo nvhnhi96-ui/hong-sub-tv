@@ -3864,7 +3864,9 @@ async function zTranslate(z,text,ic){
 async function zTranslate0(z,text){
   var k=zKey(text);
   if(S.zcache[k]&&creditPair(text,S.zcache[k])){ delete S.zcache[k]; save('zcache',S.zcache); }
-  if(S.zcache[k]) return {vi:S.zcache[k],via:'nhớ'};
+  /* 9/12/2026: the shared store before this machine's own memory of the AI's lines (see fsAskStore) */
+  var sh0=tmZone(text); if(sh0){ if(S.zcache[k]!==sh0) zCache(k,sh0); return {vi:sh0,via:'kho chung'}; }
+  if(S.zcache[k]){ if(tmRemote()) tmAsk([text],{w:0}).then(function(){ var v=tmZone(text); if(v&&S.zcache[k]!==v) zCache(k,v); }).catch(function(){}); return {vi:S.zcache[k],via:'nhớ'}; }
   /* the shared store: the whole area as one entry, or every line of it found (a menu, a list of items) */
   if(tmRemote()&&!tmZone(text)) await tmAskW([text],800,{w:0});
   var shared=tmZone(text); if(shared){ zCache(k,shared); return {vi:shared,via:'kho chung'}; }
@@ -9113,8 +9115,25 @@ function fsStore(en){ var k=String(en||''), m=FSK.get(k), now=Date.now(); if(m&&
   if(v&&fsSameEn(en,v)) v=''; if(FSK.size>3000) FSK.clear(); FSK.set(k,{v:v,t:now}); return v; }
 function fsKnown(b){ var ic=b.ic&&b.ic.length;
   if(!ic){ var sh=fsStore(b.en); if(sh) return fsLinesLike(b.en,sh); }
-  var c=S.fs.cache.get(norm(fsT(b))); if(c!=null&&(creditPair(b.en,c)||fsSameEn(b.en,c))) c=null; return c; }
+  var c=S.fs.cache.get(norm(fsT(b))); if(c!=null&&(creditPair(b.en,c)||fsSameEn(b.en,c))) c=null;
+  if(c!=null&&!ic) fsAskStore(b);
+  return c; }
 function fsKnownReset(){ FSK.clear(); }
+/* 9/12/2026 (shop: "kho dịch chung lên đầu", after the store moved to Cloudflare): the store is no longer on the
+   machine, it is asked line by line, but only for lines with no translation here. A menu label the AI once translated
+   on this machine (kept after the app is closed) was then never asked, so the shop's own label (GTA VI: 477 menu
+   labels) did not show for players who had used the AI on that menu before. Now such a line still shows at once
+   (no wait), the store is asked in the background (once in 10 minutes), and when the store has it the box takes the
+   store's line, and so does this machine's memory: next time it is the store's line straight away. */
+function fsAskStore(b){
+  try{ if(!tmRemote()||!S.tm||!S.tm.g) return; var en=String(b.en||''), g=S.tm.g, ck=norm(fsT(b)), q=S.fsAsk||(S.fsAsk={}), key=g+'|'+trKey(en), now=Date.now();
+    if(trKey(en).length<2||q[key]&&now-q[key]<600000) return; q[key]=now;
+    tmAsk([en],{w:0}).then(function(){ if(S.tm.g!==g) return; FSK.delete(en); var v=fsStore(en); if(!v) return;
+      var nv=fsLinesLike(en,v); if(!nv||S.fs.cache.get(ck)===nv) return; S.fs.cache.set(ck,nv); fscSave();
+      var n=0; [(S.fl&&S.fl.items)||[],S.fs.items||[]].forEach(function(L){ L.forEach(function(it){ if(it.en===en&&!(it.ic&&it.ic.length)&&it.vi!==nv){ it.vi=nv; n++; } }); });
+      log('chữ trên màn hình: "'+en.replace(/\s+/g,' ').slice(0,30)+'" lấy bản của kho dịch chung thay cho bản AI lưu trên máy'+(n?' ('+n+' khung đổi ngay)':''));
+      if(n){ try{ if(S.fl&&S.fl.on) flDraw(); }catch(e){} try{ if(S.fs.on) fsDraw(); }catch(e){} } }).catch(function(){});
+  }catch(e){} }
 function fscKey(){ var g=$('hsGame'), n=g&&g.value.trim(); return n?'fsc_'+gameKey(n):''; }
 function fscLoad(){ var k=fscKey(); if(k===S.fs.cacheK) return; S.fs.cacheK=k; S.fs.cache=new Map(); if(!k) return;
   var o=load(k,null); if(o&&typeof o==='object') Object.keys(o).forEach(function(e){ if(typeof o[e]==='string') S.fs.cache.set(e,o[e]); }); }
