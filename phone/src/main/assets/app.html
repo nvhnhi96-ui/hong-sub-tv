@@ -3864,9 +3864,12 @@ async function zTranslate(z,text,ic){
 async function zTranslate0(z,text){
   var k=zKey(text);
   if(S.zcache[k]&&creditPair(text,S.zcache[k])){ delete S.zcache[k]; save('zcache',S.zcache); }
-  /* 9/12/2026: the shared store before this machine's own memory of the AI's lines (see fsAskStore) */
+  /* 9/12/2026 15:29 (shop: "ưu tiên kho dịch chung trước"): the shared store before this machine's own memory of the
+     AI's lines: asked first (at most 0.8 s, once in 10 minutes); the line kept here only when the store has none */
   var sh0=tmZone(text); if(sh0){ if(S.zcache[k]!==sh0) zCache(k,sh0); return {vi:sh0,via:'kho chung'}; }
-  if(S.zcache[k]){ if(tmRemote()) tmAsk([text],{w:0}).then(function(){ var v=tmZone(text); if(v&&S.zcache[k]!==v) zCache(k,v); }).catch(function(){}); return {vi:S.zcache[k],via:'nhớ'}; }
+  if(S.zcache[k]){ var za=S.tm&&S.tm.g&&S.ka.at[tmAskKey(S.tm.g,text)];
+    if(tmRemote()&&!(za&&Date.now()-za<600000)){ await tmAskW([text],800,{w:0}); var sh1=tmZone(text); if(sh1){ zCache(k,sh1); return {vi:sh1,via:'kho chung'}; } }
+    return {vi:S.zcache[k],via:'nhớ'}; }
   /* the shared store: the whole area as one entry, or every line of it found (a menu, a list of items) */
   if(tmRemote()&&!tmZone(text)) await tmAskW([text],800,{w:0});
   var shared=tmZone(text); if(shared){ zCache(k,shared); return {vi:shared,via:'kho chung'}; }
@@ -9116,24 +9119,16 @@ function fsStore(en){ var k=String(en||''), m=FSK.get(k), now=Date.now(); if(m&&
 function fsKnown(b){ var ic=b.ic&&b.ic.length;
   if(!ic){ var sh=fsStore(b.en); if(sh) return fsLinesLike(b.en,sh); }
   var c=S.fs.cache.get(norm(fsT(b))); if(c!=null&&(creditPair(b.en,c)||fsSameEn(b.en,c))) c=null;
-  if(c!=null&&!ic) fsAskStore(b);
   return c; }
+/* 9/12/2026 15:29 (shop: "tôi cần ưu tiên kho dịch chung trước"): a line with only this machine's AI translation is not
+   shown before the shared store was asked (once in 10 minutes): the store's line comes first, the AI's line kept here
+   only when the store has none (or does not answer in 0.9 s). No AI call is made for it either way. */
+function fsDevWait(b){
+  try{ if(!tmRemote()||!S.tm||!S.tm.g||(b.ic&&b.ic.length)) return false; var en=String(b.en||''); if(trKey(en).length<2||fsStore(en)) return false;
+    if(!S.fs.cache.has(norm(fsT(b)))) return false; var at=S.ka.at[tmAskKey(S.tm.g,en)]; return !(at&&Date.now()-at<600000); }catch(e){ return false; } }
+/* the AI's line kept here, once the store was asked and has it: replaced by the store's line on this machine too */
+function fsDevFix(b,v){ try{ var ck=norm(fsT(b)); if(S.fs.cache.has(ck)&&S.fs.cache.get(ck)!==v){ S.fs.cache.set(ck,v); fscSave(); } }catch(e){} }
 function fsKnownReset(){ FSK.clear(); }
-/* 9/12/2026 (shop: "kho dịch chung lên đầu", after the store moved to Cloudflare): the store is no longer on the
-   machine, it is asked line by line, but only for lines with no translation here. A menu label the AI once translated
-   on this machine (kept after the app is closed) was then never asked, so the shop's own label (GTA VI: 477 menu
-   labels) did not show for players who had used the AI on that menu before. Now such a line still shows at once
-   (no wait), the store is asked in the background (once in 10 minutes), and when the store has it the box takes the
-   store's line, and so does this machine's memory: next time it is the store's line straight away. */
-function fsAskStore(b){
-  try{ if(!tmRemote()||!S.tm||!S.tm.g) return; var en=String(b.en||''), g=S.tm.g, ck=norm(fsT(b)), q=S.fsAsk||(S.fsAsk={}), key=g+'|'+trKey(en), now=Date.now();
-    if(trKey(en).length<2||q[key]&&now-q[key]<600000) return; q[key]=now;
-    tmAsk([en],{w:0}).then(function(){ if(S.tm.g!==g) return; FSK.delete(en); var v=fsStore(en); if(!v) return;
-      var nv=fsLinesLike(en,v); if(!nv||S.fs.cache.get(ck)===nv) return; S.fs.cache.set(ck,nv); fscSave();
-      var n=0; [(S.fl&&S.fl.items)||[],S.fs.items||[]].forEach(function(L){ L.forEach(function(it){ if(it.en===en&&!(it.ic&&it.ic.length)&&it.vi!==nv){ it.vi=nv; n++; } }); });
-      log('chữ trên màn hình: "'+en.replace(/\s+/g,' ').slice(0,30)+'" lấy bản của kho dịch chung thay cho bản AI lưu trên máy'+(n?' ('+n+' khung đổi ngay)':''));
-      if(n){ try{ if(S.fl&&S.fl.on) flDraw(); }catch(e){} try{ if(S.fs.on) fsDraw(); }catch(e){} } }).catch(function(){});
-  }catch(e){} }
 function fscKey(){ var g=$('hsGame'), n=g&&g.value.trim(); return n?'fsc_'+gameKey(n):''; }
 function fscLoad(){ var k=fscKey(); if(k===S.fs.cacheK) return; S.fs.cacheK=k; S.fs.cache=new Map(); if(!k) return;
   var o=load(k,null); if(o&&typeof o==='object') Object.keys(o).forEach(function(e){ if(typeof o[e]==='string') S.fs.cache.set(e,o[e]); }); }
@@ -10660,8 +10655,8 @@ async function fsRun(){
         var b=it.box, n=Math.max(1,(it.en||'').split('\n').length), h=(b[2]-b[0])/1000;
         return {x:b[1]/1000,y:b[0]/1000,w:(b[3]-b[1])/1000,h:h,lh:h/n,en:it.en||'',vi:it.vi}; });
     } else {
-      var need=[]; blocks.forEach(function(b){ var c=fsKnown(b); if(c!=null) b.vi=fsLinesLike(b.en,c); else need.push(b); });   /* lines in the shared store cost no AI call */
-      if(need.length&&tmRemote()){ need.forEach(function(b){ FSK.delete(String(b.en||'')); }); await tmAskW(need.map(function(b){ return b.en; }),900,{w:0,must:1}); need=need.filter(function(b){ var c=fsKnown(b); if(c!=null){ b.vi=fsLinesLike(b.en,c); return false; } return true; }); }   /* the store is on the server (08/12/2026) */
+      var need=[]; blocks.forEach(function(b){ var c=fsKnown(b); if(c!=null&&!fsDevWait(b)) b.vi=fsLinesLike(b.en,c); else need.push(b); });   /* lines in the shared store cost no AI call */
+      if(need.length&&tmRemote()){ need.forEach(function(b){ FSK.delete(String(b.en||'')); }); await tmAskW(need.map(function(b){ return b.en; }),900,{w:0,must:1}); need=need.filter(function(b){ var c=fsKnown(b); if(c!=null){ b.vi=fsLinesLike(b.en,c); if(fsStore(b.en)) fsDevFix(b,b.vi); return false; } return true; }); }   /* the store is on the server (08/12/2026) */
       if(S.fs.on&&my===S.fs.seq&&blocks.some(function(b){return b.vi;})){ S.fs.items=blocks; fsDraw(); }
       if(need.length){
         var vis;
@@ -11347,7 +11342,7 @@ async function flRead0(my,first){
   /* 9/12/2026 (shop: "câu có trong kho thì hiện ngay"): the early look took only text already in this machine's memory;
      a line of the shared store on the server waited for the usual read once the picture stood. Now it is asked at once
      (at most 0.7 s), and what the store has shows straight away. Anything else still waits for the usual read. */
-  if(early&&tmRemote()&&S.tm&&S.tm.g){ var eAsk=blocks.filter(function(b){ return !dictJunk(b.en)&&!(b.inPh&&fsPhoneKeep(b))&&!fsKeepWord(b)&&fsKnown(b)==null; }).slice(0,8);
+  if(early&&tmRemote()&&S.tm&&S.tm.g){ var eAsk=blocks.filter(function(b){ return !dictJunk(b.en)&&!(b.inPh&&fsPhoneKeep(b))&&!fsKeepWord(b)&&(fsKnown(b)==null||fsDevWait(b)); }).slice(0,8);
     if(eAsk.length){ eAsk.forEach(function(b){ FSK.delete(String(b.en||'')); }); await tmAskW(eAsk.map(function(b){ return b.en; }),700,{w:0}); if(my!==S.fl.seq||!S.fl.on){ S.fl.busy=false; return; } } }
   if(early) setTimeout(function(){ S.fl.eMiss=earlyN?0:(S.fl.eMiss||0)+1; S.fl.eHits=(S.fl.eHits||0)+earlyN; },0);
   blocks.forEach(function(b){
@@ -11411,7 +11406,7 @@ async function flRead0(my,first){
   var need=[];
   var hudN=0;
   add.forEach(function(b){ if(fsLblSkip(b)){ hudLearn(b); if(hudN<3&&hudFirst(b)){ hudN++; b.hudOnce=Date.now(); setTimeout(function(){ try{ flDraw(); fsOverlaySync&&fsOverlaySync(); }catch(e){} },3600); } else { b.lblSkip=1; return; } }   /* left as it is: not sent to the AI either (a HUD label met the first time: shown 3.5 s) */
-    var c=fsKnown(b); if(c!=null) b.vi=fsLinesLike(b.en,c); else need.push(b); });
+    var c=fsKnown(b); if(c!=null&&!fsDevWait(b)) b.vi=fsLinesLike(b.en,c); else need.push(b); });   /* the AI's line kept here waits for the store's answer */
   /* text still being written (typed letter by letter, a line filling in) was read half-way, got a box and went to
      the AI; a moment later the longer text did the same, and again: pieces of sentences in boxes over each other,
      and the AI asked several times for one line. A new text with fresh changes inside it waits a moment: when the
@@ -11438,7 +11433,7 @@ async function flRead0(my,first){
   S.fl.busy=false;
   /* the store is on the server (08/12/2026): the texts not in memory are asked there before any AI */
   if(need.length&&tmRemote()&&S.tm.g){ need.forEach(function(b){ FSK.delete(String(b.en||'')); }); await tmAskW(need.map(function(b){ return b.en; }),900,{w:0,must:1}); if(my!==S.fl.seq) return;
-    var kHit=0; need=need.filter(function(b){ var c=fsKnown(b); if(c!=null){ b.vi=fsLinesLike(b.en,c); kHit++; return false; } return true; }); if(kHit){ log('chữ trên màn hình: '+kHit+' khối có trong kho dịch chung (máy chủ)'); flDraw(); } }
+    var kHit=0, dHit=0; need=need.filter(function(b){ var c=fsKnown(b); if(c!=null){ b.vi=fsLinesLike(b.en,c); var st=fsStore(b.en); if(st){ kHit++; fsDevFix(b,b.vi); } else dHit++; return false; } return true; }); if(kHit||dHit){ log('chữ trên màn hình: '+(kHit?kHit+' khối có trong kho dịch chung (máy chủ)':'')+(kHit&&dHit?', ':'')+(dHit?dHit+' khối kho không có, dùng bản đã dịch trên máy':'')); flDraw(); } }
   if(!need.length){   /* all of it already translated (this machine or the shared store): the time it took, for reports */
     if(add.some(function(b){ return b.vi&&!b.lblSkip; })){ var tN0=Date.now(), sc0=function(a){ return (Math.max(0,a)/1000).toFixed(1); }, tot0=tN0-tm.ch;
       (S.fl.spd=S.fl.spd||[]).push(tot0); if(S.fl.spd.length>30) S.fl.spd.shift();
