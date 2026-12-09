@@ -3,6 +3,7 @@
    The app no longer downloads a game's whole store. For each line it reads it asks here; the answer is that line (exact, or
    nearly the same when the reader misread a letter) and the next lines of the store, which the app keeps in memory only.
    A device and a network address get a daily number of lines, so nobody can copy the whole store through here.
+   9/12/2026: a sentence not in the chosen game's store is looked for in every game's store before the AI is asked.
 
    The store itself stays in WordPress (honggame.store, table hgs_tm): every other part (players adding lines, the shop's
    own files, labels voted by 2 machines, the admin pages) keeps writing there. This worker copies it into D1 every minute
@@ -20,6 +21,8 @@ const WIN_MAX = 250;            // lines after a line, when the app asks for mor
 const CAP_DEV = 20000;          // lines a device may receive a day
 const CAP_IP = 150000;          // lines a network address may receive a day
 const SHARED = 'zz nhan chung'; // labels shared by 3 games or more
+const XMIN = 12;                // a sentence of this many letters (key) or more is also looked for in the other games (9/12/2026)
+const XWIN = 30;                // ...and of this many, found in another game, brings that game's next lines
 
 /* ---------- the same keys as the app (pc/web.html: norm, trKey, seqHash, tmGame) ---------- */
 export function norm(s) { return String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim(); }
@@ -112,10 +115,18 @@ async function lookup(env, ctx, req, b) {
   F.forEach(f => { f.main.concat(f.more).forEach(k => { sKeys.add(k); zKeys.add(k); }); });
   const hks = [...[...sKeys].map(k => hk('s', k)), ...[...zKeys].map(k => hk('z', k))];
 
+  /* 9/12/2026 (shop owner: "ok" to "tra câu trong toàn bộ kho, không chỉ kho của game đã chọn"): a sentence the chosen
+     game's store does not have is looked for in every game's store, in the same round trip (the hk index is already
+     the whole store's), before the app sends it to the AI. A player who chose the wrong game, or a game that shares
+     lines with another (DLC, remaster, a series), still gets the line, at no API cost. Sentences only, of 12 letters or
+     more (short words and labels change with the game: those stay the game's own and the shared labels). */
+  const xKeys = [...sKeys].filter(k => k.length >= XMIN);
   const q1 = [
     env.DB.prepare(`SELECT ${COLS},hk,g FROM l WHERE hk IN (SELECT value FROM json_each(?1)) AND g IN (?2, ?3)`).bind(JSON.stringify(hks), g, SHARED),
     env.DB.prepare('SELECT d,n FROM u WHERE d IN (?1, ?2)').bind(kd, ki),
-  ];
+    xKeys.length ? env.DB.prepare(`SELECT ${COLS},hk,g FROM l WHERE hk IN (SELECT value FROM json_each(?1)) AND kind='s' AND g NOT IN (?2, ?3) ORDER BY lk DESC, std DESC, id LIMIT 200`).bind(JSON.stringify(xKeys.map(k => hk('s', k))), g, SHARED) : null,
+  ].filter(Boolean);
+  const iX = xKeys.length ? 2 : -1, iH = q1.length;
   if (hs.length) q1.push(env.DB.prepare(`SELECT ${COLS},hk FROM l WHERE g=?1 AND sh IN (SELECT value FROM json_each(?2))`).bind(g, JSON.stringify(hs)));
   const r1 = await env.DB.batch(q1); T1 = Date.now() - T0;
   let rows = r1[0].results || [];
@@ -127,25 +138,33 @@ async function lookup(env, ctx, req, b) {
   const byHk = new Map(); rows.forEach(r => { const o = byHk.get(r.hk); if (!o || (o.g === SHARED && r.g !== SHARED) || (!o.lk && r.lk && r.g === g)) byHk.set(r.hk, r); });
   const got = new Map(); const take = r => { if (!got.has(r.id)) got.set(r.id, r); };
   for (const r of byHk.values()) take(r);
-  if (!over && r1[2]) (r1[2].results || []).forEach(take);
+  /* the other games' line, only where the chosen game (and the shared labels) has none; the shop's own line first */
+  const alt = new Map();
+  if (iX >= 0) (r1[iX].results || []).forEach(r => { if (!byHk.has(r.hk) && !alt.has(r.hk)) alt.set(r.hk, r); });
+  for (const r of alt.values()) take(r);
+  if (!over && hs.length && r1[iH]) (r1[iH].results || []).forEach(take);
 
   const win = [];
   if (!over) {
     const q2 = [], wins = [];
-    const hitId = k => { const r = byHk.get(hk('s', k)); return r && r.g === g ? r.id : 0; };
-    keys.forEach(k => { const id = hitId(k); if (id && wantWin && wins.length < 2 && !wins.includes(id)) wins.push(id); });
+    /* the line's place in its store: the chosen game's, or another game's for a long line (a short one is too common to
+       say the player is in that game's story); its next lines come from that same game */
+    const hitAt = k => { const h = hk('s', k), r = byHk.get(h); if (r && r.g === g) return [r.id, g]; const x = alt.get(h); return x && k.length >= XWIN ? [x.id, x.g] : null; };
+    const addWin = w => { if (w && wantWin && wins.length < 2 && !wins.some(o => o[0] === w[0])) wins.push(w); };
+    const inStore = k => { const h = hk('s', k), r = byHk.get(h); return (r && r.g === g) || alt.has(h); };
+    keys.forEach(k => addWin(hitAt(k)));
     const near = [];
     F.forEach((f, i) => {
-      let id = 0; for (const k of f.main) { id = hitId(k); if (id) break; }
-      if (!id) for (const k of f.more) { id = hitId(k); if (id) break; }
-      if (id) { if (wantWin && wins.length < 2 && !wins.includes(id)) wins.push(id); return; }
+      let at = null, found = false;
+      for (const k of f.main.concat(f.more)) { if (inStore(k)) { found = true; at = hitAt(k); if (at) break; } }
+      if (found) { addWin(at); return; }
       const main = f.main[f.main.length - 1]; if (!main || main.length < 10 || near.length >= 3) return;   // without "NAME:" when there is one
       const [a1, a2, a3] = anchors(texts[i].replace(NAME, '$2')); if (a1 == null) return;
       near.push({ k: main, i: q2.length });
       q2.push(env.DB.prepare(`SELECT * FROM (SELECT ${COLS} FROM l WHERE g=?1 AND a1=?2 LIMIT 30) UNION ALL SELECT * FROM (SELECT ${COLS} FROM l WHERE g=?1 AND a2=?3 LIMIT 30) UNION ALL SELECT * FROM (SELECT ${COLS} FROM l WHERE g=?1 AND a3=?4 LIMIT 30)`).bind(g, a1, a2, a3));
     });
     const w0 = q2.length;
-    wins.forEach(id => q2.push(env.DB.prepare(`SELECT ${COLS} FROM l WHERE g=?1 AND id>?2 AND kind='s' ORDER BY id LIMIT ?3`).bind(g, id, wn)));
+    wins.forEach(([id, wg]) => q2.push(env.DB.prepare(`SELECT ${COLS} FROM l WHERE g=?1 AND id>?2 AND kind='s' ORDER BY id LIMIT ?3`).bind(wg, id, wn)));
     if (q2.length) {
       const t2 = Date.now(), r2 = await env.DB.batch(q2); T2 = Date.now() - t2;
       near.forEach(n => {
@@ -158,7 +177,7 @@ async function lookup(env, ctx, req, b) {
   const res = [...got.values()], body = { r: res.map(out), win };
   useAdd(kd, res.length); useAdd(ki, res.length); count(env, ctx, kd, ki, res.length);
   if (!over) memPut(mk, body);
-  return json({ ...body, cap: over ? 1 : 0 }, 200, { 'Server-Timing': `d1a;dur=${T1}` + (T2 ? `, d1b;dur=${T2}` : '') });
+  return json({ ...body, cap: over ? 1 : 0 }, 200, { 'Server-Timing': `d1a;dur=${T1}` + (T2 ? `, d1b;dur=${T2}` : '') + (alt.size ? `, alt;desc="${alt.size}"` : '') });
 }
 
 /* which game these lines belong to: only how many lines each game has, never a line */

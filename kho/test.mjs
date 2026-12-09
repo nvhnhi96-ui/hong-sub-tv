@@ -23,17 +23,20 @@ rows.push([201, 'grand theft auto vi', 'z', 'Fast Travel', 'Dịch chuyển nhan
 rows.push([202, 'zz nhan chung', 'z', 'Continue', 'Tiếp tục', '', '', 0, 0]);
 rows.push([203, 'grand theft auto vi', 's', "Hey, you ready to go? Let's move before the cops show up.", 'Này, sẵn sàng chưa? Đi trước khi cớm tới.', 'Lucia', 'female', 1, 1]);
 rows.push([204, 'other game', 's', 'Line number 5 of the story, we go to the beach now.', 'Khác', '', '', 0, 0]);
+rows.push([205, 'other game', 's', 'Go now, Jay.', 'Đi ngay, Jay.', '', '', 0, 0]);
+rows.push([206, 'other game', 's', 'The storm is coming over the old harbour tonight, stay inside.', 'Bão đang tới cảng cũ tối nay, ở trong nhà đi.', '', '', 1, 0]);
+rows.push([207, 'other game', 'z', 'Map Legend', 'Chú giải bản đồ', '', '', 1, 0]);
 let chgs = [];
 globalThis.fetch = async (url, o) => {
   assert(o.headers['x-hgs-key'] === env.KEY, 'WordPress asked with the key');
   const u = new URL(url), p = u.pathname.split('/').pop(), after = +u.searchParams.get('after');
-  const body = p === 'head' ? { db: true, maxid: 204, maxchg: 0 }
+  const body = p === 'head' ? { db: true, maxid: 207, maxchg: 0 }
     : p === 'rows' ? (() => { const r = rows.filter(x => x[0] > after).slice(0, 150); return { rows: r, last: r.length ? r[r.length - 1][0] : after, more: rows.filter(x => x[0] > after).length > 150 }; })()
     : { up: chgs.filter(c => c.c > after && c.row).map(c => c.row), del: chgs.filter(c => c.c > after && !c.row).map(c => c.id), last: Math.max(after, ...chgs.map(c => c.c)), more: false };
   return new Response(JSON.stringify(body), { status: 200 });
 };
 console.log(await sync(env, 5000));
-assert(db.prepare('SELECT COUNT(*) n FROM l').get().n === 204, 'whole store copied');
+assert(db.prepare('SELECT COUNT(*) n FROM l').get().n === 207, 'whole store copied');
 chgs = [{ c: 1, row: [3, 'grand theft auto vi', 's', line(3), 'SỬA', 'Jason', 'male', 1, 1] }, { c: 2, id: 4 }];
 console.log(await sync(env, 5000));
 assert(db.prepare('SELECT vi FROM l WHERE id=3').get().vi === 'SỬA', 'a changed line follows');
@@ -76,5 +79,19 @@ r = await call('/q', { g: 'grand theft auto vi', dev: 'd1', t: [line(100)] });
 assert(r.cap === 2 && r.r.length === 0, 'far over: nothing');
 r = await call('/q', { g: 'grand theft auto vi', dev: 'd2', t: [line(100)] }, '1.2.3.4');
 assert(r.r.length > 1, 'another device on the same network still gets lines');
+// 9/12/2026: the whole store, not only the chosen game's
+r = await call('/q', { g: 'Grand Theft Auto VI', dev: 'd3', t: [line(5)] }, '9.9.9.1');
+assert(r.r.some(x => x[0] === 5) && !r.r.some(x => x[0] === 204), 'the chosen game\'s own line wins over another game\'s');
+r = await call('/q', { g: 'Grand Theft Auto VI', dev: 'd3', t: ['The storm is coming over the old harbour tonight, stay inside.'] }, '9.9.9.1');
+assert(r.r.length === 1 && r.r[0][0] === 206 && r.r[0][3].startsWith('Bão'), 'a sentence only another game has is found there');
+r = await call('/q', { g: 'Wrong Game', dev: 'd3', t: ['Jason: ' + line(30)] }, '9.9.9.1');
+assert(r.r.some(x => x[0] === 30), 'wrong game chosen: the line is still found in the whole store');
+assert(r.win.length === 1 && r.win[0][0][0] === 31 && r.win[0][0].length === 40, 'and the next lines come from the game it is in');
+r = await call('/q', { g: 'Grand Theft Auto VI', dev: 'd3', t: ['Go now, Jay.'] }, '9.9.9.1');
+assert(r.r.length === 0, 'a short sentence of another game is not taken');
+r = await call('/q', { g: 'Grand Theft Auto VI', dev: 'd3', t: ['Map Legend'], w: 0 }, '9.9.9.1');
+assert(r.r.length === 0, 'another game\'s label is not taken');
+r = await call('/q', { g: 'Wrong Game', dev: 'd3', t: ['Hey, you ready to go? Let\'s move before the cops show up.'], w: 0 }, '9.9.9.1');
+assert(r.r.length === 1 && r.r[0][0] === 203, 'the shop\'s own line is found from any game');
 const res = await W.fetch(new Request('https://x/admin/stat'), env, ctx); assert(res.status === 403, 'admin needs the key');
 console.log('all passed');
