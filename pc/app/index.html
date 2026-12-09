@@ -7071,6 +7071,7 @@ function jlTb(x,en,who){
   return x;
 }
 S.spkH=[];
+function jlElse(body){ return /\b(Cal|Donnie|Brian|Boobie|Dre|Raul|Bae|Roxy|Kat|Shayna|Mia|Tommy|Mattia|Giorgio|Gallo|Andr[eé]s|Yasmani|Kenton|Shirley|Lori|Karim|Andrea|man|bro|dude|ma'?am|sir|officer|asshole|motherfucker|bitch|lady|buddy|pal|guys|y'all|girl|boy|kid|sis|homie|cuz|fam|ladies|fellas|bud|chief|boss|mister|miss|officer)\b/i.test(String(body||'')); }   /* the line calls someone else */
 function jlWho(s){ s=String(s||'').trim().toLowerCase(); return /^(jason|jay)$/.test(s)?'J':/^(lucia|lu)$/.test(s)?'L':s?'O':''; }
 function jlPair(en,res){
   try{
@@ -7081,7 +7082,7 @@ function jlPair(en,res){
     if(who!=='J'&&who!=='L') return res;
     var other=who==='J'?'L':'J';
     var callsOther=(who==='J'?/\b(Lu|Lucia)\b/:/\b(Jay|Jason)\b/).test(body)||/\b(babe|baby|honey|sweetheart)\b/i.test(body);
-    var callsSomeone=/\b(Cal|Donnie|Brian|Boobie|Dre|Raul|Bae|Roxy|Kat|Shayna|Mia|Tommy|Mattia|Giorgio|Gallo|Andr[eé]s|Yasmani|Kenton|Shirley|Lori|Karim|Andrea|man|bro|dude|ma'?am|sir|officer|asshole|motherfucker|bitch|lady|buddy|pal|guys|y'all|girl|boy|kid|sis|homie|cuz|fam|ladies|fellas|bud|chief|boss|mister|miss|officer)\b/i.test(body);
+    var callsSomeone=jlElse(body);
     if(!(callsOther||(prev===other&&!callsSomeone))) return res;
     var me=who==='J'?'anh':'em', you=who==='J'?'em':'anh';
     var cap=function(w,t){ return w.length>1&&w===w.toUpperCase()?t.toUpperCase():(w.charAt(0)!==w.charAt(0).toLowerCase()?t.charAt(0).toUpperCase()+t.slice(1):t); };
@@ -7108,11 +7109,53 @@ async function jlAskFix(j,res){
     var v=r&&String(r.vi||'').trim(); if(!v||v===vi0) return;
     if(deTone(v).replace(/\b(anh|em|toi|ban|tui|minh)\b/g,'')!==deTone(vi0).replace(/\b(anh|em|toi|ban|tui|minh)\b/g,'')) { log('AI sửa anh/em Jason–Lucia đổi cả chữ khác, bỏ qua: '+v); return; }
     log('Jason và Lucia luôn xưng anh/em (AI sửa vai): '+vi0+' → '+v);
-    res.vi=v;
-    var w=S.ready.filter(function(x){ return x.seq===j.seq; })[0]; if(w){ if(w.res) w.res.vi=v; return; }
-    if(S.shownSeq!==j.seq||!S.lastHtml||S.voCur) return;
-    var r2={}; for(var k in res) r2[k]=res[k]; show(r2,true); perfTag();
+    jlShowFix(j,res,v);
   }catch(e){ S.via=via0; }
+}
+function jlShowFix(j,res,v){
+  res.vi=v;
+  var w=S.ready.filter(function(x){ return x.seq===j.seq; })[0]; if(w){ if(w.res) w.res.vi=v; return; }
+  if(S.shownSeq!==j.seq||!S.lastHtml||S.voCur) return;
+  var r2={}; for(var k in res) r2[k]=res[k]; show(r2,true); perfTag();
+}
+/* 9/12/2026 (shop: "không tự nhận theo cao độ giọng dc à"): with no speaker name on screen, the voice heard while the
+   line is up tells a man from a woman. Jason and Lucia's own voices are learnt from the lines that carry their name
+   (Speaker Names) or that call the other by name ("Jay" in a woman's voice is Lucia). A line is taken as theirs only
+   when its voice is that same voice (within 8 %), no other voice of that kind spoke in the last 25 s, and the other one
+   spoke within 20 s or is called by name; then its anh/em are put right like a named line, about a second after it shows. */
+S.jlVo=load('jlVo',{}); S.voH=[];
+function jlGame(){ return /grand theft auto vi|gta ?(6|vi)\b/i.test(String((S.tm&&S.tm.name)||($('hsGame')&&$('hsGame').value)||'')); }
+function jlLearn(w,f){ var e=S.jlVo[w]||{f:f,n:0}; e.f=Math.round((e.f*e.n+f)/(e.n+1)); if(e.n<20) e.n++; S.jlVo[w]=e; save('jlVo',S.jlVo); }
+function jlNear(w,f){ var e=S.jlVo[w]; return !!(e&&e.n>=2&&Math.abs(f-e.f)/e.f<0.08); }
+function jlVoiceLater(j,res){
+  if(!res||!res.vi||!jlGame()) return;
+  var t0=(j.t0||Date.now())-300;
+  setTimeout(function(){ try{ jlVoice(j,res,t0); }catch(e){} },1300);
+}
+function jlVoice(j,res,t0){
+  var pv=ptVoice(t0,Date.now()); if(!pv||!pv.g) return;
+  var m=/^\s*([A-Za-z][A-Za-z0-9' .\-]{1,24}):\s+([\s\S]*)$/.exec(String(j.text||'')), named=jlWho(res.speaker||(m&&m[1])), body=m?m[2]:String(j.text||''), now=Date.now();
+  var me={f:pv.f0,g:pv.g,at:now,w:named}; S.voH.push(me); S.voH=S.voH.filter(function(h){ return now-h.at<60000; }).slice(-30);
+  if(named){ if(named==='J'&&pv.g==='male') jlLearn('J',pv.f0); if(named==='L'&&pv.g==='female') jlLearn('L',pv.f0); return; }   /* a name on screen: jlPair has done it */
+  var w=pv.g==='male'?'J':'L', o=w==='J'?'L':'J';
+  var callsO=(w==='J'?/\b(Lu|Lucia)\b/:/\b(Jay|Jason)\b/).test(body), same=jlNear(w,pv.f0);
+  if(!callsO&&!same) return;
+  var ref=S.jlVo[w]&&S.jlVo[w].n>=2?S.jlVo[w].f:pv.f0;
+  var third=S.voH.some(function(h){ return h!==me&&now-h.at<25000&&h.g===pv.g&&h.w!==w&&Math.abs(h.f-ref)/ref>0.12; });
+  if(third&&!callsO) return;
+  var oh=S.voH.some(function(h){ return h!==me&&now-h.at<20000&&h.g!==pv.g&&(h.w===o||jlNear(o,h.f)); });
+  if(!callsO&&!oh) return;
+  me.w=w; if(callsO&&!third) jlLearn(w,pv.f0);
+  if(jlElse(body)) return;
+  var v=String(res.vi), mw=w==='J'?'anh':'em', yw=w==='J'?'em':'anh';
+  var cap=function(a,t){ return a.length>1&&a===a.toUpperCase()?t.toUpperCase():(a.charAt(0)!==a.charAt(0).toLowerCase()?t.charAt(0).toUpperCase()+t.slice(1):t); };
+  var v2=v.replace(/(^|[^\p{L}])(tụi|bọn) (tao)(?![\p{L}])/giu,function(a,p,t,x){ return p+t+' '+cap(x,mw); })
+          .replace(/(^|[^\p{L}*])(tao|mày)(?![\p{L}])/giu,function(a,p,x){ return p+cap(x,/^t/i.test(x)?mw:yw); });
+  var rr=jlRole(body,v2,w); v2=rr.vi;
+  if(v2===v&&!rr.ask) return;
+  log('giọng '+(w==='J'?'nam':'nữ')+' '+pv.f0+' Hz: '+(w==='J'?'Jason nói với Lucia':'Lucia nói với Jason')+(v2!==v?', xưng anh/em: '+v+' → '+v2:''));
+  if(v2!==v) jlShowFix(j,res,v2);
+  if(rr.ask){ res._jlAsk={who:w,en:body}; jlAskFix(j,res); }
 }
 
 function tmHit(r){ S.tm.hits++; S.miss=[]; return r; }
@@ -7993,6 +8036,7 @@ async function translateText(j){
     if(res){ res._nl=j.nl||1; res._enl=j.enl||null; res._lp=j.lp||null; res._pc=j.pc||null; res._t0=j.t0; res._tq=j.tq; res._tr=Date.now(); res._via=S.via; }
     takeResult(res,j.seq,j.text);
     if(res&&res._jlAsk) jlAskFix(j,res);
+    if(res&&res.vi) jlVoiceLater(j,res);
     runStatus(); perfTag();
   }catch(e){
     coolLog(e);
@@ -10553,7 +10597,7 @@ function flDraw(){
   fsShortAsk(flLayer,view);
   if(!S.fs.on) fsOverlaySync();
 }
-if(/[?&]hstest\b/.test(location.search)) window.__hsT={jlPair:jlPair,jlRole:jlRole,sayEn:function(t){ return sayEn(t); },sayAsk:function(){ return sayAsk(); },sayQ:function(){ return SAYQ.slice(); },sameBox:function(a,b){ return fsSameBox(a,b); },noOverlap:function(l){ return fsNoOverlap(l); },hintPlace:function(i,l){ return fsHintPlace(i,l); },hintCut:function(t){ return fsHintCut(t); },hintRow:function(b){ return fsHintRow(b); },splitList:function(l){ return fsSplitList(l); },dropDist:function(l){ fsDropDist(l); return l; },mergePara:function(l){ var sc=Math.min(1,960/video.videoWidth); flc.width=Math.round(video.videoWidth*sc); flc.height=Math.round(video.videoHeight*sc); flcx.drawImage(video,0,0,flc.width,flc.height); return fsMergePara(l,flc); },fsKnown:fsKnown,fsCache:function(){ return S.fs.cache; },fsReset:fsKnownReset,phFind:function(){ return fsPhoneFind(fsSig()); },phKeep:function(b,P){ S.fph=P; return fsPhoneKeep(b); },phSplit:function(b,P){ S.fph=P; return fsPhoneSplit(b,flc); },phMerge:function(a,P){ S.fph=P; return fsPhoneMerge(a,flc); },flTick:function(){ flTick(S.fl.seq); },flSig:function(it){ return flPatch(fsSig(),it); },dict:function(){ dictLoad(); return !!DICT.common; },fsTabBand:function(b){ return fsTabBand(b); },fsHintSplit:function(b){ return fsHintSplit(b); },fsInk:function(r){ return fsInk(r); },fsEnPieces:function(b){ return fsEnPieces(b); },viAbbr:function(v,n){ return viAbbr(v,n); },fsLineGeom:function(it,k){ return fsLineGeom(it,k); },capsText:function(t){ return capsText(t); },tmLoad:function(n){ return tmLoad(n); },tmAsk:function(t,o){ return tmAsk(t,o); },tm:function(){ return {n:S.tm.n,total:S.tm.total,rows:S.tm.rows,loading:S.tm.loading,last:S.tm.last,seq:S.tm.n}; },tmE:function(k){ return tmE(S.tm,k)||null; },tmK:function(i){ return tmK(S.tm,i); },tmI:function(k){ var i=tmI(S.tm,k); return i==null?null:i; },tmFind:function(t){ var r=tmFind(t); return r?r.vi:null; },vbox:function(){ var b=videoBox(); return {l:b.r.left+b.l,t:b.r.top+b.t,w:b.w,h:b.h}; },st:function(){ return S; },shot:function(){ return reportShot(); },reportText:function(){ return reportText(); },fsSig:function(){ return fsSig(); },psGameSeen:function(l){ return psGameSeen(l); },PS:function(){ return PS; },fsShort:function(){ return S.fsShort; },flFine:function(it){ return flFine(it); },flFineCorr:function(a,b){ return flFineCorr(a,b); },flPatch:function(g,it){ return flPatch(g,it); },cover:function(h){ return coverShow(h); },vid:function(){ return video; },tlNote:function(t){ tvTlNote(t); },gtxMany:function(a){ return gtxMany(a); },gtx:function(t){ return gtx(t); },verWall:function(c,e){ return verWall(c,e); },verGate:function(){ return verGate(); },geminiOwn:function(p){ return geminiOwn(p,null,SCHEMA_SUB); },badKeys:function(){ return Object.keys(S.badKey).map(function(k){ return k.slice(-4); }); },logT:function(){ return LOG.slice(-60); },askText:function(){ return askText.apply(null,arguments); },translateText:function(j){ return translateText(j); },textPrompt:function(a,b,c){ return textPrompt(a,b,c); },viSame:viSame,viFitOff:viFitOff,lineMatch:lineMatch,tmEarly:function(t){ return tmEarly(t); },ocrTake:function(t,f,d){ return ocrTake(t,f,d); },dictFixT:function(t){ return dictFix(t); },viPlain:viPlain,micPressed:function(h,o){ micPressed(h,o); },guardKind:guardKind,guardSet:guardSet,voAhead:function(r){ voAhead(r); },voWarm:function(a,b,c,d){ voWarm(a,b,c,d); },S:S,GUARD:GUARD,flDraw:flDraw,fsNoOverlap:fsNoOverlap,fsUntangle:fsUntangle,flLayer:flLayer,videoBox:videoBox,flStart:flStart,flTick:flTick,flRead:flRead,flStill:flStill,fsRead:fsRead,ocrLoad:ocrLoad,video:video,flSkip:flSkip,dictJunk:dictJunk,fsWorth:fsWorth,flOwns:flOwns};   /* only for Hóng Sub's own layout test page */
+if(/[?&]hstest\b/.test(location.search)) window.__hsT={jlPair:jlPair,jlRole:jlRole,jlVoice:jlVoice,jlVo:function(){ return S.jlVo; },ptPush:function(f,t){ PT.hist.push({t:t||Date.now(),f:f}); },ptClear:function(){ PT.hist.length=0; },sayEn:function(t){ return sayEn(t); },sayAsk:function(){ return sayAsk(); },sayQ:function(){ return SAYQ.slice(); },sameBox:function(a,b){ return fsSameBox(a,b); },noOverlap:function(l){ return fsNoOverlap(l); },hintPlace:function(i,l){ return fsHintPlace(i,l); },hintCut:function(t){ return fsHintCut(t); },hintRow:function(b){ return fsHintRow(b); },splitList:function(l){ return fsSplitList(l); },dropDist:function(l){ fsDropDist(l); return l; },mergePara:function(l){ var sc=Math.min(1,960/video.videoWidth); flc.width=Math.round(video.videoWidth*sc); flc.height=Math.round(video.videoHeight*sc); flcx.drawImage(video,0,0,flc.width,flc.height); return fsMergePara(l,flc); },fsKnown:fsKnown,fsCache:function(){ return S.fs.cache; },fsReset:fsKnownReset,phFind:function(){ return fsPhoneFind(fsSig()); },phKeep:function(b,P){ S.fph=P; return fsPhoneKeep(b); },phSplit:function(b,P){ S.fph=P; return fsPhoneSplit(b,flc); },phMerge:function(a,P){ S.fph=P; return fsPhoneMerge(a,flc); },flTick:function(){ flTick(S.fl.seq); },flSig:function(it){ return flPatch(fsSig(),it); },dict:function(){ dictLoad(); return !!DICT.common; },fsTabBand:function(b){ return fsTabBand(b); },fsHintSplit:function(b){ return fsHintSplit(b); },fsInk:function(r){ return fsInk(r); },fsEnPieces:function(b){ return fsEnPieces(b); },viAbbr:function(v,n){ return viAbbr(v,n); },fsLineGeom:function(it,k){ return fsLineGeom(it,k); },capsText:function(t){ return capsText(t); },tmLoad:function(n){ return tmLoad(n); },tmAsk:function(t,o){ return tmAsk(t,o); },tm:function(){ return {n:S.tm.n,total:S.tm.total,rows:S.tm.rows,loading:S.tm.loading,last:S.tm.last,seq:S.tm.n}; },tmE:function(k){ return tmE(S.tm,k)||null; },tmK:function(i){ return tmK(S.tm,i); },tmI:function(k){ var i=tmI(S.tm,k); return i==null?null:i; },tmFind:function(t){ var r=tmFind(t); return r?r.vi:null; },vbox:function(){ var b=videoBox(); return {l:b.r.left+b.l,t:b.r.top+b.t,w:b.w,h:b.h}; },st:function(){ return S; },shot:function(){ return reportShot(); },reportText:function(){ return reportText(); },fsSig:function(){ return fsSig(); },psGameSeen:function(l){ return psGameSeen(l); },PS:function(){ return PS; },fsShort:function(){ return S.fsShort; },flFine:function(it){ return flFine(it); },flFineCorr:function(a,b){ return flFineCorr(a,b); },flPatch:function(g,it){ return flPatch(g,it); },cover:function(h){ return coverShow(h); },vid:function(){ return video; },tlNote:function(t){ tvTlNote(t); },gtxMany:function(a){ return gtxMany(a); },gtx:function(t){ return gtx(t); },verWall:function(c,e){ return verWall(c,e); },verGate:function(){ return verGate(); },geminiOwn:function(p){ return geminiOwn(p,null,SCHEMA_SUB); },badKeys:function(){ return Object.keys(S.badKey).map(function(k){ return k.slice(-4); }); },logT:function(){ return LOG.slice(-60); },askText:function(){ return askText.apply(null,arguments); },translateText:function(j){ return translateText(j); },textPrompt:function(a,b,c){ return textPrompt(a,b,c); },viSame:viSame,viFitOff:viFitOff,lineMatch:lineMatch,tmEarly:function(t){ return tmEarly(t); },ocrTake:function(t,f,d){ return ocrTake(t,f,d); },dictFixT:function(t){ return dictFix(t); },viPlain:viPlain,micPressed:function(h,o){ micPressed(h,o); },guardKind:guardKind,guardSet:guardSet,voAhead:function(r){ voAhead(r); },voWarm:function(a,b,c,d){ voWarm(a,b,c,d); },S:S,GUARD:GUARD,flDraw:flDraw,fsNoOverlap:fsNoOverlap,fsUntangle:fsUntangle,flLayer:flLayer,videoBox:videoBox,flStart:flStart,flTick:flTick,flRead:flRead,flStill:flStill,fsRead:fsRead,ocrLoad:ocrLoad,video:video,flSkip:flSkip,dictJunk:dictJunk,fsWorth:fsWorth,flOwns:flOwns};   /* only for Hóng Sub's own layout test page */
 window.addEventListener('resize',function(){ if(S.fl.on) flDraw(); });
 /* the small picture points under a box (160x90 grey picture) */
 function flRect(it){ var x0=Math.max(0,Math.floor(it.x*160)), y0=Math.max(0,Math.floor(it.y*90)), x1=Math.min(160,Math.ceil((it.x+it.w)*160)), y1=Math.min(90,Math.ceil((it.y+it.h)*90)); return [x0,y0,Math.max(x0+1,x1),Math.max(y0+1,y1)]; }
@@ -12210,7 +12254,7 @@ function ptVoice(t0,t1){
 }
 /* listening only for the pitch: the PS5 / PS4 inside Hóng Sub while subtitles are read aloud (and "Dịch lời nhân
    vật nói" is off; when it is on, its own listening gives the pitch) */
-function ptWanted(){ return !VO.node&&!!$('hsSpeak').checked&&typeof PS!=='undefined'&&!!PS.actx&&!!PS.stream&&S.stream===PS.stream; }
+function ptWanted(){ return !VO.node&&(!!$('hsSpeak').checked||jlGame())&&typeof PS!=='undefined'&&!!PS.actx&&!!PS.stream&&S.stream===PS.stream; }
 function ptStart(){
   try{
     if(!PS.vtap) PS.vtap=PS.actx.createGain();
