@@ -3668,7 +3668,7 @@ function tvPush(vi,en,who,manual,vl,mcol,lcs,ex){
   if(!tvIp()&&tvCode().length<4){ if(manual) tvMsg('err',S.tvType==='android'?(D?'Bấm "Tìm TV", hoặc nhập IP (hay mã) đang hiện trên app Hóng Sub TV.':'Nhập mã đang hiện trên app Hóng Sub TV trước.'):'Nhập mã đang hiện trên TV vào ô Mã TV trước.'); return; }
   if(vi) S.tvSid=(S.tvSid||0)+1;
   try{ if(vi){ var sp0=ex&&typeof ex.spk==='string'?ex.spk:null; if(sp0!==''){ var sp1=sayEn(glossSay(sp0!=null?sp0:String(vi))); if(sp1!==(sp0!=null?sp0:String(vi))) ex=Object.assign({},ex||{},{spk:sp1}); } } }catch(e){}   /* 9/12: English words read as they are said, by the TV's own voice too */
-  tvSend({vi:vi,en:en||'',who:who||'',vo:vl||undefined,mcol:mcol||undefined,lc:lcs||undefined,wc:ex&&/^#[0-9A-Fa-f]{6}$/.test(ex.wc||'')?ex.wc:undefined,nc:ex&&ex.nc&&ex.nc.some(Boolean)?ex.nc:undefined,sid:vi?S.tvSid:undefined,spk:ex&&typeof ex.spk==='string'?ex.spk:undefined})
+  tvSend({vi:vi,en:en||'',who:who||'',vo:vl||undefined,mcol:mcol||undefined,lc:lcs||undefined,wc:ex&&/^#[0-9A-Fa-f]{6}$/.test(ex.wc||'')?ex.wc:undefined,nc:ex&&ex.nc&&ex.nc.some(Boolean)?ex.nc:undefined,sid:vi?S.tvSid:undefined,spk:ex&&typeof ex.spk==='string'?ex.spk:undefined,vku:vi&&!(ex&&ex.spk==='')?vkTvUrls(vi,en):undefined})
     .then(function(){ tvFails=0; if(manual) tvMsg('ok','Đã gửi. Nếu TV chưa hiện chữ: '+(lanTv()?'trên TV mở app Hóng Sub, kiểm tra mã trên TV đúng là '+tvCode()+'.':S.tvType==='web'?'trên TV mở honggame.store/lg, kiểm tra mã trên TV đúng là '+tvCode()+'.':'trên TV mở app Hóng Sub TV và bấm "Bật phụ đề".')); })
     .catch(function(){ tvFails++; if(manual||tvFails===3) tvMsg('err',tvIp()?'TV không trả lời. Kiểm tra TV đã mở app Hóng Sub TV, và '+(PH||IOS?'điện thoại':''+(PH||IOS?'điện thoại':'máy tính')+'')+' với TV dùng chung một mạng.':'Không gửi được lên TV. Kiểm tra mạng rồi thử lại.'); });
 }
@@ -4919,6 +4919,27 @@ function vkNext(){
       a.play().catch(bad); };
     a.onloadedmetadata=go; setTimeout(go,250);
   });
+}
+/* SHA-256 without waiting (the TV message goes out at once, in order): the first 16 hex digits, as the voice store keys a line */
+function vkHashSync(t){
+  var b=unescape(encodeURIComponent(vkNorm(t))), K=vkHashSync.K, H=[0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19], i, j;
+  if(!K){ K=vkHashSync.K=[]; var n=2, c=0; while(c<64){ var pr=true; for(var d=2;d*d<=n;d++) if(n%d===0){ pr=false; break; } if(pr){ K.push((Math.pow(n,1/3)%1)*4294967296|0); c++; } n++; } }
+  var l=b.length, w=[], m=[]; for(i=0;i<l;i++) m[i>>2]|=(b.charCodeAt(i)&255)<<(24-(i%4)*8);
+  m[l>>2]|=0x80<<(24-(l%4)*8); var nb=((l+8)>>6)+1; m[nb*16-1]=l*8; for(i=0;i<nb*16;i++) m[i]=m[i]|0;
+  var rr=function(x,n){ return (x>>>n)|(x<<(32-n)); };
+  for(i=0;i<nb*16;i+=16){ var a=H.slice(0);
+    for(j=0;j<64;j++){ if(j<16) w[j]=m[i+j]; else { var x=w[j-15], y=w[j-2]; w[j]=(w[j-16]+(rr(x,7)^rr(x,18)^(x>>>3))+w[j-7]+(rr(y,17)^rr(y,19)^(y>>>10)))|0; }
+      var t1=(a[7]+(rr(a[4],6)^rr(a[4],11)^rr(a[4],25))+((a[4]&a[5])^(~a[4]&a[6]))+K[j]+w[j])|0, t2=((rr(a[0],2)^rr(a[0],13)^rr(a[0],22))+((a[0]&a[1])^(a[0]&a[2])^(a[1]&a[2])))|0;
+      a=[(t1+t2)|0,a[0],a[1],a[2],(a[3]+t1)|0,a[4],a[5],a[6]]; }
+    for(j=0;j<8;j++) H[j]=(H[j]+a[j])|0; }
+  return H.slice(0,2).map(function(v){ return ('00000000'+(v>>>0).toString(16)).slice(-8); }).join('');
+}
+/* the TV (LG / Samsung app, honggame.store/lg) plays the store's voice itself: the addresses of this line's clip go with it */
+function vkTvUrls(vi,en){
+  try{ if(!vkOn()) return undefined; var g=vkGame(); if(!g) return undefined;
+    var a=[], e=tmE(S.tm,trKey(seqBody?seqBody(en||''):en||'')); if(e&&e.vi) a.push(e.vi); a.push(String(vi||''));
+    var seen={}, out=[]; a.forEach(function(x){ var n=vkNorm(x); if(!n||seen[n]) return; seen[n]=1; out.push(VK.host+'/a/'+encodeURIComponent(g)+'/'+vkHashSync(n)); });
+    return out.length?out:undefined; }catch(x){ return undefined; }
 }
 /* speak() hands a line here first: true when the store's voice will read it (on this device) */
 function vkSpeak(t,res,fb){
@@ -10789,7 +10810,7 @@ function reportText(){
     'Nguồn hình: '+(!S.stream?'chưa có':PS.stream&&S.stream===PS.stream?'PS chơi trong Hóng Sub':S.demo?'chạy thử':(S.stream.getVideoTracks()[0]||{}).label),
     'PS: '+(typeof PS==='undefined'||!DPS?'không có':JSON.stringify({psn:!!(PS.acc&&PS.acc.loggedIn),helper:PS.acc&&PS.acc.helper,may:(Array.isArray(PS.hosts)?PS.hosts:[]).map(function(h){return h.name+' '+h.addr+' '+h.state+(h.registered?' ghép':'');}),dang:PS.host?PS.host.name:'',goi:PS.pk||0,khung:PS.frames||0,hinhKhung:PS.stallN||0,tayCamAo:{bat:!!VP.on,cham:VP.taps||0,gui:PS.padN||0,coNut:PS.padOn||0,khongToi:PS.padDrop||0,chiXem:!!($('hsPsWatch')&&$('hsPsWatch').checked)},giai:PS.codec||'',lan:PS.retry||0,loi:PS.err||'',tuongLua:!!PS.fwNeed,tieng:{tatTieng:typeof gameMuted==='function'?gameMuted():!!load('gameMute',false),phat:PS.actx?PS.actx.state:'',goiRa:PS.aOut||0,kieu:(navigator.audioSession&&navigator.audioSession.type)||''}})), 'Giọng: '+voiceMode()+', số giọng Việt: '+viVoices().length+(D&&!MAC?', giọng Windows: '+((winVoices||[]).filter(function(v){ return /^win:/.test(v.id||''); }).map(function(v){ return v.name+' ('+(v.lang||'?')+')'; }).join('; ')||'không có'):'')+', đọc phụ đề: '+($('hsSpeak').checked?'bật':'TẮT')+', đọc ở: '+speakWhere()+', giọng dùng: '+(D?devPick(voiceMode()==='ai'?'auto':voiceMode(),'',''):'trình duyệt')+(D&&D.speakState?', lần đọc gần nhất: '+JSON.stringify(D.speakState()):''),
     'TV: '+JSON.stringify({loai:S.tvType,ban:S.tvVer||'',lan:S.tvOk===true?'co':'khong',ma:tvCode(),ip:tvIp(),dt:S.lanPc||'',thayQuaMang:S.tvSeen?Math.round((Date.now()-S.tvSeen)/1000)+'s':'chua',thayThang:S.tvLanSeen?Math.round((Date.now()-S.tvLanSeen)/1000)+'s':'chua',relayLoi:S.relayBad?Math.round((Date.now()-S.relayBad)/1000)+'s':'khong',lgIp:load('mpLgIp',''),tzIp:load('mpTzIp',''),khacMau:S.tvDiffN||0,cauGui:S.tvSid||0,guiGanNhat:S.tvLookSent?S.tvLookSent.sid+' '+S.tvLookSent.col+' cỡ '+S.tvLookSent.size:'',quaMa10s:RB.t.filter(function(t){ return Date.now()-t<10000; }).length,dangCho:RQ.q.length,biTuChoi:Object.keys(RB.again).length,oChu:S.fsTvStat?S.fsTvStat.sent+'/'+S.fsTvStat.all:''}),
-    'Lồng tiếng có sẵn: '+(typeof vkOn==='function'?(vkOn()?'bật':'tắt')+', game '+((S.tm&&S.tm.g)||'?')+(S.tm&&VK.has[S.tm.g]?' có kho':' chưa có kho')+', đã đọc '+(VK.ok||0)+' câu bằng giọng có sẵn, '+(VK.fbN||0)+' câu bằng giọng đã chọn, đang chờ '+VK.q.length:'không có'),
+    'Lồng tiếng có sẵn: '+(typeof vkOn==='function'?(vkOn()?'bật':'tắt')+', game '+((S.tm&&S.tm.g)||'?')+(S.tm&&VK.has[S.tm.g]?' có kho':S.tm&&VK.has[S.tm.g]==null?' đang kiểm tra kho':' chưa có kho')+', đã đọc '+(VK.ok||0)+' câu bằng giọng có sẵn, '+(VK.fbN||0)+' câu bằng giọng đã chọn, đang chờ '+VK.q.length:'không có'),
     'Nhật ký TV'+(S.tvTl?' (nhận lúc '+new Date(S.tvTlAt).toLocaleTimeString('vi-VN')+'):\n  '+String(S.tvTl).split(' | ').join('\n  '):': chưa nhận được'),
     'Cài đặt: '+JSON.stringify({docTruocCauDau:S.partN||0,khopSomTuKho:S.earlyN||0,thuTuGame:seqOn()?{cau:SEQ.h.length,khopSom:SEQ.early,suaDocLech:SEQ.fix,doanDung:SEQ.ok,doanSai:SEQ.bad,tat:SEQ.off}:'không có',nhinNhanh:S.lookN||0,tuDichChuKhac:!!fsLiveOn(),cheDoChuManHinh:fsMode(),choiMuot:psSmoothOn(),lamNet:psSharpOn()&&!PS.gfail,hinhPs:(PS.hv?'H.265':(PS.want265?'H.264 (máy PS không gửi H.265)':'H.264'))+(load('noHevc',0)?', máy không giải được H.265':''),chuManHinhDocSom:(S.fl&&S.fl.eHits)||0,nhoChoHud:(function(){ try{ return hudMap().r.length; }catch(e){ return 0; } })(),chuManHinhChoPhuDe:(S.fl&&S.fl.subWaitN)||0,micDichMenu:micMenuOn(),tocDoChuManHinh:(function(){ var a=(S.fl&&S.fl.spd||[]).slice().sort(function(x,y){ return x-y; }); return a.length?'giữa '+(a[a.length>>1]/1000).toFixed(1)+'s, chậm nhất '+(a[a.length-1]/1000).toFixed(1)+'s ('+a.length+' lần)':'chưa có'; })(),dangChay:!!(S.fl&&S.fl.on),soLanDoc:(S.fl&&S.fl.reads)||0,choVi:(S.fl&&S.fl.why)||'',dichBanDo:!!mapTrOn(),deChuViet:!!coverOn(),khungOmSat:!!($('hsSubSpot')&&$('hsSubSpot').checked),phuDeNoi:!!($('dkOvl')&&$('dkOvl').checked),coChu:+($('hsSize')&&$('hsSize').value||0),chinhCauKho:!!tmFitOn(),gopKho:!!($('hsTmShare')&&$('hsTmShare').checked),docKipLoi:!!fitOn(),tocDoDoc:+($('hsRate')&&$('hsRate').value||1),giongTv:tvVoiceSel(),phongCach:styleKey(),luatRieng:(gameRules()||'').length+' chữ',ghiChu:($('hsNotes').value||'').length+' chữ'}),
     'Lượt hôm nay: '+JSON.stringify(S.use.k), '', 'Nhật ký:'].concat(LOG).join('\n');
