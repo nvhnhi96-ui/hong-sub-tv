@@ -22,7 +22,7 @@ const CAP_DEV = 20000;          // lines a device may receive a day
 const CAP_IP = 150000;          // lines a network address may receive a day
 const SHARED = 'zz nhan chung'; // labels shared by 3 games or more
 const XMIN = 12;                // a sentence of this many letters (key) or more is also looked for in the other games (9/12/2026)
-const XWIN = 30;                // ...and of this many, found in another game, brings that game's next lines
+const XWIN = 45;                // ...and of this many, found in another game, brings that game's next lines
 
 /* ---------- the same keys as the app (pc/web.html: norm, trKey, seqHash, tmGame) ---------- */
 export function norm(s) { return String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim(); }

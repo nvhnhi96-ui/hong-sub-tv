@@ -84,9 +84,9 @@ r = await call('/q', { g: 'Grand Theft Auto VI', dev: 'd3', t: [line(5)] }, '9.9
 assert(r.r.some(x => x[0] === 5) && !r.r.some(x => x[0] === 204), 'the chosen game\'s own line wins over another game\'s');
 r = await call('/q', { g: 'Grand Theft Auto VI', dev: 'd3', t: ['The storm is coming over the old harbour tonight, stay inside.'] }, '9.9.9.1');
 assert(r.r.length === 1 && r.r[0][0] === 206 && r.r[0][3].startsWith('Bão'), 'a sentence only another game has is found there');
-r = await call('/q', { g: 'Wrong Game', dev: 'd3', t: ['Jason: ' + line(30)] }, '9.9.9.1');
-assert(r.r.some(x => x[0] === 30), 'wrong game chosen: the line is still found in the whole store');
-assert(r.win.length === 1 && r.win[0][0][0] === 31 && r.win[0][0].length === 40, 'and the next lines come from the game it is in');
+r = await call('/q', { g: 'Wrong Game', dev: 'd3', t: ['Jason: ' + line(31)] }, '9.9.9.1');
+assert(r.r.some(x => x[0] === 31), 'wrong game chosen: the line is still found in the whole store');
+assert(r.win.length === 1 && r.win[0][0][0] === 32 && r.win[0][0].length === 40, 'and the next lines come from the game it is in');
 r = await call('/q', { g: 'Grand Theft Auto VI', dev: 'd3', t: ['Go now, Jay.'] }, '9.9.9.1');
 assert(r.r.length === 0, 'a short sentence of another game is not taken');
 r = await call('/q', { g: 'Grand Theft Auto VI', dev: 'd3', t: ['Map Legend'], w: 0 }, '9.9.9.1');
