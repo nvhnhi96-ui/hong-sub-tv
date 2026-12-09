@@ -6988,6 +6988,88 @@ function deTone(x){ return String(x).normalize('NFD').replace(/[\u0300-\u036f]/g
    game's speaker names on ("Jason: ...") the speaker is known; the one spoken to is taken as the other of the two when the
    line calls them by name (Lu, Lucia / Jay, Jason), or when the last other speaker within 15 s was that one and the line
    calls nobody else. Only tao/mày (and tụi tao) change, in curses too ("đ*t mẹ anh"). */
+/* 9/12/2026 (shop: "jason gọi LU là em xưng anh, LU gọi jason là anh xưng em", two lines of the store came out the wrong
+   way round: "Jason: What do you mean?" -> "Ý anh là sao?"). A stored line is written for one speaker; said by the other
+   its anh and em are swapped. When Jason or Lucia talks to the other, each anh/em is checked against the English:
+   a line with only "you" calls the other ("em" from Jason, "anh" from Lucia), a line with only "I/me/we" names the
+   speaker; when the line is all the wrong way round, every anh and em are swapped. tôi/bạn between them become anh/em.
+   A line with both "I" and "you" whose order cannot be read is marked for the AI to put right (jlAskFix). */
+function jlRole1(body,vi,who){
+  var me=who==='J'?'anh':'em', you=who==='J'?'em':'anh', en=String(body||'').replace(/~[^~]*~/g,' ').trim(), v=String(vi||'');
+  var cap=function(w,t){ return w.length>1&&w===w.toUpperCase()?t.toUpperCase():(w.charAt(0)!==w.charAt(0).toLowerCase()?t.charAt(0).toUpperCase()+t.slice(1):t); };
+  var hi=/\b(I|I'm|I'll|I've|I'd|Imma|I'mma|me|my|mine|myself|we|we're|we'll|we've|us|our|ours|ourselves|let's)\b/i.test(en.replace(/\bI\b/g,' I ')),
+      hy=/\b(you|your|yours|you're|you'll|you've|you'd|ya|yourself|y'all|u)\b/i.test(en),
+      voc=/\b(babe|baby|honey|hon|sweetheart|Jay|Jason|Lu|Lucia)\b/i.test(en);
+  hi=/\bI\b|\b(me|my|mine|myself|I'm|I'll|I've|I'd|Imma|I'mma|I'ma)\b/.test(en)||/\b(me|my|mine|myself|lemme|gimme|imma|i'ma|i'mma|im)\b/i.test(en);
+  var hw=/\b(we|we're|we'll|we've|we'd|us|our|ours|ourselves|let's)\b/i.test(en);
+  /* "Got you", "Be there in a sec", "Love you": an "I" left out */
+  if(/^\W*(?:(?:oh|hey|yeah|yes|okay|ok|well|so|alright|aight|babe|baby|don't worry|no worries|relax|chill|hmm|mm)\W+){0,3}(got (?:you|ya|your back|it|this)|gotcha|be|coming|comin'?|love|miss|missed|told|gonna|on my|right behind|just|been|had|thought|thinking|need|wanna|can't|didn't|dunno|guess|hope|bet|sorry|glad|appreciate|swear|promise|hate|feel|figured|see)\b/i.test(en)) hi=true;
+  /* the anh/em that are the two of them: not "anh ấy", "anh em", "em gái", "các anh"... */
+  var T=[], re=/(^|[^\p{L}])(anh|em)(?![\p{L}])/giu, m;
+  while((m=re.exec(v))){ var at=m.index+m[1].length, w=m[2], after=v.slice(at+w.length,at+w.length+8).toLowerCase(), before=v.slice(Math.max(0,at-8),at).toLowerCase();
+    if(/^ (ấy|ta|trai|gái|bé|út|họ|rể|dâu|chồng|vợ|nhỏ|yêu dấu|bạn|bồ|hai|cả|ba|hùng|dũng|minh|tuấn|quốc|ngữ|văn|kiệt|đào|túc|chàng|chị)(?![\p{L}])/u.test(after)) continue;
+    if(/^ (em|anh)(?![\p{L}])/u.test(after)&&w.toLowerCase()!==after.trim().split(/\s/)[0]) { if(/^ (anh|em)(?![\p{L}])/u.test(after)&&w.toLowerCase()==='anh'&&/^ em/.test(after)) continue; }
+    if(/(^|[^\p{L}])anh $/u.test(before)&&w.toLowerCase()==='em') continue;
+    if(/(các|mấy|những|hai|ba|cô|chú|bé|thằng|con|người|anh|chị|trẻ|tiếng|nước|đàn|học|nàng|thiếu|tình|một|mấy|ông) $/u.test(before)) continue;
+    var eoc=/^\s*([.!?,…~]|$)/.test(after), vo=/^ *(ơi|à|ạ)(?![\p{L}])/u.test(after)||eoc&&(/,\s*$/.test(before)||/(^|[^\p{L}])(mà|nha|nhé|đi|nè|đó|hả|chứ|nhá|nghen|ha|đây|thôi|không|chưa|sao|nào|à|vậy|nhen) $/u.test(before))||(at===0||/^[^\p{L}]*((ê|này|nè|ơi|ừ|ờ|thôi|được|hey|chào|ừm|à|ôi|trời)[^\p{L}]+)?$/iu.test(v.slice(0,at)))&&/^[,!]/.test(after);
+    T.push({at:at,w:w,lw:w.toLowerCase(),vo:vo}); }
+  var tb0=function(x){
+  /* tôi, bạn: the stranger's words, never between the two of them */
+    x=x.replace(/(^|[^\p{L}])(chúng|tụi|bọn) (tôi)(?![\p{L}])/giu,function(a,p,t,w){ return p+cap(t,'tụi')+' '+me; })
+     .replace(/(^|[^\p{L}])(tôi)(?![\p{L}])/giu,function(a,p,w){ return p+cap(w,me); });
+    if(hy) x=x.replace(/(^|[^\p{L}])(bạn)(?![\p{L}])(?! (?:trai|gái|bè|thân|học|cũ|đời|nhậu|tù|cùng|của))/giu,function(a,p,w,off,s){ var before=s.slice(Math.max(0,off-8),off+p.length).toLowerCase(); if(/(người|những|các|mấy|cô|anh|em|làm|là) $/.test(before)) return a; return p+cap(w,you); });
+    return x; };
+  var tb=function(x){ return x; };
+  var swap=function(){ var out=v; for(var i=T.length-1;i>=0;i--){ var t=T[i]; out=out.slice(0,t.at)+cap(t.w,t.lw==='anh'?'em':'anh')+out.slice(t.at+t.w.length); } return out; };
+  var plain=T.filter(function(t){ return !t.vo; }), has=function(x){ return plain.some(function(t){ return t.lw===x; }); };
+  var voOk=T.filter(function(t){ return t.vo; }).every(function(t){ return t.lw===you; });
+  if(!T.length) return {vi:tb(v)};
+  var plain0=T.filter(function(t){ return !t.vo; });
+  if(!plain0.length){ return T.every(function(t){ return t.lw===you; })?{vi:tb(v)}:(T.every(function(t){ return t.lw===me; })&&voc?{vi:tb(swap()),flip:1}:{vi:tb(v),ask:1}); }
+  if(hw&&!hi&&!hy) return {vi:tb(v),ask:1};
+
+  if(hy&&!hi){   /* only "you": every one is the one spoken to */
+    if(!has(me)&&voOk) return {vi:tb(v)};
+    if(!has(you)&&T.every(function(t){ return t.lw===me; })) return {vi:tb(swap()),flip:1};
+    return {vi:tb(v),ask:1};
+  }
+  if(hi&&!hy){   /* only "I/we": every one is the speaker, a call ("anh ơi", ", babe") the one spoken to */
+    if(!has(you)&&voOk) return {vi:tb(v)};
+    if(!has(me)&&!voc&&T.every(function(t){ return t.lw===you; })) return {vi:tb(swap()),flip:1};
+    return {vi:tb(v),ask:1};
+  }
+  if(hi&&hy){   /* both: read the order when the English starts with "I ..." or "You ..." and the Vietnamese with anh/em */
+    var f=/^\W*(?:(?:oh|hey|yeah|okay|ok|well|so|look|listen|babe|baby|man|uh|um|no|nah|yes|and|but)\W+){0,3}(I|I'm|I'll|I've|I'd|we|we're|you|you're|you'll|you've|ya)\b/i.exec(en);
+    var p0=plain[0], vHead=p0?v.slice(0,p0.at):'';
+    if(f&&!/\b(if|when|because|'cause|cause|cuz|before|after|until|till|while|unless|that|than|whether)\b/i.test(en)&&plain.length>=2&&has(me)&&has(you)&&!/^\s+(and|or|&)\b/i.test(en.slice(f.index+f[0].length))&&p0&&vHead.split(/\s+/).filter(Boolean).length<=3&&!/\b(when|if|that|what|where|why|how)\b/i.test(en.slice(0,f.index))){
+      var firstYou=/^(you|you're|you'll|you've|ya)$/i.test(f[1]), want=firstYou?you:me;
+      if(p0.lw===want&&!has(me)===false&&has(you)) return {vi:tb(v)};
+      if(p0.lw===want&&T.length===1) return {vi:tb(v)};
+      if(p0.lw!==want&&!voc&&T.every(function(t){ return !t.vo; })) return {vi:tb(swap()),flip:1};
+    }
+    return {vi:tb(v),ask:has(me)||has(you)?1:0};
+  }
+  return {vi:tb(v)};
+}
+function jlCut(t){ return String(t).split(/~sl[^~]*~|(?<=[.!?…])\s+(?=\S)/).filter(function(x){ return x&&x.trim(); }); }
+function jlRole(body,vi,who){
+  var en=String(body||''), v=String(vi||''), E=jlCut(en), V=jlCut(v), r;
+  if(E.length>1&&E.length===V.length&&V.every(function(x){ return v.indexOf(x)>=0; })){   /* sentence by sentence */
+    var out=v, ask=0, flip=0, pos=0;
+    for(var i=0;i<E.length;i++){ var a=jlRole1(E[i],V[i],who), at=out.indexOf(V[i],pos); if(a.ask) ask=1; if(a.vi!==V[i]&&at>=0){ out=out.slice(0,at)+a.vi+out.slice(at+V[i].length); flip=1; } if(at>=0) pos=at+a.vi.length; }
+    r={vi:out,ask:ask,flip:flip};
+  } else { r=jlRole1(en,v,who); if(r.flip&&E.length>1){ r={vi:v,ask:1}; } }
+  if(r.flip&&/\b(Jay|Jason|Lu|Lucia|babe|baby|honey)\b/i.test(en)&&!/\b(I|me|my|we|us|our)\b/.test(en)){ var me=who==='J'?'anh':'em'; if(new RegExp('(^|[^\\p{L}])'+me+'(?![\\p{L}])','iu').test(v)&&!new RegExp('(^|[^\\p{L}])'+(me==='anh'?'em':'anh')+'(?![\\p{L}])','iu').test(v)) r={vi:v,ask:1}; }
+  r.vi=jlTb(r.vi,en,who); if(!r.flip) delete r.flip; if(!r.ask) delete r.ask; return r;
+}
+function jlTb(x,en,who){
+  var me=who==='J'?'anh':'em', you=who==='J'?'em':'anh', hy=/\b(you|your|yours|you're|you'll|you've|you'd|ya|yourself|u)\b/i.test(en);
+  var cap=function(w,t){ return w.length>1&&w===w.toUpperCase()?t.toUpperCase():(w.charAt(0)!==w.charAt(0).toLowerCase()?t.charAt(0).toUpperCase()+t.slice(1):t); };
+  x=x.replace(/(^|[^\p{L}])(chúng|tụi|bọn) (tôi)(?![\p{L}])/giu,function(a,p,t,w){ return p+cap(t,'tụi')+' '+me; })
+     .replace(/(^|[^\p{L}])(tôi)(?![\p{L}])/giu,function(a,p,w){ return p+cap(w,me); });
+  if(hy) x=x.replace(/(^|[^\p{L}])(bạn)(?![\p{L}])(?! (?:trai|gái|bè|thân|học|cũ|đời|nhậu|tù|cùng|của))/giu,function(a,p,w,off,s){ var before=s.slice(Math.max(0,off-8),off+p.length).toLowerCase(); if(/(người|những|các|mấy|cô|anh|em|làm|là) $/.test(before)) return a; return p+cap(w,you); });
+  return x;
+}
 S.spkH=[];
 function jlWho(s){ s=String(s||'').trim().toLowerCase(); return /^(jason|jay)$/.test(s)?'J':/^(lucia|lu)$/.test(s)?'L':s?'O':''; }
 function jlPair(en,res){
@@ -6999,18 +7081,40 @@ function jlPair(en,res){
     if(who!=='J'&&who!=='L') return res;
     var other=who==='J'?'L':'J';
     var callsOther=(who==='J'?/\b(Lu|Lucia)\b/:/\b(Jay|Jason)\b/).test(body)||/\b(babe|baby|honey|sweetheart)\b/i.test(body);
-    var callsSomeone=/\b(Cal|Donnie|Brian|Boobie|Dre|Raul|Bae|Roxy|Kat|Shayna|Mia|Tommy|Mattia|Giorgio|Gallo|Andr[eé]s|Yasmani|Kenton|Shirley|Lori|Karim|Andrea|man|bro|dude|ma'?am|sir|officer|asshole|motherfucker|bitch|lady|buddy|pal|guys|y'all)\b/i.test(body);
+    var callsSomeone=/\b(Cal|Donnie|Brian|Boobie|Dre|Raul|Bae|Roxy|Kat|Shayna|Mia|Tommy|Mattia|Giorgio|Gallo|Andr[eé]s|Yasmani|Kenton|Shirley|Lori|Karim|Andrea|man|bro|dude|ma'?am|sir|officer|asshole|motherfucker|bitch|lady|buddy|pal|guys|y'all|girl|boy|kid|sis|homie|cuz|fam|ladies|fellas|bud|chief|boss|mister|miss|officer)\b/i.test(body);
     if(!(callsOther||(prev===other&&!callsSomeone))) return res;
     var me=who==='J'?'anh':'em', you=who==='J'?'em':'anh';
     var cap=function(w,t){ return w.length>1&&w===w.toUpperCase()?t.toUpperCase():(w.charAt(0)!==w.charAt(0).toLowerCase()?t.charAt(0).toUpperCase()+t.slice(1):t); };
     var v=String(res.vi);
     var v2=v.replace(/(^|[^\p{L}])(tụi|bọn) (tao)(?![\p{L}])/giu,function(a,p,t,w){ return p+t+' '+cap(w,me); })
             .replace(/(^|[^\p{L}*])(tao|mày)(?![\p{L}])/giu,function(a,p,w){ return p+cap(w,/^t/i.test(w)?me:you); });
-    if(v2===v) return res;
-    log('Jason và Lucia luôn xưng anh/em: '+v+' → '+v2);
-    var r={}; for(var k in res) r[k]=res[k]; r.vi=v2; return r;
+    var rr=jlRole(body,v2,who); v2=rr.vi;
+    if(v2===v&&!rr.ask) return res;
+    if(v2!==v) log('Jason và Lucia luôn xưng anh/em ('+(who==='J'?'Jason nói':'Lucia nói')+'): '+v+' → '+v2);
+    var r={}; for(var k in res) r[k]=res[k]; r.vi=v2; if(rr.ask) r._jlAsk={who:who,en:body}; return r;
   }catch(e){ return res; }
 }
+/* a Jason/Lucia line whose anh/em could not be read from the English: the AI puts them right (about a second), the
+   line is shown first as it is and changed when the answer comes, if it is still on screen */
+async function jlAskFix(j,res){
+  var a=res&&res._jlAsk; if(!a) return; delete res._jlAsk;
+  var J=a.who==='J', vi0=String(res.vi), via0=S.via;
+  var prompt='GTA VI. '+(J?'Jason đang nói với Lucia (người yêu của anh)':'Lucia đang nói với Jason (người yêu của cô)')+'. Giữa hai người LUÔN xưng hô: '+(J?'Jason xưng "anh", gọi Lucia là "em"':'Lucia xưng "em", gọi Jason là "anh"')+'.\n'+
+    'Câu tiếng Anh: '+JSON.stringify(a.en)+'\nBản dịch: '+JSON.stringify(vi0)+'\n'+
+    'Chỉ sửa các chữ xưng hô giữa hai người cho đúng vai trên (người nói, người nghe; "tụi anh", "tụi em", "mình" khi gồm cả hai). Không đổi chữ nào khác, giữ nguyên dấu câu và các thẻ ~...~. Chữ "anh"/"em" chỉ người khác (anh ấy, em gái, anh bạn...) giữ nguyên. Nếu đã đúng, trả lại y nguyên.';
+  try{
+    var r=await ask(prompt,null,{type:'OBJECT',properties:{vi:{type:'STRING'}},required:['vi']},'{"vi":""}');
+    S.via=via0;
+    var v=r&&String(r.vi||'').trim(); if(!v||v===vi0) return;
+    if(deTone(v).replace(/\b(anh|em|toi|ban|tui|minh)\b/g,'')!==deTone(vi0).replace(/\b(anh|em|toi|ban|tui|minh)\b/g,'')) { log('AI sửa anh/em Jason–Lucia đổi cả chữ khác, bỏ qua: '+v); return; }
+    log('Jason và Lucia luôn xưng anh/em (AI sửa vai): '+vi0+' → '+v);
+    res.vi=v;
+    var w=S.ready.filter(function(x){ return x.seq===j.seq; })[0]; if(w){ if(w.res) w.res.vi=v; return; }
+    if(S.shownSeq!==j.seq||!S.lastHtml||S.voCur) return;
+    var r2={}; for(var k in res) r2[k]=res[k]; show(r2,true); perfTag();
+  }catch(e){ S.via=via0; }
+}
+
 function tmHit(r){ S.tm.hits++; S.miss=[]; return r; }
 /* playing one game with another one chosen (06/12/2026: GTA VI played with "007 First Light" chosen, 72 lines sent to the
    AI with the wrong game's notes): long lines missing from this game's store are looked up in the other games' stores;
@@ -7888,6 +7992,7 @@ async function translateText(j){
     log('dịch ('+S.via+', '+S.perf.t+'ms): '+(res?res.vi:'(trống)'));
     if(res){ res._nl=j.nl||1; res._enl=j.enl||null; res._lp=j.lp||null; res._pc=j.pc||null; res._t0=j.t0; res._tq=j.tq; res._tr=Date.now(); res._via=S.via; }
     takeResult(res,j.seq,j.text);
+    if(res&&res._jlAsk) jlAskFix(j,res);
     runStatus(); perfTag();
   }catch(e){
     coolLog(e);
@@ -10448,7 +10553,7 @@ function flDraw(){
   fsShortAsk(flLayer,view);
   if(!S.fs.on) fsOverlaySync();
 }
-if(/[?&]hstest\b/.test(location.search)) window.__hsT={sayEn:function(t){ return sayEn(t); },sayAsk:function(){ return sayAsk(); },sayQ:function(){ return SAYQ.slice(); },sameBox:function(a,b){ return fsSameBox(a,b); },noOverlap:function(l){ return fsNoOverlap(l); },hintPlace:function(i,l){ return fsHintPlace(i,l); },hintCut:function(t){ return fsHintCut(t); },hintRow:function(b){ return fsHintRow(b); },splitList:function(l){ return fsSplitList(l); },dropDist:function(l){ fsDropDist(l); return l; },mergePara:function(l){ var sc=Math.min(1,960/video.videoWidth); flc.width=Math.round(video.videoWidth*sc); flc.height=Math.round(video.videoHeight*sc); flcx.drawImage(video,0,0,flc.width,flc.height); return fsMergePara(l,flc); },fsKnown:fsKnown,fsCache:function(){ return S.fs.cache; },fsReset:fsKnownReset,phFind:function(){ return fsPhoneFind(fsSig()); },phKeep:function(b,P){ S.fph=P; return fsPhoneKeep(b); },phSplit:function(b,P){ S.fph=P; return fsPhoneSplit(b,flc); },phMerge:function(a,P){ S.fph=P; return fsPhoneMerge(a,flc); },flTick:function(){ flTick(S.fl.seq); },flSig:function(it){ return flPatch(fsSig(),it); },dict:function(){ dictLoad(); return !!DICT.common; },fsTabBand:function(b){ return fsTabBand(b); },fsHintSplit:function(b){ return fsHintSplit(b); },fsInk:function(r){ return fsInk(r); },fsEnPieces:function(b){ return fsEnPieces(b); },viAbbr:function(v,n){ return viAbbr(v,n); },fsLineGeom:function(it,k){ return fsLineGeom(it,k); },capsText:function(t){ return capsText(t); },tmLoad:function(n){ return tmLoad(n); },tmAsk:function(t,o){ return tmAsk(t,o); },tm:function(){ return {n:S.tm.n,total:S.tm.total,rows:S.tm.rows,loading:S.tm.loading,last:S.tm.last,seq:S.tm.n}; },tmE:function(k){ return tmE(S.tm,k)||null; },tmK:function(i){ return tmK(S.tm,i); },tmI:function(k){ var i=tmI(S.tm,k); return i==null?null:i; },tmFind:function(t){ var r=tmFind(t); return r?r.vi:null; },vbox:function(){ var b=videoBox(); return {l:b.r.left+b.l,t:b.r.top+b.t,w:b.w,h:b.h}; },st:function(){ return S; },shot:function(){ return reportShot(); },reportText:function(){ return reportText(); },fsSig:function(){ return fsSig(); },psGameSeen:function(l){ return psGameSeen(l); },PS:function(){ return PS; },fsShort:function(){ return S.fsShort; },flFine:function(it){ return flFine(it); },flFineCorr:function(a,b){ return flFineCorr(a,b); },flPatch:function(g,it){ return flPatch(g,it); },cover:function(h){ return coverShow(h); },vid:function(){ return video; },tlNote:function(t){ tvTlNote(t); },gtxMany:function(a){ return gtxMany(a); },gtx:function(t){ return gtx(t); },verWall:function(c,e){ return verWall(c,e); },verGate:function(){ return verGate(); },geminiOwn:function(p){ return geminiOwn(p,null,SCHEMA_SUB); },badKeys:function(){ return Object.keys(S.badKey).map(function(k){ return k.slice(-4); }); },logT:function(){ return LOG.slice(-60); },askText:function(){ return askText.apply(null,arguments); },translateText:function(j){ return translateText(j); },textPrompt:function(a,b,c){ return textPrompt(a,b,c); },viSame:viSame,viFitOff:viFitOff,lineMatch:lineMatch,tmEarly:function(t){ return tmEarly(t); },ocrTake:function(t,f,d){ return ocrTake(t,f,d); },dictFixT:function(t){ return dictFix(t); },viPlain:viPlain,micPressed:function(h,o){ micPressed(h,o); },guardKind:guardKind,guardSet:guardSet,voAhead:function(r){ voAhead(r); },voWarm:function(a,b,c,d){ voWarm(a,b,c,d); },S:S,GUARD:GUARD,flDraw:flDraw,fsNoOverlap:fsNoOverlap,fsUntangle:fsUntangle,flLayer:flLayer,videoBox:videoBox,flStart:flStart,flTick:flTick,flRead:flRead,flStill:flStill,fsRead:fsRead,ocrLoad:ocrLoad,video:video,flSkip:flSkip,dictJunk:dictJunk,fsWorth:fsWorth,flOwns:flOwns};   /* only for Hóng Sub's own layout test page */
+if(/[?&]hstest\b/.test(location.search)) window.__hsT={jlPair:jlPair,jlRole:jlRole,sayEn:function(t){ return sayEn(t); },sayAsk:function(){ return sayAsk(); },sayQ:function(){ return SAYQ.slice(); },sameBox:function(a,b){ return fsSameBox(a,b); },noOverlap:function(l){ return fsNoOverlap(l); },hintPlace:function(i,l){ return fsHintPlace(i,l); },hintCut:function(t){ return fsHintCut(t); },hintRow:function(b){ return fsHintRow(b); },splitList:function(l){ return fsSplitList(l); },dropDist:function(l){ fsDropDist(l); return l; },mergePara:function(l){ var sc=Math.min(1,960/video.videoWidth); flc.width=Math.round(video.videoWidth*sc); flc.height=Math.round(video.videoHeight*sc); flcx.drawImage(video,0,0,flc.width,flc.height); return fsMergePara(l,flc); },fsKnown:fsKnown,fsCache:function(){ return S.fs.cache; },fsReset:fsKnownReset,phFind:function(){ return fsPhoneFind(fsSig()); },phKeep:function(b,P){ S.fph=P; return fsPhoneKeep(b); },phSplit:function(b,P){ S.fph=P; return fsPhoneSplit(b,flc); },phMerge:function(a,P){ S.fph=P; return fsPhoneMerge(a,flc); },flTick:function(){ flTick(S.fl.seq); },flSig:function(it){ return flPatch(fsSig(),it); },dict:function(){ dictLoad(); return !!DICT.common; },fsTabBand:function(b){ return fsTabBand(b); },fsHintSplit:function(b){ return fsHintSplit(b); },fsInk:function(r){ return fsInk(r); },fsEnPieces:function(b){ return fsEnPieces(b); },viAbbr:function(v,n){ return viAbbr(v,n); },fsLineGeom:function(it,k){ return fsLineGeom(it,k); },capsText:function(t){ return capsText(t); },tmLoad:function(n){ return tmLoad(n); },tmAsk:function(t,o){ return tmAsk(t,o); },tm:function(){ return {n:S.tm.n,total:S.tm.total,rows:S.tm.rows,loading:S.tm.loading,last:S.tm.last,seq:S.tm.n}; },tmE:function(k){ return tmE(S.tm,k)||null; },tmK:function(i){ return tmK(S.tm,i); },tmI:function(k){ var i=tmI(S.tm,k); return i==null?null:i; },tmFind:function(t){ var r=tmFind(t); return r?r.vi:null; },vbox:function(){ var b=videoBox(); return {l:b.r.left+b.l,t:b.r.top+b.t,w:b.w,h:b.h}; },st:function(){ return S; },shot:function(){ return reportShot(); },reportText:function(){ return reportText(); },fsSig:function(){ return fsSig(); },psGameSeen:function(l){ return psGameSeen(l); },PS:function(){ return PS; },fsShort:function(){ return S.fsShort; },flFine:function(it){ return flFine(it); },flFineCorr:function(a,b){ return flFineCorr(a,b); },flPatch:function(g,it){ return flPatch(g,it); },cover:function(h){ return coverShow(h); },vid:function(){ return video; },tlNote:function(t){ tvTlNote(t); },gtxMany:function(a){ return gtxMany(a); },gtx:function(t){ return gtx(t); },verWall:function(c,e){ return verWall(c,e); },verGate:function(){ return verGate(); },geminiOwn:function(p){ return geminiOwn(p,null,SCHEMA_SUB); },badKeys:function(){ return Object.keys(S.badKey).map(function(k){ return k.slice(-4); }); },logT:function(){ return LOG.slice(-60); },askText:function(){ return askText.apply(null,arguments); },translateText:function(j){ return translateText(j); },textPrompt:function(a,b,c){ return textPrompt(a,b,c); },viSame:viSame,viFitOff:viFitOff,lineMatch:lineMatch,tmEarly:function(t){ return tmEarly(t); },ocrTake:function(t,f,d){ return ocrTake(t,f,d); },dictFixT:function(t){ return dictFix(t); },viPlain:viPlain,micPressed:function(h,o){ micPressed(h,o); },guardKind:guardKind,guardSet:guardSet,voAhead:function(r){ voAhead(r); },voWarm:function(a,b,c,d){ voWarm(a,b,c,d); },S:S,GUARD:GUARD,flDraw:flDraw,fsNoOverlap:fsNoOverlap,fsUntangle:fsUntangle,flLayer:flLayer,videoBox:videoBox,flStart:flStart,flTick:flTick,flRead:flRead,flStill:flStill,fsRead:fsRead,ocrLoad:ocrLoad,video:video,flSkip:flSkip,dictJunk:dictJunk,fsWorth:fsWorth,flOwns:flOwns};   /* only for Hóng Sub's own layout test page */
 window.addEventListener('resize',function(){ if(S.fl.on) flDraw(); });
 /* the small picture points under a box (160x90 grey picture) */
 function flRect(it){ var x0=Math.max(0,Math.floor(it.x*160)), y0=Math.max(0,Math.floor(it.y*90)), x1=Math.min(160,Math.ceil((it.x+it.w)*160)), y1=Math.min(90,Math.ceil((it.y+it.h)*90)); return [x0,y0,Math.max(x0+1,x1),Math.max(y0+1,y1)]; }
