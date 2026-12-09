@@ -241,13 +241,22 @@ function tlEnd(why){ try{ var s0=load('sess',null)||{}; s0.quit=true; save('sess
 function picShown(){ save('picAt',Date.now()); }
 (function(){
   var prev=load('sess',null), now=Date.now();
+  /* 7/12/2026: of the day's 6 "app TV tự thoát" reports, 4 were the app being UPDATED (the diary shows the old
+     version closing and the new one opening 2 s later: 1.0.525 → 527, 527 → 528, 514 → 526, 511 → 521), and the
+     others were the TV put on another screen and opened again hours later. None was the app failing. An update,
+     leaving with the remote, or coming back long after are no longer sent to the shop, and an update no longer
+     counts towards "the TV closed the app when the picture opened". */
+  var prevVer=(prev&&prev.ver)||(function(){ for(var q=TL.length-1;q>=0;q--){ var mv=/--- mở app, bản (\S+)/.exec(TL[q]); if(mv) return mv[1]; } return ''; })();
+  var upd=!!(prevVer&&prevVer!==VERSION), tail3=TL.slice(-3).join(' | ');
+  var byKey=/TV ẩn app \(bấm remote \d giây trước\)/.test(tail3);   /* the remote was pressed 0-9 s before the TV took the app away: the person left */
   /* 12/2026 (report 2059, Samsung Tizen 6): the TV closed the app a few seconds after the game picture came up, again and
      again. Written in the diary (also what the phone or computer shows in its report), and the Samsung app opens the
      picture another way next time */
-  var pa=Math.max(+load('picAt',0),+load('picTry',0)); window.picDied=!!(prev&&!prev.quit&&prev.start&&pa>=prev.start&&prev.at-pa<25000&&now-prev.at<6*3600e3)
+  var pa=Math.max(+load('picAt',0),+load('picTry',0)); window.picDied=!!(prev&&!prev.quit&&!upd&&prev.start&&pa>=prev.start&&prev.at-pa<25000&&now-prev.at<6*3600e3)
     &&!/TV ẩn app/.test(TL.slice(-2).join(' '));   /* 7/12/2026: the TV put the app in the background first (Home key, another input): closed by the TV or the person, not killed by the picture. Counted as a kill, two quick exits sent a healthy Samsung TV to the old stable copy (1.0.400) for 3 days */
   if(window.picDied) tlog('TV đóng app khoảng '+Math.max(0,Math.round((prev.at-pa)/1000))+' giây sau khi hiện hình game');
-  if((packaged||window.tizen||window.PalmSystem)&&prev&&!prev.quit&&prev.at&&now-prev.at<6*3600e3&&TL.length&&now-(+load('tlogRep',0))>3*60e3){   /* the installed app only: closing a browser tab is normal (12/2026: every 3 min, was 20: one report an evening hid every later close) */
+  if(upd&&prev&&!prev.quit) tlog('app vừa được cập nhật: '+prevVer+' → '+VERSION+' (TV đóng bản cũ để cài bản mới, không phải lỗi)');
+  if((packaged||window.tizen||window.PalmSystem)&&prev&&!prev.quit&&!upd&&!byKey&&prev.at&&now-prev.at<15*60e3&&TL.length&&now-(+load('tlogRep',0))>3*60e3){   /* the installed app only: closing a browser tab is normal (12/2026: every 3 min, was 20: one report an evening hid every later close) */
     save('tlogRep',now);
     var tail=TL.slice(-4).join(' | '), bg=/TV ẩn app/.test(TL.slice(-3).join(' ')), ran=Math.max(0,Math.round(((prev.at||now)-(prev.start||now))/1000));
     var text='Hóng Sub - báo lỗi\nApp TV tự thoát\nBản: App TV '+(window.tizen?'Samsung':'LG')+' '+VERSION+'\nTV: '+navigator.userAgent+'\nLần trước chạy khoảng '+ran+' giây, còn chạy lúc '+new Date(prev.at).toLocaleString()+'\nMã TV: '+load('code','')+'\n\nNhật ký:\n'+TL.join('\n');
@@ -269,18 +278,19 @@ function picShown(){ save('picAt',Date.now()); }
      hình HDMI 1" or "đang hiện (tvwindow)", then "trang đóng" in the same second): twice in a row, the app opens on its
      home screen without opening the picture by itself, so it can at least be opened; the yellow button tries again */
   var hc=+load('hdmiCrash',0), ran2=prev&&prev.at&&prev.start?prev.at-prev.start:99999;
-  if((packaged||window.tizen||window.PalmSystem)&&prev&&!prev.quit&&ran2<8000&&now-prev.at<6*3600e3&&/mở hình HDMI|tvwindow|tự chọn HDMI/.test(TL.slice(-6).join(' '))) hc++;
+  if((packaged||window.tizen||window.PalmSystem)&&prev&&!prev.quit&&!upd&&!byKey&&ran2<8000&&now-prev.at<6*3600e3&&/mở hình HDMI|tvwindow|tự chọn HDMI/.test(TL.slice(-6).join(' '))) hc++;
   else if(prev&&ran2>=60000) hc=0;
   save('hdmiCrash',hc); window.hdmiSafe=hc>=(window.tizen?4:2);   /* Samsung first tries its other ways of opening the picture */
   TL=TL.slice(-25); tlog('--- mở app, bản '+VERSION);
-  var s0={start:now,at:now,quit:false}; save('sess',s0);
+  var s0={start:now,at:now,quit:false,ver:VERSION}; save('sess',s0);
   setInterval(function(){ var c=load('sess',null)||s0; if(c.quit) return; c.at=Date.now(); save('sess',c); if(srcOk&&c.at-c.start>60000&&+load('hdmiCrash',0)) save('hdmiCrash',0); },3000);
   window.addEventListener('error',function(e){ tlog('lỗi trang: '+(e&&e.message)+' dòng '+(e&&e.lineno)); });
   /* the app cut off with no warning after 30-40 min on some LG TVs: the memory used goes in the diary every 5 min,
      to see whether it grows until the TV stops the app */
   var memLast=0; setInterval(function(){ try{ var m=performance&&performance.memory; if(!m) return; var mb=Math.round(m.usedJSHeapSize/1048576);
     if(Math.abs(mb-memLast)>=5||!memLast){ memLast=mb; tlog('bộ nhớ '+mb+'/'+Math.round(m.jsHeapSizeLimit/1048576)+' MB, khung '+document.getElementsByTagName('*').length); } }catch(e){} },300000);
-  document.addEventListener('visibilitychange',function(){ tlog(document.hidden?'TV ẩn app':'app hiện lại'); });
+  document.addEventListener('visibilitychange',function(){ var ka=window.keyAt?Math.round((Date.now()-window.keyAt)/1000):-1;
+    tlog(document.hidden?'TV ẩn app'+(ka>=0&&ka<=9?' (bấm remote '+ka+' giây trước)':ka>=0?' (lần bấm remote gần nhất: '+ka+' giây trước)':' (chưa bấm remote)'):'app hiện lại'); });
   window.addEventListener('pagehide',function(){ tlog('trang đóng (pagehide)'); });
 })();
 var P={
@@ -530,12 +540,25 @@ function spotFit(el,j,W,H,f0){
   var s=el.style, auto=j.zauto!==0;
   s.left='0px'; s.top='0px'; s.width='auto'; s.height='auto'; s.minWidth='0'; s.minHeight='0'; s.maxWidth='none'; s.overflow='hidden';
   s.whiteSpace='pre'; s.lineHeight='1.15'; s.padding='0 .25em'; s.textAlign={l:'left',c:'center',r:'right'}[al];
-  var f=Math.max(6,f0||20); s.fontSize=f+'px';
+  var f=Math.max(6,f0||20);
+  /* 7/12/2026 ("chữ khác trên màn hình" smaller than the English): the English line drawn in this TV's font as tall as
+     the English letters measured on the picture (TVs whose browser cannot measure letters keep the size sent) */
+  var exact=false, one=String(el.textContent||'').indexOf('\n')<0;
+  if(+j.zink>0&&typeof j.zit==='string'&&j.zit.length>=2&&j.zit.length<=80){ try{ var cx2=(spotFit.cv||(spotFit.cv=document.createElement('canvas'))).getContext('2d');
+    cx2.font='600 100px '+(getComputedStyle(el).fontFamily||'sans-serif'); var mt=cx2.measureText(j.zit), rr=((mt.actualBoundingBoxAscent||0)+(mt.actualBoundingBoxDescent||0))/100;
+    if(rr>0.2){ var fe=(+j.zink*H/1080)/rr; if(fe>f*0.6&&fe<f*2){ f=fe; exact=true; } } }catch(e){} }
+  s.fontSize=f+'px'; s.transform=''; s.transformOrigin='';
+  /* 7/12/2026 (the shop's plan, đợt 2): the same limits as on the computer's picture: letters at most 25% smaller than
+     the original, then squeezed sideways (down to 70%) to stay in the room; never shrunk into tiny letters */
+  var fMin=Math.max(6,f*0.75);
   for(var k=0;k<5;k++){ var nh=el.offsetHeight, nw=el.offsetWidth, g=1;
-    if(auto&&nh>bh*1.1) g=Math.min(g,bh*1.1/nh);
+    if(auto&&!(exact&&one)&&nh>bh*(exact?1.35:1.1)) g=Math.min(g,bh*(exact?1.35:1.1)/nh);
     if(nw>room) g=Math.min(g,room/nw*.99);
-    if(g>.995||f<=6) break; f=Math.max(6,f*g); s.fontSize=f+'px'; }
-  var nh2=el.offsetHeight, w=Math.min(room,Math.max(bw,el.offsetWidth)), h=Math.max(bh,nh2);
+    if(g>.995||f<=fMin) break; f=Math.max(fMin,f*g); s.fontSize=f+'px'; }
+  var nw3=el.offsetWidth, sq=1, wrap=false;
+  if(nw3>room&&nw3*0.7<=room){ sq=room/nw3; s.transform='scaleX('+sq.toFixed(3)+')'; s.transformOrigin=al==='r'?'100% 50%':al==='c'?'50% 50%':'0 50%'; }
+  else if(nw3>room){ wrap=true; s.whiteSpace='pre-wrap'; s.width=room+'px'; }   /* far too long even squeezed: the words wrap in the room, the box grows down */
+  var nh2=el.offsetHeight, w=wrap?room:sq<1?nw3:Math.min(room,Math.max(bw,el.offsetWidth)), h=Math.max(bh,nh2);   /* squeezed: the box keeps the words' own width, the squeeze makes it fit */   /* squeezed: the box keeps the words' own width, the squeeze makes it fit */
   var left=al==='r'?bx+bw-w:al==='c'?cx-w/2:bx;
   s.width=w+'px'; s.paddingTop=s.paddingBottom=((h-nh2)/2)+'px';
   s.left=Math.max(0,Math.min(W-w,left))+'px'; s.top=Math.max(0,Math.min(H-h,by+bh/2-h/2))+'px';
@@ -553,10 +576,14 @@ setInterval(function(){ if(hbOn&&Date.now()-pcAt>32000){ for(var id in zones){ i
 /* what the computer says should be on the TV now (every few seconds while something is up): a subtitle the computer
    no longer shows, or a screen-text box past its count, comes off; a lost "take it off" no longer leaves old text */
 var subSid=0, subAt=0, subCleared=false;
+/* 7/12/2026 (the shop's test, two devices on one TV): who sent the line that is up (each run of the app counts its lines
+   from 1) and its words (the same line come again after its id left the list of 400 is not shown and read twice) */
+var subSnd='', subVi='', sndLast={};   /* sndLast: each sender's last line number and when, so a late copy is known even after another device sent */
+function sameSnd(j){ var sd=String(j.snd||''); return !sd||!subSnd||sd===subSnd; }
 function syncState(j){
-  if(j.hasOwnProperty('sv')&&+j.sv===0&&(+j.sid||0)>=subSid&&Date.now()-subAt>1200){ clearTimeout(hideT); $('sub').className=(P.pos==='top'?'top':'')+(cov?' cov':''); }
+  if(j.hasOwnProperty('sv')&&sameSnd(j)&&+j.sv===0&&(+j.sid||0)>=subSid&&Date.now()-subAt>1200){ clearTimeout(hideT); $('sub').className=(P.pos==='top'?'top':'')+(cov?' cov':''); }
   /* 7/12/2026: the line the computer still shows stays here too (the TV's own timer took short lines off while the English was still up) */
-  if(j.hasOwnProperty('sv')&&+j.sv===1&&subSid>0&&(+j.sid||0)===subSid&&!subCleared&&$('vi').innerHTML){ clearTimeout(hideT); $('sub').className='on'+(P.pos==='top'?' top':'')+(cov?' cov':''); hideT=setTimeout(function(){ $('sub').className=(P.pos==='top'?'top':'')+(cov?' cov':''); },9000); }
+  if(j.hasOwnProperty('sv')&&sameSnd(j)&&+j.sv===1&&subSid>0&&(+j.sid||0)===subSid&&!subCleared&&$('vi').innerHTML){ clearTimeout(hideT); $('sub').className='on'+(P.pos==='top'?' top':'')+(cov?' cov':''); hideT=setTimeout(function(){ $('sub').className=(P.pos==='top'?'top':'')+(cov?' cov':''); },9000); }
   if(j.hasOwnProperty('fsn')){ var n=+j.fsn||0; for(var id in zones) if(zones.hasOwnProperty(id)&&/^fs_\d+$/.test(id)&&+id.slice(3)>=n) zoneOff(id); }
 }
 function zoneOff(id){ var z=zones[id]; if(!z) return; clearTimeout(z.t); if(z.el.parentNode) z.el.parentNode.removeChild(z.el); delete zones[id]; }
@@ -601,7 +628,8 @@ function zoneShow(j,vi){
     for(var k=0;k<22&&(z.el.scrollHeight>z.el.clientHeight+1||z.el.scrollWidth>z.el.clientWidth+1)&&fs>9;k++){ fs*=.9; z.el.style.fontSize=fs+'px'; }
   }
   if(j.zgrow) spotFit(z.el,j,W,H,px*scale());
-  else if(j.zfit){ var f2=parseFloat(z.el.style.fontSize)||20; for(var q=0;q<24&&z.el.scrollWidth>z.el.clientWidth+1&&f2>6;q++){ f2*=.92; z.el.style.fontSize=f2+'px'; } }
+  else if(j.zfit){ var f2=parseFloat(z.el.style.fontSize)||20, f2m=Math.max(6,f2*0.75); for(var q=0;q<24&&z.el.scrollWidth>z.el.clientWidth+1&&f2>f2m;q++){ f2*=.92; z.el.style.fontSize=f2+'px'; }
+    if(z.el.scrollWidth>z.el.clientWidth+1){ z.el.style.whiteSpace='pre-wrap'; z.el.style.height='auto'; z.el.style.overflow='visible'; } }   /* 7/12/2026: at most 25% smaller, then the words wrap and the box grows down, no tiny letters */
   z.j=j; z.vi=vi;
   clearTimeout(z.t);
   var hold=+j.hold||0;
@@ -681,7 +709,8 @@ var sayRt=1.1;
 function sayK(){ return Math.max(0.7,Math.min(2.4,sayRt/1.1)); }
 /* 12/2026 (the owner's choice: "đọc nhanh hơn, vẫn đọc đủ"): faster from 2.5 s late (1.15x, up to 1.6x at 12 s late), every line read */
 function boost(lag){ if(lag>2500) catchOn=true; else if(lag<1200) catchOn=false; return catchOn?1.15+0.45*Math.min(1,Math.max(0,lag-2500)/9500):1; }
-function say(t){
+var saidN=0, saidLast='';   /* for tests: how many lines were read aloud */
+function say(t){ saidN++; saidLast=String(t||'');
   if(!t) return;
   if(window.speechSynthesis&&viVoice){
     var ss=window.speechSynthesis;
@@ -781,7 +810,7 @@ function handle(j){
   /* came both ways: show it once. A box as the computer drew it (its picture, home network only) still replaces the
      text copy of the same box that came first through the internet; a text copy after the picture is dropped */
   if(j.mid){ var seenM=mids.indexOf(j.mid)>=0, picM=!!j.zimg; if(seenM&&!(picM&&midsPic.indexOf(j.mid)<0)){ RX.dup++; return; }
-    if(!seenM){ mids.push(j.mid); if(mids.length>60) mids.shift(); } if(picM){ midsPic.push(j.mid); if(midsPic.length>60) midsPic.shift(); } }
+    if(!seenM){ mids.push(j.mid); if(mids.length>400) mids.shift(); } if(picM){ midsPic.push(j.mid); if(midsPic.length>400) midsPic.shift(); } }   /* 60 went by in under a minute with the screen text on (7/12/2026) */
   var kind=j.kind||'sub', vi=String(j.vi||'').trim();
   /* "Đọc phụ đề" turned off on the computer (rd:false) wins over every TV setting, "Luôn đọc" included */
   var pcOff=j.rd===false;
@@ -811,7 +840,7 @@ function handle(j){
   if(kind==='say'){ sayAt=Date.now(); try{ if(window.speechSynthesis) speechSynthesis.cancel(); }catch(e){} if(!pcOff&&packaged) sayClip(j.clip,j.rate); return; }   /* never shown: it is only the sound of a line */
   if(kind==='hb'){ syncState(j); return; }   /* "still here", with what should be on the TV now */
   if(kind==='hello'||kind==='ctl') return;
-  if(kind==='clr'){ var cs=j.hasOwnProperty('sid')?(+j.sid||0):-1; if(cs>=0?cs<subSid:Date.now()-subAt<700) return;   /* the take-off of the line before, come after the next line (7/12/2026) */
+  if(kind==='clr'){ var cs=j.hasOwnProperty('sid')?(+j.sid||0):-1; if(!sameSnd(j)||(cs>=0?cs<subSid:Date.now()-subAt<700)) return;   /* another device's take-off never takes this line off */   /* the take-off of the line before, come after the next line (7/12/2026) */
     subCleared=true; clearTimeout(hideT); $('sub').className=(P.pos==='top'?'top':'')+(cov?' cov':''); return; }   /* the game's own subtitle is gone: so is the Vietnamese */
   if(kind==='zone'&&+j.zclr===1){ zonesClear(); return; }   /* Hóng Sub stopped: every area box off */
   if(kind==='notice'){ if(vi) showLine(j.who||'Hóng Sub',vi,'',6000,false); return; }
@@ -821,8 +850,13 @@ function handle(j){
     var na=j.abv&&typeof j.abv==='object'&&+j.abv.w>0&&+j.abv.y>0&&+j.abv.y<1?{x:+j.abv.x||0,y:+j.abv.y,w:+j.abv.w,h:+j.abv.h||0}:null;
     /* a new place only when it really moved (each reading measures the English a little differently): no jumping about */
     if(!na||!abvR||Math.abs(na.y-abvR.y)>0.015||Math.abs((na.x+na.w/2)-(abvR.x+abvR.w/2))>0.03) abvR=na; }
-  if(vi&&kind!=='zone'&&kind!=='notice'&&j.hasOwnProperty('sid')){ var ns=+j.sid||0; if(ns>0&&ns<subSid&&subSid-ns<40&&Date.now()-subAt<20000) return; }   /* an older line arriving late (7/12/2026) */
-  if(vi){ if(j.hasOwnProperty('sid')) subSid=+j.sid||0; subAt=Date.now(); subCleared=false; RX.subs++; }
+  var again=false;
+  if(vi&&kind!=='zone'&&kind!=='notice'&&j.hasOwnProperty('sid')){ var ns=+j.sid||0, same=sameSnd(j), mine=j.snd&&sndLast[j.snd];
+    if(same&&ns>0&&ns<subSid&&subSid-ns<40&&Date.now()-subAt<20000) return;   /* an older line arriving late (7/12/2026) */
+    if(!same&&mine&&ns>0&&ns<mine.sid&&mine.sid-ns<40&&Date.now()-mine.at<20000) return;   /* the same, from a device whose line is not the one up */
+    if(same&&ns>0&&ns===subSid&&Date.now()-subAt<30000){ if(vi===subVi){ RX.dup++; return; } again=true; } }   /* this very line again: not shown nor read twice; with better words: shown, not read again */
+  if(vi){ if(j.hasOwnProperty('sid')){ subSid=+j.sid||0; if(j.snd){ subSnd=String(j.snd); sndLast[subSnd]={sid:subSid,at:Date.now()}; } } if(kind!=='notice') subVi=vi; subAt=Date.now(); subCleared=false; RX.subs++; }
+  if(again) readIt=false;
   spkTxt=typeof j.spk==='string'?j.spk:null; if(spkTxt==='') readIt=false;   /* 6/12/2026: only the new line is read (the line before, kept above in grey, and a box of several people were read again) */
   if(vi) showLine(j.who||'',vi,j.en||'',Math.max(4500,Math.min(12000,vi.length*110)),readIt);
 }
@@ -885,7 +919,22 @@ function pill(t,keep){ if($('home').className!=='off'){ $('pill').className=''; 
 
 /* ---------- settings panel: arrows to move and change, OK to open, Back to close ---------- */
 var panelOn=false, fi=0, newCode=0;
+/* 8/12/2026 07:29 (shop: "trên tivi không có nút báo lỗi"): the customer reading on the TV can send a problem report
+   from the TV's settings (OK on the remote, then this row): the TV's diary, its model, version, code and picture source.
+   The picture of the game is not in it (the TV cannot photograph its HDMI input); a report from the phone or computer
+   that sends to this TV has the picture */
+var repAt=0, repMsg='';
+function tvReport(){
+  if(Date.now()-repAt<60000){ repMsg='Vừa gửi, chờ 1 phút rồi gửi lại'; return; }
+  repAt=Date.now(); repMsg='Đang gửi...';
+  var rid=Date.now().toString(36);
+  var text='Hóng Sub - báo lỗi\nGửi từ TV (khách bấm "Gửi lỗi cho shop" trên TV)\nThời gian: '+new Date().toLocaleString()+'\nBản: App TV '+(window.tizen?'Samsung':window.PalmSystem?'LG':'trình duyệt')+' '+VERSION+'\nTV: '+navigator.userAgent+'\nMã TV: '+P.code+'\nIP của TV: '+(myIp||'chưa biết')+'\nHình từ: '+(P.src?'HDMI '+P.src:'không hiện hình')+'\nMã báo lỗi: '+rid+'\n\nNhật ký TV:\n'+TL.join('\n');
+  var body={kind:'user',ver:('App TV '+(window.tizen?'Samsung':window.PalmSystem?'LG':'web')+' '+VERSION).slice(0,60),head:('Khách gửi từ TV | mã TV '+P.code+' | '+(TL.slice(-1)[0]||'')).slice(0,200),text:text.slice(-60000)};
+  try{ xhr('POST','https://honggame.store/wp-json/hgs-sub/v1/report',body,function(ok){ repMsg=!ok?'Chưa gửi được, kiểm tra mạng của TV':'Đã gửi. Mã báo lỗi: '+rid; try{ draw(); }catch(e){} }); }catch(e){ repMsg='Chưa gửi được'; }
+  tlog('khách gửi báo lỗi từ TV, mã '+rid);
+}
 var ROWS=[
+  {k:'rep',t:'Gửi lỗi cho shop',v:function(){ return repMsg||'Bấm OK để gửi'; },act:function(){ tvReport(); }},
   {k:'src',t:'Hình từ',v:function(){ return P.src?'HDMI '+P.src:'Không hiện hình'; },ch:function(d){ P.src=(P.src+d+5)%5; save('src',P.src); P.srcPick=true; save('srcPick',true); setSource(P.src); }},
   {k:'ip',t:'IP của TV',v:function(){ return myIp||'chưa biết'; },act:function(){ ipAsk(); }},
   {k:'code',t:'Mã TV',v:function(){ return newCode?'Bấm OK lần nữa để đổi':P.code; },act:function(){ if(!newCode){ newCode=1; draw(); return; } newCode=0; P.code=''; for(var i=0;i<6;i++) P.code+=ALPHA.charAt(Math.floor(Math.random()*ALPHA.length)); save('code',P.code); lastSeq=-1; codeDraw(); hello(); draw(); }},
@@ -1109,7 +1158,7 @@ if(packaged&&!window.tizen) (function(){
   }
   setTimeout(check,5000); setInterval(check,30*60e3);
 })();
-window.hsTv={handle:handle,P:P,version:VERSION};
+window.hsTv={handle:handle,P:P,version:VERSION,said:function(){ return {n:saidN,last:saidLast,dup:RX.dup}; }};
 })();
 </script>
 </body>

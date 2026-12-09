@@ -8566,7 +8566,7 @@ function warmNet(keep){
 }
 function startRun(){
   if(!S.stream){ if(PH) pick(false); return; }
-  ocrLoad(); S.warmAt=0; warmNet();
+  ocrLoad(); S.warmAt=0; warmNet(); try{ S.ka.warm=0; khoWarm(); }catch(e){}
   if(!keys().length&&!groqKeys().length&&!orKeys().length&&!S.offlineDemo){
     if(readMode()!=='local'||OCR.fails>=5){status('err','Cần nhập mã Gemini trước'); $('hsKeys').focus(); return;}
     log('chạy không có mã: dùng máy dịch miễn phí');
@@ -10585,6 +10585,36 @@ function rpBanner(b){
   var known=DICT.common?w.filter(function(x){ return dictHas(x); }).length:w.length;
   return w.length<=7&&known/w.length<0.6||/[à-ỹđ]/i.test(b.en);   /* a few words that are not English: the bar read wrongly */
 }
+/* 9/12/2026 (shop: "chỉ chờ vùng có chữ đứng yên"): a menu over a moving background (GTA VI settings with palm trees
+   swaying behind the rows) never stands still in the small picture (its brightness, 160x90), so new text there waited
+   4 s and then needed a second look. The letters themselves stand still: their sharp edges (light letters on the dark
+   panel) stay at the same pixels while the blurred scenery behind the panel moves. A finer map of the sharp edges
+   (320x180, in blocks of 8x10 pixels) tells where text changed since the last read and has stood for two turns
+   (about 0.6 s): that part is read at once, and text whose edges stand is not taken for moving scenery. */
+var fleC=document.createElement('canvas'); fleC.width=320; fleC.height=180; var fleX=fleC.getContext('2d',{willReadFrequently:true});
+function flEdge(){
+  var vw=video.videoWidth, vh=video.videoHeight; if(!vw||!vh) return;
+  fleX.drawImage(video,0,0,vw,vh,0,0,320,180);
+  var d=fleX.getImageData(0,0,320,180).data, W=320, H=180, L=S.fl.eL||(S.fl.eL=new Uint8Array(W*H)), B=new Uint8Array(W*H), i, x, y;
+  for(i=0;i<W*H;i++) L[i]=(d[i*4]*3+d[i*4+1]*6+d[i*4+2])/10;
+  for(y=0;y<H-1;y++) for(x=0;x<W-1;x++){ i=y*W+x; if(Math.abs(L[i+1]-L[i])+Math.abs(L[i+W]-L[i])>=48) B[i]=1; }
+  var P=S.fl.eP, R=S.fl.eR||(S.fl.eR=B), bt=S.fl.eBt||(S.fl.eBt=new Uint8Array(720)), es=S.fl.eS||(S.fl.eS=new Uint8Array(720)), tn=0, bx0=40, by0=18, bx1=-1, by1=-1;
+  for(var by=0;by<18;by++) for(var bx=0;bx<40;bx++){ var s=0, sr=0, mp=0, mr=0;
+    for(y=by*10;y<by*10+10;y++) for(x=bx*8;x<bx*8+8;x++){ i=y*W+x; var b=B[i]; s+=b; sr+=R[i]; if(P&&b!==P[i]) mp++; if(b!==R[i]) mr++; }
+    var k=by*40+bx, st=!!P&&s>=6&&mp<=Math.max(2,s*0.2);
+    es[k]=s; bt[k]=st?Math.min(250,bt[k]+1):0;
+    if(st&&bt[k]>=2&&mr>=Math.max(4,Math.max(s,sr)*0.35)){ tn++; if(bx<bx0) bx0=bx; if(by<by0) by0=by; if(bx>bx1) bx1=bx; if(by>by1) by1=by; } }
+  S.fl.eP=B; S.fl.tN=tn; S.fl.tBox=tn?[bx0*4,by0*5,bx1*4+3,by1*5+4]:null;   /* in the 160x90 cells */
+}
+/* share of a text's letter blocks whose sharp edges have stood still */
+function flEStill(b){ var bt=S.fl.eBt, es=S.fl.eS; if(!bt||!b) return 0;
+  var x0=Math.max(0,Math.floor(b.x*40)), x1=Math.min(39,Math.floor((b.x+b.w)*40-1e-6)), y0=Math.max(0,Math.floor(b.y*18)), y1=Math.min(17,Math.floor((b.y+b.h)*18-1e-6)), n=0, s=0;
+  for(var y=y0;y<=y1;y++) for(var x=x0;x<=x1;x++){ var k=y*40+x; if(es[k]<6) continue; n++; if(bt[k]>=2) s++; }
+  return n?s/n:0; }
+/* the shared store's server answers the first question after a quiet while slowly (0.86 s, then 0.17 s; measured
+   9/12/2026 from Vietnam): a small question every 4 minutes while translating keeps it ready */
+function khoWarm(){ var g=S.tm&&S.tm.g; if(!g||g.length<2||Date.now()-(S.ka.warm||0)<240000) return; S.ka.warm=Date.now();
+  try{ fetch(KHO+'q',{method:'POST',body:JSON.stringify({g:g,dev:vipDev(),t:[],w:0})}).catch(function(){}); }catch(e){} }
 function flTick(my){
   if(!S.fl.on||my!==S.fl.seq) return;
   S.fl.timer=later(function(){ flTick(my); },300);
@@ -10601,6 +10631,8 @@ function flTick(my){
   if(chgN>=40&&!S.fl.chgAt) S.fl.chgAt=Date.now();   /* when the screen changed: the speed of the screen text is counted from here */
   if(fsMode()==='auto'&&!S.fl.mic&&chgN>N*0.2){ var hm=hudMask(N); if(hm){ var hc=0; for(i=0;i<N;i++) if(hm[i]&&S.fl.dirty[i]){ S.fl.dirty[i]=0; hc++; } S.fl.hudSkip=(S.fl.hudSkip||0)+(hc?1:0); } }   /* playing: the game's HUD places are not read again */
   S.fl.prev=g;
+  try{ flEdge(); }catch(e){}
+  khoWarm();
   /* the picture under a box changed: its text may be gone. When most of the screen changed (another view), the
      boxes go at once; otherwise the box is read again on its own and only goes when its text is not there any more
      (text over moving scenery stays put) */
@@ -10685,6 +10717,8 @@ function flTick(my){
      (it waited 2.5 s always: lines already in the store came up 2-3 s after the screen changed, report 6/12/2026 21:16) */
   if(fresh>=(S.fl.mic?8:16)||(fresh>0&&now-S.fl.last>(S.fl.mic?1500:talk?2500:1600))) flRead(my,S.fl.mic?'m':false);
   else if(S.fl.mic&&dirtyN>=8&&now-S.fl.last>1200) flRead(my,'m');
+  /* new text whose letters have stood about 0.6 s while the picture behind them keeps moving: read now */
+  else if(!S.fl.mic&&(S.fl.tN||0)>=2&&dirtyN>=12&&now-S.fl.last>(talk?2500:900)&&now-(S.fl.tAt||0)>1500){ S.fl.tAt=now; flRead(my,'t'); }
   /* text drawn straight over moving scenery (an objective, a button hint while the player runs): nothing under it
      ever stands still, so it was never read. Seen once, it is looked at again a moment later (same text at the same
      place = text of the screen, not a sign going past); and while the whole picture keeps moving the screen is read
@@ -10742,7 +10776,8 @@ async function flRead(my,first){
 }
 async function flRead0(my,first){
   var conf=first==='c'; if(conf) first=false;   /* the second look at text seen once over moving scenery: only those places */
-  var micF=first==='m'; if(micF) first=false;   /* following a menu opened with the mic: moving text is confirmed by a second look */
+  var micF=first==='m'; if(micF) first=false;
+  var tRead=first==='t'; if(tRead) first=false;   /* text whose letters stand over a moving picture (flEdge) */   /* following a menu opened with the mic: moving text is confirmed by a second look */
   /* an early look (3/12/2026, "có kho dịch chung mà vẫn hiện chậm"): the picture changed a moment ago and has not stood
      still yet (a phone swaying in the hand never does). It is read now, but only text already translated (this
      machine or the shared store) is taken: shown at once, no AI. Anything else waits for the usual read once the
@@ -10755,7 +10790,8 @@ async function flRead0(my,first){
   /* the region that changed and is still now: read it again, larger, so small text is not missed */
   var x0=160,y0=90,x1=0,y1=0,i;
   for(i=0;i<g.length;i++) if(S.fl.dirty[i]&&(early||still[i]>=2)){ var x=i%160, y=(i/160)|0; if(x<x0)x0=x; if(y<y0)y0=y; if(x>x1)x1=x; if(y>y1)y1=y; }
-  if(!conf&&!early) S.fl.dirty.fill(0);
+  if(tRead&&S.fl.tBox){ var tb=S.fl.tBox; x0=Math.min(x0,tb[0]); y0=Math.min(y0,tb[1]); x1=Math.max(x1,tb[2]); y1=Math.max(y1,tb[3]); }
+  if(!conf&&!early){ S.fl.dirty.fill(0); if(S.fl.eP) S.fl.eR=S.fl.eP; S.fl.tN=0; }
   var t0=Date.now(); while(S.ocrBusy&&Date.now()-t0<600) await new Promise(function(r){later(r,30);});
   if(S.ocrBusy||my!==S.fl.seq){ S.fl.busy=false; return; }
   S.ocrBusy=true; var all=[], rdA=null;
@@ -10812,6 +10848,11 @@ async function flRead0(my,first){
   var mvN=0; for(i=0;i<still.length;i++) if(still[i]<2) mvN++;
   var busyPic=mvN>still.length*0.35;   /* the picture as a whole is moving (the player runs, the camera turns) */
   var earlyN=0, bars=[];
+  /* 9/12/2026 (shop: "câu có trong kho thì hiện ngay"): the early look took only text already in this machine's memory;
+     a line of the shared store on the server waited for the usual read once the picture stood. Now it is asked at once
+     (at most 0.7 s), and what the store has shows straight away. Anything else still waits for the usual read. */
+  if(early&&tmRemote()&&S.tm&&S.tm.g){ var eAsk=blocks.filter(function(b){ return !dictJunk(b.en)&&!(b.inPh&&fsPhoneKeep(b))&&!fsKeepWord(b)&&fsKnown(b)==null; }).slice(0,8);
+    if(eAsk.length){ eAsk.forEach(function(b){ FSK.delete(String(b.en||'')); }); await tmAskW(eAsk.map(function(b){ return b.en; }),700,{w:0}); if(my!==S.fl.seq||!S.fl.on){ S.fl.busy=false; return; } } }
   if(early) setTimeout(function(){ S.fl.eMiss=earlyN?0:(S.fl.eMiss||0)+1; S.fl.eHits=(S.fl.eHits||0)+earlyN; },0);
   blocks.forEach(function(b){
     if(early){ if(dictJunk(b.en)) return; if(fsKnown(b)==null) return;   /* the early look: only text already translated */
@@ -10822,7 +10863,7 @@ async function flRead0(my,first){
     if(fsKeepWord(b)) return;   /* "CAMERA", "UI", "HDR": the English the players use, left as the game shows it */
     if(b.keepEn||b.hbar) bars.push({y0:b.y,y1:b.y+b.h,b:b});
     if(b.keepEn){ if(!S.fl.keepLog||S.fl.keepLog!==b.en){ S.fl.keepLog=b.en; log('chữ trên màn hình: "'+String(b.en).slice(0,50)+'" là dòng nút hướng dẫn không tách được, giữ nguyên tiếng Anh'); } return; }
-    var mv=!first&&!b.inPh&&!b.hbar&&flStill(b)<0.7, c0=null;   /* the phone in the hand: followed, never "moving scenery" */
+    var mv=!first&&!b.inPh&&!b.hbar&&flStill(b)<0.7&&flEStill(b)<0.7, c0=null;   /* 9/12: letters that stand while the picture behind them moves are text of the screen */   /* the phone in the hand: followed, never "moving scenery" */
     if(mv){ c0=cOld.filter(function(k){ return cNow-k.at<15000&&Math.abs(k.x+k.w/2-b.x-b.w/2)<cTol&&Math.abs(k.y+(k.h||0)/2-b.y-b.h/2)<cTol&&(fsSameText(k.en,b.en)||dice(k.en,b.en)>0.8); })[0]; if(c0) c0.hit=1; }
     var hud=!!(c0&&cNow-c0.at>=600);
     /* 8/12/2026 08:15 (shop, GTA VI: "MAKE GLOBAL PAYMENTS HERE", "CASH HERE" on the shop's signs translated, on their
@@ -10880,7 +10921,7 @@ async function flRead0(my,first){
      and the AI asked several times for one line. A new text with fresh changes inside it waits a moment: when the
      picture at its place (and just after its end) has changed again, it is not taken now and is read again once it
      stands. The same words read a second time are taken at once (a text over a moving picture never "stands") */
-  var held=add.filter(function(b){ return !b.hud&&!first&&flStill(b)<0.985&&!(S.fl.heldT&&S.fl.heldT[norm(b.en)]); });
+  var held=add.filter(function(b){ return !b.hud&&!first&&flStill(b)<0.985&&!(flStill(b)<0.7&&flEStill(b)>=0.95)&&!(S.fl.heldT&&S.fl.heldT[norm(b.en)]); });   /* over a moving picture the small picture never stands: the letters' own edges tell */
   if(held.length){
     var ext=function(b){ return {x:b.x,y:b.y,w:Math.min(1-b.x,b.w+0.035),h:Math.min(1-b.y,b.h+0.012)}; };
     held.forEach(function(b){ b.sigX=flPatch(g2,ext(b)); });
