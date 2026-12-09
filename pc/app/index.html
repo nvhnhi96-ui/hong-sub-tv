@@ -7079,7 +7079,7 @@ function tmExact(t){ var e=tmE(S.tm,trKey(t)); return e&&!tmJunk(e)?e:null; }
    wrapped there) is not kept when the English here is one line, or has another number of lines */
 function tmLay(en,vi){ var n=String(en||'').split('\n').length, v=String(vi||''); return v.split('\n').length===n?v:v.replace(/\s*\n\s*/g,' '); }
 function tmFind(text,strict){
-  if(!S.tm.n||!text) return null;
+  if(!S.tm.n||!text||tmHintRow(text)) return null;
   var r=tmFind0(text,strict); if(r) r.vi=tmLay(text,r.vi); return r;
 }
 function tmFind0(text,strict){
@@ -7398,6 +7398,15 @@ function tmGood(en,vi,via){
    run together: a contact's name with a message ("Bret Vogel Can't wait.", "Lucia / Shit. Hope you're ok."), a message
    with the button under it ("... Rusty Anchor / SELECT ×"), a list's cut-off preview ("As we disgust. Our rende..").
    Such lines stay on this machine; they are not sent to the store */
+/* 10/12/2026 00:12 (shop: "xóa bỏ phần lưu của các nút hướng dẫn ngang bên dưới"): the row of button hints under a
+   menu ("RESTORE ALL △ RESTORE DEFAULT ○ BACK ○") is never kept as one line, here or in the shared store, and a kept
+   one is never used: each label is translated on its own, beside its own button */
+var HINT_LBL=/\b(BACK|SELECT|RESTORE ALL|RESTORE DEFAULT|RESTORE DEF|PAUSE PREVIEW|PHOTO STUDIO|ZOOM|PLACE WAYPOINT|CHANGE TAB|TOGGLE|CONFIRM|CANCEL|SCROLL|EXIT|ACCEPT|DELETE|APPLY|RESET|QUIT|CONTINUE|LEGEND|NAVIGATE|OPTIONS|VIEW|CLOSE|SKIP|HIDE|SHOW)\b/g;
+function tmHintRow(en){
+  try{ return String(en||'').split('\n').some(function(l){ l=l.trim(); var lt=l.replace(/[^A-Za-z]/g,''); if(lt.length<4) return false;
+      var up=(lt.match(/[A-Z]/g)||[]).length/lt.length; if(up<0.8) return false;
+      var lab=(l.match(HINT_LBL)||[]).length, btn=(l.match(/[△□✕○◯⨯ⓡⓛⓞⓧ]|\{\{\d+\}\}|(^|\s)[OX(](?=\s|$)|\b[LR][123]\b/g)||[]).length;
+      return lab>=2||lab>=1&&btn>=2; }); }catch(e){ return false; } }
 function tmShareJunk(kind,en){
   try{ var t=String(en||'').trim(), L=t.split('\n').map(function(x){ return x.trim(); }).filter(Boolean); if(!t) return false;
     if(L.length>1&&L.some(function(l){ return fsNameLn(l); })) return true;
@@ -7413,6 +7422,7 @@ function tmAdd(kind,en,vi,who,gd,via){
      line of English = one line of Vietnamese in the store; each machine breaks it for its own screen when it shows it.
      Several people talking (English on several lines) keep one line each */
   if(kind==='s'&&String(en).indexOf('\n')<0) vi=String(vi).replace(/\s*\n\s*/g,' ').trim();
+  if(tmHintRow(en)){ if((S.tmHintN=(S.tmHintN||0)+1)<=5) log('không lưu hàng nút hướng dẫn thành một câu (mỗi nhãn dịch riêng): '+String(en).replace(/\s+/g,' ').slice(0,70)); return; }
   tmPutLocal(kind,en,vi,who,gd,via!=='free'&&!tmDiffers()?1:0);
   if(kind==='s'&&via!=='tm'&&via!=='gloss') try{ tmFitKeep(trKey(en),vi); }catch(e){}   /* this machine's own line: already in its own settings */
   /* the shared store keeps the meaning only (12/2026: "loại bỏ hoàn toàn cài đặt của máy gửi"): a line translated with
