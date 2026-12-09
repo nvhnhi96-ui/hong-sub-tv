@@ -13556,7 +13556,36 @@ function psEvent(ev){
     if(PS.host&&!PS.frames&&!/already in use/i.test(t)&&ev.reason!==1){ psRetry('máy ngắt khi chưa có hình: '+t+' '+(ev.str||'')); return; }
     PS.err=QUIT_TXT[t]||t||''; psMsg(ev.reason===1||ev.reason===12?'':'err',msg); if(ev.reason!==1&&ev.reason!==12) status('err',msg);
   }
+  else if(ev.ev==='closed'&&psHelperCrash(ev)) return;
   else if(ev.ev==='closed'){ if(!PS.retrying&&PS.host&&!PS.frames&&!PS.err){ PS.err='kết nối đóng khi chưa có hình'; autoReport('ps-closed','Kết nối đóng khi chưa có hình ('+(ev.code)+') '+String(ev.err||'').slice(0,120)); psMsg('err','Kết nối với máy PS bị đóng trước khi có hình. Bấm Kết nối lại.'); status('err','Kết nối với máy PS bị đóng trước khi có hình. Bấm Kết nối lại ở trang Kết nối PS và TV.'); } psStopView(); }
+}
+/* 9/12/2026 (reports 2540 and two before it, one Windows computer, 1.0.567 to 1.0.569): the part of the app that talks
+   to the PS (the helper program) fell over with code 3221225477 (0xC0000005, a memory fault), once in the middle of a
+   game and then again each time on connecting. The game just stopped and nothing was sent about the one in the middle
+   of the game. Now such a fall (a Windows fault code, not a normal end) is reported with what the helper wrote about
+   where it fell, and Hóng Sub connects again by itself: the same quality the first time, then H.264 at 540p 30 hình/giây
+   (a lighter load), at most 3 times in 10 minutes. The user ending the game never comes here (PS.host is gone then). */
+function psHelperCrash(ev){
+  var code=ev&&ev.code;
+  if(typeof code!=='number'||!(code<0||code>=0x80000000)||PS.retrying||!PS.host||!PS.last) return false;
+  var n=Date.now(), h=PS.last, q=PS.q||null, mid=PS.frames>0, ce=String(ev.err||'').replace(/\s+/g,' ').trim();
+  PS.crashes=(PS.crashes||[]).filter(function(t){ return n-t<600000; }); PS.crashes.push(n);
+  var k=PS.crashes.length, hex='0x'+((code>>>0).toString(16).toUpperCase());
+  log('PS: phần kết nối với máy PS bị sập '+(mid?'khi đang chơi':'trước khi có hình')+' (mã '+hex+', lần '+k+' trong 10 phút)'+(ce?': '+ce.slice(-700):''));
+  autoReport('ps-closed','Phần kết nối PS bị sập '+(mid?'khi đang chơi':'trước khi có hình')+' ('+hex+', lần '+k+') '+ce.slice(-140));
+  psWatchStop(); try{ DPS.stop(false); }catch(e){}
+  if(k>3){
+    psStopView(); PS.err='phần kết nối PS bị sập nhiều lần';
+    var t='Kết nối với máy PS bị ngắt bất ngờ nhiều lần. Khởi động lại Hóng Sub rồi bấm Kết nối lại; nếu vẫn bị, chọn Chất lượng hình thấp hơn ở trang Kết nối PS và TV.';
+    psMsg('err',t); status('err',t); return true;
+  }
+  psStopView(); PS.retrying=true;
+  var opt=q;
+  if(k>=2){ S.no265Until=Date.now()+600000; opt={res:540,fps:30,br:4000}; }
+  psMsg('','Kết nối với máy PS bị ngắt bất ngờ, Hóng Sub đang tự nối lại'+(k>=2?' ở chất lượng nhẹ hơn':'')+'...');
+  status('busy','Kết nối với máy PS bị ngắt bất ngờ, đang tự nối lại...');
+  clearTimeout(PS.inUseT); PS.inUseT=setTimeout(function(){ psPlay(h,opt); },1500+1500*k);
+  return true;
 }
 function psInit(){
   window.hsPsT={PS:PS,dps:DPS,ev:psEvent,tick:psWatchTick,dec:psDecoder};   /* for testing */

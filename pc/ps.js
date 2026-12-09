@@ -350,13 +350,13 @@ function setup(opts) {
       }
       if (buf.length > 0 && buf.length < 4096) buf = Buffer.from(buf); // detach from big chunk
     });
-    p.stderr.on('data', (d) => { errTail = (errTail + d).slice(-600); });
+    p.stderr.on('data', (d) => { errTail = (errTail + d).slice(-900); });
     p.on('error', (e) => { if (sp === p) send('ps-ev', { ev: 'quit', reason: -1, text: String(e), str: '' }); });
     p.on('exit', (code) => {
       if (log) log('rp: exit ' + code + (errTail ? ' ' + errTail.trim() : ''));
       if (sp !== p) return;
       sp = null;
-      send('ps-ev', { ev: 'closed', code, err: errTail.trim().slice(-300) });
+      send('ps-ev', { ev: 'closed', code, err: errTail.trim().slice(-700) });
     });
     return { ok: true, name: h.name };
   }

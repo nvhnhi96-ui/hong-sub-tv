@@ -25,6 +25,7 @@
 #include <chiaki/remote/holepunch.h>
 
 #include <stdio.h>
+#include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
@@ -82,9 +83,89 @@ static void emit_event(const char *json)
 
 static bool stream_mode = false;
 
+/* ---------------- where it fell (9/12/2026) ----------------
+   A Windows computer had this helper fall over with 0xC0000005 (a memory fault), mid-game and then on each connect,
+   and the app learned nothing but the exit code. On Windows a last-chance handler now writes one line to stderr (the
+   app puts it in the log and the report): the fault code, the module and offset it happened at, read/write address,
+   the step of the stream, the newest library log lines and addresses from this program found on the stack. */
+static const char *volatile g_step = "start";
+static char g_last_log[3][160];
+static volatile long g_log_n = 0;
+
+static void note_log(const char *msg)
+{
+	long i = g_log_n++;
+	char *d = g_last_log[(unsigned long)i % 3];
+	size_t k = 0;
+	for(; msg && msg[k] && k < sizeof(g_last_log[0]) - 1; k++) d[k] = (msg[k] == '\n' || msg[k] == '\r') ? ' ' : msg[k];
+	d[k] = 0;
+}
+
+#ifdef _WIN32
+static size_t addf(char *b, size_t o, size_t n, const char *fmt, ...)
+{
+	if(o >= n) return o;
+	va_list ap; va_start(ap, fmt);
+	int w = vsnprintf(b + o, n - o, fmt, ap);
+	va_end(ap);
+	if(w < 0) return o;
+	return o + (size_t)w >= n ? n - 1 : o + (size_t)w;
+}
+
+static LONG WINAPI crash_filter(EXCEPTION_POINTERS *ep)
+{
+	char b[1500];
+	size_t o = 0, n = sizeof(b);
+	DWORD code = (ep && ep->ExceptionRecord) ? ep->ExceptionRecord->ExceptionCode : 0;
+	void *at = (ep && ep->ExceptionRecord) ? ep->ExceptionRecord->ExceptionAddress : NULL;
+	HMODULE mod = NULL;
+	char path[MAX_PATH] = "?";
+	if(at && GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)at, &mod) && mod)
+		GetModuleFileNameA(mod, path, sizeof(path));
+	const char *base = strrchr(path, '\\');
+	base = base ? base + 1 : path;
+	o = addf(b, o, n, "crash %08lx at %s+%llx, step %s", (unsigned long)code, base,
+		(unsigned long long)((uintptr_t)at - (uintptr_t)mod), g_step);
+	if(code == EXCEPTION_ACCESS_VIOLATION && ep->ExceptionRecord->NumberParameters >= 2)
+	{
+		ULONG_PTR kind = ep->ExceptionRecord->ExceptionInformation[0];
+		o = addf(b, o, n, ", %s %llx", kind == 0 ? "read" : kind == 1 ? "write" : "exec",
+			(unsigned long long)ep->ExceptionRecord->ExceptionInformation[1]);
+	}
+#if defined(__x86_64__) || defined(_M_X64)
+	/* return addresses into this program found near the top of the faulting thread's stack (a rough call chain) */
+	HMODULE me = GetModuleHandleA(NULL);
+	if(me && ep && ep->ContextRecord)
+	{
+		IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)((uint8_t *)me + ((IMAGE_DOS_HEADER *)me)->e_lfanew);
+		uintptr_t lo = (uintptr_t)me, hi = lo + nt->OptionalHeader.SizeOfImage;
+		uintptr_t *sp = (uintptr_t *)ep->ContextRecord->Rsp;
+		MEMORY_BASIC_INFORMATION mi;
+		if(VirtualQuery(sp, &mi, sizeof(mi)) && mi.State == MEM_COMMIT)
+		{
+			uintptr_t end = (uintptr_t)mi.BaseAddress + mi.RegionSize;
+			int found = 0;
+			o = addf(b, o, n, ", stack");
+			for(int i = 0; i < 512 && found < 10 && (uintptr_t)(sp + i + 1) <= end; i++)
+				if(sp[i] > lo + 0x1000 && sp[i] < hi) { o = addf(b, o, n, " +%llx", (unsigned long long)(sp[i] - lo)); found++; }
+		}
+	}
+#endif
+	for(long k = 3; k >= 1; k--)
+	{
+		long i = g_log_n - k;
+		if(i >= 0 && g_last_log[(unsigned long)i % 3][0]) o = addf(b, o, n, " | %s", g_last_log[(unsigned long)i % 3]);
+	}
+	fprintf(stderr, "%s\n", b);
+	fflush(stderr);
+	return EXCEPTION_CONTINUE_SEARCH;
+}
+#endif
+
 static void log_cb(ChiakiLogLevel level, const char *msg, void *user)
 {
 	(void)user;
+	note_log(msg);
 	char esc[1200];
 	json_str(esc, sizeof(esc), msg);
 	if(stream_mode)
@@ -193,6 +274,7 @@ static bool video_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool fr
 	uint8_t pre[5];
 	pre[0] = frame_recovered ? 1 : 0;
 	put_u32(pre + 1, (uint32_t)frames_lost);
+	g_step = "picture";
 	emit(1, pre, 5, buf, buf_size);
 	return true;
 }
@@ -300,6 +382,7 @@ static int cmd_stream(int argc, char **argv)
 		if(!ci.holepunch_session) { emit_event("{\"ev\":\"quit\",\"reason\":-1,\"text\":\"psn: session init failed\",\"str\":\"\"}"); return 1; }
 	}
 
+	g_step = "session init";
 	ChiakiErrorCode err = chiaki_session_init(&session, &ci, &log);
 	if(err != CHIAKI_ERR_SUCCESS)
 	{
@@ -338,6 +421,7 @@ static int cmd_stream(int argc, char **argv)
 		emit_event("{\"ev\":\"net\",\"step\":\"ok\"}");
 	}
 
+	g_step = "session start";
 	err = chiaki_session_start(&session);
 	if(err != CHIAKI_ERR_SUCCESS)
 	{
@@ -348,6 +432,7 @@ static int cmd_stream(int argc, char **argv)
 		return 1;
 	}
 
+	g_step = "connecting";
 	char line[256];
 	ChiakiControllerState st;
 	chiaki_controller_state_set_idle(&st);
@@ -386,6 +471,7 @@ static int cmd_stream(int argc, char **argv)
 		else if(line[0] == 'q')
 			break;
 	}
+	g_step = "closing";
 	chiaki_session_stop(&session);
 	chiaki_session_join(&session);
 	chiaki_session_fini(&session);
@@ -425,6 +511,7 @@ int main(int argc, char **argv)
 {
 #ifdef _WIN32
 	_setmode(_fileno(stdout), _O_BINARY);
+	SetUnhandledExceptionFilter(crash_filter);
 #endif
 	if(chiaki_lib_init() != CHIAKI_ERR_SUCCESS)
 	{

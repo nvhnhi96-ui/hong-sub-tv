@@ -95,12 +95,23 @@ final class Diag {
         boolean frozen = false;
         long kept = 0;
         while (true) {
-            h.post(() -> tick = SystemClock.uptimeMillis());
+            /* 9/12/2026: 7 "tv-freeze" reports from one Skyworth TV all stood at MessageQueue.nativePollOnce, the screen
+               thread waiting for work, not stuck. With the TV screen off (or the app behind another one) Android holds the
+               screen thread's ordinary jobs until the next screen refresh, which does not come; the app is fine. The check
+               job is now sent as an "asynchronous" one, which that hold does not stop, and a thread found idle is not a freeze. */
+            android.os.Message m = android.os.Message.obtain(h, () -> tick = SystemClock.uptimeMillis());
+            if (Build.VERSION.SDK_INT >= 22) m.setAsynchronous(true);
+            h.sendMessage(m);
             try { Thread.sleep(3000); } catch (InterruptedException e) { return; }
             long now = SystemClock.uptimeMillis(), late = now - tick;
             if (!frozen && late > 9000) {
                 frozen = true;
                 String st = stack(Looper.getMainLooper().getThread());
+                String top = st.trim().split("\n")[0];
+                if (top.contains("nativePollOnce")) {   // waiting for work: the screen is asleep, not a frozen app
+                    log("màn hình app TV tạm ngưng " + (late / 1000) + " giây (TV tắt màn hình hoặc app chạy nền), không phải đơ");
+                    continue;
+                }
                 log("app TV đơ " + (late / 1000) + " giây, đang ở: " + first(st));
                 String text = about(ac) + "\nMàn hình của app không trả lời " + (late / 1000) + " giây. Đang đứng ở:\n" + st + "\nNhật ký:\n" + diary(40, "\n");
                 try { sp(ac).edit().putString("freeze", text).commit(); } catch (Throwable ignored) { }
