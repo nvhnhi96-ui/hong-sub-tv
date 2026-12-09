@@ -236,9 +236,9 @@ function save(k,v){ try{ localStorage.setItem('hs.'+k,JSON.stringify(v)); }catch
    cause shows: the TV put the app in the background first (an input switch, the PS5 taking over the TV through
    HDMI-CEC, the Home key), or the app was cut off with no warning (the TV short of memory). */
 var TL=load('tlog',[]); if(!Array.isArray(TL)) TL=[];
-function tlog(m){ try{ if(!window.tlT&&typeof tlSend==='function') window.tlT=setTimeout(function(){ window.tlT=0; tlSend(); },2000); var d=new Date(), p=function(x){ return ('0'+x).slice(-2); }; TL.push(p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds())+' '+String(m).slice(0,160)); if(TL.length>60) TL=TL.slice(-60); save('tlog',TL); }catch(e){} }
+function tlog(m){ try{ if(!window.tlT&&typeof tlSend==='function') window.tlT=setTimeout(function(){ window.tlT=0; tlSend(); },2000); var d=new Date(), p=function(x){ return ('0'+x).slice(-2); }; TL.push(p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds())+' '+String(m).slice(0,160)); if(TL.length>60) TL=TL.slice(-60); save('tlog',TL); try{ if(window.tlQuick) window.tlQuick(String(m)); }catch(e){} }catch(e){} }
 function tlEnd(why){ try{ var s0=load('sess',null)||{}; s0.quit=true; save('sess',s0); }catch(e){} tlog('đóng app: '+why); }
-function picShown(){ save('picAt',Date.now()); }
+function picShown(){ save('picAt',Date.now()); try{ if(window.dbgPic) window.dbgPic(); }catch(e){} }
 (function(){
   var prev=load('sess',null), now=Date.now();
   /* 7/12/2026: of the day's 6 "app TV tự thoát" reports, 4 were the app being UPDATED (the diary shows the old
@@ -500,6 +500,7 @@ function applyLook(){
   $('sub').className=($('sub').className.indexOf('on')>=0?'on ':'')+(P.pos==='top'?'top':'')+(cov?' cov':'');
   fitLines();
 }
+var spkVku=null, spkEn='';
 var spkTxt=null, lineCols=null, nameCols=null, whoCol='';   /* several people talking at once: the colour of each line; the colour of each line's "Name:" and of the speaker's name (the words keep the subtitle colour) */
 /* what the TV can tell Hóng Sub about itself (7/12/2026): how many messages came by each way, and the last subtitle
    as it stands on the screen (colour, letter size, place). It rides on every "alive", in front of the diary, so the
@@ -522,7 +523,7 @@ function showLine(who,vi,en,hold,readIt){
   $('en').innerHTML=P.en&&en?esc(en):''; $('en').style.display=P.en&&en?'block':'none';
   $('sub').className='on'+(P.pos==='top'?' top':'')+(cov?' cov':''); coverPlace(); fitLines(); drewNote();
   clearTimeout(hideT); hideT=setTimeout(function(){ $('sub').className=(P.pos==='top'?'top':'')+(cov?' cov':''); },hold);
-  if(readIt) say(typeof spkTxt==='string'?spkTxt:vi); spkTxt=null;
+  spkEn=en||''; if(readIt) say(typeof spkTxt==='string'?spkTxt:vi,spkVku); spkTxt=null; spkVku=null;
 }
 
 /* ---------- translations of the extra areas ---------- */
@@ -672,6 +673,10 @@ function ttsLoad(it){
   var c=ac(); if(!c){ it.done=true; return; }
   var u=it.url||ttsUrl(it.t,it.wp), viaCf=!it.url&&u.indexOf(NR_HOST)>=0;
   var x=new XMLHttpRequest(), fin=function(buf){ if(it.done) return;
+    if(!buf&&it.vk){ if(it.alt&&it.alt.length){ it.url=it.alt.shift(); ttsLoad(it); return; }
+      var ch=chunks(it.fbT||''); it.vk=0; it.url=null; it.fit=0; it.t=ch[0]||''; var i0=aq.indexOf(it);   /* not in the store: the voice used before */
+      ch.slice(1).forEach(function(cc,k){ var n={t:cc,rate:it.rate,done:false,buf:null,at:it.at}; if(i0>=0) aq.splice(i0+1+k,0,n); else aq.push(n); ttsLoad(n); });
+      if(!it.t){ it.done=true; if(aq[0]===it) playNext(); return; } ttsLoad(it); return; }
     if(!buf&&viaCf&&!it.wp){ ttsCfOff=Date.now()+10*60e3; it.wp=1; tlog('giọng Google: Cloudflare không trả lời, dùng honggame.store 10 phút'); ttsLoad(it); return; }   /* once more, the old way */
     it.buf=buf||null; it.done=true; if(aq[0]===it) playNext(); };
   try{
@@ -689,7 +694,9 @@ function playNext(){
   var it=aq.shift(), c=ac();
   if(!it.buf||!c){ playNext(); return; }
   var s=c.createBufferSource(), cur={src:s};
-  s.buffer=it.buf; if(s.playbackRate){ var pr=Math.min(3,(it.rate||1)*boost(it.at?Date.now()-it.at:0)); if(pr!==1) s.playbackRate.value=pr; }   /* the speed the computer set, also when lines wait (25/11/2026: no catching up, no line left out) */
+  s.buffer=it.buf; if(s.playbackRate){ var pr=Math.min(3,(it.rate||1)*boost(it.at?Date.now()-it.at:0));
+    if(it.fit&&it.buf.duration){ var left=Math.max(it.fit*0.7,it.fit-(Date.now()-it.at)/1000), wq=aq.length; if(wq) left=left/(1+0.2*Math.min(3,wq)); pr=Math.min(1.9,Math.max(pr,it.buf.duration/left)); }   /* kho lồng tiếng: end about when the character stops */
+    if(pr!==1) s.playbackRate.value=pr; }   /* the speed the computer set, also when lines wait (25/11/2026: no catching up, no line left out) */
   /* volume set on the computer: above 100% the voice is amplified, with a limiter so it does not crackle */
   var g=(P.vol||150)/100, out=c.destination;
   if(g!==1&&c.createGain){ try{ var gn=c.createGain(); gn.gain.value=g; var lim=c.createDynamicsCompressor?c.createDynamicsCompressor():null;
@@ -710,8 +717,22 @@ function sayK(){ return Math.max(0.7,Math.min(2.4,sayRt/1.1)); }
 /* 12/2026 (the owner's choice: "đọc nhanh hơn, vẫn đọc đủ"): faster from 2.5 s late (1.15x, up to 1.6x at 12 s late), every line read */
 function boost(lag){ if(lag>2500) catchOn=true; else if(lag<1200) catchOn=false; return catchOn?1.15+0.45*Math.min(1,Math.max(0,lag-2500)/9500):1; }
 var saidN=0, saidLast='';   /* for tests: how many lines were read aloud */
-function say(t){ saidN++; saidLast=String(t||'');
+/* ---------- kho lồng tiếng chung (9/12/2026, shop: "vẫn thấy ko kịp" while reading on the TV LG) ----------
+   For a game with a shared voice store (first GTA VI) the computer / phone sends with each line the addresses of its
+   made voice (vku, at hongsub-voice on Cloudflare). The TV plays that voice: one character one voice, no waiting for a
+   voice to be made. Its speed comes from its real length and the time the character talks (from the English line),
+   never slower than the speed set, at most 1.9x; every line still read in full. No clip there: read as before. */
+function vkWords(t){ return String(t||'').split(/\s+/).filter(function(w){ return /[A-Za-z0-9]/.test(w); }).length; }
+function sayVk(t,vku){
+  var c=ac(); if(!c) return false;
+  if(aq.length>=80) aq.splice(0,aq.length-60);
+  var win=Math.max(1.2,vkWords(spkEn)*0.36+0.4)+0.6;
+  var it={url:vku[0],alt:vku.slice(1),fbT:String(t||''),fit:win,rate:sayK(),done:false,buf:null,at:Date.now(),vk:1};
+  aq.push(it); ttsLoad(it); playNext(); return true;
+}
+function say(t,vku){ saidN++; saidLast=String(t||'');
   if(!t) return;
+  if(vku&&vku.length&&sayVk(t,vku)) return;
   if(window.speechSynthesis&&viVoice){
     var ss=window.speechSynthesis;
     var busy=ss.speaking||ss.pending;                 /* every line read in full: it waits its turn, faster when lines wait */
@@ -789,6 +810,35 @@ function hello(){ nrSync(); if(NR.tx) NR.tx.send({kind:'hello',vi:'tv'}); xhr('P
 /* the TV's diary (its last lines) to the phone or computer: its error report then shows what the TV did, also when the
    TV closed the app or the app was installed again (12/2026: three closes in a row reached the shop as one report) */
 function tlSend(){ try{ if(!NR.tx||!NR.tx.open) return false; return NR.tx.send({kind:'alive',vi:'tv '+VERSION,en:('tl '+rxLine()+' | '+TL.slice(-12).join(' | ')).slice(0,1490)}); }catch(e){ return false; } }
+/* 9/12/2026 "hộp đen" (the shop's Samsung TV, Tizen 6.5, report 2615, and three Tizen 6.0 TVs before it): the app stops
+   within 1-3 s of the game picture, and the diary of those last seconds never arrives: the TV keeps what the page
+   stores for a few seconds before writing it down, and the diary went to the phone only 2 s after a line, over a
+   connection that was not open yet. So nobody could say what the TV did last, and four fixes were guesses.
+   Now (1) in the first 90 s after the app opens, and for every line about the picture or the TV hiding the app, the
+   diary leaves at once (the open connection, else a plain web request, which needs no connection first), and (2) a TV
+   whose app was closed right after the picture (and every Tizen 6 TV, the family this happens on) tells the shop's
+   server how long the app lived: 3, 8, 20 and 60 s after the picture, 25 s after opening without a picture, and when
+   the TV hides the app. At most 12 such notes a day from one TV. */
+var T0=Date.now(), bbAt=0, bbT=0;
+function bbSend(){ bbT=0; bbAt=Date.now();
+  try{ var en=('tl '+rxLine()+' | '+TL.slice(-12).join(' | ')).slice(0,1490), ok=false;
+    try{ if(NR.tx&&NR.tx.open) ok=NR.tx.send({kind:'alive',vi:'tv '+VERSION,en:en}); }catch(e){}
+    if(!ok&&/^[A-Z0-9]{4,10}$/.test(P.code)){ var u='https://'+NR_HOST+'/push', body=JSON.stringify({room:P.code+'T',kind:'alive',vi:'tv '+VERSION,en:en});
+      if(!(navigator.sendBeacon&&navigator.sendBeacon(u,body))) xhr('POST',u,JSON.parse(body),function(){}); } }catch(e){} }
+window.tlQuick=function(m){ if(Date.now()-T0>90000&&!/TV ẩn app|trang đóng|TV báo cổng|đang hiện|mở hình|lỗi trang/.test(m)) return;
+  if(bbT) return; var w=400-(Date.now()-bbAt); if(w<=0) bbSend(); else bbT=setTimeout(bbSend,w); };
+if(window.picDied) save('dbgTill',Date.now()+2*864e5);
+var dbgOn=(packaged||!!window.tizen||!!window.PalmSystem)&&(Date.now()<+load('dbgTill',0)||/Tizen 6\./.test(navigator.userAgent)), dbgPicAt=0;
+function dbgBeat(what){ if(!dbgOn) return;
+  try{ var day=new Date().toDateString(), c=load('dbgCnt',{}); if(!c||c.d!==day) c={d:day,n:0}; if(c.n>=12) return; c.n++; save('dbgCnt',c);
+    var tvk=window.tizen?'Samsung':window.PalmSystem?'LG':'web';
+    xhr('POST','https://honggame.store/wp-json/hgs-sub/v1/report',{kind:'tv-dbg',ver:('App TV '+tvk+' '+VERSION).slice(0,60),
+      head:(what+' | hình: '+(srcOk?'có':'chưa')+', ẩn: '+(document.hidden?'có':'không')+' | mã TV '+P.code).slice(0,200),
+      text:('Hóng Sub - báo lỗi\nTheo dõi app TV (app TV từng bị đóng ngay sau khi hiện hình game)\nBản: App TV '+tvk+' '+VERSION+'\nTV: '+navigator.userAgent+'\nMã TV: '+P.code+'\n'+what+'\nHình game: '+(srcOk?'đang hiện':'chưa có')+', app đang ẩn: '+(document.hidden?'có':'không')+'\n'+rxLine()+'\n\nNhật ký:\n'+TL.join('\n')).slice(-60000)},function(){}); }catch(e){} }
+window.dbgPic=function(){ if(dbgPicAt||!dbgOn) return; dbgPicAt=Date.now();
+  [3,8,20,60].forEach(function(sec){ setTimeout(function(){ dbgBeat('App còn chạy '+sec+' giây sau khi hiện hình game'); },sec*1000); }); };
+setTimeout(function(){ if(!dbgPicAt) dbgBeat('App mở được 25 giây, chưa hiện hình game'); },25000);
+document.addEventListener('visibilitychange',function(){ if(document.hidden&&dbgOn&&Date.now()-T0<600000) dbgBeat('TV ẩn app '+Math.round((Date.now()-T0)/1000)+' giây sau khi mở'+(dbgPicAt?', '+Math.round((Date.now()-dbgPicAt)/1000)+' giây sau khi hiện hình':'')); });
 function alive(){ if(document.hidden) return; NR.n++; var nr=tlSend(); if(!nr||NR.n%2===0) xhr('POST',RELAY+'push',{room:P.code+'T',kind:'alive',vi:'tv'},function(){}); }
 setInterval(alive,20000);
 /* the computer also sees the TV through its home-network questions; this covers the quiet minutes */
@@ -857,6 +907,7 @@ function handle(j){
     if(same&&ns>0&&ns===subSid&&Date.now()-subAt<30000){ if(vi===subVi){ RX.dup++; return; } again=true; } }   /* this very line again: not shown nor read twice; with better words: shown, not read again */
   if(vi){ if(j.hasOwnProperty('sid')){ subSid=+j.sid||0; if(j.snd){ subSnd=String(j.snd); sndLast[subSnd]={sid:subSid,at:Date.now()}; } } if(kind!=='notice') subVi=vi; subAt=Date.now(); subCleared=false; RX.subs++; }
   if(again) readIt=false;
+  spkVku=readIt&&j.vku&&j.vku.length?j.vku.slice(0,3):null;   /* 9/12/2026: the kho lồng tiếng's voice of this line (GTA VI...) */
   spkTxt=typeof j.spk==='string'?j.spk:null; if(spkTxt==='') readIt=false;   /* 6/12/2026: only the new line is read (the line before, kept above in grey, and a box of several people were read again) */
   if(vi) showLine(j.who||'',vi,j.en||'',Math.max(4500,Math.min(12000,vi.length*110)),readIt);
 }

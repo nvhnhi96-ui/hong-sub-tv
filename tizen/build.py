@@ -137,6 +137,14 @@ function gameSound(){}
   window.stableBoot=true; var SV='var VERSION=\''+'1.0.400\'';   /* split: the build stamps every "var VERSION=" it finds */
   var x=new XMLHttpRequest(), done=false, fin=function(h){ if(done) return; done=true; if(!h||h.indexOf(SV)<0){ window.stableBoot=false; tlog('không tải được bản ổn định ('+(x.status||'không mạng')+'), dùng bản mới'); if(P.src&&!srcOk) setSource(P.src); return; }
     try{ localStorage.setItem('hs.stable.html',h); }catch(e){}
+    /* 9/12/2026: nobody knew whether the stable copy really keeps running on these TVs (it sends no diary). A few
+       lines added to it tell the shop's server: still running 5, 15, 40 and 120 s after it took the page */
+    try{ var inj='<script>(function(){var t0=Date.now();function b(){try{var x=new XMLHttpRequest();x.open("POST","https://honggame.store/wp-json/hgs-sub/v1/report",true);x.setRequestHeader("Content-Type","application/json");'
+      +'var c=(window.hsTv&&hsTv.P&&hsTv.P.code)||"",pic=document.documentElement.className==="see"?"có":"chưa",sec=Math.round((Date.now()-t0)/1000),tl=[];try{tl=JSON.parse(localStorage.getItem("hs.tlog"))||[];}catch(e){}'
+      +'x.send(JSON.stringify({kind:"tv-dbg",ver:"App TV Samsung 1.0.400 (bản ổn định)",head:"Bản ổn định 1.0.400 còn chạy "+sec+" giây | hình: "+pic+", ẩn: "+(document.hidden?"có":"không")+" | mã TV "+c,'
+      +'text:"Hóng Sub - báo lỗi\\nTheo dõi bản ổn định 1.0.400 trên TV Samsung\\nTV: "+navigator.userAgent+"\\nMã TV: "+c+"\\nCòn chạy "+sec+" giây, hình game: "+pic+"\\n\\nNhật ký:\\n"+(tl.join?tl.join("\\n"):"")}));}catch(e){}}'
+      +'[5000,15000,40000,120000].forEach(function(ms){setTimeout(b,ms);});})();<\/script>';
+      var cut=h.lastIndexOf('</body>'); if(cut>0) h=h.slice(0,cut)+inj+h.slice(cut); }catch(e){}
     /* this copy stops everything it started (timers, relay connections) before the stable one takes the page */
     try{ var top=setTimeout(function(){},0); for(var i=1;i<=top+50;i++){ clearTimeout(i); clearInterval(i); } }catch(e){}
     try{ if(NR.rx){ NR.rx.close(); } if(NR.tx){ NR.tx.close(); } NR.rx=NR.tx=null; NR.code='~'; }catch(e){}

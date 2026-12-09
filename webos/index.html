@@ -236,9 +236,9 @@ function save(k,v){ try{ localStorage.setItem('hs.'+k,JSON.stringify(v)); }catch
    cause shows: the TV put the app in the background first (an input switch, the PS5 taking over the TV through
    HDMI-CEC, the Home key), or the app was cut off with no warning (the TV short of memory). */
 var TL=load('tlog',[]); if(!Array.isArray(TL)) TL=[];
-function tlog(m){ try{ if(!window.tlT&&typeof tlSend==='function') window.tlT=setTimeout(function(){ window.tlT=0; tlSend(); },2000); var d=new Date(), p=function(x){ return ('0'+x).slice(-2); }; TL.push(p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds())+' '+String(m).slice(0,160)); if(TL.length>60) TL=TL.slice(-60); save('tlog',TL); }catch(e){} }
+function tlog(m){ try{ if(!window.tlT&&typeof tlSend==='function') window.tlT=setTimeout(function(){ window.tlT=0; tlSend(); },2000); var d=new Date(), p=function(x){ return ('0'+x).slice(-2); }; TL.push(p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds())+' '+String(m).slice(0,160)); if(TL.length>60) TL=TL.slice(-60); save('tlog',TL); try{ if(window.tlQuick) window.tlQuick(String(m)); }catch(e){} }catch(e){} }
 function tlEnd(why){ try{ var s0=load('sess',null)||{}; s0.quit=true; save('sess',s0); }catch(e){} tlog('đóng app: '+why); }
-function picShown(){ save('picAt',Date.now()); }
+function picShown(){ save('picAt',Date.now()); try{ if(window.dbgPic) window.dbgPic(); }catch(e){} }
 (function(){
   var prev=load('sess',null), now=Date.now();
   /* 7/12/2026: of the day's 6 "app TV tự thoát" reports, 4 were the app being UPDATED (the diary shows the old
@@ -810,6 +810,35 @@ function hello(){ nrSync(); if(NR.tx) NR.tx.send({kind:'hello',vi:'tv'}); xhr('P
 /* the TV's diary (its last lines) to the phone or computer: its error report then shows what the TV did, also when the
    TV closed the app or the app was installed again (12/2026: three closes in a row reached the shop as one report) */
 function tlSend(){ try{ if(!NR.tx||!NR.tx.open) return false; return NR.tx.send({kind:'alive',vi:'tv '+VERSION,en:('tl '+rxLine()+' | '+TL.slice(-12).join(' | ')).slice(0,1490)}); }catch(e){ return false; } }
+/* 9/12/2026 "hộp đen" (the shop's Samsung TV, Tizen 6.5, report 2615, and three Tizen 6.0 TVs before it): the app stops
+   within 1-3 s of the game picture, and the diary of those last seconds never arrives: the TV keeps what the page
+   stores for a few seconds before writing it down, and the diary went to the phone only 2 s after a line, over a
+   connection that was not open yet. So nobody could say what the TV did last, and four fixes were guesses.
+   Now (1) in the first 90 s after the app opens, and for every line about the picture or the TV hiding the app, the
+   diary leaves at once (the open connection, else a plain web request, which needs no connection first), and (2) a TV
+   whose app was closed right after the picture (and every Tizen 6 TV, the family this happens on) tells the shop's
+   server how long the app lived: 3, 8, 20 and 60 s after the picture, 25 s after opening without a picture, and when
+   the TV hides the app. At most 12 such notes a day from one TV. */
+var T0=Date.now(), bbAt=0, bbT=0;
+function bbSend(){ bbT=0; bbAt=Date.now();
+  try{ var en=('tl '+rxLine()+' | '+TL.slice(-12).join(' | ')).slice(0,1490), ok=false;
+    try{ if(NR.tx&&NR.tx.open) ok=NR.tx.send({kind:'alive',vi:'tv '+VERSION,en:en}); }catch(e){}
+    if(!ok&&/^[A-Z0-9]{4,10}$/.test(P.code)){ var u='https://'+NR_HOST+'/push', body=JSON.stringify({room:P.code+'T',kind:'alive',vi:'tv '+VERSION,en:en});
+      if(!(navigator.sendBeacon&&navigator.sendBeacon(u,body))) xhr('POST',u,JSON.parse(body),function(){}); } }catch(e){} }
+window.tlQuick=function(m){ if(Date.now()-T0>90000&&!/TV ẩn app|trang đóng|TV báo cổng|đang hiện|mở hình|lỗi trang/.test(m)) return;
+  if(bbT) return; var w=400-(Date.now()-bbAt); if(w<=0) bbSend(); else bbT=setTimeout(bbSend,w); };
+if(window.picDied) save('dbgTill',Date.now()+2*864e5);
+var dbgOn=(packaged||!!window.tizen||!!window.PalmSystem)&&(Date.now()<+load('dbgTill',0)||/Tizen 6\./.test(navigator.userAgent)), dbgPicAt=0;
+function dbgBeat(what){ if(!dbgOn) return;
+  try{ var day=new Date().toDateString(), c=load('dbgCnt',{}); if(!c||c.d!==day) c={d:day,n:0}; if(c.n>=12) return; c.n++; save('dbgCnt',c);
+    var tvk=window.tizen?'Samsung':window.PalmSystem?'LG':'web';
+    xhr('POST','https://honggame.store/wp-json/hgs-sub/v1/report',{kind:'tv-dbg',ver:('App TV '+tvk+' '+VERSION).slice(0,60),
+      head:(what+' | hình: '+(srcOk?'có':'chưa')+', ẩn: '+(document.hidden?'có':'không')+' | mã TV '+P.code).slice(0,200),
+      text:('Hóng Sub - báo lỗi\nTheo dõi app TV (app TV từng bị đóng ngay sau khi hiện hình game)\nBản: App TV '+tvk+' '+VERSION+'\nTV: '+navigator.userAgent+'\nMã TV: '+P.code+'\n'+what+'\nHình game: '+(srcOk?'đang hiện':'chưa có')+', app đang ẩn: '+(document.hidden?'có':'không')+'\n'+rxLine()+'\n\nNhật ký:\n'+TL.join('\n')).slice(-60000)},function(){}); }catch(e){} }
+window.dbgPic=function(){ if(dbgPicAt||!dbgOn) return; dbgPicAt=Date.now();
+  [3,8,20,60].forEach(function(sec){ setTimeout(function(){ dbgBeat('App còn chạy '+sec+' giây sau khi hiện hình game'); },sec*1000); }); };
+setTimeout(function(){ if(!dbgPicAt) dbgBeat('App mở được 25 giây, chưa hiện hình game'); },25000);
+document.addEventListener('visibilitychange',function(){ if(document.hidden&&dbgOn&&Date.now()-T0<600000) dbgBeat('TV ẩn app '+Math.round((Date.now()-T0)/1000)+' giây sau khi mở'+(dbgPicAt?', '+Math.round((Date.now()-dbgPicAt)/1000)+' giây sau khi hiện hình':'')); });
 function alive(){ if(document.hidden) return; NR.n++; var nr=tlSend(); if(!nr||NR.n%2===0) xhr('POST',RELAY+'push',{room:P.code+'T',kind:'alive',vi:'tv'},function(){}); }
 setInterval(alive,20000);
 /* the computer also sees the TV through its home-network questions; this covers the quiet minutes */
