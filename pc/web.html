@@ -9709,7 +9709,8 @@ function flDraw(){
       if(over()){ var t0=parseFloat(el.style.top)||0, l0=parseFloat(el.style.left)||0, w0=el.offsetWidth, h0=el.clientHeight, room=1e9;
         [].forEach.call(flLayer.children,function(o){ if(o===el||!o.dataset.rot) return; var ot=parseFloat(o.style.top)||0, ol=parseFloat(o.style.left)||0;
           if(ot>t0&&Math.min(l0+w0,ol+o.offsetWidth)-Math.max(l0,ol)>4) room=Math.min(room,ot-t0-2); });
-        var need=inn.scrollHeight+2; el.style.height=Math.max(h0,Math.min(need,room))+'px'; }
+        var need=inn.scrollHeight+2; el.style.height=Math.max(h0,Math.min(need,room))+'px';
+        if(el.dataset.ph){ var lo3=Math.max(7,f0*0.65); while(f>lo3&&inn.scrollHeight>el.clientHeight+1){ f-=0.5; el.style.fontSize=f+'px'; } } }   /* 20:35 ("Nóng lòng" cut, the next bubble right under it): on the phone, smaller letters rather than words cut off */
       return; }
     if(el.dataset.one){
       var W=+el.dataset.w, maxW=Math.max(W,+el.dataset.room||W*1.12+8), lo=fsFloor(el,f), lo2=fsFloor2(el,f);   /* the size of the original (or its tab's frame): squeezed at most 15%; longer than that: smaller (to 75%), squeezed (to 70%), shorter words asked for; never over the next label */
@@ -9740,6 +9741,15 @@ function flPatch(g,it){ var r=flRect(it), o=[]; for(var y=r[1];y<r[3];y++) for(v
    picture is too coarse to tell one line of words from another (test 7/12/2026: "Game store" -> "Character" looked
    the same there) */
 var flFineCv=document.createElement('canvas'); flFineCv.width=64; flFineCv.height=10; var flFineG=flFineCv.getContext('2d',{willReadFrequently:true});
+/* a box on the phone whose picture changed: its own English (it.fine) looked for around its place (a quarter of its width
+   to each side, more than half its height up and down). The best match and how far it is */
+var flRfCv=document.createElement('canvas'); flRfCv.width=96; flRfCv.height=22; var flRfG=flRfCv.getContext('2d',{willReadFrequently:true});
+function flPhoneRefind(it){ try{ if(!it.fine) return null; var vw=video.videoWidth, vh=video.videoHeight; if(!vw||!vh) return null;
+  var ex=it.w*0.25, ey=it.h*0.6; flRfG.drawImage(video,(it.x-ex)*vw,(it.y-ey)*vh,(it.w+2*ex)*vw,(it.h+2*ey)*vh,0,0,96,22);
+  var d=flRfG.getImageData(0,0,96,22).data, G=new Uint8Array(96*22), P=new Uint8Array(640), best=-2, bx=16, by=6, i;
+  for(i=0;i<G.length;i++) G[i]=(d[i*4]*3+d[i*4+1]*6+d[i*4+2])/10;
+  for(var oy=0;oy<=12;oy++) for(var ox=0;ox<=32;ox+=2){ for(var yy=0;yy<10;yy++) for(var xx=0;xx<64;xx++) P[yy*64+xx]=G[(oy+yy)*96+ox+xx]; var c=flFineCorr(P,it.fine); if(c>best){ best=c; bx=ox; by=oy; } }
+  return {c:best,dx:(bx-16)/64*it.w,dy:(by-6)/10*it.h}; }catch(e){ return null; } }
 function flFine(it){ try{ var vw=video.videoWidth, vh=video.videoHeight; if(!vw||!vh) return null; flFineG.drawImage(video,it.x*vw,it.y*vh,Math.max(2,it.w*vw),Math.max(2,it.h*vh),0,0,64,10);
   var d=flFineG.getImageData(0,0,64,10).data, o=new Uint8Array(640); for(var i=0;i<640;i++) o[i]=(d[i*4]*3+d[i*4+1]*6+d[i*4+2])/10; return o; }catch(e){ return null; } }
 /* the same for two sharp looks, each row less its own average first: a line of letters and a different line of letters
@@ -9833,6 +9843,7 @@ function flShift(it,ddx,ddy){
 function fsPhoneKeep(b){
   var P=S.fph, t=String(b&&b.en||'').trim(); if(!P||!t) return false;
   if(b.pName) return true;   /* a contact's name in the Messages list */
+  if(t.indexOf('\n')<0&&fsNameLn(t)) return true;   /* 9/12 20:35: "Lucia Yolanda phone" read alone, a row of its own */
   if(b.y+b.h/2<P.y+P.h*0.13&&t.indexOf('\n')<0&&t.split(/\s+/).length<=5&&!/[.!?]$/.test(t)) return true;   /* the top bar: a short name, not a sentence */
   if(/^@[\w.]+$|^\+?\d[\d\s().\-]{5,}$|\S+@\S+\.\w{2,}/.test(t)) return true;
   var w=t.split(/\s+/);
@@ -10293,10 +10304,19 @@ function flTick(my){
      tục mất và hiện lại rất khó đọc"): the road moving past changes most of the picture all the time, and the boxes on
      the phone went with the rest of the screen, then came back at the next read, over and over. A box on the phone,
      while the phone is there, is read again instead (its Vietnamese stays up meanwhile) */
-  var phOn=!!(S.fph||S.fphLast&&Date.now()-S.fphLast.at<3000);
+  /* 9/12/2026 20:35 (shop: the Messages list's Vietnamese left floating over the phone's home screen after the list was
+     closed): kept up only when its own English is really still there, a little further (the phone swayed): the box is
+     looked for around its place (flPhoneRefind) and moves with it; not found, it goes like any box */
+  var phOn=!!(S.fph||S.fphLast&&Date.now()-S.fphLast.at<3000), phSeen=[], phGone=[], phMv=false;
+  ch.forEach(function(it){ if(!(it.inPh&&phOn)) return; var rf=flPhoneRefind(it); if(!rf) return;
+    if(rf.c>=0.5){ if(Math.abs(rf.dx)>1e-4||Math.abs(rf.dy)>1e-4){ flShift(it,rf.dx,rf.dy); phMv=true; } it.sig=flPatch(g,it); phSeen.push(it); }
+    else if(rf.c<0.3) phGone.push(it); });
+  if(phSeen.length) ch=ch.filter(function(it){ return phSeen.indexOf(it)<0; });
+  if(phGone.length){ var nG=S.fl.items.length; S.fl.items=S.fl.items.filter(function(it){ return phGone.indexOf(it)<0; }); ch=ch.filter(function(it){ return phGone.indexOf(it)<0; }); log('chữ trên điện thoại: chữ gốc dưới '+(nG-S.fl.items.length)+' khung không còn (trang đã đổi), bỏ khung'); phMv=true; }
+  if(phMv) flDraw();
   if(ch.length&&(moved>N*0.6||ch.length===S.fl.items.length&&moved>N*0.35)){ var n0=S.fl.items.length;
-    S.fl.items=S.fl.items.filter(function(it){ return ch.indexOf(it)<0||it.hud||it.inPh&&phOn; });   /* a box known to sit over moving scenery is read again instead: the scenery always changes under it */
-    ch.forEach(function(it){ if(it.hud||it.inPh&&phOn) it.chk=true; }); if(S.fl.items.length!==n0) flDraw(); }
+    S.fl.items=S.fl.items.filter(function(it){ return ch.indexOf(it)<0||it.hud; });   /* a box known to sit over moving scenery is read again instead: the scenery always changes under it */
+    ch.forEach(function(it){ if(it.hud) it.chk=true; }); if(S.fl.items.length!==n0) flDraw(); }
   else ch.forEach(function(it){ it.chk=true; });
   /* 7/12/2026 (shop, GTA VI: "chữ dịch cần mất khi chữ tiếng anh mất"): a box whose English changed waited for its turn
      to be read again, and that waited behind the subtitle (the diary: up to 2 minutes "máy bận, nhường phụ đề"), so the
@@ -10306,14 +10326,12 @@ function flTick(my){
      scenery (hud) keep their own rule. */
   var hidN=0, hidL=0, pvN=0;
   S.fl.items.forEach(function(it){
-    if(it.hud||fsTurn(it)) return;
+    if(it.hud||fsTurn(it)&&!it.inPh) return;   /* 20:35: a turned box on the phone too: its English gone, it is hidden */
     if(it.hid){ if(!flChanged(g,it)){ delete it.hid; hidN++; } return; }
     var chg=ch.indexOf(it)>=0;
     if(!chg){ if(!it.fine) it.fine=flFine(it); return; }   /* the sharp look at its English, taken while it stands */
-    var phK=it.inPh&&phOn;   /* 9/12 19:02: a box on the phone, the phone there: kept up while it is read again, longer */
-    if(it.pv){ if(Date.now()-it.pv>(phK?10000:4000)){ delete it.pv; it.hid=Date.now(); hidN++; hidL++; } return; }   /* not checked in 4 s (machine busy): hidden after all */
+    if(it.pv){ if(Date.now()-it.pv>4000){ delete it.pv; it.hid=Date.now(); hidN++; hidL++; } return; }   /* not checked in 4 s (machine busy): hidden after all */
     var cr=it.fine?Math.abs(flFineCorr(flFine(it),it.fine)):1;
-    if(phK&&cr<0.5){ if(!it.pv){ it.pv=Date.now(); it.chk=true; it.vAt=0; pvN++; } return; }
     /* 9/12/2026 16:49 (shop, proposal A): a box whose picture changed a little (GTA VI's controller page: every 4 s,
        12 times, hidden, read again, the same words, shown again after 3 s) stays up while it is read again; only
        when its picture is quite another (corr < 0.2: the words are gone) is it hidden at once */
