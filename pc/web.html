@@ -8107,12 +8107,12 @@ var fsSplitG=null;
 function fsEnPieces(b){
   if(!b||!b.en||!DICT.common||String(b.en).indexOf('\n')>=0) return [b];
   var en=String(b.en), tk=en.split(/\s+/).filter(Boolean); if(tk.length<2) return [b];
-  var en0=tk.filter(function(t){ return !/^(u|ul|Ul|Ui)$/.test(t); }).join(' '), caps=en0===en0.toUpperCase()&&/[A-Z]{2}/.test(en0);
+  var en0=tk.filter(function(t){ return !/^(u|ul|Ul|Ui|uI|9|lI|\|)$/.test(t); }).join(' '), caps=en0===en0.toUpperCase()&&/[A-Z]{2}/.test(en0);
   if(!caps) return [b];
   function word(t){ var w=String(t||'').toLowerCase().replace(/[^a-z']/g,''); return w.length>1&&!!(DICT.common[w]||DICT.rare&&DICT.rare[w]||DICT.common[w.replace(/s$/,'')]); }
   var tabRow=b.y+b.h/2<0.16, E=[];   /* elements: {t, k: w word | tab | ic icon | j junk | amp} */
   tk.forEach(function(t,i){ var prev=i?tk[i-1]:'', next=tk[i+1]||'';
-    if(/^(U|u|ul|Ul|UI|Ui|5)$/.test(t)&&word(prev)&&word(next)){ E.push(tabRow?{t:'UI',k:'tab',src:t}:{t:'&',k:'w',src:t}); return; }
+    if(/^(U|u|ul|Ul|UI|Ui|uI|5|9|lI|IJ|\|)$/.test(t)&&word(prev)&&word(next)){ E.push(tabRow?{t:'UI',k:'tab',src:t}:{t:'&',k:'w',src:t}); return; }
     if(/^[B-HJ-Z]$/.test(t)&&word(prev)&&word(next)){ E.push({t:t,k:'ic'}); return; }
     if(/^[A-Z]{3,}[OXR]$/.test(t)&&!word(t)&&word(t.slice(0,-1))){ E.push({t:t.slice(0,-1),k:'w',src:t}); E.push({t:t.slice(-1),k:'ic',stuck:1}); return; }
     E.push({t:t,k:'w'}); });
@@ -9519,8 +9519,33 @@ setInterval(function(){
   if(!S.fl.on) flStart();   /* it should be running: start it */
 },25000);
 function flStop(){ if(!S.fl.on&&!S.fl.items.length) return; S.fl.on=false; S.fl.seq++; S.fl.busy=false; WT?WT.clear(S.fl.timer):clearTimeout(S.fl.timer); S.fl.items=[]; flDraw(); }
+/* 9/12/2026 19:02 (shop, GTA VI settings: in the row of hints at the bottom, "LÙI" drawn in a white box while the row is
+   white letters on the purple page, and "CHỌN" higher than the labels beside it): the labels of one row of hints are read
+   in pieces, at different times; each took its colours from its own small place (a white button icon beside it counted
+   as the background) and its height from its own reading (with the icon). The labels of the row (3 or more short
+   labels side by side at the bottom) share the row's colours (those most of them have) and its height */
+function fsHintRowFix(list){
+  try{
+    var C=list.filter(function(it){ return it&&!it.inPh&&it.vi&&!it.hid&&String(it.en||'').indexOf('\n')<0&&wordsOf(it.en)<=3&&it.y+it.h/2>0.8&&!fsTurn(it); });
+    if(C.length<3) return;
+    var used=[];
+    C.forEach(function(a){ if(used.indexOf(a)>=0) return;
+      var row=C.filter(function(o){ return used.indexOf(o)<0&&Math.abs((o.y+o.h/2)-(a.y+a.h/2))<Math.max(o.h,a.h)*1.1; }); if(row.length<3) return; row.forEach(function(o){ used.push(o); });
+      var hs=row.map(function(o){ return o.h; }).sort(function(x,y){ return x-y; }), mh=hs[row.length>>1];
+      var cs=row.map(function(o){ return o.y+o.h/2; }).sort(function(x,y){ return x-y; }), mc=cs[row.length>>1];
+      row.forEach(function(o){ var cy=o.y+o.h/2; if(Math.abs(cy-mc)>mh*0.2&&o.h<mh*1.8){ flShift(o,0,mc-cy); if(S.fl.prev) o.sig=flPatch(S.fl.prev,o); o.fine=null; } });
+      var groups=[]; row.forEach(function(o){ var k=o.bg||''; var g=groups.filter(function(q){ return k&&q.k&&hexD(q.k,k)<60||!k&&!q.k; })[0]; if(g) g.n.push(o); else groups.push({k:k,n:[o]}); });
+      groups.sort(function(x,y){ return y.n.length-x.n.length; });
+      if(groups.length<2||groups[0].n.length<2||groups[0].n.length===groups[1].n.length) return;
+      var M=groups[0].n[0], fixed=0;
+      groups.slice(1).forEach(function(q){ q.n.forEach(function(o){ o.bg=M.bg; o.fg=M.fg; o.plain=M.plain; fixed++; }); });
+      if(fixed&&(!S.fl.hrLog||Date.now()-S.fl.hrLog>30000)){ S.fl.hrLog=Date.now(); log('chữ trên màn hình: hàng nút hướng dẫn dùng chung màu nền và chiều cao ('+fixed+' nhãn lệch màu đã sửa)'); }
+    });
+  }catch(e){}
+}
 function flDraw(){
   fsShortUse(S.fl.items);
+  fsHintRowFix(S.fl.items);
   var b=videoBox(), html='', show=S.fl.on&&!S.fs.on, view=show?fsView(S.fl.items):[];
   view.forEach(function(it){
     var ln=fsLinesHtml(it,b,subFont().replace(/"/g,"'"),view); if(ln){ html+=ln; return; }   /* each line over its English line */
@@ -9763,20 +9788,27 @@ function fsLblNear(en){
 function fsLblRun(b){
   var t=String(b&&b.en||'').trim(); if(!t||t.indexOf('\n')>=0||b.inPh||b.ic&&b.ic.length) return null;
   var tk=t.split(/\s+/).filter(Boolean); if(tk.length<2||tk.length>10) return null;
-  if(fsLblVi(t)) return null;
+  /* 9/12/2026 19:02 (shop: "DISPLAY CAMERA cũng là tab riêng, không phải chung"): players' machines put tab bars read as one
+     line into the store ("DISPLAY CAMERA" -> "ORS VÀ SỰ TƯƠNG PHẢN", "DISPLAY uI CAMERA" -> one long label). On the tab row,
+     a line whose every piece is a label of its own is cut into them even when the store has the whole line, unless the
+     shop itself locked that whole line */
+  var whole=fsLblVi(t), tabRow=!!(b.tab||b.y+b.h/2<0.16);
+  if(whole&&(!tabRow||tmLocked(t))) return null;
   var pool=null; function pl(){ return pool||(pool=fsLblPool()); }
   var n=tk.length, best=new Array(n+1); best[0]={s:0,known:0,seg:[]};
   for(var i=0;i<n;i++){ if(!best[i]) continue;
-    for(var e=i+1;e<=Math.min(n,i+4);e++){ var s=tk.slice(i,e).join(' '), key=trKey(s), vi=fsLblVi(s), kind=vi?'k':'';
+    for(var e=i+1;e<=Math.min(n,i+4);e++){ var s=tk.slice(i,e).join(' '), key=trKey(s), vi=e-i<n?fsLblVi(s):'', kind=vi?'k':'';
+      if(!kind&&e-i<n&&fsKeepWord({en:s})){ kind='k'; vi=s; }   /* "CAMERA", "UI": a label the game's list keeps in English */
       if(!kind&&key.length>=3&&(i===0||e===n)&&pl().some(function(c){ return c!==key&&c.length>key.length&&(i===0?c.slice(-key.length)===key:c.slice(0,key.length)===key); })) kind='cut';   /* half out of the picture */
       if(!kind) continue;
       var sc=best[i].s+(kind==='k'?key.length:key.length*0.5), o={s:sc,known:best[i].known+(kind==='k'?1:0),seg:best[i].seg.concat([{a:i,b:e,t:s,vi:vi,cut:kind==='cut'}])};
       if(!best[e]||o.s>best[e].s) best[e]=o; } }
   var r=best[n]; if(!r||r.seg.length<2||r.known<2) return null;
+  if(whole&&r.known<r.seg.length) return null;   /* the whole line is in the store: cut only into labels, nothing half */
   var g=fsSplitG||(fsSplitG=document.createElement('canvas').getContext('2d')); g.font='700 40px Arial';
   var sp=g.measureText(' ').width, xs=0, W=tk.map(function(w){ return g.measureText(w).width; });
   var at=tk.map(function(w,i){ var a=xs; xs+=W[i]+sp; return a; }), tot=Math.max(1,xs-sp), sc2=b.w/tot;
-  return r.seg.map(function(sg){ var a=at[sg.a], z=at[sg.b-1]+W[sg.b-1]; return {en:sg.t,vi:sg.vi,cut:sg.cut,x:b.x+a*sc2,w:Math.max(0.004,(z-a)*sc2)}; }); }
+  return r.seg.map(function(sg){ var a=at[sg.a], z=at[sg.b-1]+W[sg.b-1]; return {en:sg.t,vi:sg.vi,cut:sg.cut||norm(sg.vi)===norm(sg.t),x:b.x+a*sc2,w:Math.max(0.004,(z-a)*sc2)}; }); }
 /* the spans of a line that may be labels run together, to ask the store with the line itself */
 function fsLblAsk(list){ var out=[];
   list.forEach(function(b){ var t=String(b&&b.en||'').trim(); if(!t||t.indexOf('\n')>=0||b.inPh||b.ic&&b.ic.length) return; var tk=t.split(/\s+/).filter(Boolean); if(tk.length<2||tk.length>8) return;
@@ -9917,7 +9949,7 @@ function flFollow(g){
      its own text is really there (much closer than where it is now); a box that is not (a label beside the phone) stays. */
   var L=[];
   S.fl.items.forEach(function(it){
-    if(!it.sig||it.hud||it.inPh&&S.fph) return; var r=flRect(it), w=r[2]-r[0], h=r[3]-r[1]; if(w*h<12||w*h>2500) return;
+    if(!it.sig||it.hud||it.inPh&&S.fph&&S.fl.phMv) return; var r=flRect(it), w=r[2]-r[0], h=r[3]-r[1]; if(w*h<12||w*h>2500) return;   /* 9/12 19:02: the phone found but its move not known this time (its edges unsure in a dark car): its boxes follow their own text */
     var lo=255, hi=0; for(var q=0;q<it.sig.length;q++){ if(it.sig[q]<lo) lo=it.sig[q]; if(it.sig[q]>hi) hi=it.sig[q]; } if(hi-lo<24) return;   /* a flat patch: nothing to follow */
     L.push({it:it,r:r,w:w,h:h});
   });
@@ -9935,7 +9967,7 @@ function flFollow(g){
     var it=o.it;
     it.x+=ddx; it.y+=ddy; if(it.lr) it.lr.forEach(function(l){ l.x+=ddx; l.y+=ddy; if(l.ink){ l.ink.t+=ddy; l.ink.b+=ddy; if(l.ink.xt!=null) l.ink.xt+=ddy; if(l.ink.bl!=null) l.ink.bl+=ddy; if(l.ink.il!=null) l.ink.il+=ddx; if(l.ink.ir!=null) l.ink.ir+=ddx; } });
     if(it.rot){ if(it.rot.cx!=null) it.rot.cx+=ddx; if(it.rot.cy!=null) it.rot.cy+=ddy; }
-    it.sig=flPatch(g,it); it.miss=0; it.chk=false; moved=true; });
+    it.sig=flPatch(g,it); it.fine=null; it.miss=0; it.chk=false; moved=true; });
   return moved;
 }
 function flStill(it){ var r=flRect(it), n=0, s=0; for(var y=r[1];y<r[3];y++) for(var x=r[0];x<r[2];x++){ n++; if(S.fl.still[y*160+x]>=2) s++; } return n?s/n:0; }
@@ -10088,7 +10120,7 @@ function flTick(my){
   var g=fsSig(); if(!g){ S.fl.why='chưa lấy được hình'; return; }
   var N=g.length, i;
   if(!S.fl.prev||S.fl.prev.length!==N){ S.fl.prev=g; S.fl.still=new Uint8Array(N); S.fl.dirty=new Uint8Array(N).fill(1); return; }
-  var chgN=0, phm=fsPhoneTrack(g), P=S.fph, pq=null;
+  var chgN=0, phm=fsPhoneTrack(g), P=S.fph, pq=null; S.fl.phMv=!!phm;
   if(P){ pq=[Math.floor(P.x*160),Math.floor(P.y*90),Math.ceil((P.x+P.w)*160),Math.ceil((P.y+P.h)*90),phm?Math.round(phm.dx*160):0,phm?Math.round(phm.dy*90):0]; }
   for(i=0;i<N;i++){ var d=Math.abs(g[i]-S.fl.prev[i]), lim=14;
     if(pq){ var ix=i%160, iy=(i-ix)/160; if(ix>=pq[0]&&ix<pq[2]&&iy>=pq[1]&&iy<pq[3]){ var j=i-pq[5]*160-pq[4]; if(j>=0&&j<N) d=Math.min(d,Math.abs(g[i]-S.fl.prev[j])); lim=22; } }   /* the phone's place: its own move taken out */
@@ -10115,9 +10147,14 @@ function flTick(my){
     else S.fl.items=S.fl.items.filter(function(it){ if(!flChanged(g,it)) return true; var p=flPatch(g,it), lo=255, hi=0; for(var q=0;q<p.length;q++){ if(p[q]<lo) lo=p[q]; if(p[q]>hi) hi=p[q]; } return !p.length||hi-lo>=12; });
     if(S.fl.items.length!==n1){ log('chữ trên màn hình: '+(gsd<6?'màn hình trống, bỏ hết khung':'chỗ chữ đã trống, bỏ '+(n1-S.fl.items.length)+' khung')); flDraw(); } }
   var ch=S.fl.items.filter(function(it){ return flChanged(g,it); });
+  /* 9/12/2026 19:02 (shop, GTA VI: the phone's Messages list read while driving at night, "chữ nó không giữ mà nó liên
+     tục mất và hiện lại rất khó đọc"): the road moving past changes most of the picture all the time, and the boxes on
+     the phone went with the rest of the screen, then came back at the next read, over and over. A box on the phone,
+     while the phone is there, is read again instead (its Vietnamese stays up meanwhile) */
+  var phOn=!!(S.fph||S.fphLast&&Date.now()-S.fphLast.at<3000);
   if(ch.length&&(moved>N*0.6||ch.length===S.fl.items.length&&moved>N*0.35)){ var n0=S.fl.items.length;
-    S.fl.items=S.fl.items.filter(function(it){ return ch.indexOf(it)<0||it.hud; });   /* a box known to sit over moving scenery is read again instead: the scenery always changes under it */
-    ch.forEach(function(it){ if(it.hud) it.chk=true; }); if(S.fl.items.length!==n0) flDraw(); }
+    S.fl.items=S.fl.items.filter(function(it){ return ch.indexOf(it)<0||it.hud||it.inPh&&phOn; });   /* a box known to sit over moving scenery is read again instead: the scenery always changes under it */
+    ch.forEach(function(it){ if(it.hud||it.inPh&&phOn) it.chk=true; }); if(S.fl.items.length!==n0) flDraw(); }
   else ch.forEach(function(it){ it.chk=true; });
   /* 7/12/2026 (shop, GTA VI: "chữ dịch cần mất khi chữ tiếng anh mất"): a box whose English changed waited for its turn
      to be read again, and that waited behind the subtitle (the diary: up to 2 minutes "máy bận, nhường phụ đề"), so the
@@ -10131,8 +10168,10 @@ function flTick(my){
     if(it.hid){ if(!flChanged(g,it)){ delete it.hid; hidN++; } return; }
     var chg=ch.indexOf(it)>=0;
     if(!chg){ if(!it.fine) it.fine=flFine(it); return; }   /* the sharp look at its English, taken while it stands */
-    if(it.pv){ if(Date.now()-it.pv>4000){ delete it.pv; it.hid=Date.now(); hidN++; hidL++; } return; }   /* not checked in 4 s (machine busy): hidden after all */
+    var phK=it.inPh&&phOn;   /* 9/12 19:02: a box on the phone, the phone there: kept up while it is read again, longer */
+    if(it.pv){ if(Date.now()-it.pv>(phK?10000:4000)){ delete it.pv; it.hid=Date.now(); hidN++; hidL++; } return; }   /* not checked in 4 s (machine busy): hidden after all */
     var cr=it.fine?Math.abs(flFineCorr(flFine(it),it.fine)):1;
+    if(phK&&cr<0.5){ if(!it.pv){ it.pv=Date.now(); it.chk=true; it.vAt=0; pvN++; } return; }
     /* 9/12/2026 16:49 (shop, proposal A): a box whose picture changed a little (GTA VI's controller page: every 4 s,
        12 times, hidden, read again, the same words, shown again after 3 s) stays up while it is read again; only
        when its picture is quite another (corr < 0.2: the words are gone) is it hidden at once */
@@ -10317,6 +10356,10 @@ async function flRead0(my,first){
   fsInkAll(blocks);
   blocks=[].concat.apply([],blocks.map(fsHintSplit));
   blocks.forEach(function(o){ if(fsTabBand(o)&&wordsOf(o.en)<=4) o.tab='tab'+Math.round((o.y+o.h/2)*60); });
+  blocks=[].concat.apply([],blocks.map(function(b){ try{ if(b.inPh||!(b.tab||b.y+b.h/2<0.16)||!fsLblVi(b.en)) return [b]; var P=fsLblRun(b); if(!P) return [b];   /* 9/12 19:02: tabs read as one line, the line in the store (see below) */
+    var nI=S.fl.items.length; S.fl.items=S.fl.items.filter(function(it){ return !(fsSamePlace(it,b)&&norm(it.en)===norm(b.en)); }); if(S.fl.items.length!==nI) flDraw();
+    if(!S.fl.tabLog||S.fl.tabLog!==b.en){ S.fl.tabLog=b.en; log('chữ trên màn hình: "'+String(b.en).slice(0,40)+'" là '+P.length+' tab riêng ('+P.map(function(p){ return p.en; }).join(' | ')+'), không dùng dòng gộp trong kho'); }
+    return P.filter(function(p){ return !p.cut; }).map(function(p){ var o=Object.assign({},b,{en:p.en,x:p.x,w:p.w,lr:null,ls:null,lines:null,split:1}); delete o.ic; delete o.et; o.al='c'; return o; }); }catch(e){ return [b]; } }));
   /* a box inside the part just read whose text was not read there: its text is probably gone (the next page of a
      rotating panel, another screen). It is looked at again at once, on its own, and goes if the text is not there */
   if(!conf&&rdA){ var tNow=Date.now(), lost=0;
@@ -10397,6 +10440,11 @@ async function flRead0(my,first){
   if(!add.length){ S.fl.busy=false; return; }
   var need=[];
   var hudN=0;
+  /* 9/12/2026 19:02: a tab row read as one line that the store has whole (a player's machine put it there): cut into its
+     tabs, each with the store's own label (fsLblRun) */
+  add=[].concat.apply([],add.map(function(b){ try{ if(b.inPh||!(b.tab||b.y+b.h/2<0.16)||!fsLblVi(b.en)) return [b]; var P=fsLblRun(b); if(!P) return [b];
+    log('chữ trên màn hình: "'+String(b.en).slice(0,40)+'" là '+P.length+' tab riêng ('+P.map(function(p){ return p.en; }).join(' | ')+'), không dùng dòng gộp trong kho');
+    return P.filter(function(p){ return !p.cut; }).map(function(p){ var o=Object.assign({},b,{en:p.en,x:p.x,w:p.w,lr:null,ls:null,lines:null,split:1,vi:hasTok(p.vi)?p.vi:caseFix(p.en,p.vi)}); delete o.ic; delete o.et; o.al='c'; o.sig=flPatch(g2,o); return o; }); }catch(e){ return [b]; } }));
   add.forEach(function(b){ if(fsLblSkip(b)){ hudLearn(b); if(hudN<3&&hudFirst(b)){ hudN++; b.hudOnce=Date.now(); setTimeout(function(){ try{ flDraw(); fsOverlaySync&&fsOverlaySync(); }catch(e){} },3600); } else { b.lblSkip=1; return; } }   /* left as it is: not sent to the AI either (a HUD label met the first time: shown 3.5 s) */
     var c=fsKnown(b); if(c!=null&&!fsDevWait(b)) b.vi=fsLinesLike(b.en,c); else need.push(b); });   /* the AI's line kept here waits for the store's answer */
   /* text still being written (typed letter by letter, a line filling in) was read half-way, got a box and went to
