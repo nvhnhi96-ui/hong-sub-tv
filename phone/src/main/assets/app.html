@@ -968,7 +968,7 @@ html.hs-phone .gp-two{grid-template-columns:1fr}
     </nav>
     <div class="dk-railinfo">
       <div>Nguồn hình: <b id="dkSrc">chưa chọn</b></div>
-      <div>Game: <b id="dkGame">chưa chọn</b></div>
+      <div>Game: <b id="dkGame">tự nhận khi chơi</b></div>
       <div>Dịch bằng: <b id="dkVia">chưa có mã</b></div>
       <div class="v" id="dkVer"></div>
     </div>
@@ -1090,7 +1090,7 @@ html.hs-phone .gp-two{grid-template-columns:1fr}
             <div class="dk-card">
               <h2>Đang dùng</h2>
               <div class="dk-kv" style="margin-top:8px">
-                <span>Game</span><b id="dkGame2">chưa chọn</b>
+                <span>Game</span><b id="dkGame2">tự nhận khi chơi</b>
                 <span>Ngôn ngữ</span><b id="dkLang2">Tiếng Anh</b>
                 <span>Dịch bằng</span><b id="dkVia2">chưa có mã</b>
                 <span>Giọng đọc</span><b id="dkVoice2">bật</b>
@@ -6998,7 +6998,7 @@ function kvDel(k){ return kvDb().then(function(db){ if(!db) return false; return
    The labels shared by 3 games or more ("Continue", "Back") are still kept here: they are the words of any game. */
 var KHO='https://hongsub-kho.nvhnhi96.workers.dev/';
 function tmRemote(){ return true; }
-S.ka={at:{},p:{},n:0,fly:0,cap:0,rem:{},tail:{}};
+S.ka={at:{},p:{},n:0,fly:0,cap:0,rem:{},tail:{},alt:{},altN:0};
 function tmAskKey(g,x){ return g+'|'+trKey(x); }
 /* ---------- 9/12/2026: "kho dịch chung trên cloud vẫn có độ trễ ít so với tải về sẵn, có cách nào hiện sẵn luôn" ----------
    The shop chose three things (none puts the whole store on the machine):
@@ -7052,7 +7052,10 @@ document.addEventListener('visibilitychange',function(){ if(document.hidden&&SEE
 /* ask the server for these texts (o.k: store keys, o.hs: fingerprints of the game's next lines, o.w:0 no next lines).
    A text asked in the last 10 minutes is not asked again (its answer, if any, is in memory). Resolves when answered. */
 function tmAsk(texts,o){
-  o=o||{}; var my=S.tm, g=my&&my.g; if(!g||g.length<2) return Promise.resolve(false);
+  /* 9/12/2026 ("khỏi chọn game lúc đầu"): with no game chosen the lines read are still asked (the server looks in every
+     game's store); each line found says its game, and gdSee chooses that game */
+  o=o||{}; var my=S.tm; if(!my) return Promise.resolve(false); var g=my.g||'';
+  if(g.length===1||(!g&&(!texts||!texts.length))) return Promise.resolve(false);
   if(S.ka.cap>=2&&Date.now()-S.ka.capAt<600000) return Promise.resolve(false);   /* the day's lines are used up: ask again later */
   var now=Date.now(), t=[], wait=[], ks=[];
   (texts||[]).forEach(function(x){ x=String(x||'').trim(); if(trKey(x).length<2) return; var k=tmAskKey(g,x);
@@ -7066,7 +7069,7 @@ function tmAsk(texts,o){
     .then(function(r){ return r.ok?r.json():null; })
     .then(function(d){
       if(!d||S.tm!==my) return false;
-      var n0=my.n; (d.r||[]).forEach(function(l){ tmPutLocal(l[1],l[2],l[3],l[4],l[5],l[6],l[7]); }); tmRunTake(d);
+      var n0=my.n; (d.r||[]).forEach(function(l){ tmPutLocal(l[1],l[2],l[3],l[4],l[5],l[6],l[7]); if(l[8]&&l[1]==='s'){ if(S.ka.altN++>4000){ S.ka.alt={}; S.ka.altN=0; } S.ka.alt[trKey(l[2])]=l[8]; } }); tmRunTake(d);
       S.ka.n++; S.ka.ms=Date.now()-t0; if(d.cap&&!S.ka.cap){ log('kho dịch chung: máy này đã dùng nhiều câu của kho hôm nay, ngày mai dùng tiếp đầy đủ'); } if(d.cap){ S.ka.cap=d.cap; S.ka.capAt=Date.now(); }
       if(my.n>n0){ try{ FSK.clear(); }catch(e){} if(S.ka.n<=3||S.ka.n%25===0) log('kho dịch chung (máy chủ): '+(my.n-n0)+' câu trong '+S.ka.ms+'ms'); }
       return true; })
@@ -7088,7 +7091,7 @@ async function tmLoad(name){
   tmcLoad(); tmForget();
   var g=tmGame(name); seqLoad(g); if(g===S.tm.g&&S.tm.remote) return;
   S.tm={g:g,name:String(name||'').trim(),P:tpNew(),zmap:{},bk:{},bg:{},n:0,total:-1,loading:false,hits:0,out:S.tm.out,outT:S.tm.outT,err:'',remote:1};
-  S.ka.at={}; S.ka.rem={}; S.ka.tail={}; if(SEEN.t){ clearTimeout(SEEN.t); seenFlush(); } tmUi(); if(g.length<2) return;
+  S.ka.at={}; S.ka.rem={}; S.ka.tail={}; S.ka.alt={}; S.ka.altN=0; try{ GD.miss=[]; }catch(e){} if(SEEN.t){ clearTimeout(SEEN.t); seenFlush(); } tmUi(); if(g.length<2) return;
   seenLoad(g);
   /* where the player stopped last time: that line and the next ones, so the first lines show at once */
   var p=load('tmpos',null); if(p&&p.g===g&&p.k) tmAsk([],{k:[p.k],wn:120});
@@ -8010,14 +8013,14 @@ function fullGamesUi(){
     var col=curE?gfColors(curE):cf?[cf.a,cf.b]:null;
     var ini=cf?(cf.m.length<=3?cf.m:cf.m[0]):(nm?gfMono(nm).replace(/[^A-Za-z0-9 ]/g,'').split(/\s+/).filter(Boolean).slice(0,2).map(function(w){ return w[0]; }).join('').toUpperCase():'?');
     var nart=nm?gfArt(curE||{n:nm,f:cf,p:cp}):'';
-    now.innerHTML='<span class="gp-dot"'+(col?' style="--a:'+col[0]+';--b:'+col[1]+'"':'')+'>'+(nart?'<img class="gf-img" src="'+esc(nart)+'" alt="" decoding="async" referrerpolicy="no-referrer">':'')+'<span class="gp-ini">'+esc(String(ini||'?').slice(0,3))+'</span></span><span class="gp-t"><span>Đang chọn</span>'+(nm?'<b>'+esc(nm)+'</b>':'<b class="no">Chưa chọn game</b>')+'</span>'+tag;
+    now.innerHTML='<span class="gp-dot"'+(col?' style="--a:'+col[0]+';--b:'+col[1]+'"':'')+'>'+(nart?'<img class="gf-img" src="'+esc(nart)+'" alt="" decoding="async" referrerpolicy="no-referrer">':'')+'<span class="gp-ini">'+esc(String(ini||'?').slice(0,3))+'</span></span><span class="gp-t"><span>Đang chọn</span>'+(nm?'<b>'+esc(nm)+'</b>':'<b class="no">Tự nhận khi chơi</b>')+'</span>'+tag;
     gfArtWire(now);
   }
 }
 function tmUi(){
   var el=$('hsTmState'); if(!el) return;
   var T=S.tm, txt;
-  if(!T.g) txt='Chọn game để dùng kho dịch chung.';
+  if(!T.g) txt='Chưa chọn game: cứ vào game chơi, Hóng Sub tự nhận game sau vài câu phụ đề (câu có sẵn trong kho vẫn hiện ngay).';
   else if(T.remote) txt=T.name+': dùng kho dịch chung trên máy chủ của shop. Câu nào có sẵn trong kho hiện ngay, không tốn lượt mã'+(T.hits?' (đã dùng '+T.hits+' câu)':'')+'.';
   else if(T.loading&&!T.n) txt='Đang tải câu dịch sẵn của '+T.name+'...';
   else if(T.err&&!T.n) txt='Chưa tải được kho dịch chung ('+T.err+'). Vẫn dịch bình thường.';
@@ -8034,30 +8037,59 @@ function trKey(t){ return norm(t).replace(/ /g,''); }
    Most of the last subtitle lines not in this game's store: the stores of the games translated in full are looked at
    (each fetched once, only when this happens); when one of them holds most of those lines, Hóng Sub switches to it
    by itself and says so. */
+/* 9/12/2026 ("khi vào game nó tự nhận diện luôn, khỏi chọn game lúc đầu"): the store's server looks for a line in every
+   game's store and says which game a line it found belongs to (S.ka.alt). So the game is known from the lines
+   themselves, with no extra question: no game chosen -> 2 lines of the same game choose it; another game chosen -> 3 of
+   the last 6 lines of one other game (and fewer of the chosen one) switch to it. Lines found in no store at all are
+   still asked about (/which), sooner than before (3-4 lines, not 8) and for every game of the store, not only those
+   translated in full. */
 var GD={miss:[],seen:0,busy:false,packs:{},tried:{}};
 function gdKey(t){ var m=/^([A-Z][A-Za-z0-9' .\-]{1,24}):\s+([\s\S]{4,})$/.exec(String(t).trim()); return trKey(m?m[2]:t); }
+/* the name to choose for a game of the store (its key, as the server writes it) */
+function gdName(g){
+  if(!g||g.length<2) return '';
+  var f=FULL_GAMES.filter(function(F){ return tmGame(F.n)===g; })[0]; if(f) return f.n;
+  var p=(typeof PRESETS!=='undefined'?PRESETS:[]).filter(function(P){ return P&&P.name&&tmGame(P.name)===g; })[0]; if(p) return p.name;
+  var n=(S.tmNames||[]).filter(function(x){ return x&&x.n&&tmGame(x.n)===g; })[0]; if(n) return n.n;
+  return g.replace(/(^| )([a-z])/g,function(a,b,c){ return b+c.toUpperCase(); }).replace(/\b(Ii|Iii|Iv|Vi|Vii|Viii|Ix|Xi)\b/g,function(x){ return x.toUpperCase(); });
+}
+function gdSwitch(g,why){
+  var name=gdName(g); if(!name) return false;
+  GD.tried[g]=(GD.tried[g]||0)+1; GD.miss=[]; GD.sw=Date.now();
+  var cur=($('hsGame').value||'').trim();
+  log('tự nhận game: '+why+' -> '+name+(cur?' (đang chọn '+cur+')':' (chưa chọn game)'));
+  tmPickGame(name);
+  status('ok',cur?'Phụ đề là của game '+name+' nên Hóng Sub đã tự đổi sang '+name+' (đổi lại ở ô Game nếu sai).':'Hóng Sub đã tự nhận game: '+name+'.');
+  return true;
+}
 function gdSee(text,hit){
   if(!text||String(text).length<8) return;
-  GD.miss.push({k:gdKey(text),t:String(text),hit:!!hit}); if(GD.miss.length>10) GD.miss.shift();
-  var miss=GD.miss.filter(function(x){ return !x.hit; }); GD.missT=miss.map(function(x){ return x.t; });
-  if(GD.busy||GD.miss.length<8||miss.length<6) return;
-  if(Date.now()-(GD.at||0)<120000) return; GD.at=Date.now();
+  var k=gdKey(text), ag=hit?(S.ka.alt[k]||S.ka.alt[trKey(text)]||''):'';
+  GD.miss.push({k:k,t:String(text),hit:!!hit&&!ag,g:ag}); if(GD.miss.length>8) GD.miss.shift();
+  var cur=S.tm&&S.tm.g||'', last=GD.miss.slice(-6), now=Date.now();
+  if(now-(GD.sw||0)<15000) return;   /* just switched: the next lines are of the new game */
+  /* the lines found in another game's store vote for it */
+  var vote={}, own=0, best='', bn=0;
+  last.forEach(function(x){ if(x.hit) own++; else if(x.g&&x.g!==cur) vote[x.g]=(vote[x.g]||0)+1; });
+  Object.keys(vote).forEach(function(x){ if(vote[x]>bn){ bn=vote[x]; best=x; } });
+  if(best&&!(GD.tried[best]>2)&&bn>own&&bn>=(cur?3:2)&&gdSwitch(best,bn+'/'+last.length+' câu gần đây có trong kho của game này')) return;
+  /* lines in no store: ask the server which game has them */
+  var miss=GD.miss.filter(function(x){ return !x.hit&&!x.g; }); GD.missT=miss.map(function(x){ return x.t; });
+  if(GD.busy) return;
+  if(cur?(last.filter(function(x){ return !x.hit&&!x.g; }).length<4):(miss.length<3)) return;
+  if(now-(GD.at||0)<(cur?30000:15000)) return; GD.at=now;
   gdCheck(miss.map(function(x){ return x.k; }));
 }
 /* 08/12/2026: the stores are on the server: it says which game has these lines (how many, never the lines) */
 async function gdCheck(keys){
-  var cur=tmGame($('hsGame').value), best=null, bestN=0; GD.busy=true;
+  var cur=S.tm&&S.tm.g||'', best='', bestN=0; GD.busy=true;
   try{
     var r=await fetch(KHO+'which',{method:'POST',body:JSON.stringify({t:GD.missT||[]})}), d=r.ok?await r.json():null;
-    (d&&d.games||[]).forEach(function(x){ if(best||x.g===cur) return; var f=FULL_GAMES.filter(function(F){ return tmGame(F.n)===x.g&&!(GD.tried[F.n]>2); })[0]; if(f){ best=f.n; bestN=x.hits; } });
+    (d&&d.games||[]).forEach(function(x){ if(best||x.g===cur||GD.tried[x.g]>2||!gdName(x.g)) return; best=x.g; bestN=x.hits; });
   }catch(e){ log('kiểm tra game đang chơi lỗi: '+e.message); }
   GD.busy=false;
-  if(best&&bestN>=Math.max(3,Math.ceil(keys.length*0.5))){
-    log('đổi game: '+bestN+'/'+keys.length+' câu phụ đề gần đây có trong kho của '+best+' (đang chọn '+($('hsGame').value||'chưa chọn')+'), tự đổi sang '+best);
-    GD.tried[best]=(GD.tried[best]||0)+1; GD.miss=[];
-    tmPickGame(best);
-    status('ok','Phụ đề khớp game '+best+' nên Hóng Sub đã tự đổi game sang '+best+' (lấy câu dịch sẵn trong kho, hiện nhanh hơn).');
-  } else if(keys.length) log('kiểm tra game đang chơi: câu phụ đề không khớp kho game nào khác ('+(best?best+' '+bestN+'/'+keys.length:'0')+')');
+  if(best&&bestN>=Math.max(2,Math.ceil(keys.length*0.5))) gdSwitch(best,bestN+'/'+keys.length+' câu phụ đề gần đây có trong kho của game này');
+  else if(keys.length) log('kiểm tra game đang chơi: câu phụ đề không khớp kho game nào khác'+(best?' ('+gdName(best)+' '+bestN+'/'+keys.length+')':''));
 }
 /* ---------- dictionary: words with a fixed Vietnamese ----------
    Three lists, the first one that knows a word wins: the person's own (Từ điển riêng, per game), the game's (names
@@ -8179,7 +8211,7 @@ async function translateText(j){
   try{
     /* the shared store is on the server (08/12/2026): a line not in memory yet is asked there first (usually already
        asked when it was read, see ocrTake), at most 0.9 s */
-    if(tmRemote()&&S.tm.g&&!glossExact(j.text)&&!tmNowExact(j.text)&&!tmFind(j.text,true)) await tmAskW([j.text],900,{must:1});
+    if(tmRemote()&&!glossExact(j.text)&&!tmNowExact(j.text)&&!tmFind(j.text,true)) await tmAskW([j.text],900,{must:1});
     var gx=glossExact(j.text), lkd=!gx&&tmLocked(j.text), res=gx?{en:String(j.text).trim(),vi:gx}:(S.trCache[ck]&&!lkd?JSON.parse(JSON.stringify(S.trCache[ck])):null);   /* lkd: an older translation remembered here never comes before the shop's own line */
     if(gx){ S.via='gloss'; log('có trong từ điển, không cần AI (0ms)'); }
     else if(res){ S.via=S.via||'gemini'; log('dịch lại câu đã có (0ms)'); }
@@ -8513,7 +8545,7 @@ function ocrTake(txt,force,done){
     if(!(GUARD.st>S.hintAt&&GUARD.at>GUARD.st)){ S.cand=null; GUARD.next=0; S.forceOcr=true; return; }
   }
   S.hintAt=0;
-  if(tmRemote()&&S.tm.g&&!tmNowExact(txt)) tmAsk([txt]);   /* the store is on the server: asked now, found by the time the line is translated */
+  if(tmRemote()&&!tmNowExact(txt)) tmAsk([txt]);   /* the store is on the server: asked now, found by the time the line is translated */
   if(!force&&!done){ var sqf=seqFix(txt); if(sqf) txt=sqf; }
   var complete=/[.!?…"”'’)\]]\s*$/.test(txt);
   if(!force&&!complete&&!done){
@@ -15399,7 +15431,7 @@ function srcName(){
   return 'capture card';
 }
 function rail(){
-  var g=$('hsGame').value.trim()||'chưa chọn', k=$('hsKeys').value.split(/[\s,]+/).filter(function(x){return x.length>20;}).length, q=$('hsGroq').value.split(/[\s,]+/).filter(function(x){return x.length>20;}).length;
+  var g=$('hsGame').value.trim()||'tự nhận khi chơi', k=$('hsKeys').value.split(/[\s,]+/).filter(function(x){return x.length>20;}).length, q=$('hsGroq').value.split(/[\s,]+/).filter(function(x){return x.length>20;}).length;
   var o=$('hsOr')?$('hsOr').value.split(/[\s,]+/).filter(function(x){return x.length>20;}).length:0;
   var lo=!!(LM.st&&LM.st.ready&&LM.st.on);
   var via=(k?('Gemini, '+k+' mã'):q?('Groq, '+q+' mã'):o?'AI thông minh':lo?'AI trên máy':(S.allowFree?'máy dịch miễn phí':'chưa có mã'))+(o&&(k||q)?' + AI thông minh':'')+(lo&&(k||q||o)?' + AI trên máy':'');

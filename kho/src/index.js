@@ -9,7 +9,8 @@
    own files, labels voted by 2 machines, the admin pages) keeps writing there. This worker copies it into D1 every minute
    (wp/kho-dich-chung-cloudflare.php: a first full copy, then the change log kept by MySQL triggers).
 
-   POST /q      {g, dev, t:[texts], k:[keys], hs:[seq fingerprints], w:0|1, wn}  -> {r:[[id,kind,en,vi,who,gd,std,lk],...], win:[[[ids],end],...]}
+   POST /q      {g, dev, t:[texts], k:[keys], hs:[seq fingerprints], w:0|1, wn}  -> {r:[[id,kind,en,vi,who,gd,std,lk(,game)],...], win:[[[ids],end],...]}
+                g may be '' (no game chosen); a line of another game than g carries that game (9/12/2026)
                 win: each run of next lines, in the store's order (end 1: the game's store ends there). wn: how many next lines
                 (40 by default; up to 250 when the app asks for the lines after the end of a run the player is going through)
    POST /which  {t:[lines]}                                                  -> {games:[{g,hits,lk}]}   (no text)
@@ -93,7 +94,9 @@ function useAdd(k, n, base) { const e = useOf(k); USE.set(k, { t: base != null |
 const count = (env, ctx, kd, ki, n) => { if (n) ctx.waitUntil(env.DB.batch([kd, ki].map(d => env.DB.prepare('INSERT INTO u(d,n) VALUES(?1,?2) ON CONFLICT(d) DO UPDATE SET n=n+excluded.n').bind(d, n))).catch(() => {})); };
 
 async function lookup(env, ctx, req, b) {
-  const g = gameOf(b.g); if (g.length < 2) return json({ r: [] });
+  /* 9/12/2026 ("khỏi chọn game lúc đầu"): no game chosen yet (g ''): the lines are looked for in the whole store, and
+     each line found says its game (the 9th column), so the app chooses the game by itself after 2 lines */
+  const g = gameOf(b.g); if (g.length === 1) return json({ r: [] });
   const texts = (Array.isArray(b.t) ? b.t : []).slice(0, 12).map(x => String(x || '').slice(0, 1500));
   const keys = (Array.isArray(b.k) ? b.k : []).slice(0, 8).map(x => trKey(x)).filter(k => k.length >= 2);
   const hs = (Array.isArray(b.hs) ? b.hs : []).slice(0, 16).map(x => String(x).slice(0, 30));
@@ -164,7 +167,7 @@ async function lookup(env, ctx, req, b) {
       q2.push(env.DB.prepare(`SELECT * FROM (SELECT ${COLS} FROM l WHERE g=?1 AND a1=?2 LIMIT 30) UNION ALL SELECT * FROM (SELECT ${COLS} FROM l WHERE g=?1 AND a2=?3 LIMIT 30) UNION ALL SELECT * FROM (SELECT ${COLS} FROM l WHERE g=?1 AND a3=?4 LIMIT 30)`).bind(g, a1, a2, a3));
     });
     const w0 = q2.length;
-    wins.forEach(([id, wg]) => q2.push(env.DB.prepare(`SELECT ${COLS} FROM l WHERE g=?1 AND id>?2 AND kind='s' ORDER BY id LIMIT ?3`).bind(wg, id, wn)));
+    wins.forEach(([id, wg]) => q2.push(env.DB.prepare(`SELECT ${COLS},g FROM l WHERE g=?1 AND id>?2 AND kind='s' ORDER BY id LIMIT ?3`).bind(wg, id, wn)));
     if (q2.length) {
       const t2 = Date.now(), r2 = await env.DB.batch(q2); T2 = Date.now() - t2;
       near.forEach(n => {
@@ -174,7 +177,8 @@ async function lookup(env, ctx, req, b) {
       for (let i = w0; i < r2.length; i++) { const L = r2[i].results || []; L.forEach(take); if (L.length) win.push([L.map(r => r.id), L.length < wn ? 1 : 0]); }
     }
   }
-  const res = [...got.values()], body = { r: res.map(out), win };
+  /* a line of another game than the one chosen carries that game's name: the app learns which game is being played */
+  const res = [...got.values()], body = { r: res.map(r => r.g && r.g !== g && r.g !== SHARED ? [...out(r), r.g] : out(r)), win };
   useAdd(kd, res.length); useAdd(ki, res.length); count(env, ctx, kd, ki, res.length);
   if (!over) memPut(mk, body);
   return json({ ...body, cap: over ? 1 : 0 }, 200, { 'Server-Timing': `d1a;dur=${T1}` + (T2 ? `, d1b;dur=${T2}` : '') + (alt.size ? `, alt;desc="${alt.size}"` : '') });

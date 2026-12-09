@@ -93,5 +93,11 @@ r = await call('/q', { g: 'Grand Theft Auto VI', dev: 'd3', t: ['Map Legend'], w
 assert(r.r.length === 0, 'another game\'s label is not taken');
 r = await call('/q', { g: 'Wrong Game', dev: 'd3', t: ['Hey, you ready to go? Let\'s move before the cops show up.'], w: 0 }, '9.9.9.1');
 assert(r.r.length === 1 && r.r[0][0] === 203, 'the shop\'s own line is found from any game');
+assert(r.r.find(x => x[0] === 203)[8] === 'grand theft auto vi', 'another game\'s line says its game');
+r = await call('/q', { g: '', dev: 'd4', t: ['Jason: ' + line(31), 'Hey, you ready to go? Let\'s move before the cops show up.'] }, '9.9.9.2');
+assert(r.r.some(x => x[0] === 31 && x[8] === 'grand theft auto vi') && r.r.some(x => x[0] === 203), 'no game chosen: lines found in the whole store, with their game');
+assert(r.r.filter(x => x[0] > 31 && x[0] <= 71).every(x => x[8] === 'grand theft auto vi') && r.win.length >= 1, 'and the next lines of that game, with their game');
+r = await call('/q', { g: 'Grand Theft Auto VI', dev: 'd4', t: [line(31)] }, '9.9.9.2');
+assert(r.r.every(x => x.length === 8), 'the chosen game\'s own lines carry no game');
 const res = await W.fetch(new Request('https://x/admin/stat'), env, ctx); assert(res.status === 403, 'admin needs the key');
 console.log('all passed');
