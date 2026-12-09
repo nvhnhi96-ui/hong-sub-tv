@@ -4888,6 +4888,19 @@ function vkAhead(g,res){
 }
 function vkStop(){ VK.q.length=0; if(VK.cur){ try{ VK.cur.pause(); }catch(e){} VK.cur=null; } VK.busyTo=0; }
 function vkPlaying(){ return !!(VK.cur&&!VK.cur.paused)||Date.now()<VK.busyTo; }
+/* 9/12/2026 20:13, shop: "đã bật rồi nhưng sao vẫn thấy ko kịp". A made clip (a Vietnamese line is longer than the
+   English one) can last longer than the character talks, and waiting lines then pile up. Each clip gets its speed
+   from its real length and the time the character still talks (learnt from how long subtitles stay in this game),
+   faster when lines wait behind it or it starts late; never slower than the speed set, at most 1.9x. Every line is
+   still read in full ("đọc đủ"). */
+function vkRate(it,dur){
+  var base=parseFloat($('hsRate').value)||1;
+  var talk=Math.max(1.2,Math.max(1,wordsOf(it.src))*spwNow()+0.4), el=(Date.now()-it.at)/1000;
+  var left=Math.max(talk*0.7,talk-el+0.6), wait=VK.q.length; if(wait) left=left/(1+0.2*Math.min(3,wait));
+  var r=dur>0&&isFinite(dur)?Math.max(base,Math.min(1.9,dur/left)):base;
+  if(el>2.5) r=Math.max(r,Math.min(1.9,base*(1.15+0.08*(el-2.5))));
+  return Math.round(Math.max(0.5,Math.min(1.9,r))*20)/20;
+}
 /* one queue for the lines of a game with a store: a clip plays here; a line without one is read by the app's voice,
    and the next clip waits about as long as that reading takes, so two voices never talk at once */
 function vkNext(){
@@ -4896,17 +4909,21 @@ function vkNext(){
   it.p.then(function(u){
     if(VK.q[0]!==it||VK.cur) return; VK.q.shift();
     if(!u){ it.fb(); var r=parseFloat($('hsRate').value)||1; VK.busyTo=Date.now()+String(it.t).length/(13*r)*1000+300; setTimeout(vkNext,VK.busyTo-Date.now()+20); return; }
-    var a=new Audio(u); VK.cur=a; try{ a.preservesPitch=true; }catch(e){}
-    a.playbackRate=Math.max(0.5,Math.min(3,(parseFloat($('hsRate').value)||1)*voBoost(Date.now()-it.at)));
+    var a=new Audio(u); VK.cur=a; try{ a.preservesPitch=true; a.preload='auto'; }catch(e){}
     var done=function(){ if(VK.cur===a){ VK.cur=null; vkNext(); } };
-    a.onended=done; a.onerror=function(){ if(VK.cur===a){ VK.cur=null; it.fb(); vkNext(); } };
-    a.play().catch(function(){ if(VK.cur===a){ VK.cur=null; it.fb(); vkNext(); } });
+    var bad=function(){ if(VK.cur===a){ VK.cur=null; it.fb(); vkNext(); } };
+    a.onended=done; a.onerror=bad;
+    var go=function(){ if(go.d) return; go.d=1; var lag=Date.now()-it.at; voLagNote(lag);
+      a.playbackRate=vkRate(it,a.duration);
+      if(lag>2500&&(!VK.lagLog||Date.now()-VK.lagLog>30000)){ VK.lagLog=Date.now(); log('lồng tiếng: câu bắt đầu trễ '+(lag/1000).toFixed(1)+'s, đọc '+a.playbackRate+'x cho kịp'); }
+      a.play().catch(bad); };
+    a.onloadedmetadata=go; setTimeout(go,250);
   });
 }
 /* speak() hands a line here first: true when the store's voice will read it (on this device) */
 function vkSpeak(t,res,fb){
   if(!vkOn()) return false; var g=vkGame(); if(!g) return false;
-  var texts=vkTexts(t,res), it={t:t,at:Date.now(),fb:fb,p:vkFind(g,texts)};
+  var texts=vkTexts(t,res), it={t:t,src:(res&&(res._src||res.en))||S.lastRaw||'',at:Date.now(),fb:fb,p:vkFind(g,texts)};
   it.p.then(function(u){ if(u){ VK.miss=0; } else if(++VK.miss===1||VK.miss%20===0) log('kho lồng tiếng chưa có giọng câu này, đọc bằng giọng đã chọn'); });
   VK.q.push(it); vkNext(); vkAhead(g,res);
   return true;
