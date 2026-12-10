@@ -14,6 +14,6 @@ File cài mới nhất: mục **Releases** của kho này (tự dựng mỗi l�
 
 Hỗ trợ: nhóm Telegram Hóng Sub (t.me/honggamesub) · honggame.store
 
-## Hóng Sub cho điện thoại Android (thử nghiệm)
+## Hóng Sub cho điện thoại Android
 Thư mục `phone/`. App ghi màn hình để đọc phụ đề trong app PS Remote Play chạy trên cùng điện thoại, dịch bằng Gemini, hiện chữ nổi, đọc giọng Việt và gửi lên Hóng Sub TV.
-Cài từ CH Play (thử nghiệm kín): vào nhóm `groups.google.com/g/hongsub-tester` › mở `play.google.com/apps/testing/store.honggame.hongsub` bấm Trở thành người thử nghiệm › cài trên CH Play. File cài trực tiếp dự phòng: `honggame.store/hongsubapp` (file `hong-sub-android.apk` trong Releases).
+Cài từ CH Play (bản chính thức từ 10/12/2026): https://play.google.com/store/apps/details?id=store.honggame.hongsub, hoặc tìm "Hóng Sub" trên CH Play. File cài trực tiếp dự phòng: `honggame.store/hongsubapp` (file `hong-sub-android.apk` trong Releases).
