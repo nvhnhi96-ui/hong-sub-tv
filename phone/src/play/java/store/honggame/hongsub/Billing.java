@@ -20,7 +20,7 @@ import java.util.List;
 
 /** Google Play copy (10/12/2026, the shop: "mở bán hiện tại luôn"): Gói phần mềm and VIP are sold through Google Play's
  *  own payment. Each plan is a one-time product bought again to extend (consumed once the shop's server has turned it
- *  on): hongsub_phanmem_1nam, hongsub_vip_1thang, hongsub_vip_3thang, hongsub_vip_6thang.
+ *  on): hongsub_phanmem_1nam, hongsub_vip_1thang, hongsub_vip_3thang, hongsub_vip_1nam.
  *  The page asks to buy; when Google says paid, the page sends the purchase token to the shop's server, which asks
  *  Google itself whether it is real, turns the plan on for this phone and answers the code; then the page asks to
  *  consume the purchase. A purchase not yet turned on (app closed, no network) comes back at the next start (pending()). */

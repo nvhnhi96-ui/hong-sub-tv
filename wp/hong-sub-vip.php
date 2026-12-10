@@ -173,9 +173,9 @@ if (!function_exists('hgs_vip_table')) {
     function hgs_vip_default_plans() {
         $pk = "Thư viện Việt hóa không giới hạn\nDịch bằng máy chủ riêng của shop, không cần mã Gemini\nCâu thoại hiện nhanh, dịch chuẩn xưng hô theo từng game\nTrợ lý chơi game: gợi ý nhiệm vụ, giải đố\nĐược hỗ trợ trước trong nhóm Telegram Hóng Sub\nƯu đãi khi mua game, PS Plus tại Hóng Game Store\nThanh toán tự động: quét mã QR chuyển khoản, VIP tự kích hoạt ngay";
         return array(
-            array('name' => 'VIP 1 tháng', 'days' => 30, 'price' => '200.000đ', 'lim' => 0, 'hint' => 1, 'perks' => $pk),
-            array('name' => 'VIP 3 tháng', 'days' => 90, 'price' => '500.000đ', 'lim' => 0, 'hint' => 1, 'perks' => $pk),
-            array('name' => 'VIP 6 tháng', 'days' => 180, 'price' => '900.000đ', 'lim' => 0, 'hint' => 1, 'perks' => $pk),
+            array('name' => 'VIP 1 tháng', 'days' => 30, 'price' => '150.000đ', 'lim' => 0, 'hint' => 1, 'perks' => $pk),
+            array('name' => 'VIP 3 tháng', 'days' => 90, 'price' => '300.000đ', 'lim' => 0, 'hint' => 1, 'perks' => $pk),
+            array('name' => 'VIP 1 năm', 'days' => 365, 'price' => '800.000đ', 'lim' => 0, 'hint' => 1, 'perks' => $pk),
         );
     }
     // han muc ngam cua ma (0 = khong co): ma theo cau va ma co gioi han ngay (goi cu) giu cach tinh cu
@@ -245,7 +245,9 @@ if (!function_exists('hgs_vip_table')) {
     // Chua mua thi van dich tren man hinh may tinh binh thuong, chi khong gui phu de len TV. Dung thu 1 ngay, moi may mot lan.
     // Dien thoai chua khoa (shop: dien thoai cho len chinh thuc). Ma dang HSP-XXXX-XXXX, gan voi mot may nhu ma VIP.
     // Khach VIP mua truoc 10/12/2026 van dich len TV nhu cu trong thoi gian VIP con dung duoc.
-    if (!defined('HGS_SW_PLAN_NAME')) define('HGS_SW_PLAN_NAME', 'Gói phần mềm 1 năm');
+    if (!defined('HGS_SW_PLAN_NAME')) define('HGS_SW_PLAN_NAME', 'Gói phần mềm vĩnh viễn');
+    // shop 10/12/2026: "goi phan mem chi lai 200k dung vinh vien" - so ngay >= 36500 la vinh vien (ma khong co ngay het han)
+    if (!defined('HGS_SW_FOREVER')) define('HGS_SW_FOREVER', 36500);
     if (!defined('HGS_SW_OLD_VIP')) define('HGS_SW_OLD_VIP', '2026-12-10 08:00:00');   // ma VIP tao truoc moc nay (gio UTC): duoc dich len TV
     function hgs_sw_table() {
         global $wpdb;
@@ -278,8 +280,9 @@ if (!function_exists('hgs_vip_table')) {
     function hgs_sw_plan() {
         $p = get_option('hgs_sw_plan', array());
         if (!is_array($p)) $p = array();
-        $p += array('name' => HGS_SW_PLAN_NAME, 'days' => 365, 'price' => '200.000đ');
-        return array('name' => (string) $p['name'], 'days' => max(1, (int) $p['days']), 'price' => (string) $p['price'], 'lim' => 0, 'hint' => 0, 'cau' => 0, 'perks' => '');
+        if (empty($p['v2'])) $p = array('price' => isset($p['price']) ? $p['price'] : '200.000đ');   // gia cu "1 nam" -> vinh vien
+        $p += array('days' => HGS_SW_FOREVER, 'price' => '200.000đ');
+        return array('name' => (int) $p['days'] >= HGS_SW_FOREVER ? HGS_SW_PLAN_NAME : 'Gói phần mềm ' . (int) $p['days'] . ' ngày', 'days' => max(1, (int) $p['days']), 'price' => (string) $p['price'], 'lim' => 0, 'hint' => 0, 'cau' => 0, 'perks' => '');
     }
     function hgs_sw_is_plan($name) { return mb_stripos((string) $name, 'phần mềm') !== false; }
     function hgs_sw_on() { return get_option('hgs_sw_on', '1') === '1'; }
@@ -312,7 +315,7 @@ if (!function_exists('hgs_vip_table')) {
             if (!$row) { set_transient($ipk, (int) get_transient($ipk) + 1, HOUR_IN_SECONDS); return hgs_vip_err('sw_bad', 'Mã Gói phần mềm không đúng. Kiểm tra lại từng ký tự, hoặc nhắn nhóm Telegram Hóng Sub (t.me/honggamesub).', 403); }
             if ((int) $row->off) return hgs_vip_err('sw_off', 'Mã này đã bị khóa. Nhắn nhóm Telegram Hóng Sub (t.me/honggamesub).', 403);
             if ($row->dev === '') {
-                $wpdb->query($wpdb->prepare("UPDATE $t SET dev=%s, activated=IFNULL(activated,%s), expires=IFNULL(expires,%s) WHERE id=%d AND dev=''", $dev, gmdate('Y-m-d H:i:s', $now), gmdate('Y-m-d H:i:s', $now + max(1, (int) $row->days) * DAY_IN_SECONDS), $row->id));
+                $wpdb->query($wpdb->prepare("UPDATE $t SET dev=%s, activated=IFNULL(activated,%s), expires=IF(days>=%d,NULL,IFNULL(expires,%s)) WHERE id=%d AND dev=''", $dev, gmdate('Y-m-d H:i:s', $now), HGS_SW_FOREVER, gmdate('Y-m-d H:i:s', $now + max(1, (int) $row->days) * DAY_IN_SECONDS), $row->id));
                 $row = $wpdb->get_row($wpdb->prepare("SELECT * FROM $t WHERE id=%d", $row->id));
             }
             if ($row->dev !== $dev) return hgs_vip_err('sw_device', 'Mã này đang dùng trên máy khác. Muốn đổi máy, nhắn nhóm Telegram Hóng Sub (t.me/honggamesub).', 403);
@@ -351,7 +354,12 @@ if (!function_exists('hgs_vip_table')) {
         global $wpdb;
         $t = hgs_sw_table();
         $secs = max(1, (int) $row->days) * DAY_IN_SECONDS;
+        $forever = (int) $row->days >= HGS_SW_FOREVER;
         $cur = $wpdb->get_row($wpdb->prepare("SELECT * FROM $t WHERE dev=%s AND off=0 AND expires > UTC_TIMESTAMP() ORDER BY expires DESC LIMIT 1", $row->dev));
+        if ($cur && $forever) {
+            $wpdb->query($wpdb->prepare("UPDATE $t SET days=%d, trial=0, expires=NULL WHERE id=%d", (int) $row->days, $cur->id));
+            return array($cur->code, true);
+        }
         if ($cur) {
             $wpdb->query($wpdb->prepare("UPDATE $t SET days=days+%d, trial=0, expires=DATE_ADD(expires, INTERVAL %d SECOND) WHERE id=%d", (int) $row->days, $secs, $cur->id));
             return array($cur->code, true);
@@ -359,7 +367,7 @@ if (!function_exists('hgs_vip_table')) {
         for ($try = 0; $try < 6; $try++) {
             $c = hgs_sw_new_code();
             if ($wpdb->insert($t, array('code' => $c, 'note' => 'Mua tự động ' . $row->pay . ($row->phone ? ' ' . $row->phone : ''), 'days' => (int) $row->days, 'dev' => $row->dev, 'trial' => 0,
-                'created' => gmdate('Y-m-d H:i:s', $now), 'activated' => gmdate('Y-m-d H:i:s', $now), 'expires' => gmdate('Y-m-d H:i:s', $now + $secs)))) return array($c, false);
+                'created' => gmdate('Y-m-d H:i:s', $now), 'activated' => gmdate('Y-m-d H:i:s', $now), 'expires' => $forever ? null : gmdate('Y-m-d H:i:s', $now + $secs)))) return array($c, false);
         }
         return array('', false);
     }
@@ -1249,10 +1257,10 @@ add_action('admin_post_hgs_sw', function () {
     $msg = '';
     if ($do === 'set') {
         update_option('hgs_sw_on', !empty($_POST['on']) ? '1' : '0', false);
-        update_option('hgs_sw_plan', array('name' => HGS_SW_PLAN_NAME, 'days' => max(1, (int) $_POST['days']), 'price' => mb_substr(sanitize_text_field(wp_unslash($_POST['price'])), 0, 40)), false);
+        update_option('hgs_sw_plan', array('v2' => 1, 'name' => HGS_SW_PLAN_NAME, 'days' => max(1, (int) $_POST['days']), 'price' => mb_substr(sanitize_text_field(wp_unslash($_POST['price'])), 0, 40)), false);
         $msg = 'Đã lưu.';
     } elseif ($do === 'new') {
-        $n = max(1, min(50, (int) $_POST['n'])); $days = max(1, min(3650, (int) $_POST['days']));
+        $n = max(1, min(50, (int) $_POST['n'])); $days = max(1, min(HGS_SW_FOREVER, (int) $_POST['days']));
         $note = mb_substr(sanitize_text_field(wp_unslash($_POST['note'])), 0, 160); $made = array();
         for ($i = 0; $i < $n; $i++) for ($try = 0; $try < 5; $try++) { $c = hgs_sw_new_code(); if ($wpdb->insert($t, array('code' => $c, 'note' => $note, 'days' => $days, 'created' => gmdate('Y-m-d H:i:s')))) { $made[] = $c; break; } }
         set_transient('hgs_sw_made', $made, 600);
@@ -1281,18 +1289,19 @@ add_action('admin_menu', function () {
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="background:#fff;border:1px solid #dcdcde;padding:12px 16px;max-width:900px">' . wp_nonce_field('hgs_sw', '_wpnonce', true, false)
             . '<input type="hidden" name="action" value="hgs_sw"><input type="hidden" name="do" value="set">'
             . '<p><label><input type="checkbox" name="on" value="1"' . checked(hgs_sw_on(), true, false) . '> <b>Bật Gói phần mềm</b> (bỏ chọn: ai cũng dịch lên TV miễn phí như trước)</label></p>'
-            . '<p>Giá <input name="price" value="' . esc_attr($sp['price']) . '" style="width:120px"> · Số ngày <input type="number" name="days" value="' . (int) $sp['days'] . '" style="width:80px"> <button class="button button-primary">Lưu</button></p></form>';
+            . '<p>Giá <input name="price" value="' . esc_attr($sp['price']) . '" style="width:120px"> · Số ngày <input type="number" name="days" value="' . (int) $sp['days'] . '" style="width:80px"> (36500 = vĩnh viễn) <button class="button button-primary">Lưu</button></p></form>';
         echo '<h2>Tạo mã (tặng khách, bán tay)</h2><form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field('hgs_sw', '_wpnonce', true, false)
             . '<input type="hidden" name="action" value="hgs_sw"><input type="hidden" name="do" value="new">'
-            . 'Số mã <input type="number" name="n" value="1" min="1" max="50" style="width:60px"> · Số ngày <input type="number" name="days" value="365" min="1" style="width:80px"> (tính từ lúc khách nhập mã) · Ghi chú <input name="note" placeholder="Tên / SĐT khách" style="width:220px"> <button class="button button-primary">Tạo mã</button></form>';
+            . 'Số mã <input type="number" name="n" value="1" min="1" max="50" style="width:60px"> · Số ngày <input type="number" name="days" value="36500" min="1" style="width:80px"> (tính từ lúc khách nhập mã, 36500 = vĩnh viễn) · Ghi chú <input name="note" placeholder="Tên / SĐT khách" style="width:220px"> <button class="button button-primary">Tạo mã</button></form>';
         $rows = $wpdb->get_results("SELECT * FROM $t ORDER BY id DESC LIMIT 300");
-        $nb = 0; $nt = 0; foreach ($rows as $r) { if ($r->expires && strtotime($r->expires . ' UTC') > time() && !(int) $r->off) { if ((int) $r->trial) $nt++; else $nb++; } }
+        $nb = 0; $nt = 0; foreach ($rows as $r) { if ((!$r->expires ? $r->activated : strtotime($r->expires . ' UTC') > time()) && !(int) $r->off) { if ((int) $r->trial) $nt++; else $nb++; } }
         echo '<h2>Danh sách mã</h2><p>Đang dùng: <b>' . $nb . '</b> mã đã mua · <b>' . $nt . '</b> máy đang dùng thử</p><table class="widefat striped"><thead><tr><th>Mã</th><th>Ghi chú</th><th>Trạng thái</th><th>Máy</th><th>Dùng lần cuối</th><th></th></tr></thead><tbody>';
         if (!$rows) echo '<tr><td colspan="6">Chưa có mã nào.</td></tr>';
         foreach ($rows as $r) {
             $exp = $r->expires ? strtotime($r->expires . ' UTC') : 0;
             if ((int) $r->off) $s = '<span style="color:#b32d2e">Đã khóa</span>';
-            elseif (!$r->activated) $s = 'Chưa kích hoạt (' . (int) $r->days . ' ngày)';
+            elseif (!$r->activated) $s = 'Chưa kích hoạt (' . ((int) $r->days >= HGS_SW_FOREVER ? 'vĩnh viễn' : (int) $r->days . ' ngày') . ')';
+            elseif (!$exp) $s = '<span style="color:#008a20">Vĩnh viễn</span>';
             elseif ($exp && $exp < time()) $s = '<span style="color:#b32d2e">Hết hạn ' . esc_html(hgs_vip_date('d/m/Y', $exp)) . '</span>';
             else $s = '<span style="color:#008a20">Còn ' . max(0, ceil(($exp - time()) / DAY_IN_SECONDS)) . ' ngày</span> (đến ' . esc_html(hgs_vip_date('d/m/Y', $exp)) . ')';
             echo '<tr><td><code>' . esc_html($r->code) . '</code></td><td>' . ((int) $r->trial ? '<b>Dùng thử</b> ' : '') . esc_html($r->note) . '</td><td>' . $s . '</td><td>' . ($r->dev ? '…' . esc_html(substr($r->dev, -6)) : '—') . '</td><td>' . ($r->last ? esc_html(hgs_vip_date('d/m H:i', strtotime($r->last . ' UTC'))) : '—') . '</td><td>'

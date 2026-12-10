@@ -17,7 +17,7 @@ if (!defined('HGS_GPLAY_PUSH_SA')) define('HGS_GPLAY_PUSH_SA', 'hongsub-gplay@ap
 if (!function_exists('hgs_gplay_products')) {
     // ma san pham tren Play Console -> goi cua shop (VIP tim theo so ngay trong danh sach goi VIP)
     function hgs_gplay_products() {
-        return array('hongsub_phanmem_1nam' => 'sw', 'hongsub_vip_1thang' => 30, 'hongsub_vip_3thang' => 90, 'hongsub_vip_6thang' => 180);
+        return array('hongsub_phanmem_1nam' => 'sw', 'hongsub_vip_1thang' => 30, 'hongsub_vip_3thang' => 90, 'hongsub_vip_1nam' => 365, 'hongsub_vip_6thang' => 180);
     }
     function hgs_gplay_b64u($s) { return rtrim(strtr(base64_encode($s), '+/', '-_'), '='); }
     // the truy cap Google (1 gio), tu tai khoan dich vu
@@ -218,7 +218,7 @@ add_action('admin_menu', function () {
         echo '<div class="wrap"><h1>Hóng Sub: bán qua Google Play</h1>';
         if (isset($_GET['msg'])) echo '<div class="notice notice-info"><p>' . esc_html(wp_unslash($_GET['msg'])) . '</p></div>';
         echo '<p>Bản Hóng Sub trên CH Play bán Gói phần mềm và VIP bằng thanh toán của Google. Máy chủ hỏi thẳng Google xem giao dịch có thật rồi mới cấp mã (đơn có mã <b>HSG…</b> trong danh sách đơn VIP, Zalo báo như đơn chuyển khoản).</p>';
-        echo '<p>Sản phẩm trên Play Console (loại "Sản phẩm một lần"): <code>hongsub_phanmem_1nam</code>, <code>hongsub_vip_1thang</code>, <code>hongsub_vip_3thang</code>, <code>hongsub_vip_6thang</code>.</p>';
+        echo '<p>Sản phẩm trên Play Console (loại "Sản phẩm một lần"): <code>hongsub_phanmem_1nam</code>, <code>hongsub_vip_1thang</code>, <code>hongsub_vip_3thang</code>, <code>hongsub_vip_1nam</code>.</p>';
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field('hgs_gplay', '_wpnonce', true, false) . '<input type="hidden" name="action" value="hgs_gplay">';
         echo '<p><label><input type="checkbox" name="on" value="1"' . checked(get_option('hgs_gplay_on', '1'), '1', false) . '> Đang bán qua Google Play</label></p>';
         echo '<h2>Thông báo giao dịch từ Google Play</h2><p>Không cần khóa bí mật: Google Play báo từng giao dịch qua Pub/Sub (chủ đề <code>projects/api-make-451706/topics/hongsub-play</code>) tới <code>' . esc_html(rest_url('hgs-sub/v1/vip/gplay-rtdn')) . '</code>, máy chủ kiểm chữ ký của Google rồi mới bật gói.</p>';
