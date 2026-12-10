@@ -20,21 +20,24 @@ if(!D||!A) return;
 var S=A.S;
 
 /* ---------- pages ---------- */
-var TITLES={choi:'Màn hình chơi',game:'Cài đặt › Game đang chơi',vung:'Cài đặt › Vùng dịch',ketnoi:'Kết nối PS5/PS4 và TV',dich:'Cài đặt › Mã AI',giong:'Cài đặt › Giọng đọc',phude:'Cài đặt › Phụ đề',loinoi:'Cài đặt › Lời nhân vật nói',nhanvat:'Cài đặt › Nhân vật',phim:'Cài đặt › Phím tắt',khac:'Hỗ trợ',vip:'Gói VIP Hóng Sub'};
-var SETP=['dich','game','phude','loinoi','vung','giong','nhanvat','phim'];
+var TITLES={choi:'Màn hình chơi',game:'Thư viện Việt hóa',vung:'Cài đặt › Vùng dịch',ketnoi:'Kết nối PS5/PS4 và TV',dich:'Cài đặt › Mã AI',giong:'Cài đặt › Giọng đọc',phude:'Cài đặt › Phụ đề',loinoi:'Cài đặt › Lời nhân vật nói',nhanvat:'Cài đặt › Nhân vật',phim:'Cài đặt › Phím tắt',khac:'Hỗ trợ',vip:'Gói VIP Hóng Sub'};
+var SETP=['dich','phude','loinoi','vung','giong','nhanvat','phim'];
+/* Thư viện Việt hóa is in the main menu (10/12/2026, the shop: "Kho việt hóa đem ra ngoài menu chính"). On a phone, Hỗ trợ is a chip
+   under Cài đặt (one tab fewer on the bar) */
+function inSetP(p){ return SETP.indexOf(p)>=0||(p==='khac'&&document.documentElement.classList.contains('hs-phone')); }
 function subOpen(on){ $('dkSub').classList.toggle('open',on); $('dkSetBtn').classList.toggle('open',on); $('dkSetBtn').setAttribute('aria-expanded',on?'true':'false'); }
 function go(p){
   if(!TITLES[p]) p='choi';
-  var inSet=SETP.indexOf(p)>=0; subOpen(inSet);
+  var inSet=inSetP(p); subOpen(inSet);
   document.querySelectorAll('.dk-nav button').forEach(function(b){ b.classList.toggle('on',b.dataset.p===p); if(b.dataset.p===p) b.setAttribute('aria-current','page'); else b.removeAttribute('aria-current'); });
   document.querySelectorAll('.dk-page').forEach(function(s){ s.classList.toggle('on',s.id==='p-'+p); });
-  $('dkTitle').textContent=TITLES[p]; A.save('dkPage',p); if(inSet) A.save('dkSet',p);
+  $('dkTitle').textContent=TITLES[p]; A.save('dkPage',p); if(inSet&&p!=='khac') A.save('dkSet',p);
   document.querySelector('.dk-body').scrollTop=0;
   if(p==='phim') keysLoad();
   if(p==='choi') setTimeout(function(){ try{ window.dispatchEvent(new Event('resize')); }catch(e){} },60);   /* the picture is visible again: put boxes back in place */
 }
 document.querySelectorAll('.dk-nav button[data-p]').forEach(function(b){ b.addEventListener('click',function(){ go(b.dataset.p); }); });
-$('dkSetBtn').addEventListener('click',function(){ var open=$('dkSub').classList.contains('open'); if(open&&SETP.indexOf(A.load('dkPage','choi'))<0) subOpen(false); else if(!open) go(A.load('dkSet','dich')); });
+$('dkSetBtn').addEventListener('click',function(){ var open=$('dkSub').classList.contains('open'); if(open&&!inSetP(A.load('dkPage','choi'))) subOpen(false); else if(!open){ var ds=A.load('dkSet','dich'); go(inSetP(ds)?ds:'dich'); } });
 document.querySelectorAll('[data-go]').forEach(function(b){ b.addEventListener('click',function(){ go(b.dataset.go); }); });
 document.querySelectorAll('[data-url]').forEach(function(b){ b.addEventListener('click',function(){ D.openUrl(b.dataset.url); }); });
 window.hsGo=go;

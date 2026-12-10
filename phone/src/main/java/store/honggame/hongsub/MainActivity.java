@@ -147,6 +147,7 @@ public class MainActivity extends Activity {
             return ins;
         });
         setContentView(root);
+        Billing.init(this);
         /* back: go back in the page, else leave Hóng Sub running behind the game */
         if (Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::goBack);
         String html = readAsset("app.html");
@@ -395,8 +396,14 @@ public class MainActivity extends Activity {
                         .put("closed", closedAt > 0 ? (System.currentTimeMillis() - closedAt) / 1000 : -1).put("mem", freeMb()).toString();
             } catch (Exception e) { return "{}"; }
         }
-        /* "site" (downloaded from honggame.store) or "play" (Google Play): the Play copy does not sell VIP inside the app */
+        /* "site" (downloaded from honggame.store) or "play" (Google Play) */
         @JavascriptInterface public String store() { return Updater.STORE; }
+        /* Google Play payment (Play copy only): "1" when this copy sells Gói phần mềm and VIP through Google Play;
+           answers come back as hsPhoneEvt("gplay", {t:buy|cancel|pending|err, id, token, order, msg}) */
+        @JavascriptInterface public String gplay() { return Billing.ON ? "1" : ""; }
+        @JavascriptInterface public void gbuy(String id, String dev) { Billing.buy(id, dev); }
+        @JavascriptInterface public void gpending() { Billing.pending(); }
+        @JavascriptInterface public void gconsume(String token) { Billing.consume(token); }
         /* the update check's last step ({"t":..,"busy":..} or "") */
         @JavascriptInterface public String updState() { return Updater.state(); }
         /* "Dịch khi tắt màn hình": on while translating, off when it stops */
