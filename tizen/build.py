@@ -29,7 +29,8 @@ T393 = r"""
 function t393(){ try{
   if(typeof tizen==='undefined'||Date.now()>Date.UTC(2026,11,13,17)) return false;
   var c=''; try{ c=JSON.parse(localStorage.getItem('hs.code')||'""'); }catch(e){}
-  if(c!=='83T5XL'||sessionStorage.getItem('hs.t393')) return false;
+  /* 10/12 22:31, the shop: also every TV that stops now (all on Tizen 6, 2021-2022), to see whether they play again */
+  if((['83T5XL','CDTEBR','D6PRMS','MKAHTN','D6SJLG'].indexOf(c)<0&&!/Tizen 6\./.test(navigator.userAgent))||sessionStorage.getItem('hs.t393')) return false;
   var SV="var VERSION='"+"1.0.393'", done=false;
   var fin=function(h){ if(done) return; done=true;
     if(!h||h.indexOf(SV)<0){ try{ sessionStorage.setItem('hs.t393','fail'); }catch(e){} location.reload(); return; }
@@ -38,7 +39,7 @@ function t393(){ try{
       +'function code(){return (window.hsTv&&hsTv.P&&hsTv.P.code)||"";}function pic(){return document.documentElement.className==="see"?"có":"chưa";}'
       +'function post(u,o){try{var x=new XMLHttpRequest();x.open("POST",u,true);x.setRequestHeader("Content-Type","text/plain");x.send(JSON.stringify(o));}catch(e){}}'
       +'function d(){var c=code();if(!/^[A-Z0-9]{4,10}$/.test(c))return;post("https://hongsub-relay.nvhnhi96.workers.dev/push",{room:c+"T",kind:"alive",vi:"tv 1.0.393",en:("tl bản thử 1.0.393, chạy "+Math.round((Date.now()-t0)/1000)+" giây, hình: "+pic()+" | "+tl().slice(-12).join(" | ")).slice(0,1490)});}'
-      +'function b(){var c=code(),sec=Math.round((Date.now()-t0)/1000);post("https://honggame.store/wp-json/hgs-sub/v1/report",{kind:"tv-out",ver:"App TV Samsung 1.0.393 (bản thử)",head:"Theo dõi: bản thử 1.0.393 còn chạy "+sec+" giây | hình: "+pic()+", ẩn: "+(document.hidden?"có":"không")+" | mã TV "+c,'
+      +'function b(){try{var day=new Date().toDateString(),k=JSON.parse(localStorage.getItem("hs.t393n")||"null");if(!k||k.d!==day)k={d:day,n:0};if(k.n>=15)return;k.n++;localStorage.setItem("hs.t393n",JSON.stringify(k));}catch(e){}var c=code(),sec=Math.round((Date.now()-t0)/1000);post("https://honggame.store/wp-json/hgs-sub/v1/report",{kind:"tv-out",ver:"App TV Samsung 1.0.393 (bản thử)",head:"Theo dõi: bản thử 1.0.393 còn chạy "+sec+" giây | hình: "+pic()+", ẩn: "+(document.hidden?"có":"không")+" | mã TV "+c,'
       +'text:"Hóng Sub - báo lỗi\\nTheo dõi bản thử 1.0.393 trên TV Samsung\\nTV: "+navigator.userAgent+"\\nMã TV: "+c+"\\nCòn chạy "+sec+" giây, hình game: "+pic()+"\\n\\nNhật ký:\\n"+tl().join("\\n")});}'
       +'[2000,5000,10000,30000,60000].forEach(function(ms){setTimeout(d,ms);});[8000,45000,180000].forEach(function(ms){setTimeout(b,ms);});})();<\/script>';
     var cut=h.lastIndexOf('</body>'); if(cut>0) h=h.slice(0,cut)+inj+h.slice(cut);
