@@ -11782,11 +11782,9 @@ function flTick(my){
   if(S.fl.items.length){ var gs=0, gq=0; for(i=0;i<N;i++){ gs+=g[i]; gq+=g[i]*g[i]; } var gm=gs/N, gsd=Math.sqrt(Math.max(0,gq/N-gm*gm));
     var n1=S.fl.items.length;
     if(gsd<6) S.fl.items=[];
-    else { var phOn0=!!(S.fph||S.fphLast&&Date.now()-S.fphLast.at<3000);
+    else {
       S.fl.items=S.fl.items.filter(function(it){ if(!flChanged(g,it)) return true; var p=flPatch(g,it), lo=255, hi=0; for(var q=0;q<p.length;q++){ if(p[q]<lo) lo=p[q]; if(p[q]>hi) hi=p[q]; }
-        var flat=p.length&&hi-lo<12; if(!flat){ it.phFlat=0; return true; }
-        if(it.inPh&&phOn0) return (it.phFlat=(it.phFlat||0)+1)<3;   /* 10/12 07:42: a glare over the phone for a moment: the box waits 3 looks before it goes */
-        return false; }); }
+        return !p.length||hi-lo>=12; }); }
     if(S.fl.items.length!==n1){ log('chữ trên màn hình: '+(gsd<6?'màn hình trống, bỏ hết khung':'chỗ chữ đã trống, bỏ '+(n1-S.fl.items.length)+' khung')); flDraw(); } }
   var ch=S.fl.items.filter(function(it){ return flChanged(g,it); });
   /* 9/12/2026 19:02 (shop, GTA VI: the phone's Messages list read while driving at night, "chữ nó không giữ mà nó liên
@@ -11796,16 +11794,15 @@ function flTick(my){
   /* 9/12/2026 20:35 (shop: the Messages list's Vietnamese left floating over the phone's home screen after the list was
      closed): kept up only when its own English is really still there, a little further (the phone swayed): the box is
      looked for around its place (flPhoneRefind) and moves with it; not found, it goes like any box */
-  /* 10/12/2026 07:42 (shop: "giữ chữ luôn được thấy chứ tự tắt và hiện lại như thế khó đọc"): one look that misses its
-     English (a blur, a light passing over the phone, a frame mid-sway) no longer takes the box down: it goes after 3
-     looks in a row without it (about a second), or at once when the phone is put away or the screen changes as a whole */
-  var phOn=!!(S.fph||S.fphLast&&Date.now()-S.fphLast.at<3000), phSeen=[], phGone=[], phWait=[], phMv=false;
+  /* 10/12/2026 12:05 (shop: "làm ý 2"): a box whose English is no longer under it goes at once. Kept up a second longer
+     (07:42) it stood where the phone had been while the text had moved on: words over the wrong lines (report 11:27).
+     What made the text go off and on was the wait before it came back (2-6 s for the picture to stand still); that
+     wait is gone for the phone (the quick look below) */
+  var phOn=!!(S.fph||S.fphLast&&Date.now()-S.fphLast.at<3000), phSeen=[], phGone=[], phMv=false;
   ch.forEach(function(it){ if(!(it.inPh&&phOn)) return; var rf=flPhoneRefind(it); if(!rf) return;
-    if(rf.c>=0.45){ it.sig=flPatch(g,it); it.phMiss=0; phSeen.push(it); return; }   /* still under it, a little off: the box stays where it is */
-    it.phMiss=(it.phMiss||0)+1;
-    if(it.phMiss<3&&moved<=N*0.85) phWait.push(it);   /* not seen this time: kept up as it is, looked at again next tick */
+    if(rf.c>=0.45){ it.sig=flPatch(g,it); phSeen.push(it); }   /* still under it, a little off: the box stays where it is */
     else if(rf.c<0.3) phGone.push(it); });
-  if(phSeen.length||phWait.length) ch=ch.filter(function(it){ return phSeen.indexOf(it)<0&&phWait.indexOf(it)<0; });
+  if(phSeen.length) ch=ch.filter(function(it){ return phSeen.indexOf(it)<0; });
   if(phGone.length){ var nG=S.fl.items.length; S.fl.items=S.fl.items.filter(function(it){ return phGone.indexOf(it)<0; }); ch=ch.filter(function(it){ return phGone.indexOf(it)<0; }); log('chữ trên điện thoại: chữ gốc dưới '+(nG-S.fl.items.length)+' khung không còn (trang đã đổi), bỏ khung'); phMv=true; }
   if(phMv) flDraw();
   if(ch.length&&(moved>N*0.6||ch.length===S.fl.items.length&&moved>N*0.35)){ var n0=S.fl.items.length;
@@ -11884,6 +11881,15 @@ function flTick(my){
      ảnh hưởng đến việc tự dịch chữ khác trên màn hình") */
   /* a small change (the line of text under a menu entry, one label) used to wait 6 s for its turn: 40 changed points
      were needed to read at once. Now 16, and a smaller change is read after 2.5 s (only the changed part is read) */
+  /* 10/12/2026 12:05 (shop: "làm ý 2"; report 11:27: on the phone, 1.5-5.8 s of "chờ hình đứng yên" before each message
+     came back, the reading itself 1 s): a phone in the hero's hand never stands still. When the change is on the phone,
+     it is looked at every 0.9 s without waiting, also while characters talk: messages already translated (nearly all,
+     "có sẵn trong kho") come back at once, where they are now; a new one waits for the usual read */
+  var phQ=S.fph&&now-(S.fph.at||0)<3000?S.fph:null;
+  if(phQ&&!S.fl.mic&&S.tm&&S.tm.g&&S.fl.chgAt&&now-S.fl.chgAt>=300&&now-(S.fl.pAt||0)>1100){ var pd=0, rows=N/160;
+    var cov=S.fl.items.filter(function(it){ return it.inPh&&!it.hid; });   /* only where no box is up: a message that lost its box (lighter on the machine than reading the whole phone all the time) */
+    for(i=0;i<N;i++) if(S.fl.dirty[i]){ var qx=(i%160+0.5)/160, qy=(((i/160)|0)+0.5)/rows; if(qx>=phQ.x&&qx<=phQ.x+phQ.w&&qy>=phQ.y&&qy<=phQ.y+phQ.h&&!cov.some(function(it){ return qx>=it.x&&qx<=it.x+it.w&&qy>=it.y&&qy<=it.y+it.h; })) pd++; }
+    if(pd>=12){ S.fl.pAt=now; S.fl.eAt=now; flRead(my,'e'); return; } }
   if(fresh<(S.fl.mic?8:16)&&!S.fl.mic&&!talk&&dirtyN>=12&&S.tm&&S.tm.g&&S.fl.chgAt&&now-S.fl.chgAt>=350&&(S.fl.eMiss||0)<3&&now-(S.fl.eAt||0)>(dirtyN>N*0.5?2500:1200)){ S.fl.eAt=now; flRead(my,'e'); return; }   /* not again and again while driving: 3 early looks with nothing known, then it waits for the usual read */   /* the early look: text already translated shows before the picture stands still */
   /* a small change that stood still (an objective, "Call Ended", a label): read after 1.6 s, 2.5 s while characters talk
      (it waited 2.5 s always: lines already in the store came up 2-3 s after the screen changed, report 6/12/2026 21:16) */
