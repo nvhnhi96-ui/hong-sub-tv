@@ -30,7 +30,8 @@ function t393(){ try{
   if(typeof tizen==='undefined'||Date.now()>Date.UTC(2026,11,13,17)) return false;
   var c=''; try{ c=JSON.parse(localStorage.getItem('hs.code')||'""'); }catch(e){}
   /* 10/12 22:31, the shop: also every TV that stops now (all on Tizen 6, 2021-2022), to see whether they play again */
-  if((['83T5XL','CDTEBR','D6PRMS','MKAHTN','D6SJLG'].indexOf(c)<0&&!/Tizen 6\./.test(navigator.userAgent))||sessionStorage.getItem('hs.t393')) return false;
+  /* 11/12: also Tizen 5.5 (2020): a customer's TV (PYWJEJ) stops in every way of the probe on 10/12 */
+  if((['83T5XL','CDTEBR','D6PRMS','MKAHTN','D6SJLG','PYWJEJ'].indexOf(c)<0&&!/Tizen (5\.5|6\.)/.test(navigator.userAgent))||sessionStorage.getItem('hs.t393')) return false;
   var SV="var VERSION='"+"1.0.393'", done=false;
   var fin=function(h){ if(done) return; done=true;
     if(!h||h.indexOf(SV)<0){ try{ sessionStorage.setItem('hs.t393','fail'); }catch(e){} location.reload(); return; }
