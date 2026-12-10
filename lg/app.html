@@ -216,7 +216,7 @@ body.pan #sub{right:40vw}
 <script>
 (function(){
 'use strict';
-var VERSION='1.0.623';
+var VERSION='1.0.624';
 var RELAY='https://honggame.store/wp-json/hgs-sub/v1/';
 var ALPHA='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 var $=function(id){ return document.getElementById(id); };
@@ -286,7 +286,21 @@ function picShown(){ save('picAt',Date.now()); try{ if(window.dbgPic) window.dbg
   var hc=+load('hdmiCrash',0), ran2=prev&&prev.at&&prev.start?prev.at-prev.start:99999;
   if((packaged||window.tizen||window.PalmSystem)&&prev&&!prev.quit&&!upd&&!byKey&&ran2<8000&&now-prev.at<6*3600e3&&/mở hình HDMI|tvwindow|tự chọn HDMI/.test(TL.slice(-6).join(' '))) hc++;
   else if(prev&&ran2>=60000) hc=0;
-  save('hdmiCrash',hc); window.hdmiSafe=hc>=(window.tizen?4:2);   /* Samsung first tries its other ways of opening the picture */
+  /* 10/12/2026 Samsung "dò từng bước" (shop TV 83T5XL, Tizen 6.5, video of the frozen start screen): the app stops within
+     a second or two of the HDMI picture and nothing said at which step. On the shop's TV, and on a Tizen 6 or older TV
+     with the app package of 10/12 or later (the one without "chạy nền", see tizen/build.py), the picture is opened one
+     step at a time, each step written on the screen and sent to the phone at once, until the picture has run a minute
+     once. A start after a run that stopped in the middle of a step opens on the start screen, not on the picture, so
+     the remote still works; the yellow button tries again. A newly installed package starts this from zero. */
+  if(window.tizen){ var pkV=(window.HS_PKG&&window.HS_PKG.v)||'';
+    if(pkV!==load('pkgSeen','')){ save('pkgSeen',pkV); save('probe',null); save('picProven',0); save('probeV1',1); hc=0; }
+    window.probeTv=(load('code','')==='83T5XL'||(!!pkV&&/Tizen [1-6]\./.test(navigator.userAgent)))&&!+load('picProven',0);
+    if(window.probeTv){ var pb=load('probe',null);
+      if(!+load('probeV1',0)){ save('probeV1',1); hc=0; pb=null; }   /* the first start with this: the older counts do not hold it back */
+      if(pb&&!pb.fin&&prev&&!prev.quit&&now-(pb.t||0)<6*3600e3){ window.probeDied=pb.k||1; hc=0;
+        tlog('lần trước app dừng ở bước '+window.probeDied+'/4 lúc mở hình game từng bước (khoảng '+Math.max(0,Math.round(((prev.at||now)-(pb.t||now))/1000))+' giây sau khi vào bước đó)'); }
+      save('probe',null); } }
+  save('hdmiCrash',hc); window.hdmiSafe=hc>=(window.tizen?4:2)||!!window.probeDied;   /* Samsung first tries its other ways of opening the picture */
   TL=TL.slice(-25); tlog('--- mở app, bản '+VERSION);
   var s0={start:now,at:now,quit:false,ver:VERSION}; save('sess',s0);
   setInterval(function(){ var c=load('sess',null)||s0; if(c.quit) return; c.at=Date.now(); save('sess',c); if(srcOk&&c.at-c.start>60000&&+load('hdmiCrash',0)) save('hdmiCrash',0); },3000);
@@ -1178,8 +1192,9 @@ if(!packaged&&!cast){
 }
 var webOk=packaged||cast?0:+load('webOk',0);
 if(cast){ video.style.display='none'; }
-else if(packaged&&P.src&&window.hdmiSafe){ tlog('mở app an toàn: chưa tự mở hình HDMI (TV đóng app ngay khi mở hình '+load('hdmiCrash',0)+' lần liền)'); video.style.display='none'; homeBtns(); homeShow();
-  setTimeout(function(){ try{ $('hState').textContent='TV vừa tự đóng app ngay lúc mở hình HDMI '+P.src+'. Bấm Bật phụ đề (nút vàng) để mở lại. Nếu TV vẫn đóng app: '+(window.tizen?'tắt Anynet+ (Cài đặt › Chung › Trình quản lý thiết bị ngoài); tắt Chế độ trò chơi (Cài đặt › Chung › Trình quản lý thiết bị ngoài › Cài đặt chế độ trò chơi › Chế độ trò chơi: Tắt)':'tắt HDMI SimpLink (Cài đặt › Chung › Thiết bị)')+', rút điện TV 1 phút rồi mở lại.'; $('bRun').focus(); }catch(e){} },300); }
+else if(packaged&&P.src&&window.hdmiSafe){ tlog('mở app an toàn: chưa tự mở hình HDMI ('+(window.probeDied?'lần trước app dừng lúc mở hình từng bước':'TV đóng app ngay khi mở hình '+load('hdmiCrash',0)+' lần liền')+')'); video.style.display='none'; homeBtns(); homeShow();
+  setTimeout(function(){ try{ if(window.probeDied){ var pe=$('hOut'); pe.textContent='Lần trước TV đứng hình ở bước '+window.probeDied+'/4 khi Hóng Sub mở hình game, nên lần này Hóng Sub chưa tự mở hình để remote còn bấm được. Bấm Bật phụ đề (nút vàng) để thử lại.'+(window.HS_PKG?'':' App trên TV này là bản cài cũ: trên điện thoại mở Hóng Sub › Kết nối › TV Samsung › Cài lại app Hóng Sub lên TV Samsung, rồi mở lại app trên TV.'); pe.hidden=false; $('bRun').focus(); return; }
+    $('hState').textContent='TV vừa tự đóng app ngay lúc mở hình HDMI '+P.src+'. Bấm Bật phụ đề (nút vàng) để mở lại. Nếu TV vẫn đóng app: '+(window.tizen?'tắt Anynet+ (Cài đặt › Chung › Trình quản lý thiết bị ngoài); tắt Chế độ trò chơi (Cài đặt › Chung › Trình quản lý thiết bị ngoài › Cài đặt chế độ trò chơi › Chế độ trò chơi: Tắt)':'tắt HDMI SimpLink (Cài đặt › Chung › Thiết bị)')+', rút điện TV 1 phút rồi mở lại.'; $('bRun').focus(); }catch(e){} },300); }
 /* the picture a moment after the app is up, not in its first instant (the TVs that closed the app opened it at once) */
 else if(packaged&&P.src){ setTimeout(function(){ if(document.hidden||Date.now()-(window.srcAt||0)<5000) return; setSource(P.src); setTimeout(hdmiAuto,600); },1200); }
 else if(webOk>=1&&webOk<=4){ P.src=webOk; homeBtns(); window.__auto=1; setTimeout(function(){ if(window.__auto) setSource(P.src); },400); }
