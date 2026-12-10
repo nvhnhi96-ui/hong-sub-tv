@@ -349,7 +349,8 @@ for w in MONEY:
     if k >= 0:
         problems.append('still in the page: %r  ...%s...' % (w, t[max(0, k - 70):k + 90].replace('\n', ' ')))
 # b) VIP: only the few names the engine still calls may be left, and no text a person could read
-ALLOW = {'vipOn', 'vipAsk', 'vipAskCall', 'vipMoney', 'vipDev', 'vipdev', 'vip', 'vipOut', 'vipDown', 'vipFirst', 'VIPW', 'VIPMARK', 'tmVipSkip'}
+ALLOW = {'vipOn', 'vipAsk', 'vipAskCall', 'vipMoney', 'vipDev', 'vipdev', 'vip', 'vipOut', 'vipDown', 'vipFirst', 'VIPW', 'VIPMARK', 'tmVipSkip',
+         'Vipers'}   # an English word in a game's glossary ("Vipers": "Rắn Lục", presets/games.json), not VIP
 for m in re.finditer(r'[A-Za-z0-9_$]*(?:VIP|Vip|(?<![A-Za-z])vip)[A-Za-z0-9_$-]*', t):
     w = m.group(0)
     if w not in ALLOW:
