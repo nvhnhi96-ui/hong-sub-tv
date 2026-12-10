@@ -99,3 +99,23 @@ if (!function_exists('hgs_tm_hide')) {
         return array('ok' => true, 'hide' => $hide);
     }
 }
+
+// Ten game cua PlayStation Store (PS4, PS5) cho o tim game cua app: quan tri gui len (lay tu store.playstation.com), luu thanh file tinh
+// wp-content/uploads/hgs-tm/ps-games.json (thu muc nay da co .htaccess cho phep app o dia chi khac doc). 10/12/2026
+add_action('rest_api_init', function () {
+    register_rest_route('hgs-sub/v1', '/tm/psstore', array('methods' => 'POST', 'callback' => function ($req) {
+        $g = $req->get_param('games');
+        if (!is_array($g)) { $b = json_decode($req->get_body(), true); $g = isset($b['games']) ? $b['games'] : null; }
+        delete_transient('hgs_ps_key');
+        if (!is_array($g) || count($g) < 1000) return new WP_Error('bad', 'it qua', array('status' => 400));
+        $out = array();
+        foreach ($g as $x) { if (!is_array($x) || !isset($x[0])) continue; $n = trim(wp_strip_all_tags((string) $x[0])); if ($n === '' || mb_strlen($n) > 120) continue; $out[] = array($n, isset($x[1]) ? (int) $x[1] : 0); }
+        $up = wp_upload_dir(); $dir = $up['basedir'] . '/hgs-tm';
+        if (!is_dir($dir)) wp_mkdir_p($dir);
+        $ok = file_put_contents($dir . '/ps-games.json', wp_json_encode(array('at' => gmdate('Y-m-d'), 'games' => $out), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        update_option('hgs_ps_games_at', gmdate('Y-m-d'), false);
+        return array('ok' => $ok !== false, 'n' => count($out), 'url' => $up['baseurl'] . '/hgs-tm/ps-games.json', 'bytes' => $ok);
+    }, 'permission_callback' => function ($req) { if (current_user_can('manage_options')) return true; $k = (string) get_transient('hgs_ps_key'); $b = json_decode($req->get_body(), true); $p = $req->get_param('key') ? (string) $req->get_param('key') : (isset($b['key']) ? (string) $b['key'] : ''); return strlen($k) > 20 && hash_equals($k, $p); }));
+    // ma dung mot lan (10 phut) de trang store.playstation.com gui danh sach len thang (khong mang dang nhap)
+    register_rest_route('hgs-sub/v1', '/tm/pskey', array('methods' => 'POST', 'callback' => function ($req) { set_transient('hgs_ps_key', (string) $req->get_param('key'), 600); return array('ok' => true); }, 'permission_callback' => function () { return current_user_can('manage_options'); }));
+});

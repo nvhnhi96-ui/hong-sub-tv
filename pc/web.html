@@ -7027,17 +7027,18 @@ function tmPlayedUi(){
   tmChips(box,list,function(x){ return x.c>=1000?Math.round(x.c/100)/10+'k câu':x.c+' câu'; });
 }
 async function tmGamesUi(){
-  var box=$('hsTmGames'); if(!box) return;
+  var box=$('hsTmGames');   /* the list is read even with no box on the page (web page): the game search marks the games "Đã dịch" */
   /* 9/12/2026 20:51, shop (iPhone): "kho game chỉ hiện vài game". The site's page cache keeps one answer of /tm/games
      without the header that lets the app (another address: 127.0.0.1 on the iPhone, the Windows app) read it, so the
      list failed and only the shop's full games showed. A query of its own each time gets the live answer (the list
      itself is kept 10 minutes on the server, so this costs nothing) */
   try{ var r=await fetch(TMAPI+'games?t='+Date.now(),{cache:'no-store'}); var d=await r.json();
     S.tmNames=(d||[]).map(function(x){ return {n:x.name||x.g,c:x.n}; }); fullGamesUi();
+    if(!box) return;
     var list=(d||[]).filter(function(x){return x.n>=20;}).slice(0,24).map(function(x){ return {n:x.name||x.g,c:x.n}; });
     if(!list.length){ box.innerHTML='<p class="hs-note">Kho đang được góp dần, chưa có game nào nhiều câu.</p>'; return; }
     tmChips(box,list,function(x){ return x.c>=1000?Math.round(x.c/100)/10+'k câu':x.c+' câu'; });
-  }catch(e){ box.innerHTML='<p class="hs-note">Chưa tải được danh sách. Kiểm tra mạng.</p>'; }
+  }catch(e){ if(box) box.innerHTML='<p class="hs-note">Chưa tải được danh sách. Kiểm tra mạng.</p>'; }
 }
 /* ---------- games translated in full by the shop (the kho dịch chung has all of its lines), shown as cards on the game page.
    To add a game: one line here, its name as in the game list (PRESETS); a/b are the card colours, m the big word on it, t the kind of game. ---------- */
@@ -11690,23 +11691,40 @@ $('hsGame').addEventListener('change',function(){
     var seen={}, out=[];
     function add(name,sub,aka,bonus){ var k=akaKey(name); if(!k||seen[k]) return; seen[k]=1; out.push({n:name,sub:sub||'',aka:aka||[],b:bonus||0}); }
     var tm={}; (S.tmNames||[]).forEach(function(x){ tm[akaKey(x.n)]=x.c; });
-    function tmNote(n){ var c=tm[akaKey(n)]; return c>=20?' · có kho dịch chung':''; }   /* no line counts shown (shop, 06/12/2026) */
+    function tmNote(n){ var c=tm[akaKey(n)]; return c>=20?' · ✓ Đã dịch':''; }   /* no line counts shown (shop, 06/12/2026); "đã dịch" (shop, 10/12/2026) */
     /* only publishers' names (shop 10/12/2026): a name typed by hand shows only when it is a known game's name */
     function official(n){ return officialName(n)||(tm[akaKey(n)]!==undefined?n:''); }
     Object.keys(S.played||{}).forEach(function(k){ var p=S.played[k], o=official(p.n), pr=presetOf(o); if(o) add(o,'Bạn đã chơi'+tmNote(o),pr&&titlesOf(pr)[0]===o?pr.aka:[],40); });
     PRESETS.forEach(function(p){ var t=titlesOf(p), m=p.akaOf||{}; t.forEach(function(x){ add(x,(p.group||'')+tmNote(x),(p.aka||[]).filter(function(s){ return (m[s]||t[0])===x; }),10); }); });
-    (S.tmNames||[]).forEach(function(x){ if(x.c>=20) add(x.n,'Kho dịch chung'+tmNote(x.n),[],5); });
+    (S.tmNames||[]).forEach(function(x){ if(x.c>=20) add(x.n,'✓ Đã dịch',[],5); });
     Object.keys(GAMES).forEach(function(k){ var o=official(GAMES[k].name); if(o) add(o,'Ghi chú của bạn',[],20); });
     return out;
   }
   function mark(n,q){ var i=n.toLowerCase().indexOf(q); return i>=0&&q?esc(n.slice(0,i))+'<b>'+esc(n.slice(i,i+q.length))+'</b>'+esc(n.slice(i+q.length)):esc(n); }
+  /* every PS4 and PS5 game of the PlayStation Store (shop 10/12/2026: "lấy tên game của tất cả kho trên store playstation, những game nào
+     có kho dịch thì có lưu ý riêng là đã dịch"). The list (publishers' names, made from store.playstation.com) is on the shop's server;
+     it is fetched once, the first time the box is used */
+  var PS=null, psAsk=false;
+  function psLoad(){ if(psAsk) return; psAsk=true;
+    fetch('https://honggame.store/wp-content/uploads/hgs-tm/ps-games.json?m='+new Date().toISOString().slice(0,7)).then(function(r){ return r.ok?r.json():null; }).then(function(d){
+      if(!d||!d.games||!d.games.length){ psAsk=false; return; } var seen={}, a=[];
+      d.games.forEach(function(g){ var k=akaKey(g[0]); if(!k||seen[k]) return; seen[k]=1; a.push({n:g[0],p:g[1]||0,k:k,w:words(g[0]),i:inits(g[0])}); });
+      PS=a; if(!box.hidden&&inp.value.trim()) show(); }).catch(function(){ psAsk=false; });
+  }
+  function psScore(q,qw,e){ var k=e.k;
+    if(k===q) return 1000; if(k.indexOf(q)===0) return 900-k.length; if(q.length>=2&&e.i.indexOf(q)===0) return 800-k.length;
+    if(qw.length&&qw.every(function(x){ return e.w.some(function(w){ return w.indexOf(x)===0; }); })) return 700-k.length;
+    if(q.length>=4&&k.indexOf(q)>=0) return 500-k.length; return 0; }
   function show(){
-    var raw=inp.value.trim(), q=akaKey(raw), qw=words(raw);
+    var raw=inp.value.trim(), q=akaKey(raw), qw=words(raw); psLoad();
     if(!q){
       list=pool().filter(function(x){ return /^Bạn đã chơi/.test(x.sub); }).slice(0,8);
     }else{
-      list=pool().map(function(x){ var s=[x.n].concat(x.aka).reduce(function(m,n){ return Math.max(m,score(q,qw,n)); },0); return {x:x,s:s?s+x.b:0}; })
-        .filter(function(r){ return r.s>0; }).sort(function(a,b){ return b.s-a.s; }).slice(0,8).map(function(r){ return r.x; });
+      var rs=pool().map(function(x){ var s=[x.n].concat(x.aka).reduce(function(m,n){ return Math.max(m,score(q,qw,n)); },0); return {x:x,s:s?s+x.b+(/Đã dịch/.test(x.sub)?30:0):0}; })   /* translated games first among alike names */
+        .filter(function(r){ return r.s>0; });
+      if(PS){ var seen={}, tm={}; rs.forEach(function(r){ seen[akaKey(r.x.n)]=1; }); (S.tmNames||[]).forEach(function(x){ tm[akaKey(x.n)]=x.c; });
+        PS.forEach(function(e){ if(seen[e.k]) return; var s=psScore(q,qw,e), d=tm[e.k]>=20; if(s) rs.push({x:{n:e.n,sub:(e.p===3?'PS4 · PS5':e.p===2?'PS5':'PS4')+(d?' · ✓ Đã dịch':''),aka:[],b:0},s:s+(d?30:0)}); }); }
+      list=rs.sort(function(a,b){ return b.s-a.s; }).slice(0,8).map(function(r){ return r.x; });
     }
     on=-1;
     if(!list.length){
