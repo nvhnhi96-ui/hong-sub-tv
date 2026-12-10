@@ -141,10 +141,12 @@ function vipAskCall(){ return vipAsk(); }
 function swLocked(){ return false; }
 function swNag(){}
 function vipMoney(n){ return (n||0).toString().replace(/\\B(?=(\\d{3})+(?!\\d))/g,'.')+'đ'; }
+function aiPlanSub(k){ return k?'Mã AI riêng ('+gKeys().length+' mã)':'Đang dùng máy dịch miễn phí. Thêm mã AI để dịch hay hơn'; }
+function aiPlanGo(){ return 'dich'; }
 """
 a = t.index("(function(){ var k=load('keys',[]); $('hsKeys').value=")
 t = t[:a] + STUB + t[a:]
-STUBBED = {'vipOn', 'vipAsk', 'vipAskCall', 'vipMoney', 'vipDev', 'swLocked', 'swNag'}
+STUBBED = {'vipOn', 'vipAsk', 'vipAskCall', 'vipMoney', 'vipDev', 'swLocked', 'swNag', 'aiPlanSub', 'aiPlanGo'}
 
 # the shop's own tool (re-translate a game's whole store through the VIP server), opened by a hidden gesture
 cut_js("/* ---------- the shop's own tool: one pass over the dialogue lines of this game's store", "async function tmFlush(){")
