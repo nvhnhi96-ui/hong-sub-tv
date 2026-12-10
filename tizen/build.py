@@ -24,7 +24,8 @@ if not re.search(r"var VERSION='[^']*';", t):
     sys.exit('tizen build: VERSION line not found')
 t = re.sub(r"var VERSION='[^']*';", "var VERSION='%s';" % ver, t, count=1)
 # Samsung's own scripts (the IP of the TV); missing in a browser, harmless
-rep('<script>\n', '<script src="$WEBAPIS/webapis/webapis.js"></script>\n<script src="preset.js"></script>\n<script>\n', 1)
+# pkg.js (10/12/2026): only in packages built from now on (the ones without "chạy nền"), so the page knows which package the TV has
+rep('<script>\n', '<script src="$WEBAPIS/webapis/webapis.js"></script>\n<script src="preset.js"></script>\n<script src="pkg.js"></script>\n<script>\n', 1)
 # preset.js: written by Hóng Sub on the computer when it installs the app, so the TV already knows its code and the computer
 # opened by Hóng Sub on a phone (POST to the TV's port 8001 with {code, pc}): that comes first, then preset.js
 rep("function launchParams(){ try{ var s=window.PalmSystem", "function launchParams(){ try{ var tl=tzLaunch(); if(tl) return tl; if(window.HS_PRESET&&typeof window.HS_PRESET==='object') return window.HS_PRESET; var s=window.PalmSystem")
@@ -71,6 +72,7 @@ function setSource(n){
     clearTimeout(window.srcT); window.srcTry=(window.srcTry||0)+1;
     if(window.srcTry<=12){ try{ $('hState').textContent+=' Hóng Sub tự thử lại sau 5 giây.'; }catch(x){} window.srcT=setTimeout(function(){ if(P.src===n&&!srcOk&&!document.hidden) setSource(n); },5000); } };
   var go=function(src){
+    if(window.probeTv){ probeGo(src,n,fail); return; }
     try{
       save('picTry',Date.now());   /* a TV that kills the app while the picture opens (no answer yet) counts too */
       tizen.tvwindow.setSource(src,function(){
@@ -121,6 +123,38 @@ function setSource(n){
   homeBtns();
 }
 function gameSound(){}
+/* 10/12/2026 "dò từng bước" (see the note at the start of the page): the picture opened one step at a time on a TV not
+   yet known to keep the app running with it. Each step is saved (the next start reads where the last one stopped),
+   written on the start screen (a photo of a frozen TV shows the step) and sent to the phone at once, with a line every
+   second in between. 1: which source the TV is on. 2: the TV changes to the HDMI port, 3 s. 3: the picture behind the
+   page, the page still the start screen, 4 s. 4: the page see-through, 5 s. */
+function tline(m){ tlog(m); try{ if(bbT){ clearTimeout(bbT); bbT=0; bbSend(); } }catch(e){} }
+function probeGo(src,n,fail){
+  if(window.probing&&Date.now()-window.probing<30000) return; window.probing=Date.now();
+  var full=['0px','0px','100%','100%'];
+  var bad=function(e){ window.probing=0; save('probe',null); fail(e); };
+  var st=function(k,txt){ save('probe',{k:k,t:Date.now(),fin:0}); save('picTry',Date.now()); tline('dò bước '+k+'/4: '+txt);
+    try{ var pe=$('hOut'); pe.textContent='Hóng Sub đang mở hình game từng bước. Bước '+k+'/4: '+txt+'. Nếu TV đứng ở dòng này hơn 15 giây, chụp màn hình gửi shop.'; pe.hidden=false; }catch(e){} };   /* hOut: the line under the version, nothing else writes there after the start */
+  var beat=function(what,secs,then){ var i=0, tick=function(){ if(P.src!==n){ window.probing=0; save('probe',null); return; } if(i>=secs){ then(); return; } i++;
+    setTimeout(function(){ tline('còn chạy '+i+' giây sau khi '+what+(document.hidden?' (app đang ẩn)':'')); tick(); },1000); }; tick(); };
+  st(1,'hỏi TV đang ở nguồn nào');
+  try{ var cur=tizen.tvwindow.getSource('MAIN'); tline('TV đang ở nguồn '+(cur?cur.type+' '+cur.number:'không rõ')); }catch(e){ tline('TV không cho biết nguồn đang xem: '+((e&&(e.message||e.name))||e)); }
+  st(2,'chuyển TV sang HDMI '+n);
+  try{ tizen.tvwindow.setSource(src,function(){
+    tline('bước 2 xong: TV đã nhận HDMI '+n);
+    beat('chuyển sang HDMI '+n,3,function(){
+      st(3,'hiện hình game phía sau trang');
+      try{ tizen.tvwindow.show(function(){
+        tlog('hình HDMI '+n+' đang hiện (tvwindow, dò từng bước)'); picShown(); tline('bước 3 xong: TV báo hình đang hiện');
+        beat('hiện hình',4,function(){
+          st(4,'làm trang trong suốt để thấy hình game');
+          srcOk=true; window.srcTry=0; clearTimeout(window.srcT); window.srcAt=Date.now(); document.documentElement.className='see'; homeHide();
+          beat('làm trang trong suốt',5,function(){ window.probing=0; save('probe',{k:4,t:Date.now(),fin:1}); tline('dò xong 4 bước: TV này mở hình game được'); });
+        });
+      },bad,full,'MAIN','BEHIND'); }catch(e){ bad(e); }
+    });
+  },bad,'MAIN'); }catch(e){ bad(e); }
+}
 /* the TV's screen saver off while the game picture is up (12/2026: newer Samsung TVs went to their resting screen a while
    into a game: nobody presses the remote while playing on the PS5 pad), back on when the app leaves or shows no game */
 /* report 2059 (UA65AU7000, Tizen 6): the TV closed the app within seconds of the game picture, again and again. The
@@ -131,8 +165,10 @@ function gameSound(){}
    1.0.400 from now on (for 3 days, then the newest is tried again). Nothing is opened here meanwhile. */
 (function(){
   /* 10/12/2026: on the shop's TV (Tizen 6.5) the stable copy froze at once (no remote key worked) and the shop asked to
-     run the newest app there, to see where it fails: TVs listed here never go to the stable copy */
-  if(['83T5XL'].indexOf(P.code)>=0){ if(+load('useStable',0)){ save('useStable',0); save('picDieN',0); save('hdmiCrash',0); tlog('TV này không dùng bản ổn định 1.0.400 nữa (shop thử bản mới)'); } return; }
+     run the newest app there, to see where it fails: TVs listed here, and TVs opening the picture step by step, never
+     go to the stable copy */
+  try{ var ai=tizen.application.getCurrentApplication().appInfo; tlog('gói cài trên TV: '+(window.HS_PKG?window.HS_PKG.v+' (không chạy nền)':'bản cũ '+((ai&&ai.version)||'?')+' (có chạy nền)')+(window.probeTv?', mở hình từng bước':'')); }catch(e){}
+  if(window.probeTv||['83T5XL'].indexOf(P.code)>=0){ if(+load('useStable',0)){ save('useStable',0); save('picDieN',0); save('hdmiCrash',0); tlog('TV này không dùng bản ổn định 1.0.400 nữa (shop thử bản mới)'); } return; }
   var n=+load('picDieN',0); n=window.picDied?n+1:n; save('picDieN',n);
   var us=+load('useStable',0); if(us&&Date.now()-us>3*864e5){ us=0; save('useStable',0); save('picDieN',0); n=0; }
   if(n<2&&!us) return;
@@ -164,7 +200,8 @@ function gameSound(){}
   x.onreadystatechange=function(){ if(x.readyState===4) fin(x.status===200?x.responseText:null); };
   try{ x.open('GET','https://raw.githubusercontent.com/nvhnhi96-ui/hong-sub-tv/main/tizen/stable-1.0.400.html?t='+Date.now(),true); x.send(); }catch(e){ fin(null); }
 })();
-setInterval(function(){ var pa=+load('picAt',0); if(srcOk&&pa&&Date.now()-pa>60000&&+load('picDieN',0)) save('picDieN',0); },15000);
+setInterval(function(){ var pa=+load('picAt',0); if(!(srcOk&&pa&&Date.now()-pa>60000)) return; if(+load('picDieN',0)) save('picDieN',0);
+  if(window.probeTv&&!+load('picProven',0)){ save('picProven',1); tline('hình game đã chạy 1 phút: TV này mở hình được, từ lần sau mở thẳng'); } },15000);
 window.picWay=+load('picWay',0); if(!(window.picWay>=0&&window.picWay<=2)) window.picWay=0;
 if(window.picDied){ window.picWay=(window.picWay+1)%3; save('picWay',window.picWay); }
 tlog('cách mở hình: '+(window.picWay+1)+(+load('picWayOk',-1)===window.picWay?' (đã chạy ổn trên TV này)':''));
@@ -305,6 +342,12 @@ if OUT.exists():
 (OUT / 'fonts').mkdir(parents=True)
 (OUT / 'app.html').write_text(t, encoding='utf-8')
 (OUT / 'index.html').write_text(LOADER.replace('%VER%', ver), encoding='utf-8')
+# 10/12/2026: background-support back to "disable" (it was "enable" from 29/11, build 395). From the first days of
+# December TVs on Tizen 6.0/6.5 stop the app (frozen picture, dead remote) within seconds of the HDMI picture, on every
+# page version including the 1.0.400 copy, while a TV still on a package from before 29/11 ran for hours with the same
+# pages; this setting is the only thing that changed in the package. With it on, the TV may hand the screen to the HDMI
+# source and put the app in the background. pkg.js marks the packages built without it.
+(OUT / 'pkg.js').write_text("window.HS_PKG={v:'%s',bg:0};   /* this package: no background-support (10/12/2026) */\n" % ver, encoding='utf-8')
 (OUT / 'preset.js').write_text('window.HS_PRESET=null;   /* {code, pc}: filled in by Hóng Sub on the computer when it installs the app */\n', encoding='utf-8')
 for f in (SRC / 'fonts').iterdir():
     shutil.copy(f, OUT / 'fonts' / f.name)
@@ -325,7 +368,7 @@ shutil.copy(SRC / 'largeIcon.png', OUT / 'icon.png')
     <tizen:privilege name="http://tizen.org/privilege/tv.inputdevice"/>
     <tizen:privilege name="http://tizen.org/privilege/application.launch"/>
     <tizen:privilege name="http://developer.samsung.com/privilege/network.public"/>
-    <tizen:setting screen-orientation="landscape" context-menu="disable" background-support="enable" encryption="disable" install-location="auto" hwkey-event="enable"/>
+    <tizen:setting screen-orientation="landscape" context-menu="disable" background-support="disable" encryption="disable" install-location="auto" hwkey-event="enable"/>
 </widget>
 ''' % ver, encoding='utf-8')
 print('tizen app', ver, '->', OUT)
