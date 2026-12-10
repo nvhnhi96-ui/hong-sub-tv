@@ -138,11 +138,13 @@ S.vip={code:'',ok:false,until:0}; S.vipDown=0; S.vipOut=0;
 function vipOn(){ return false; }
 function vipAsk(){ var e=new Error('cool'); e.cool=true; return Promise.reject(e); }
 function vipAskCall(){ return vipAsk(); }
+function swLocked(){ return false; }
+function swNag(){}
 function vipMoney(n){ return (n||0).toString().replace(/\\B(?=(\\d{3})+(?!\\d))/g,'.')+'đ'; }
 """
 a = t.index("(function(){ var k=load('keys',[]); $('hsKeys').value=")
 t = t[:a] + STUB + t[a:]
-STUBBED = {'vipOn', 'vipAsk', 'vipAskCall', 'vipMoney', 'vipDev'}
+STUBBED = {'vipOn', 'vipAsk', 'vipAskCall', 'vipMoney', 'vipDev', 'swLocked', 'swNag'}
 
 # the shop's own tool (re-translate a game's whole store through the VIP server), opened by a hidden gesture
 cut_js("/* ---------- the shop's own tool: one pass over the dialogue lines of this game's store", "async function tmFlush(){")
@@ -175,7 +177,7 @@ rep("(IOS?'Cập nhật trong app TestFlight. Mở TestFlight › Hóng Sub, b�
     "(IOS?'Khi có bản mới, Hóng Sub báo ở đây kèm nút mở trang cập nhật.':")
 
 # ---------------------------------------------------------------- 4. the markup: the VIP page and every way into it
-for el in ('p-vip', 'dkVipNav', 'dkVipChip', 'hsVipEmpty', 'hsVipNudge', 'hsVipHint', 'hsVipPromo', 'hsTmRedoRow'):
+for el in ('p-vip', 'dkVipNav', 'dkVipChip', 'hsVipEmpty', 'hsVipNudge', 'hsVipHint', 'hsVipPromo', 'hsTmRedoRow', 'hsSwTv'):
     cut_el(el)
 
 # HTML comments about what was cut
