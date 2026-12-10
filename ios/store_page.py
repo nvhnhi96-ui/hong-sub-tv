@@ -148,11 +148,11 @@ STUBBED = {'vipOn', 'vipAsk', 'vipAskCall', 'vipMoney', 'vipDev'}
 cut_js("/* ---------- the shop's own tool: one pass over the dialogue lines of this game's store", "async function tmFlush(){")
 
 # lines outside the VIP block that only made sense with VIP
-rep("  var vb=$('hsVipStat'), vn=S.use.k['vserver']||0; if(vb) vb.innerHTML=vn?'<div><span>Máy chủ VIP đã dịch</span><b>'+vipMoney(vn).replace('đ','')+(S.vip&&S.vip.lim?' / '+vipMoney(S.vip.lim).replace('đ',''):'')+' câu hôm nay</b></div>':'';\n", '')
+rep("  var vb=$('hsVipStat'), vn=S.use.k['vserver']||0; if(vb) vb.innerHTML=vn?'<div><span>Máy chủ VIP đã dịch</span><b>'+vipMoney(vn).replace('đ','')+' câu hôm nay</b></div>':'';\n", '')
 rep("Thêm mã Gemini miễn phí (Cài đặt › Mã dịch) hoặc dùng VIP để dịch ổn định.", "Thêm mã Gemini miễn phí (Cài đặt › Mã dịch) để dịch ổn định.")
 rep("'VIP tạm bận, thử lại sau giây lát'", "'cool'", 2)
 rep("+(S.vip&&vipOn()&&via==='gemini'?' (VIP hoặc mã riêng)':'')", '')
-rep("  if(!vipShop()){ var fb=$('hsVipFeatBuy'); if(fb) fb.textContent='Tính theo câu, không giới hạn ngày'; }", '')
+rep("  if(!vipShop()){ var fb=$('hsVipFeatBuy'); if(fb) fb.textContent='Nhập mã VIP để dùng'; }   /* điện thoại: VIP chỉ nhập mã, không bán trong app */", '')
 rep(",vip:'Gói VIP Hóng Sub'}", '}')   # the page titles (desk.js)
 rep("function keys(){ var k=gKeys(); return k.length?k:(vipOn()?['VIP']:[]); }", "function keys(){ return gKeys(); }")
 rep("gemini:'Gemini/VIP'", "gemini:'Gemini'")
