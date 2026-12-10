@@ -219,7 +219,7 @@ html.see,html.see body{background:transparent!important}
 <script>
 (function(){
 'use strict';
-var VERSION='1.0.618';
+var VERSION='1.0.620';
 var RELAY='https://honggame.store/wp-json/hgs-sub/v1/';
 var ALPHA='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 var $=function(id){ return document.getElementById(id); };
@@ -250,7 +250,13 @@ function picShown(){ save('picAt',Date.now()); try{ if(window.dbgPic) window.dbg
      leaving with the remote, or coming back long after are no longer sent to the shop, and an update no longer
      counts towards "the TV closed the app when the picture opened". */
   var prevVer=(prev&&prev.ver)||(function(){ for(var q=TL.length-1;q>=0;q--){ var mv=/--- mở app, bản (\S+)/.exec(TL[q]); if(mv) return mv[1]; } return ''; })();
-  var upd=!!(prevVer&&prevVer!==VERSION), tail3=TL.slice(-3).join(' | ');
+  /* 10/12/2026 (shop TV 83T5XL, reports 2751/2753): on a TV sent to the stable copy, each start of the newest app saw
+     the stable copy's "1.0.400" and called it an update, and the stable copy did the same the other way round, so no
+     close was ever counted or reported and the diary said "không phải lỗi" each time. Changing to or from the stable
+     copy is not an update: how long it ran, and whether the TV hid it first, goes in the diary */
+  var stableHop=(prevVer==='1.0.400')!==(VERSION==='1.0.400')&&!!+load('useStable',0);
+  if(stableHop&&prev&&!prev.quit&&prev.start&&prevVer==='1.0.400') tlog('bản ổn định 1.0.400 chạy '+Math.max(0,Math.round(((prev.at||now)-prev.start)/1000))+' giây rồi bị đóng'+(/TV ẩn app/.test(TL.slice(-2).join(' '))?' (TV ẩn app trước)':' (không ẩn trước: tắt ngang hoặc nút Exit)'));
+  var upd=!!(prevVer&&prevVer!==VERSION)&&!stableHop, tail3=TL.slice(-3).join(' | ');
   var byKey=/TV ẩn app \(bấm remote \d giây trước\)/.test(tail3);   /* the remote was pressed 0-9 s before the TV took the app away: the person left */
   /* 12/2026 (report 2059, Samsung Tizen 6): the TV closed the app a few seconds after the game picture came up, again and
      again. Written in the diary (also what the phone or computer shows in its report), and the Samsung app opens the
@@ -835,8 +841,8 @@ var dbgOn=(packaged||!!window.tizen||!!window.PalmSystem)&&(Date.now()<+load('db
 function dbgBeat(what){ if(!dbgOn) return;
   try{ var day=new Date().toDateString(), c=load('dbgCnt',{}); if(!c||c.d!==day) c={d:day,n:0}; if(c.n>=12) return; c.n++; save('dbgCnt',c);
     var tvk=window.tizen?'Samsung':window.PalmSystem?'LG':'web';
-    xhr('POST','https://honggame.store/wp-json/hgs-sub/v1/report',{kind:'tv-dbg',ver:('App TV '+tvk+' '+VERSION).slice(0,60),
-      head:(what+' | hình: '+(srcOk?'có':'chưa')+', ẩn: '+(document.hidden?'có':'không')+' | mã TV '+P.code).slice(0,200),
+    xhr('POST','https://honggame.store/wp-json/hgs-sub/v1/report',{kind:'tv-out',ver:('App TV '+tvk+' '+VERSION).slice(0,60),
+      head:('Theo dõi: '+what+' | hình: '+(srcOk?'có':'chưa')+', ẩn: '+(document.hidden?'có':'không')+' | mã TV '+P.code).slice(0,200),
       text:('Hóng Sub - báo lỗi\nTheo dõi app TV (app TV từng bị đóng ngay sau khi hiện hình game)\nBản: App TV '+tvk+' '+VERSION+'\nTV: '+navigator.userAgent+'\nMã TV: '+P.code+'\n'+what+'\nHình game: '+(srcOk?'đang hiện':'chưa có')+', app đang ẩn: '+(document.hidden?'có':'không')+'\n'+rxLine()+'\n\nNhật ký:\n'+TL.join('\n')).slice(-60000)},function(){}); }catch(e){} }
 window.dbgPic=function(){ if(dbgPicAt||!dbgOn) return; dbgPicAt=Date.now();
   [3,8,20,60].forEach(function(sec){ setTimeout(function(){ dbgBeat('App còn chạy '+sec+' giây sau khi hiện hình game'); },sec*1000); }); };
@@ -1309,11 +1315,17 @@ function gameSound(){}
     try{ localStorage.setItem('hs.stable.html',h); }catch(e){}
     /* 9/12/2026: nobody knew whether the stable copy really keeps running on these TVs (it sends no diary). A few
        lines added to it tell the shop's server: still running 5, 15, 40 and 120 s after it took the page */
-    try{ var inj='<script>(function(){var t0=Date.now();function b(){try{var x=new XMLHttpRequest();x.open("POST","https://honggame.store/wp-json/hgs-sub/v1/report",true);x.setRequestHeader("Content-Type","application/json");'
-      +'var c=(window.hsTv&&hsTv.P&&hsTv.P.code)||"",pic=document.documentElement.className==="see"?"có":"chưa",sec=Math.round((Date.now()-t0)/1000),tl=[];try{tl=JSON.parse(localStorage.getItem("hs.tlog"))||[];}catch(e){}'
-      +'x.send(JSON.stringify({kind:"tv-dbg",ver:"App TV Samsung 1.0.400 (bản ổn định)",head:"Bản ổn định 1.0.400 còn chạy "+sec+" giây | hình: "+pic+", ẩn: "+(document.hidden?"có":"không")+" | mã TV "+c,'
-      +'text:"Hóng Sub - báo lỗi\\nTheo dõi bản ổn định 1.0.400 trên TV Samsung\\nTV: "+navigator.userAgent+"\\nMã TV: "+c+"\\nCòn chạy "+sec+" giây, hình game: "+pic+"\\n\\nNhật ký:\\n"+(tl.join?tl.join("\\n"):"")}));}catch(e){}}'
-      +'[5000,15000,40000,120000].forEach(function(ms){setTimeout(b,ms);});})();<\/script>';
+    /* 10/12/2026: the "tv-dbg" notes never reached the shop (the server keeps only known kinds): they go as tv-out with
+       "Theo dõi" in the title. The stable copy also sends its diary to the phone (the newest app's diary path) 3, 10,
+       30 and 60 s after it took the page, so the phone's error report shows what the stable copy did */
+    try{ var inj='<script>(function(){var t0=Date.now();function tl(){try{return JSON.parse(localStorage.getItem("hs.tlog"))||[];}catch(e){return [];}}'
+      +'function code(){return (window.hsTv&&hsTv.P&&hsTv.P.code)||"";}function pic(){return document.documentElement.className==="see"?"có":"chưa";}'
+      +'function post(u,o){try{var x=new XMLHttpRequest();x.open("POST",u,true);x.setRequestHeader("Content-Type","text/plain");x.send(JSON.stringify(o));}catch(e){}}'
+      +'function d(){var c=code();if(!/^[A-Z0-9]{4,10}$/.test(c))return;post("https://hongsub-relay.nvhnhi96.workers.dev/push",{room:c+"T",kind:"alive",vi:"tv 1.0.400",en:("tl bản ổn định 1.0.400, chạy "+Math.round((Date.now()-t0)/1000)+" giây, hình: "+pic()+" | "+tl().slice(-12).join(" | ")).slice(0,1490)});}'
+      +'function b(){try{var day=new Date().toDateString(),k=JSON.parse(localStorage.getItem("hs.dbgCnt")||"null");if(!k||k.d!==day)k={d:day,n:0};if(k.n>=12)return;k.n++;localStorage.setItem("hs.dbgCnt",JSON.stringify(k));}catch(e){}'
+      +'var c=code(),sec=Math.round((Date.now()-t0)/1000);post("https://honggame.store/wp-json/hgs-sub/v1/report",{kind:"tv-out",ver:"App TV Samsung 1.0.400 (bản ổn định)",head:"Theo dõi: bản ổn định 1.0.400 còn chạy "+sec+" giây | hình: "+pic()+", ẩn: "+(document.hidden?"có":"không")+" | mã TV "+c,'
+      +'text:"Hóng Sub - báo lỗi\\nTheo dõi bản ổn định 1.0.400 trên TV Samsung\\nTV: "+navigator.userAgent+"\\nMã TV: "+c+"\\nCòn chạy "+sec+" giây, hình game: "+pic()+"\\n\\nNhật ký:\\n"+tl().join("\\n")});}'
+      +'[3000,10000,30000,60000].forEach(function(ms){setTimeout(d,ms);});[5000,40000].forEach(function(ms){setTimeout(b,ms);});})();<\/script>';
       var cut=h.lastIndexOf('</body>'); if(cut>0) h=h.slice(0,cut)+inj+h.slice(cut); }catch(e){}
     /* this copy stops everything it started (timers, relay connections) before the stable one takes the page */
     try{ var top=setTimeout(function(){},0); for(var i=1;i<=top+50;i++){ clearTimeout(i); clearInterval(i); } }catch(e){}
