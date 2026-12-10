@@ -119,3 +119,32 @@ add_action('rest_api_init', function () {
     // ma dung mot lan (10 phut) de trang store.playstation.com gui danh sach len thang (khong mang dang nhap)
     register_rest_route('hgs-sub/v1', '/tm/pskey', array('methods' => 'POST', 'callback' => function ($req) { set_transient('hgs_ps_key', (string) $req->get_param('key'), 600); return array('ok' => true); }, 'permission_callback' => function () { return current_user_can('manage_options'); }));
 });
+
+// Thu vien Viet hoa trong app: game chi co cau AI cua may nguoi choi dich (chua co cau cua hang, q=3) de app ghi "Co kho dich".
+// Ai cung doc duoc (chi ten game va so cau), giu 10 phut. App chi hien ten game that (danh sach game, danh sach PlayStation Store). 11/12/2026
+add_action('rest_api_init', function () {
+    if (!function_exists('hgs_tm_table')) return;
+    register_rest_route('hgs-sub/v1', '/tm/aigames', array('methods' => 'GET', 'callback' => 'hgs_tm_games_ai', 'permission_callback' => '__return_true'));
+}, 99);
+if (!function_exists('hgs_tm_games_ai')) {
+    function hgs_tm_games_ai($req) {
+        $out = get_transient('hgs_tm_games_ai');
+        if (!is_array($out)) {
+            global $wpdb;
+            $t = hgs_tm_table();
+            $rows = $wpdb->get_results("SELECT g, MAX(gn) AS name, SUM(kind='s') AS n FROM $t WHERE g NOT LIKE 'zz %' GROUP BY g HAVING SUM(q=3)=0 AND SUM(kind='s')>=30 ORDER BY n DESC LIMIT 300", ARRAY_A);
+            $hide = (array) get_option('hgs_tm_hide', array());
+            $out = array();
+            foreach ((array) $rows as $r) {
+                if (in_array($r['g'], $hide, true)) continue;
+                if (strpos($r['name'], ' / ') !== false || preg_match('/\((chung|các phần|cac phan)/iu', $r['name'])) continue;
+                if (preg_match('/^(kiểu chung|kieu chung|nhan chung)/iu', $r['name'])) continue;
+                $out[] = array('g' => $r['g'], 'name' => $r['name'], 'n' => (int) $r['n']);
+            }
+            set_transient('hgs_tm_games_ai', $out, 600);
+        }
+        $res = rest_ensure_response($out);
+        $res->header('Cache-Control', 'no-store, max-age=0');
+        return $res;
+    }
+}

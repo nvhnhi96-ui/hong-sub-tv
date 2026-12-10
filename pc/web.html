@@ -7033,7 +7033,7 @@ async function tmGamesUi(){
      list failed and only the shop's full games showed. A query of its own each time gets the live answer (the list
      itself is kept 10 minutes on the server, so this costs nothing) */
   try{ var r=await fetch(TMAPI+'games?t='+Date.now(),{cache:'no-store'}); var d=await r.json();
-    S.tmNames=(d||[]).map(function(x){ return {n:x.name||x.g,c:x.n}; }); fullGamesUi();
+    S.tmNames=(d||[]).map(function(x){ return {n:x.name||x.g,c:x.n}; }); fullGamesUi(); gfAiLoad();
     if(!box) return;
     var list=(d||[]).filter(function(x){return x.n>=20;}).slice(0,24).map(function(x){ return {n:x.name||x.g,c:x.n}; });
     if(!list.length){ box.innerHTML='<p class="hs-note">Kho đang được góp dần, chưa có game nào nhiều câu.</p>'; return; }
@@ -7069,6 +7069,24 @@ function gfMono(n){
   if(s.length>13) s=s.split(/\s+/).slice(0,2).join(' '); if(s.length>13) s=s.split(/\s+/)[0];
   return s;
 }
+/* 11/12/2026 (shop: "các game dc dịch AI riêng của các máy khác cũng đưa lên trang này ghi là có kho dịch"): the games
+   whose lines only players' own AI translated (none from the shop) are on the library page too, labelled "Có kho dịch".
+   The server lists them (/tm/aigames, 10 minutes old at most); a name shows only when it is a real game's name (the game
+   list, or the PlayStation Store's list of PS4 / PS5 games), so a word typed by a player stays out */
+var GF_AI_MIN=50;
+function gfAiLoad(){
+  if(S.gfAiAsk) return; S.gfAiAsk=1;
+  fetch(TMAPI+'aigames?t='+Date.now(),{cache:'no-store'}).then(function(r){ return r.ok?r.json():null; }).then(function(d){
+    if(!d||!d.length){ S.gfAiAsk=0; return; } S.tmAi=d.map(function(x){ return {n:x.name||x.g,c:+x.n||0}; }); fullGamesUi();
+    if(S.tmAi.some(function(x){ return !officialName(x.n); })) fetch('https://honggame.store/wp-content/uploads/hgs-tm/ps-games.json?m='+new Date().toISOString().slice(0,7)).then(function(r){ return r.ok?r.json():null; }).then(function(p){
+      if(!p||!p.games) return; var s={}; p.games.forEach(function(g){ var k=akaKey(g[0]); if(k&&!s[k]) s[k]=g[0]; }); S.psNames=s; fullGamesUi(); }).catch(function(){});
+  }).catch(function(){ S.gfAiAsk=0; });
+}
+/* 11/12/2026 (shop: "bấm vào tên game là tự chuyển xuống phần Game đang chơi"): a game picked in the library (a card, a
+   name from the search box, the "Tra trên mạng" button) takes the page down to the "Game đang chơi" card */
+function gpNowGo(){ var n=$('hsGameNow'), c=n&&n.closest('.dk-card'); if(!c||!c.closest('.gp-cols')) return;
+  setTimeout(function(){ try{ c.scrollIntoView({block:'start',behavior:'smooth'}); }catch(e){} },90); }
+function gfAiName(n){ var o=officialName(n); if(o) return o; var k=akaKey(n); return k&&S.psNames&&S.psNames[k]||''; }
 function gfList(){
   var agg={};
   (S.tmNames||[]).forEach(function(x){ var f=fullGameOf(x.n), p=presetOf(x.n), o=officialName(x.n); if(!f&&!o) return;
@@ -7076,7 +7094,9 @@ function gfList(){
   FULL_GAMES.forEach(function(f){ var k=akaKey(f.n); if(!agg[k]) agg[k]={n:f.n,c:0,f:f,p:presetOf(f.n)}; });
   LIB_GAMES.forEach(function(g){ var f=fullGameOf(g[0]), p=presetOf(g[0]), name=f&&!f.lib?f.n:officialName(g[0])||g[0], k=akaKey(name);   /* publishers' names, not a preset's list name */
     if(!agg[k]) agg[k]={n:name,c:g[1],f:f,p:p}; else { agg[k].c=Math.max(agg[k].c,g[1]); agg[k].f=agg[k].f||f; } });
-  return Object.keys(agg).map(function(k){ return agg[k]; }).filter(function(e){ return e.f||e.c>=GF_MIN; })
+  (S.tmAi||[]).forEach(function(x){ if(x.c<GF_AI_MIN) return; var f=fullGameOf(x.n), name=f?f.n:gfAiName(x.n); if(!name) return;
+    var k=akaKey(name), e=agg[k]; if(e){ e.c=Math.max(e.c,x.c); return; } agg[k]={n:name,c:x.c,f:f,p:presetOf(name),ai:1}; });
+  return Object.keys(agg).map(function(k){ return agg[k]; }).filter(function(e){ return e.f||e.ai||e.c>=GF_MIN; })
     .sort(function(x,y){ var fx=khoLock(x.n)?0:1, fy=khoLock(y.n)?0:1; return (fy-fx)||(y.c-x.c)||((y.f?1:0)-(x.f?1:0)); });   /* without VIP the free games first */
 }
 /* cover pictures for the game cards (shop, 09/12/2026): each game's key art from the PlayStation Store's own image
@@ -7137,7 +7157,96 @@ var GF_ART=[
   ['ap/rnd/202505/0704/0ac946cfb6a43dee36df577f682cac09f8e2364c516a3a2d.png',"Silent Hill f"],
   ['ap/rnd/202512/1506/3878ff92261c1fda7ce03772ac149514ce6f6bf5c715e64b.png',"Resident Evil Requiem","Resident Evil 7 / Requiem"],
   ['ap/rnd/202208/1718/1YHRDsi3voapHSwJfDMneZXV.jpg',"Assassin's Creed Mirage"],
-  ['ap/rnd/202411/1901/5c0064405e4ca525103d528e57b5bff33020813bf94e775c.jpg',"Assassin's Creed Syndicate"]
+  ['ap/rnd/202411/1901/5c0064405e4ca525103d528e57b5bff33020813bf94e775c.jpg',"Assassin's Creed Syndicate"],
+  /* 11/12/2026 (shop: "cần thêm đầy đủ bìa hình game trên trang"): the cover art (GAMEHUB_COVER_ART) of each library game on the PlayStation Store */
+  ["ap/rnd/202511/1013/e4ac1ae706ac97e4508caab5075ff6ae2024e193fe227a35.jpg","Fallout 4"],
+  ["img/rnd/202010/0613/ZzehOQTSSTpBRaUta653LZf6.jpg","Dragon Ball Z: Kakarot"],
+  ["ap/rnd/202207/1517/YuHaqZ1acLmK0lf2zI5eCNmk.png","Digimon Survive"],
+  ["img/rnd/202011/0204/YZknttdAwt3tkIGlZiNIKTC3.png","Captain Tsubasa: Rise of New Champions"],
+  ["img/rnd/202108/1216/xLm0uYOHQdv7KU2nvkBfZuUp.jpg","Assassin's Creed Valhalla"],
+  ["img/rnd/202010/0911/bZBvuQ98T04JvJCR7lJFYssZ.jpg","Dragon Quest XI S: Echoes of an Elusive Age"],
+  ["ap/rnd/202407/2119/7e812a27dc38aed785a6309f87892a31c7ee1b1bb8ff1d29.png","Chernobylite"],
+  ["ap/rnd/202105/1215/h5nKtJvUXZ8j3ZSlAGBBt1PK.png","King's Bounty II"],
+  ["img/rnd/202009/2919/163X7w87V0fD5okYWNBgyQDV.png","Code Vein"],
+  ["img/rnd/202012/1111/JDsCSJwSy9c94e8HLS9K7RRe.png","Nexomon: Extinction"],
+  ["img/rnd/202011/1003/8F64x8xJPuFffpEqrIZCVrnR.png","My Hero One's Justice 2"],
+  ["ap/rnd/202510/2109/43fc149aa790c550d5b67700ec6b53b7cec958d94af46483.png","Asterigos: Curse of the Stars"],
+  ["img/rnd/202010/0220/mEgt1tDiuDgwqMPCLIzM1gBD.jpg","Assassin's Creed Origins"],
+  ["img/rnd/202109/2011/YoPr0K15JpRJBkJkC09WBEmy.jpg","MechWarrior 5: Mercenaries"],
+  ["ap/rnd/202102/0418/PUORZ4vlyiiMU86Ok6Bzc0YC.jpg","Biomutant"],
+  ["ap/rnd/202401/2508/cef621908426dde90821d6f6e960e9272a696f7f973466de.png","Dave the Diver"],
+  ["ap/rnd/202501/0709/8a0be895d1941040a5ba7ee93c9c55ba14b2a1e3d899ba93.png","Atomfall"],
+  ["ap/rnd/202402/2623/a913c351916b834488b4686879f6c7b05ae41d0642ee184e.png","Gundam Breaker 4"],
+  ["ap/rnd/202204/0701/0rHejVL4c8Q2MiEv4xwCKvpl.png","DEADCRAFT"],
+  ["ap/rnd/202209/2815/m87aqmwNT68F9plFgyNm0TqC.jpg","Atomic Heart"],
+  ["ap/rnd/202309/0800/c8dc003a50dc8087f9a63ba769442f2f13a3b3349a505953.png","CRYMACHINA"],
+  ["ap/rnd/202208/0923/Q3lIGDQzxcEg1iVfv3X12R3e.jpg","New Tales from the Borderlands"],
+  ["ap/rnd/202211/1606/c9coBuSj1tLpKmG3Beh2pDze.png","A Space for the Unbound"],
+  ["ap/rnd/202205/0218/fZQ7j2rjjSkSsvEbSCTKlajh.png","Dusk Diver 2"],
+  ["ap/rnd/202303/2213/80e09cca2530d80144ead1cd0fac555a5e0b0e2028c41912.jpg","Aliens: Dark Descent"],
+  ["img/rnd/202011/0204/FJ6nTizpJ2fM52kD2QyCUrLr.png","A Way Out"],
+  ["ap/rnd/202407/1020/91fe046f742042e3b31e57f7731dbe2226e1fd1e02a36223.jpg","Minecraft"],
+  ["ap/rnd/202307/1223/ec2eb1c6fc39a68b8287e889ec5a058a0a4ad7e952444338.jpg","High on Life"],
+  ["https://image.api.playstation.com/cdn/EP8909/CUSA11649_00/0ylVpBxeGvhukEvz4q9AgSiBNQwlZPHs.jpg","Phantom Doctrine"],
+  ["https://image.api.playstation.com/gs2-sec/appkgo/prod/CUSA15266_00/3/i_da6deb378bce4fd8f977bdae31b847d91160c3b0f27cd5ca42e21d0e32cd6637/i/pic0.png","Oninaki"],
+  ["ap/rnd/202305/2407/4f1578af7bbed5aa4bb5343ce253b2115302cfc9dfe91f94.jpg","Infinity Strash: Dragon Quest The Adventure of Dai"],
+  ["https://image.api.playstation.com/gs2-sec/appkgo/prod/CUSA14954_00/9/i_5d03f8e49d827bfe4a369165ff672b95613e9e3950b76344b208767e04221171/i/pic0.png","Ancestors Legacy"],
+  ["img/rnd/202010/2614/O2Z66UWrZH8zcejxopwWxhGu.png","Bloodborne"],
+  ["https://image.api.playstation.com/gs2-sec/appkgo/prod/CUSA04850_00/2/i_7509d1a9d08d260120638b63443113b7908e95b8b04b7bf83bca7ceb892e98fd/i/pic0.png","Call of Cthulhu"],
+  ["ap/rnd/202410/1604/0eb2b17b49201c6cc2368e0d141dac58918ed1365f26f0b1.jpg","Nine Sols"],
+  ["ap/rnd/202402/0507/2a04ca0b5ea1a4ea1d446a4f84a347129491745b9c4dd704.jpg","Disney Epic Mickey: Rebrushed"],
+  ["https://image.api.playstation.com/gs2-sec/appkgo/prod/CUSA09921_00/2/i_f60f6f77537094debbff33a3d672ff9ff18f9f6e1db650ddfe09ce6bf2f73236/i/pic0.png","Beholder"],
+  ["ap/rnd/202408/1323/ef346448389c449291adb8f22671450ac21203d43c6350ef.png","Naruto to Boruto: Shinobi Striker"],
+  ["ap/rnd/202304/1119/8d4cea2889845334e9955a20b6e642b9e314f5ad4b71ce89.jpg","Afterimage"],
+  ["ap/rnd/202212/0705/pc5qMoKGu5RyBBmh1pZIwzY5.jpg","Fatal Frame: Mask of the Lunar Eclipse"],
+  ["ap/rnd/202307/1711/f3ccbdbce9194121617e890d73e9b13f9d0c7a8a528bee98.png","Achilles: Legends Untold"],
+  ["img/rnd/202010/1520/2G7FtAqWxKiJvUMESgyAIml5.png","Remnant: From the Ashes"],
+  ["img/cfn/11307thBAUIhS-A1u1DZgvF1-k9sowa77cSaQ2gFgoZIbYJ8dQ6xeft8JM2bawFpKa-fXZ0Rx3mAC4VFGf5OKxqt-Y420nT1.png","Journey to the Savage Planet"],
+  ["ap/rnd/202010/2010/mKBtiyQb9A4WTWXT1NYBNEDl.jpg","Mutant Year Zero: Road to Eden"],
+  ["ap/rnd/202208/0214/y5lLNqQCr9Z5PfxkH97TDf6U.jpg","No More Heroes 3"],
+  ["ap/rnd/202403/2203/20bd8e9c0ffed886920544c6eae32cbcdec3829a16f8cde2.png","Ender Magnolia: Bloom in the Mist"],
+  ["ap/rnd/202303/2816/f16498f5abf66c7b0486c5c3376c7dcd0a642bdebdc8adb1.jpg","OXENFREE II: Lost Signals"],
+  ["ap/rnd/202305/1610/58e6bad48016d93a3598c3df0681f8b80ec9330a1c29c799.png","Hot Wheels Unleashed 2 - Turbocharged"],
+  ["ap/rnd/202109/0808/hZsCFAObZxKuZCAMD0664Dbo.png","Fatal Frame: Maiden of Black Water"],
+  ["img/rnd/202012/1010/s7GxhXyDA8MERw4qllVdV1mp.jpg","Alien: Isolation"],
+  ["ap/rnd/202408/1417/1b5c34c7f4fb87a395dc4bd919df3e466dbb0d16f321dde3.png","Looney Tunes: Wacky World of Sports"],
+  ["ap/rnd/202302/0216/e72e95dcc7a7b15c22544e581f7cefcaaab02b93e9faf982.jpg","DREDGE"],
+  ["ap/rnd/202207/1411/VIkp0CfdHrjo1uNyxfXuy7YC.png","DreadOut 2"],
+  ["ap/rnd/202208/2103/Co8F5SntE32qmC5rTtDdXfjg.jpg","GigaBash"],
+  ["ap/rnd/202302/0705/08bced78fad0b5ffa804e917f4c96d85ae2012cce3cafb2a.jpg","Live A Live"],
+  ["ap/rnd/202212/2813/YC5QkfBpzCDleF7vc4QlyVSA.jpg","Clash: Artifacts of Chaos"],
+  ["ap/rnd/202206/2709/NNUR9hEzRclZKShIjJBZ1677.png","Hell Pie"],
+  ["ap/rnd/202402/2118/9f3264593280cd9ac7f1e3cc2af484ae02e6fda263f98c83.jpg","Horizon Chase 2"],
+  ["ap/rnd/202109/1518/PQbJo2xmwHkkhaHmpBH0sD5q.png","Crysis 3 Remastered"],
+  ["ap/rnd/202602/2414/de2e5641fda9680d459dd86adac160820d02d2f2268c2d85.png","Remothered: Red Nun's Legacy"],
+  ["ap/rnd/202410/1414/e7ec00faba7658bf4ae90599e6f5c64f8d06249bb26dcdc0.jpg","Remothered: Broken Porcelain"],
+  ["ap/rnd/202206/2712/hnOG6shxp2HQKIXnHw40hJxj.png","Gungrave G.O.R.E"],
+  ["ap/rnd/202112/0700/rXilqbWmMxUiRTnDmrHdeXuh.png","Agent Intercept"],
+  ["https://image.api.playstation.com/gs2-sec/appkgo/prod/CUSA15504_00/4/i_151d235edd9c157519e0627097c3677ef63fc7d841ab278bbdf33bfef4d58662/i/pic0.png","Close to the Sun"],
+  ["img/rnd/202010/0900/8027gzUNUKdpdqHy6s016ewt.jpg","Watch Dogs 2"],
+  ["ap/rnd/202203/2414/BKRUrWduDBXVm5W8N6J8Oanl.jpg","Deliver Us Mars"],
+  ["https://image.api.playstation.com/cdn/EP3862/CUSA10484_00/yBWNwtzZiTbsRVQtorKYTi06O7iXq5fd.jpg","Dead Cells"],
+  ["https://image.api.playstation.com/gs2-sec/appkgo/prod/CUSA11235_00/1/i_1542763946643aa6b17c6232c30d581802f0a6fe00cc0ddd0493987857d9db0a/i/pic0.png","Celeste"],
+  ["ap/rnd/202011/0415/ICa83AzAlyjElV2O14PPMYrE.jpg","Returnal"],
+  ["https://image.api.playstation.com/gs2-sec/appkgo/prod/CUSA19179_00/2/i_79ae3207a7d0f85e686b2cd8d96bcbef2c1318d2aa82b28481ebd87f676aaad7/i/pic0.png","No Straight Roads"],
+  ["img/rnd/202107/2108/629HUtTbfX4L2JFvF8LDKeKB.jpg","Ender Lilies: Quietus of the Knights"],
+  ["ap/rnd/202603/1916/a9f4846024fe2319a5f098f8461ed8cf6849d01f578aa712.jpg","Blair Witch"],
+  ["https://image.api.playstation.com/gs2-sec/appkgo/prod/CUSA09849_00/4/i_03b18f6bf77b7b8a1ac9f937528726d602b0c3c4c11dc003672a8029964ac0ed/i/pic0.png","Observation"],
+  ["img/rnd/202010/1520/1hCunk4eAlRIZxHOc4U9JqtQ.jpg","Bloodstained: Ritual of the Night"],
+  ["ap/rnd/202208/0921/3XopdGAJGRy3xNQKnQDvaCRs.png","Hogwarts Legacy"],
+  ["ap/rnd/202610/0917/08b39e70d14fb40da68771c58193cf4e99caf854f7ef4dcf.png","Battlefield 6"],
+  ["ap/rnd/202212/2201/Lh6Tm4AQu5yqLYt6aSPIkrOk.jpg","Rise of the Ronin"],
+  ["ap/rnd/202012/0815/UkFiVyReEoiV28rXgyHYKhfS.png","It Takes Two"],
+  ["ap/rnd/202607/2810/2153ee57f7955802d94a6722418315637e8fba8f69eaf064.png","Phantom Blade Zero"],
+  ["ap/rnd/202208/1012/IEo9RDMLk0ZBQWhbZMN5lV2p.jpg","Dead Island 2"],
+  ["ap/rnd/202306/0113/c4b769b8aebe583d5972b22ea923fde2ddc7e696b0f794d5.jpg","Avatar: Frontiers of Pandora"],
+  ["ap/rnd/202211/1007/M1j1kwGXMhbfA8OQo3r7wrMw.jpg","Final Fantasy XVI"],
+  ["ap/rnd/202010/2822/1AecTg1xPBgt4dEFi5t2dvgx.png","Batman: Arkham Knight"],
+  ["ap/rnd/202501/3115/420630164b84387c4355bacfe7fbd3a684716e703d573876.png","Dying Light 2 Stay Human"],
+  ["ap/rnd/202202/1010/7kMfw9oRuKC4fYFOXUbRh5ry.png","Sifu"],
+  ["ap/rnd/202111/2000/KM57mTQi3qxRxLie2W8laBgP.png","Uncharted: Legacy of Thieves Collection"],
+  ["ap/rnd/202010/0205/py83aZ8UeX2JxGuQZjBy22T5.png","Metal Gear Solid V: The Phantom Pain"],
+  ["ap/rnd/202307/2605/19353f11f85964dd2be8eae4564a0e78b011a81824d9b4a9.png","Persona 3 Reload"]
 ];
 var GF_ARTK=null;
 function gfArt(e){
@@ -7187,7 +7296,7 @@ function fullGamesUi(){
         +'<small>'+list.length+' game · trang '+pg+'/'+pages+'</small>'; }
     gfArtWire(box);
     box.querySelectorAll('.gf-card').forEach(function(b){ b.addEventListener('click',function(){
-      S.gfPage=1; tmPickGame(b.dataset.n); setTimeout(fullGamesUi,50); setTimeout(function(){ var n=$('hsGameNow'); if(n&&n.scrollIntoView) n.scrollIntoView({block:'nearest',behavior:'smooth'}); },80); }); });
+      S.gfPage=1; tmPickGame(b.dataset.n); setTimeout(fullGamesUi,50); gpNowGo(); }); });
   }
   if(now){
     var cf=fullGameOf(cur), nm=cur.trim()?(cf?cf.n:cp?cp.name:cur.trim()):'', T=S.tm||{}, tag='';
@@ -10274,7 +10383,7 @@ function flDraw(){
   fsShortAsk(flLayer,view);
   if(!S.fs.on) fsOverlaySync();
 }
-if(/[?&]hstest\b/.test(location.search)) window.__hsT={gameName:function(b){ return fsGameName(b); },inkSlope:function(r){ return fsInkSlope(r); },tiltOf:function(it){ var b=videoBox(), G=fsLineGeom(it,b.w/b.h); return {G:G&&G.map(function(g){ return [g.rx,g.ry,g.rw,g.rh,g.lh]; }),t:fsTiltOf(it,G,b),turn:!!fsTurn(it)}; },tmJunk:function(k,e){ return tmShareJunk(k,e); },lblNear:function(t){ return fsLblNear(t); },lblRun:function(b){ return fsLblRun(b); },lblFix:function(n){ return fsLblFix(n); },lblAsk:function(n){ return fsLblAsk(n); },bubCut:function(a,c,t){ return fsBubCut(flc,a,c,t||0); },bubSpan:function(b){ fsBubSpan(b,flc); return b.bubB; },flcGrab:function(){ var sc=Math.min(1,960/video.videoWidth); flc.width=Math.round(video.videoWidth*sc); flc.height=Math.round(video.videoHeight*sc); flcx.drawImage(video,0,0,flc.width,flc.height); FLC_N++; return [flc.width,flc.height]; },viFix:function(it){ fsViFix(it); return it.vi; },dictLoad:function(){ dictLoad(); return !!DICT.common; },nameLn:function(t){ return fsNameLn(t); },picArea:function(){ return picArea(); },camRect:function(r){ return camRect(r); },jlPair:jlPair,jlRole:jlRole,jlVoice:jlVoice,jlVo:function(){ return S.jlVo; },ptPush:function(f,t){ PT.hist.push({t:t||Date.now(),f:f}); },ptClear:function(){ PT.hist.length=0; },sayEn:function(t){ return sayEn(t); },sayAsk:function(){ return sayAsk(); },sayQ:function(){ return SAYQ.slice(); },sameBox:function(a,b){ return fsSameBox(a,b); },noOverlap:function(l){ return fsNoOverlap(l); },hintPlace:function(i,l){ return fsHintPlace(i,l); },hintCut:function(t){ return fsHintCut(t); },hintRow:function(b){ return fsHintRow(b); },splitList:function(l){ return fsSplitList(l); },dropDist:function(l){ fsDropDist(l); return l; },mergePara:function(l){ var sc=Math.min(1,960/video.videoWidth); flc.width=Math.round(video.videoWidth*sc); flc.height=Math.round(video.videoHeight*sc); flcx.drawImage(video,0,0,flc.width,flc.height); return fsMergePara(l,flc); },fsKnown:fsKnown,fsCache:function(){ return S.fs.cache; },fsReset:fsKnownReset,phFind:function(){ return fsPhoneFind(fsSig()); },phKeep:function(b,P){ S.fph=P; return fsPhoneKeep(b); },phSplit:function(b,P){ S.fph=P; return fsPhoneSplit(b,flc); },phMerge:function(a,P){ S.fph=P; return fsPhoneMerge(a,flc); },flTick:function(){ flTick(S.fl.seq); },flSig:function(it){ return flPatch(fsSig(),it); },dict:function(){ dictLoad(); return !!DICT.common; },fsTabBand:function(b){ return fsTabBand(b); },fsHintSplit:function(b){ return fsHintSplit(b); },fsInk:function(r){ return fsInk(r); },fsEnPieces:function(b){ return fsEnPieces(b); },viAbbr:function(v,n){ return viAbbr(v,n); },fsLineGeom:function(it,k){ return fsLineGeom(it,k); },capsText:function(t){ return capsText(t); },tmLoad:function(n){ return tmLoad(n); },tmAsk:function(t,o){ return tmAsk(t,o); },tm:function(){ return {n:S.tm.n,total:S.tm.total,rows:S.tm.rows,loading:S.tm.loading,last:S.tm.last,seq:S.tm.n}; },tmE:function(k){ return tmE(S.tm,k)||null; },tmK:function(i){ return tmK(S.tm,i); },tmI:function(k){ var i=tmI(S.tm,k); return i==null?null:i; },tmFind:function(t){ var r=tmFind(t); return r?r.vi:null; },vbox:function(){ var b=videoBox(); return {l:b.r.left+b.l,t:b.r.top+b.t,w:b.w,h:b.h}; },st:function(){ return S; },shot:function(){ return reportShot(); },reportText:function(){ return reportText(); },fsSig:function(){ return fsSig(); },psGameSeen:function(l){ return psGameSeen(l); },PS:function(){ return PS; },fsShort:function(){ return S.fsShort; },flFine:function(it){ return flFine(it); },flFineCorr:function(a,b){ return flFineCorr(a,b); },flPatch:function(g,it){ return flPatch(g,it); },cover:function(h){ return coverShow(h); },vid:function(){ return video; },tlNote:function(t){ tvTlNote(t); },gtxMany:function(a){ return gtxMany(a); },gtx:function(t){ return gtx(t); },verWall:function(c,e){ return verWall(c,e); },verGate:function(){ return verGate(); },geminiOwn:function(p){ return geminiOwn(p,null,SCHEMA_SUB); },badKeys:function(){ return Object.keys(S.badKey).map(function(k){ return k.slice(-4); }); },logT:function(){ return LOG.slice(-60); },askText:function(){ return askText.apply(null,arguments); },translateText:function(j){ return translateText(j); },textPrompt:function(a,b,c){ return textPrompt(a,b,c); },viSame:viSame,viFitOff:viFitOff,lineMatch:lineMatch,tmEarly:function(t){ return tmEarly(t); },ocrTake:function(t,f,d){ return ocrTake(t,f,d); },dictFixT:function(t){ return dictFix(t); },viPlain:viPlain,micPressed:function(h,o){ micPressed(h,o); },guardKind:guardKind,guardSet:guardSet,voAhead:function(r){ voAhead(r); },voWarm:function(a,b,c,d){ voWarm(a,b,c,d); },S:S,GUARD:GUARD,flDraw:flDraw,fsNoOverlap:fsNoOverlap,fsUntangle:fsUntangle,flLayer:flLayer,videoBox:videoBox,flStart:flStart,flTick:flTick,flRead:flRead,flStill:flStill,fsRead:fsRead,ocrLoad:ocrLoad,video:video,flSkip:flSkip,dictJunk:dictJunk,fsWorth:fsWorth,flOwns:flOwns};   /* only for Hóng Sub's own layout test page */
+if(/[?&]hstest\b/.test(location.search)) window.__hsT={gfList:function(){ return gfList(); },gfArt:function(e){ return gfArt(e); },gfShow:function(p){ S.gfPage=p; fullGamesUi(); },gameName:function(b){ return fsGameName(b); },inkSlope:function(r){ return fsInkSlope(r); },tiltOf:function(it){ var b=videoBox(), G=fsLineGeom(it,b.w/b.h); return {G:G&&G.map(function(g){ return [g.rx,g.ry,g.rw,g.rh,g.lh]; }),t:fsTiltOf(it,G,b),turn:!!fsTurn(it)}; },tmJunk:function(k,e){ return tmShareJunk(k,e); },lblNear:function(t){ return fsLblNear(t); },lblRun:function(b){ return fsLblRun(b); },lblFix:function(n){ return fsLblFix(n); },lblAsk:function(n){ return fsLblAsk(n); },bubCut:function(a,c,t){ return fsBubCut(flc,a,c,t||0); },bubSpan:function(b){ fsBubSpan(b,flc); return b.bubB; },flcGrab:function(){ var sc=Math.min(1,960/video.videoWidth); flc.width=Math.round(video.videoWidth*sc); flc.height=Math.round(video.videoHeight*sc); flcx.drawImage(video,0,0,flc.width,flc.height); FLC_N++; return [flc.width,flc.height]; },viFix:function(it){ fsViFix(it); return it.vi; },dictLoad:function(){ dictLoad(); return !!DICT.common; },nameLn:function(t){ return fsNameLn(t); },picArea:function(){ return picArea(); },camRect:function(r){ return camRect(r); },jlPair:jlPair,jlRole:jlRole,jlVoice:jlVoice,jlVo:function(){ return S.jlVo; },ptPush:function(f,t){ PT.hist.push({t:t||Date.now(),f:f}); },ptClear:function(){ PT.hist.length=0; },sayEn:function(t){ return sayEn(t); },sayAsk:function(){ return sayAsk(); },sayQ:function(){ return SAYQ.slice(); },sameBox:function(a,b){ return fsSameBox(a,b); },noOverlap:function(l){ return fsNoOverlap(l); },hintPlace:function(i,l){ return fsHintPlace(i,l); },hintCut:function(t){ return fsHintCut(t); },hintRow:function(b){ return fsHintRow(b); },splitList:function(l){ return fsSplitList(l); },dropDist:function(l){ fsDropDist(l); return l; },mergePara:function(l){ var sc=Math.min(1,960/video.videoWidth); flc.width=Math.round(video.videoWidth*sc); flc.height=Math.round(video.videoHeight*sc); flcx.drawImage(video,0,0,flc.width,flc.height); return fsMergePara(l,flc); },fsKnown:fsKnown,fsCache:function(){ return S.fs.cache; },fsReset:fsKnownReset,phFind:function(){ return fsPhoneFind(fsSig()); },phKeep:function(b,P){ S.fph=P; return fsPhoneKeep(b); },phSplit:function(b,P){ S.fph=P; return fsPhoneSplit(b,flc); },phMerge:function(a,P){ S.fph=P; return fsPhoneMerge(a,flc); },flTick:function(){ flTick(S.fl.seq); },flSig:function(it){ return flPatch(fsSig(),it); },dict:function(){ dictLoad(); return !!DICT.common; },fsTabBand:function(b){ return fsTabBand(b); },fsHintSplit:function(b){ return fsHintSplit(b); },fsInk:function(r){ return fsInk(r); },fsEnPieces:function(b){ return fsEnPieces(b); },viAbbr:function(v,n){ return viAbbr(v,n); },fsLineGeom:function(it,k){ return fsLineGeom(it,k); },capsText:function(t){ return capsText(t); },tmLoad:function(n){ return tmLoad(n); },tmAsk:function(t,o){ return tmAsk(t,o); },tm:function(){ return {n:S.tm.n,total:S.tm.total,rows:S.tm.rows,loading:S.tm.loading,last:S.tm.last,seq:S.tm.n}; },tmE:function(k){ return tmE(S.tm,k)||null; },tmK:function(i){ return tmK(S.tm,i); },tmI:function(k){ var i=tmI(S.tm,k); return i==null?null:i; },tmFind:function(t){ var r=tmFind(t); return r?r.vi:null; },vbox:function(){ var b=videoBox(); return {l:b.r.left+b.l,t:b.r.top+b.t,w:b.w,h:b.h}; },st:function(){ return S; },shot:function(){ return reportShot(); },reportText:function(){ return reportText(); },fsSig:function(){ return fsSig(); },psGameSeen:function(l){ return psGameSeen(l); },PS:function(){ return PS; },fsShort:function(){ return S.fsShort; },flFine:function(it){ return flFine(it); },flFineCorr:function(a,b){ return flFineCorr(a,b); },flPatch:function(g,it){ return flPatch(g,it); },cover:function(h){ return coverShow(h); },vid:function(){ return video; },tlNote:function(t){ tvTlNote(t); },gtxMany:function(a){ return gtxMany(a); },gtx:function(t){ return gtx(t); },verWall:function(c,e){ return verWall(c,e); },verGate:function(){ return verGate(); },geminiOwn:function(p){ return geminiOwn(p,null,SCHEMA_SUB); },badKeys:function(){ return Object.keys(S.badKey).map(function(k){ return k.slice(-4); }); },logT:function(){ return LOG.slice(-60); },askText:function(){ return askText.apply(null,arguments); },translateText:function(j){ return translateText(j); },textPrompt:function(a,b,c){ return textPrompt(a,b,c); },viSame:viSame,viFitOff:viFitOff,lineMatch:lineMatch,tmEarly:function(t){ return tmEarly(t); },ocrTake:function(t,f,d){ return ocrTake(t,f,d); },dictFixT:function(t){ return dictFix(t); },viPlain:viPlain,micPressed:function(h,o){ micPressed(h,o); },guardKind:guardKind,guardSet:guardSet,voAhead:function(r){ voAhead(r); },voWarm:function(a,b,c,d){ voWarm(a,b,c,d); },S:S,GUARD:GUARD,flDraw:flDraw,fsNoOverlap:fsNoOverlap,fsUntangle:fsUntangle,flLayer:flLayer,videoBox:videoBox,flStart:flStart,flTick:flTick,flRead:flRead,flStill:flStill,fsRead:fsRead,ocrLoad:ocrLoad,video:video,flSkip:flSkip,dictJunk:dictJunk,fsWorth:fsWorth,flOwns:flOwns};   /* only for Hóng Sub's own layout test page */
 window.addEventListener('resize',function(){ if(S.fl.on) flDraw(); });
 /* the small picture points under a box (160x90 grey picture) */
 function flRect(it){ var x0=Math.max(0,Math.floor(it.x*160)), y0=Math.max(0,Math.floor(it.y*90)), x1=Math.min(160,Math.ceil((it.x+it.w)*160)), y1=Math.min(90,Math.ceil((it.y+it.h)*90)); return [x0,y0,Math.max(x0+1,x1),Math.max(y0+1,y1)]; }
@@ -11735,7 +11844,7 @@ $('hsGame').addEventListener('change',function(){
   }
   function hide(){ box.hidden=true; on=-1; inp.setAttribute('aria-expanded','false'); }
   function hl(i){ var b=box.querySelectorAll('button'); if(!b.length) return; on=(i+b.length)%b.length; b.forEach(function(x,j){ x.classList.toggle('on',j===on); }); b[on].scrollIntoView({block:'nearest'}); }
-  function pick(i){ var x=list[i]; if(!x) return; inp.value=x.n; typed=false; hide(); inp.dispatchEvent(new Event('change')); }
+  function pick(i){ var x=list[i]; if(!x) return; inp.value=x.n; typed=false; hide(); inp.dispatchEvent(new Event('change')); gpNowGo(); }
   inp.addEventListener('input',function(){ typed=true; show(); });
   inp.addEventListener('focus',function(){ if(!inp.value.trim()) show(); else inp.select(); });
   inp.addEventListener('click',function(){ if(box.hidden&&!inp.value.trim()) show(); });
@@ -11873,6 +11982,9 @@ $('hsAiNotes').addEventListener('click',function(){
   var name=$('hsGame').value.trim();
   if(!name){notesMsg('err','Gõ tên game trước, ví dụ: Ghost of Tsushima.'); $('hsGame').focus(); return;}
   aiNotes(name,false);
+  /* 11/12/2026: the button sits under the search box of the library; once pressed the page goes down to "Game đang chơi",
+     where the result is written */
+  if(this.closest('.gp-search')) gpNowGo();
 });
 document.querySelectorAll('textarea.hs-grow').forEach(function(t){ t.addEventListener('focus',function(){ setTimeout(function(){ try{ t.scrollIntoView({block:'center',behavior:'smooth'}); }catch(e){} },180); }); });
 window.hsAiNotesT={prompt:webNotesPrompt,vi:notesToVi,isVi:looksViet,clean:webNotesClean,parse:webPrepParse,auto:aiNotesAuto,run:aiNotes};
