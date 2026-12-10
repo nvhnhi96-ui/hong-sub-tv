@@ -163,6 +163,10 @@ rep("gemini:'Gemini/VIP'", "gemini:'Gemini'")
 rep("nên cần mã Gemini hoặc gói VIP để đọc chữ từ ảnh", "nên cần mã Gemini để đọc chữ từ ảnh")
 rep("+(vipOn()?' + VIP':'')", '')
 rep("window.hsApi={tmRedo:function(){ return tmRedoRun(); },", "window.hsApi={")
+# Gói phần mềm (10/12/2026, the shop: "đừng đem các gói vip, phần mềm lên iphone"): the iPhone app sells no plan and locks
+# nothing, so the two places that ask "is the TV locked for want of the plan" go too, with their words
+rep("  if(swLocked()){ swNag(); return Promise.reject(new Error('Dịch lên TV cần Gói phần mềm')); }   /* Gói phần mềm (10/12/2026) */\n", '')
+rep("    .catch(function(){ if(swLocked()) return; tvFails++;", "    .catch(function(){ tvFails++;")
 
 # ---------------------------------------------------------------- 2. nothing about paying a third party either
 # "nhờ shop nạp tiền OpenRouter" (a button of the Windows app; its handler came along in desk.js)
@@ -195,7 +199,7 @@ t = _html_comments(t)
 
 
 # ---------------------------------------------------------------- 5. the styles of what was cut
-CSSCUT = re.compile(r'VIP|Vip|(?<![A-Za-z])vip|\.(?:vq|vt|vn|vh)-[A-Za-z]')
+CSSCUT = re.compile(r'VIP|Vip|(?<![A-Za-z])vip|\.(?:vq|vt|vn|vh|sw|cmp)-[A-Za-z]|\.cmp(?![A-Za-z0-9_-])')
 CSSNOTE = re.compile(r'VIP|Vip|(?<![A-Za-z])vip|gói câu|quyền lợi')   # comments about the cut styles
 
 
@@ -358,6 +362,11 @@ for w in ('tmRedo', 'hsTmRedo', 'dkBuyZalo', 'data-go="vip"', 'data-p="vip"', 'C
     if w in t:
         k = t.index(w)
         problems.append('still in the page: %r  ...%s...' % (w, t[max(0, k - 70):k + 90].replace('\n', ' ')))
+# c2) Gói phần mềm (the plan for sending subtitles to the TV) is not sold or named in the iPhone app
+for w in ('gói phần mềm', 'data-sw=', 'hssw', '.sw-card', '.sw-tv', 'swplan', 'swtrial', 'dùng thử 1 ngày', '/sw/'):
+    k = low.find(w)
+    if k >= 0:
+        problems.append('Gói phần mềm is still in the page: %r  ...%s...' % (w, t[max(0, k - 70):k + 90].replace('\n', ' ')))
 # d) the always-shown text must not send people to TestFlight
 if 'Cập nhật trong app TestFlight' in t:
     problems.append('the version note still talks about TestFlight')
