@@ -53,7 +53,7 @@ function tzLaunch(){
       if(o&&typeof o==='object'&&(o.code||o.pc)) return o; } } }catch(e){}
   return null;
 }
-window.addEventListener('appcontrol',function(){ try{ var ev=document.createEvent('Event'); ev.initEvent('webOSRelaunch',false,false); document.dispatchEvent(ev); }catch(e){} });
+window.addEventListener('appcontrol',function(){ if(window.probing){ tlog('TV báo app được gọi lại (appcontrol)'); return; } try{ var ev=document.createEvent('Event'); ev.initEvent('webOSRelaunch',false,false); document.dispatchEvent(ev); }catch(e){} });
 /* ---------- Samsung (Tizen) ----------
    The HDMI picture is drawn by the TV itself in a window under the page: the page turns see-through where the game shows. */
 function setSource(n){
@@ -72,7 +72,7 @@ function setSource(n){
     clearTimeout(window.srcT); window.srcTry=(window.srcTry||0)+1;
     if(window.srcTry<=12){ try{ $('hState').textContent+=' Hóng Sub tự thử lại sau 5 giây.'; }catch(x){} window.srcT=setTimeout(function(){ if(P.src===n&&!srcOk&&!document.hidden) setSource(n); },5000); } };
   var go=function(src){
-    if(window.probeTv){ probeGo(src,n,fail); return; }
+    if(window.probeTv||+load('picVar',-1)>0){ probeGo(src,n,fail); return; }   /* trying the ways, or this TV's own way of opening the picture */
     try{
       save('picTry',Date.now());   /* a TV that kills the app while the picture opens (no answer yet) counts too */
       tizen.tvwindow.setSource(src,function(){
@@ -123,38 +123,79 @@ function setSource(n){
   homeBtns();
 }
 function gameSound(){}
-/* 10/12/2026 "dò từng bước" (see the note at the start of the page): the picture opened one step at a time on a TV not
+/* 10/12/2026 "dò từng cách" (see the note at the start of the page): the picture opened one step at a time on a TV not
    yet known to keep the app running with it. Each step is saved (the next start reads where the last one stopped),
-   written on the start screen (a photo of a frozen TV shows the step) and sent to the phone at once, with a line every
-   second in between. 1: which source the TV is on. 2: the TV changes to the HDMI port, 3 s. 3: the picture behind the
-   page, the page still the start screen, 4 s. 4: the page see-through, 5 s. */
+   written in a box on the screen (a photo of a frozen TV shows the step) and sent to the phone at once, with a line
+   every second in between (every 0.2 s in the first second of the picture). Steps: 1 which source the TV is on, 2 the
+   TV changes to the HDMI port, 3 the picture, 4 the page see-through over it.
+   The ways (PV), one per start, the next one after a run that stopped: the plain one (full screen behind the page,
+   stops the app on the shop's TV); one point smaller than the screen (a TV may treat a full-screen picture as "the
+   input is being watched, the app is not"); the app asked back on top the moment the picture shows; the TV sent to
+   another source and back first; a picture at 80% behind the page; a picture at 80% in front of the page. */
+var PV=[
+  {n:'toàn màn hình, phía sau trang',rect:['0px','0px','100%','100%'],z:'BEHIND',see:0},
+  {n:'hình nhỏ hơn màn hình 1 điểm',rect:['1px','1px','1918px','1078px'],z:'BEHIND',see:1},
+  {n:'toàn màn hình, gọi app lên lại ngay',rect:['0px','0px','100%','100%'],z:'BEHIND',see:1,relaunch:1},
+  {n:'đổi sang nguồn khác rồi quay lại',rect:['0px','0px','100%','100%'],z:'BEHIND',see:1,dance:1},
+  {n:'hình thu nhỏ 80%, phía sau trang',rect:['10%','10%','80%','80%'],z:'BEHIND',see:1},
+  {n:'hình thu nhỏ 80%, phía trước trang',rect:['10%','4%','80%','80%'],z:'FRONT',see:0}
+];
 function tline(m){ tlog(m); try{ if(bbT){ clearTimeout(bbT); bbT=0; bbSend(); } }catch(e){} }
+function probeBox(t){ try{ var e=$('probeBox'); if(!e){ if(!t) return; e=document.createElement('div'); e.id='probeBox';
+    e.style.cssText='position:fixed;left:3vw;top:4vh;max-width:66vw;z-index:99;background:rgba(0,0,0,.85);color:#FFD60A;font:600 2.5vh/1.4 Arial,sans-serif;padding:1.3vh 1.8vh;border-radius:1vh;white-space:pre-line'; document.body.appendChild(e); }
+  if(t){ e.textContent=t; e.style.display='block'; } else e.style.display='none'; }catch(x){} }
+function probeSumSet(pr){ window.probeRes=pr; save('probeRes',pr); window.probeSum=pr.length?'kết quả dò: '+pr.map(function(r){ return 'cách '+(r.v+1)+(r.ok?' chạy được':' dừng bước '+r.k); }).join(', '):''; }
 function probeGo(src,n,fail){
-  if(window.probing&&Date.now()-window.probing<30000) return; window.probing=Date.now();
-  var full=['0px','0px','100%','100%'];
-  var bad=function(e){ window.probing=0; save('probe',null); fail(e); };
-  var st=function(k,txt){ save('probe',{k:k,t:Date.now(),fin:0}); save('picTry',Date.now()); tline('dò bước '+k+'/4: '+txt);
-    try{ var pe=$('hOut'); pe.textContent='Hóng Sub đang mở hình game từng bước. Bước '+k+'/4: '+txt+'. Nếu TV đứng ở dòng này hơn 15 giây, chụp màn hình gửi shop.'; pe.hidden=false; }catch(e){} };   /* hOut: the line under the version, nothing else writes there after the start */
-  var beat=function(what,secs,then){ var i=0, tick=function(){ if(P.src!==n){ window.probing=0; save('probe',null); return; } if(i>=secs){ then(); return; } i++;
-    setTimeout(function(){ tline('còn chạy '+i+' giây sau khi '+what+(document.hidden?' (app đang ẩn)':'')); tick(); },1000); }; tick(); };
+  if(window.probing&&Date.now()-window.probing<40000) return; window.probing=Date.now();
+  var N=PV.length, v=+window.probeVar||0, kept=+load('picVar',-1);
+  if(kept>=0&&kept<N) v=kept;
+  else if(v>=N){ v=0; window.probeVar=0; save('probeVar',0); save('probeRep',0); probeSumSet([]); window.probeDied=0; }   /* the yellow button after every way stopped: from the first way again */
+  var W=PV[v], quick=kept===v;
+  var bad=function(e){ window.probing=0; save('probe',null); probeBox(''); if(W.see){ document.documentElement.className=''; homeShow(); } fail(e); };
+  var st=function(k,txt){ if(!quick) save('probe',{v:v,k:k,t:Date.now(),fin:0}); save('picTry',Date.now()); tline('dò cách '+(v+1)+'/'+N+' bước '+k+'/4: '+txt);
+    if(!quick) probeBox('Hóng Sub đang thử cách '+(v+1)+'/'+N+' để mở hình game ('+W.n+').\nBước '+k+'/4: '+txt+'.\nNếu TV đứng ở đây hơn 15 giây: bấm Home trên remote rồi mở lại Hóng Sub, app tự thử cách kế tiếp.'); };
+  var state=function(){ var f=true; try{ f=document.hasFocus(); }catch(e){} return (document.hidden?' (app đang ẩn)':'')+(f?'':' (không nhận phím)'); };
+  var beat=function(what,secs,then,fine){ var i=0;
+    if(fine&&secs>0) [200,400,600,800].forEach(function(ms){ setTimeout(function(){ tline('còn chạy 0.'+(ms/100)+' giây sau khi '+what+state()); },ms); });
+    var tick=function(){ if(P.src!==n){ window.probing=0; save('probe',null); probeBox(''); return; } if(i>=secs){ then(); return; } i++;
+      setTimeout(function(){ tline('còn chạy '+i+' giây sau khi '+what+state()); tick(); },1000); }; tick(); };
+  var done=function(){ window.probing=0; if(quick) return;
+    save('probe',{v:v,k:4,t:Date.now(),fin:1}); save('picVar',v); probeSumSet((window.probeRes||[]).concat([{v:v,k:4,s:0,ok:1}]).slice(-12));
+    tline('dò xong: cách '+(v+1)+'/'+N+' ('+W.n+') mở được hình game trên TV này');
+    probeBox('Cách '+(v+1)+'/'+N+' mở được hình game trên TV này. Hóng Sub dùng cách này từ nay.'); setTimeout(function(){ probeBox(''); },7000);
+    try{ dbgBeat('Dò từng cách: cách '+(v+1)+' ('+W.n+') mở được hình game'); }catch(e){} };
+  var showIt=function(){
+    st(3,'hiện hình game');
+    if(W.see){ document.documentElement.className='see'; homeHide(); }
+    try{ tizen.tvwindow.show(function(){
+      tlog('hình HDMI '+n+' đang hiện (tvwindow, dò cách '+(v+1)+')'); picShown();
+      if(W.relaunch){ try{ var me=tizen.application.getCurrentApplication(); tizen.application.launch(me.appInfo.id,function(){ tline('đã gọi app lên lại'); },function(e){ tline('gọi app lên lại không được: '+((e&&(e.message||e.name))||e)); }); }catch(e){ tline('gọi app lên lại lỗi: '+e.message); } }
+      tline('bước 3 xong: TV báo hình đang hiện');
+      beat('hiện hình',quick?0:4,function(){
+        st(4,W.z==='FRONT'?'giữ hình ở phía trước trang':'trang trong suốt, hình game ở dưới');
+        srcOk=true; window.srcTry=0; clearTimeout(window.srcT); window.srcAt=Date.now();
+        if(W.z!=='FRONT'){ document.documentElement.className='see'; homeHide(); }
+        beat('vào bước 4',quick?0:5,done);
+      },true);
+    },bad,W.rect,'MAIN',W.z); }catch(e){ bad(e); } };
+  var setIt=function(s,label,then){ try{ tizen.tvwindow.setSource(s,function(){ tline(label+' xong'); then(); },bad,'MAIN'); }catch(e){ bad(e); } };
+  var toHdmi=function(){ st(2,'chuyển TV sang HDMI '+n); setIt(src,'bước 2',function(){ beat('chuyển sang HDMI '+n,quick?1:3,showIt); }); };
   st(1,'hỏi TV đang ở nguồn nào');
   try{ var cur=tizen.tvwindow.getSource('MAIN'); tline('TV đang ở nguồn '+(cur?cur.type+' '+cur.number:'không rõ')); }catch(e){ tline('TV không cho biết nguồn đang xem: '+((e&&(e.message||e.name))||e)); }
-  st(2,'chuyển TV sang HDMI '+n);
-  try{ tizen.tvwindow.setSource(src,function(){
-    tline('bước 2 xong: TV đã nhận HDMI '+n);
-    beat('chuyển sang HDMI '+n,3,function(){
-      st(3,'hiện hình game phía sau trang');
-      try{ tizen.tvwindow.show(function(){
-        tlog('hình HDMI '+n+' đang hiện (tvwindow, dò từng bước)'); picShown(); tline('bước 3 xong: TV báo hình đang hiện');
-        beat('hiện hình',4,function(){
-          st(4,'làm trang trong suốt để thấy hình game');
-          srcOk=true; window.srcTry=0; clearTimeout(window.srcT); window.srcAt=Date.now(); document.documentElement.className='see'; homeHide();
-          beat('làm trang trong suốt',5,function(){ window.probing=0; save('probe',{k:4,t:Date.now(),fin:1}); tline('dò xong 4 bước: TV này mở hình game được'); });
-        });
-      },bad,full,'MAIN','BEHIND'); }catch(e){ bad(e); }
-    });
-  },bad,'MAIN'); }catch(e){ bad(e); }
+  if(!quick) try{ tizen.application.getAppsContext(function(cs){ var ids=[]; for(var q=0;q<cs.length;q++) ids.push(String(cs[q].appId).replace(/^org\.tizen\./,'')); tline('app đang chạy trên TV ('+ids.length+'): '+ids.join(', ').slice(0,120)); },function(){}); }catch(e){}
+  if(W.dance){
+    try{ tizen.systeminfo.getPropertyValue('VIDEOSOURCE',function(vs){ var all=((vs&&vs.connected)||[]).concat((vs&&vs.disconnected)||[]), alt=null, q;
+      for(q=0;q<all.length;q++) if(all[q].type!=='HDMI'){ alt=all[q]; break; }
+      if(!alt) for(q=0;q<all.length;q++) if(all[q].type==='HDMI'&&+all[q].number!==n){ alt=all[q]; break; }
+      if(!alt){ tline('TV không có nguồn nào khác để đổi qua lại'); toHdmi(); return; }
+      st(2,'đổi TV sang '+alt.type+' '+alt.number+' rồi quay lại HDMI '+n);
+      setIt(alt,'đổi sang '+alt.type+' '+alt.number,function(){ beat('đổi sang nguồn khác',quick?1:2,toHdmi); });
+    },function(){ toHdmi(); }); }catch(e){ toHdmi(); }
+  } else toHdmi();
 }
+/* what the TV does to the page around the picture (Tizen 6 = Chromium 76/85 has the page life-cycle events) */
+try{ document.addEventListener('freeze',function(){ tlog('TV làm đứng trang (freeze)'); }); document.addEventListener('resume',function(){ tline('trang chạy lại (resume)'); });
+  window.addEventListener('blur',function(){ if(window.probing) tline('app mất quyền nhận phím (blur)'); }); window.addEventListener('focus',function(){ if(window.probing) tline('app nhận phím lại (focus)'); }); }catch(e){}
 /* the TV's screen saver off while the game picture is up (12/2026: newer Samsung TVs went to their resting screen a while
    into a game: nobody presses the remote while playing on the PS5 pad), back on when the app leaves or shows no game */
 /* report 2059 (UA65AU7000, Tizen 6): the TV closed the app within seconds of the game picture, again and again. The
@@ -168,7 +209,9 @@ function probeGo(src,n,fail){
      run the newest app there, to see where it fails: TVs listed here, and TVs opening the picture step by step, never
      go to the stable copy */
   try{ var ai=tizen.application.getCurrentApplication().appInfo; tlog('gói cài trên TV: '+(window.HS_PKG?window.HS_PKG.v+' (không chạy nền)':'bản cũ '+((ai&&ai.version)||'?')+' (có chạy nền)')+(window.probeTv?', mở hình từng bước':'')); }catch(e){}
-  if(window.probeTv||['83T5XL'].indexOf(P.code)>=0){ if(+load('useStable',0)){ save('useStable',0); save('picDieN',0); save('hdmiCrash',0); tlog('TV này không dùng bản ổn định 1.0.400 nữa (shop thử bản mới)'); } return; }
+  if(window.probeTv&&!window.probeDied&&window.probeVar>0&&!(+load('picVar',-1)>=0)) setTimeout(function(){ try{ var pe=$('hOut'); pe.textContent='Lần trước TV đứng hình khi mở hình game. Hóng Sub đang thử cách tiếp theo ('+(window.probeVar+1)+'/'+PV.length+')...'; pe.hidden=false; }catch(e){} },50);
+  if(window.probeDied&&!+load('probeRep',0)){ save('probeRep',1); setTimeout(function(){ try{ dbgBeat('Dò từng cách: cả '+PV.length+' cách đều làm app dừng'); }catch(e){} },4000); }
+  if(window.probeTv||+load('picVar',-1)>0||['83T5XL'].indexOf(P.code)>=0){ if(+load('useStable',0)){ save('useStable',0); save('picDieN',0); save('hdmiCrash',0); tlog('TV này không dùng bản ổn định 1.0.400 nữa (shop thử bản mới)'); } return; }
   var n=+load('picDieN',0); n=window.picDied?n+1:n; save('picDieN',n);
   var us=+load('useStable',0); if(us&&Date.now()-us>3*864e5){ us=0; save('useStable',0); save('picDieN',0); n=0; }
   if(n<2&&!us) return;

@@ -292,14 +292,25 @@ function picShown(){ save('picAt',Date.now()); try{ if(window.dbgPic) window.dbg
      step at a time, each step written on the screen and sent to the phone at once, until the picture has run a minute
      once. A start after a run that stopped in the middle of a step opens on the start screen, not on the picture, so
      the remote still works; the yellow button tries again. A newly installed package starts this from zero. */
-  if(window.tizen){ var pkV=(window.HS_PKG&&window.HS_PKG.v)||'';
-    if(pkV!==load('pkgSeen','')){ save('pkgSeen',pkV); save('probe',null); save('picProven',0); save('probeV1',1); hc=0; }
+  /* 10/12/2026 20:20 (reports 2767/2773, the shop's TV with the old and the new package alike): the app stops within a
+     second of step 3, the TV's "the picture is showing" for a full-screen picture behind the page; steps 1 and 2 (which
+     source, change to the port) are fine and the page was not yet see-through. So neither "chạy nền" nor the page is
+     the cause: it is the picture window itself. The picture is now tried in several ways (tizen/build.py, PV), one per
+     start: a run that stopped inside a step moves the next start to the next way, by itself; the way that works is
+     kept. When every way stopped, the app opens on its start screen and says so. */
+  if(window.tizen){ var pkV=(window.HS_PKG&&window.HS_PKG.v)||''; window.PROBE_N=6;
+    if(pkV!==load('pkgSeen','')){ save('pkgSeen',pkV); save('probe',null); save('picProven',0); hc=0; }
     window.probeTv=(load('code','')==='83T5XL'||(!!pkV&&/Tizen [1-6]\./.test(navigator.userAgent)))&&!+load('picProven',0);
-    if(window.probeTv){ var pb=load('probe',null);
-      if(!+load('probeV1',0)){ save('probeV1',1); hc=0; pb=null; }   /* the first start with this: the older counts do not hold it back */
-      if(pb&&!pb.fin&&prev&&!prev.quit&&now-(pb.t||0)<6*3600e3){ window.probeDied=pb.k||1; hc=0;
-        tlog('lần trước app dừng ở bước '+window.probeDied+'/4 lúc mở hình game từng bước (khoảng '+Math.max(0,Math.round(((prev.at||now)-(pb.t||now))/1000))+' giây sau khi vào bước đó)'); }
-      save('probe',null); } }
+    if(window.probeTv){ var pb=load('probe',null), pv=+load('probeVar',0)||0, pr=load('probeRes',[]); if(!Array.isArray(pr)) pr=[];
+      if(!+load('probeV2',0)){ save('probeV2',1); save('picVar',-1); hc=0; pb=null; pr=[]; pv=0;
+        if(load('code','')==='83T5XL'){ pv=1; pr=[{v:0,k:3,s:0}]; } }   /* the shop's TV: the first way stopped at step 3 three times on 10/12 */
+      if(pb&&!pb.fin&&prev&&!prev.quit&&now-(pb.t||0)<6*3600e3){ var pvd=+pb.v||0, psec=Math.max(0,Math.round(((prev.at||now)-(pb.t||now))/1000));
+        pr.push({v:pvd,k:pb.k||1,s:psec}); pv=pvd+1; hc=0; save('picVar',-1);
+        tlog('lần trước app dừng ở cách '+(pvd+1)+'/'+window.PROBE_N+', bước '+(pb.k||1)+'/4 (khoảng '+psec+' giây sau khi vào bước đó)'); }
+      pr=pr.slice(-12); save('probe',null); save('probeVar',pv); save('probeRes',pr);
+      window.probeVar=pv; window.probeRes=pr;
+      window.probeSum=pr.length?'kết quả dò: '+pr.map(function(r){ return 'cách '+(r.v+1)+(r.ok?' chạy được':' dừng bước '+r.k); }).join(', '):'';
+      if(pv>=window.PROBE_N&&!(+load('picVar',-1)>=0)) window.probeDied=1; } }
   save('hdmiCrash',hc); window.hdmiSafe=hc>=(window.tizen?4:2)||!!window.probeDied;   /* Samsung first tries its other ways of opening the picture */
   TL=TL.slice(-25); tlog('--- mở app, bản '+VERSION);
   var s0={start:now,at:now,quit:false,ver:VERSION}; save('sess',s0);
@@ -829,7 +840,7 @@ function hello(){ nrSync(); if(NR.tx) NR.tx.send({kind:'hello',vi:'tv'}); xhr('P
 /* every 20 s: still open, so Hóng Sub on the computer can show that the TV is ready */
 /* the TV's diary (its last lines) to the phone or computer: its error report then shows what the TV did, also when the
    TV closed the app or the app was installed again (12/2026: three closes in a row reached the shop as one report) */
-function tlSend(){ try{ if(!NR.tx||!NR.tx.open) return false; return NR.tx.send({kind:'alive',vi:'tv '+VERSION,en:('tl '+rxLine()+' | '+TL.slice(-12).join(' | ')).slice(0,1490)}); }catch(e){ return false; } }
+function tlSend(){ try{ if(!NR.tx||!NR.tx.open) return false; return NR.tx.send({kind:'alive',vi:'tv '+VERSION,en:('tl '+rxLine()+(window.probeSum?' | '+window.probeSum:'')+' | '+TL.slice(-12).join(' | ')).slice(0,1490)}); }catch(e){ return false; } }
 /* 9/12/2026 "hộp đen" (the shop's Samsung TV, Tizen 6.5, report 2615, and three Tizen 6.0 TVs before it): the app stops
    within 1-3 s of the game picture, and the diary of those last seconds never arrives: the TV keeps what the page
    stores for a few seconds before writing it down, and the diary went to the phone only 2 s after a line, over a
@@ -841,7 +852,7 @@ function tlSend(){ try{ if(!NR.tx||!NR.tx.open) return false; return NR.tx.send(
    the TV hides the app. At most 12 such notes a day from one TV. */
 var T0=Date.now(), bbAt=0, bbT=0;
 function bbSend(){ bbT=0; bbAt=Date.now();
-  try{ var en=('tl '+rxLine()+' | '+TL.slice(-12).join(' | ')).slice(0,1490), ok=false;
+  try{ var en=('tl '+rxLine()+(window.probeSum?' | '+window.probeSum:'')+' | '+TL.slice(-12).join(' | ')).slice(0,1490), ok=false;
     try{ if(NR.tx&&NR.tx.open) ok=NR.tx.send({kind:'alive',vi:'tv '+VERSION,en:en}); }catch(e){}
     if(!ok&&/^[A-Z0-9]{4,10}$/.test(P.code)){ var u='https://'+NR_HOST+'/push', body=JSON.stringify({room:P.code+'T',kind:'alive',vi:'tv '+VERSION,en:en});
       if(!(navigator.sendBeacon&&navigator.sendBeacon(u,body))) xhr('POST',u,JSON.parse(body),function(){}); } }catch(e){} }
@@ -850,11 +861,11 @@ window.tlQuick=function(m){ if(Date.now()-T0>90000&&!/TV ẩn app|trang đóng|T
 if(window.picDied) save('dbgTill',Date.now()+2*864e5);
 var dbgOn=(packaged||!!window.tizen||!!window.PalmSystem)&&(Date.now()<+load('dbgTill',0)||/Tizen 6\./.test(navigator.userAgent)), dbgPicAt=0;
 function dbgBeat(what){ if(!dbgOn) return;
-  try{ var day=new Date().toDateString(), c=load('dbgCnt',{}); if(!c||c.d!==day) c={d:day,n:0}; if(c.n>=12) return; c.n++; save('dbgCnt',c);
+  try{ var day=new Date().toDateString(), c=load('dbgCnt',{}); if(!c||c.d!==day) c={d:day,n:0}; if(c.n>=(window.probeTv?40:12)) return; c.n++; save('dbgCnt',c);
     var tvk=window.tizen?'Samsung':window.PalmSystem?'LG':'web';
     xhr('POST','https://honggame.store/wp-json/hgs-sub/v1/report',{kind:'tv-out',ver:('App TV '+tvk+' '+VERSION).slice(0,60),
       head:('Theo dõi: '+what+' | hình: '+(srcOk?'có':'chưa')+', ẩn: '+(document.hidden?'có':'không')+' | mã TV '+P.code).slice(0,200),
-      text:('Hóng Sub - báo lỗi\nTheo dõi app TV (app TV từng bị đóng ngay sau khi hiện hình game)\nBản: App TV '+tvk+' '+VERSION+'\nTV: '+navigator.userAgent+'\nMã TV: '+P.code+'\n'+what+'\nHình game: '+(srcOk?'đang hiện':'chưa có')+', app đang ẩn: '+(document.hidden?'có':'không')+'\n'+rxLine()+'\n\nNhật ký:\n'+TL.join('\n')).slice(-60000)},function(){}); }catch(e){} }
+      text:('Hóng Sub - báo lỗi\nTheo dõi app TV (app TV từng bị đóng ngay sau khi hiện hình game)\nBản: App TV '+tvk+' '+VERSION+'\nTV: '+navigator.userAgent+'\nMã TV: '+P.code+'\n'+what+'\nHình game: '+(srcOk?'đang hiện':'chưa có')+', app đang ẩn: '+(document.hidden?'có':'không')+'\n'+rxLine()+(window.probeSum?'\n'+window.probeSum:'')+'\n\nNhật ký:\n'+TL.join('\n')).slice(-60000)},function(){}); }catch(e){} }
 window.dbgPic=function(){ if(dbgPicAt||!dbgOn) return; dbgPicAt=Date.now();
   [3,8,20,60].forEach(function(sec){ setTimeout(function(){ dbgBeat('App còn chạy '+sec+' giây sau khi hiện hình game'); },sec*1000); }); };
 setTimeout(function(){ if(!dbgPicAt) dbgBeat('App mở được 25 giây, chưa hiện hình game'); },25000);
@@ -1192,8 +1203,8 @@ if(!packaged&&!cast){
 }
 var webOk=packaged||cast?0:+load('webOk',0);
 if(cast){ video.style.display='none'; }
-else if(packaged&&P.src&&window.hdmiSafe){ tlog('mở app an toàn: chưa tự mở hình HDMI ('+(window.probeDied?'lần trước app dừng lúc mở hình từng bước':'TV đóng app ngay khi mở hình '+load('hdmiCrash',0)+' lần liền')+')'); video.style.display='none'; homeBtns(); homeShow();
-  setTimeout(function(){ try{ if(window.probeDied){ var pe=$('hOut'); pe.textContent='Lần trước TV đứng hình ở bước '+window.probeDied+'/4 khi Hóng Sub mở hình game, nên lần này Hóng Sub chưa tự mở hình để remote còn bấm được. Bấm Bật phụ đề (nút vàng) để thử lại.'+(window.HS_PKG?'':' App trên TV này là bản cài cũ: trên điện thoại mở Hóng Sub › Kết nối › TV Samsung › Cài lại app Hóng Sub lên TV Samsung, rồi mở lại app trên TV.'); pe.hidden=false; $('bRun').focus(); return; }
+else if(packaged&&P.src&&window.hdmiSafe){ tlog('mở app an toàn: chưa tự mở hình HDMI ('+(window.probeDied?'đã thử hết các cách mở hình, cách nào app cũng dừng':'TV đóng app ngay khi mở hình '+load('hdmiCrash',0)+' lần liền')+')'); video.style.display='none'; homeBtns(); homeShow();
+  setTimeout(function(){ try{ if(window.probeDied){ var pe=$('hOut'); pe.textContent='Hóng Sub đã thử '+window.PROBE_N+' cách mở hình game trên TV này, cách nào TV cũng đứng hình, nên lần này Hóng Sub không tự mở hình để remote còn bấm được. Kết quả đã gửi về shop. Trong lúc chờ shop sửa: xem phụ đề trên điện thoại, hoặc dùng cách chiếu từ máy tính (nút bên phải).'; pe.hidden=false; $('bRun').focus(); return; }
     $('hState').textContent='TV vừa tự đóng app ngay lúc mở hình HDMI '+P.src+'. Bấm Bật phụ đề (nút vàng) để mở lại. Nếu TV vẫn đóng app: '+(window.tizen?'tắt Anynet+ (Cài đặt › Chung › Trình quản lý thiết bị ngoài); tắt Chế độ trò chơi (Cài đặt › Chung › Trình quản lý thiết bị ngoài › Cài đặt chế độ trò chơi › Chế độ trò chơi: Tắt)':'tắt HDMI SimpLink (Cài đặt › Chung › Thiết bị)')+', rút điện TV 1 phút rồi mở lại.'; $('bRun').focus(); }catch(e){} },300); }
 /* the picture a moment after the app is up, not in its first instant (the TVs that closed the app opened it at once) */
 else if(packaged&&P.src){ setTimeout(function(){ if(document.hidden||Date.now()-(window.srcAt||0)<5000) return; setSource(P.src); setTimeout(hdmiAuto,600); },1200); }
