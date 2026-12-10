@@ -10783,6 +10783,11 @@ function viLeak(en,vi){ vi=String(vi||''); if(!vi) return false;
   if(/tay cầm PlayStation|biểu tượng nút|"vi"\s*:|\{\{\d|màn hình BẢN ĐỒ|BẢN ĐỒ của trò chơi|KHÔNG dịch|trả về "|bản dịch tiếng Việt|khối (văn bản|chữ)|nhận dạng ký tự|\bOCR\b|người chơi Việt/i.test(vi)&&!/PlayStation|OCR|vi"|\{\{|MAP/i.test(String(en||''))) return true;
   var el=String(en||'').length; return el>0&&vi.length>el*2.4+80; }
 function fsSameEn(en,vi){ if(viLeak(en,vi)) return true; var a=norm(en), w=String(en||'').split(/\s+/).filter(function(x){ return /[a-z]/.test(x); }).length; return w>=3&&!!a&&a===norm(vi); }
+/* 10/12/2026 07:42 (shop: "nhớ nhưng cần nhớ câu đúng bố cục và vị trí, chứ sai bố cục vị trí mà nhớ thì không ổn"):
+   only the words are remembered (English to Vietnamese), never a place: each read places the box where its English is
+   now. A text on the phone read wrong (a name stuck to the message, two bubbles in one, a preview cut "..", a row of
+   buttons) is not remembered at all */
+function fsMemSet(b){ try{ if(b.inPh&&(tmShareJunk('z',b.en)||tmHintRow(b.en))) return; S.fs.cache.set(norm(fsT(b)),b.vi); }catch(e){} }
 function fsKeep(b){
   if(!b||!b.vi||b.ic&&b.ic.length||S.via==='free'||!S.tm||!S.tm.g) return;
   if(fsSameEn(b.en,b.vi)) return;
@@ -11056,7 +11061,7 @@ async function fsRun(){
         vis=vis||[];
         var miss=[]; need.forEach(function(b,i){ if(!String(vis[i]||'').trim()) miss.push(i); });
         if(miss.length){ var gv=await gtxMany(miss.map(function(i){ return need[i].en; })).catch(function(){ return []; }); miss.forEach(function(i,k){ vis[i]=gv[k]||''; }); }
-        need.forEach(function(b,i){ b.vi=fsVi(b,vis[i]); if(b.vi){ S.fs.cache.set(norm(fsT(b)),b.vi); fsKeep(b); } });
+        need.forEach(function(b,i){ b.vi=fsVi(b,vis[i]); if(b.vi){ fsMemSet(b); fsKeep(b); } });
         if(S.fs.cache.size>500) S.fs.cache.delete(S.fs.cache.keys().next().value);
       }
     }
@@ -11777,7 +11782,11 @@ function flTick(my){
   if(S.fl.items.length){ var gs=0, gq=0; for(i=0;i<N;i++){ gs+=g[i]; gq+=g[i]*g[i]; } var gm=gs/N, gsd=Math.sqrt(Math.max(0,gq/N-gm*gm));
     var n1=S.fl.items.length;
     if(gsd<6) S.fl.items=[];
-    else S.fl.items=S.fl.items.filter(function(it){ if(!flChanged(g,it)) return true; var p=flPatch(g,it), lo=255, hi=0; for(var q=0;q<p.length;q++){ if(p[q]<lo) lo=p[q]; if(p[q]>hi) hi=p[q]; } return !p.length||hi-lo>=12; });
+    else { var phOn0=!!(S.fph||S.fphLast&&Date.now()-S.fphLast.at<3000);
+      S.fl.items=S.fl.items.filter(function(it){ if(!flChanged(g,it)) return true; var p=flPatch(g,it), lo=255, hi=0; for(var q=0;q<p.length;q++){ if(p[q]<lo) lo=p[q]; if(p[q]>hi) hi=p[q]; }
+        var flat=p.length&&hi-lo<12; if(!flat){ it.phFlat=0; return true; }
+        if(it.inPh&&phOn0) return (it.phFlat=(it.phFlat||0)+1)<3;   /* 10/12 07:42: a glare over the phone for a moment: the box waits 3 looks before it goes */
+        return false; }); }
     if(S.fl.items.length!==n1){ log('chữ trên màn hình: '+(gsd<6?'màn hình trống, bỏ hết khung':'chỗ chữ đã trống, bỏ '+(n1-S.fl.items.length)+' khung')); flDraw(); } }
   var ch=S.fl.items.filter(function(it){ return flChanged(g,it); });
   /* 9/12/2026 19:02 (shop, GTA VI: the phone's Messages list read while driving at night, "chữ nó không giữ mà nó liên
@@ -11787,11 +11796,16 @@ function flTick(my){
   /* 9/12/2026 20:35 (shop: the Messages list's Vietnamese left floating over the phone's home screen after the list was
      closed): kept up only when its own English is really still there, a little further (the phone swayed): the box is
      looked for around its place (flPhoneRefind) and moves with it; not found, it goes like any box */
-  var phOn=!!(S.fph||S.fphLast&&Date.now()-S.fphLast.at<3000), phSeen=[], phGone=[], phMv=false;
+  /* 10/12/2026 07:42 (shop: "giữ chữ luôn được thấy chứ tự tắt và hiện lại như thế khó đọc"): one look that misses its
+     English (a blur, a light passing over the phone, a frame mid-sway) no longer takes the box down: it goes after 3
+     looks in a row without it (about a second), or at once when the phone is put away or the screen changes as a whole */
+  var phOn=!!(S.fph||S.fphLast&&Date.now()-S.fphLast.at<3000), phSeen=[], phGone=[], phWait=[], phMv=false;
   ch.forEach(function(it){ if(!(it.inPh&&phOn)) return; var rf=flPhoneRefind(it); if(!rf) return;
-    if(rf.c>=0.45){ it.sig=flPatch(g,it); phSeen.push(it); }   /* still under it, a little off: the box stays where it is */
+    if(rf.c>=0.45){ it.sig=flPatch(g,it); it.phMiss=0; phSeen.push(it); return; }   /* still under it, a little off: the box stays where it is */
+    it.phMiss=(it.phMiss||0)+1;
+    if(it.phMiss<3&&moved<=N*0.85) phWait.push(it);   /* not seen this time: kept up as it is, looked at again next tick */
     else if(rf.c<0.3) phGone.push(it); });
-  if(phSeen.length) ch=ch.filter(function(it){ return phSeen.indexOf(it)<0; });
+  if(phSeen.length||phWait.length) ch=ch.filter(function(it){ return phSeen.indexOf(it)<0&&phWait.indexOf(it)<0; });
   if(phGone.length){ var nG=S.fl.items.length; S.fl.items=S.fl.items.filter(function(it){ return phGone.indexOf(it)<0; }); ch=ch.filter(function(it){ return phGone.indexOf(it)<0; }); log('chữ trên điện thoại: chữ gốc dưới '+(nG-S.fl.items.length)+' khung không còn (trang đã đổi), bỏ khung'); phMv=true; }
   if(phMv) flDraw();
   if(ch.length&&(moved>N*0.6||ch.length===S.fl.items.length&&moved>N*0.35)){ var n0=S.fl.items.length;
@@ -12092,7 +12106,10 @@ async function flRead0(my,first){
      and the AI asked several times for one line. A new text with fresh changes inside it waits a moment: when the
      picture at its place (and just after its end) has changed again, it is not taken now and is read again once it
      stands. The same words read a second time are taken at once (a text over a moving picture never "stands") */
-  var held=add.filter(function(b){ return !b.hud&&!first&&flStill(b)<0.985&&!(flStill(b)<0.7&&flEStill(b)>=0.95)&&!(S.fl.heldT&&S.fl.heldT[norm(b.en)]); });   /* over a moving picture the small picture never stands: the letters' own edges tell */
+  /* 10/12/2026 07:42 (shop: "chữ ở tin nhắn khi nó hiện thì nhớ chữ ... để giữ chữ luôn được thấy"): a text on the phone
+     whose words are remembered (read right before) is shown at once, where it is now; it does not wait for the phone to
+     stand still (in the hero's hand it never does) */
+  var held=add.filter(function(b){ return !b.hud&&!first&&!(b.inPh&&b.vi&&!tmShareJunk('z',b.en))&&flStill(b)<0.985&&!(flStill(b)<0.7&&flEStill(b)>=0.95)&&!(S.fl.heldT&&S.fl.heldT[norm(b.en)]); });   /* over a moving picture the small picture never stands: the letters' own edges tell */
   if(held.length){
     var ext=function(b){ return {x:b.x,y:b.y,w:Math.min(1-b.x,b.w+0.035),h:Math.min(1-b.y,b.h+0.012)}; };
     held.forEach(function(b){ b.sigX=flPatch(g2,ext(b)); });
@@ -12143,7 +12160,7 @@ async function flRead0(my,first){
       try{
         var r=await askText(fsPrompt(G.map(fsT)),G.map(fsT).join('\n'),SCHEMA_FSI,SHAPE_FSI,false,'fast');
         if(my!==S.fl.seq) return;
-        ((r&&r.items)||[]).forEach(function(it){ var k=(+it.i||0)-1, b=G[k]; if(!b||!String(it.vi||'').trim()||fsSameEn(fsT(b),it.vi)) return; b.vi=fsVi(b,it.vi); S.fs.cache.set(norm(fsT(b)),b.vi); fsKeep(b); });
+        ((r&&r.items)||[]).forEach(function(it){ var k=(+it.i||0)-1, b=G[k]; if(!b||!String(it.vi||'').trim()||fsSameEn(fsT(b),it.vi)) return; b.vi=fsVi(b,it.vi); fsMemSet(b); fsKeep(b); });
         while(S.fs.cache.size>800) S.fs.cache.delete(S.fs.cache.keys().next().value);
         fscSave(); flDraw();
         /* where the time went, for problem reports (as for the subtitles) */
