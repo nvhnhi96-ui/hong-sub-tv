@@ -219,7 +219,7 @@ html.see,html.see body{background:transparent!important}
 <script>
 (function(){
 'use strict';
-var VERSION='1.0.613';
+var VERSION='1.0.614';
 var RELAY='https://honggame.store/wp-json/hgs-sub/v1/';
 var ALPHA='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 var $=function(id){ return document.getElementById(id); };
@@ -1330,8 +1330,12 @@ window.picWay=+load('picWay',0); if(!(window.picWay>=0&&window.picWay<=2)) windo
 if(window.picDied){ window.picWay=(window.picWay+1)%3; save('picWay',window.picWay); }
 tlog('cách mở hình: '+(window.picWay+1)+(+load('picWayOk',-1)===window.picWay?' (đã chạy ổn trên TV này)':''));
 setInterval(function(){ var pa=+load('picAt',0); if(window.picOkSaid||!srcOk||!pa||Date.now()-pa<60000) return; window.picOkSaid=1; if(+load('picWayOk',-1)!==window.picWay){ save('picWayOk',window.picWay); tlog('cách mở hình '+(window.picWay+1)+' chạy ổn trên TV này'); } },10000);
-var ssBad=+load('ssBad',0); (function(){ var pend=+load('ssPend',0); if(pend){ save('ssPend',0); ssBad=1; save('ssBad',1); tlog('TV đóng app ngay sau lệnh tắt chế độ nghỉ: từ nay không gửi lệnh này'); } })();
-function ssCall(off){ if(ssBad) return; try{ var A=webapis.appcommon; if(!A||!A.setScreenSaver) return; save('ssPend',Date.now()); setTimeout(function(){ save('ssPend',0); },12000);
+/* 10/12/2026 (reports 2699/2702, Samsung Tizen 9, code JVM5T7): the mark "this TV closes the app after the screen-saver
+   call" was also set by the call that turns the screen saver back ON when the app is put away (a normal close right
+   after it), so a TV that had no trouble lost the call for good. Only the OFF call is watched now, and the old mark
+   (ssBad) is dropped once: a TV that really closes after it is found again */
+var ssBad=+load('ssBad2',0); (function(){ var pend=+load('ssPend',0); if(pend){ save('ssPend',0); if(Date.now()-pend<60000){ ssBad=1; save('ssBad2',1); tlog('TV đóng app ngay sau lệnh tắt chế độ nghỉ: từ nay không gửi lệnh này'); } } })();
+function ssCall(off){ if(ssBad) return; try{ var A=webapis.appcommon; if(!A||!A.setScreenSaver) return; if(off){ save('ssPend',Date.now()); setTimeout(function(){ save('ssPend',0); },12000); }
   A.setScreenSaver(off?A.AppCommonScreenSaverState.SCREEN_SAVER_OFF:A.AppCommonScreenSaverState.SCREEN_SAVER_ON,function(){},function(e){ if(!window.ssErr){ window.ssErr=1; tlog('chưa tắt được chế độ nghỉ của TV: '+((e&&e.message)||e)); } }); if(off&&!window.ssOk){ window.ssOk=1; tlog('tắt chế độ nghỉ của TV trong lúc chơi'); } }catch(e){ save('ssPend',0); } }
 function ssSet(off){ if(window.picWay){ return; } if(!off){ clearTimeout(window.ssT); if(window.ssOk) ssCall(false); return; } if(window.ssOk){ ssCall(true); return; }
   clearTimeout(window.ssT); window.ssT=setTimeout(function(){ if(srcOk&&!document.hidden) ssCall(true); },15000); }
@@ -1373,7 +1377,20 @@ function tzBackCheck(){
   (function(){ if(!document.hidden) return; backLog.push(Date.now()); tlog('tự quay lại app: TV tự chuyển cổng HDMI');
     try{ var me=tizen.application.getCurrentApplication(); tizen.application.launch(me.appInfo.id,function(){},function(e){ tlog('chưa tự quay lại được: '+(e&&e.message)); }); }catch(e){ tlog('chưa tự quay lại được: '+e.message); } })();
 }
-document.addEventListener('visibilitychange',function(){ if(document.hidden){ window.hidAt=Date.now(); window.hidHad=srcOk||!!window.srcAt; tzBackCheck(); setTimeout(tzBackCheck,300); setTimeout(tzBackCheck,3000); } });
+document.addEventListener('visibilitychange',function(){ if(document.hidden){ window.hidAt=Date.now(); window.hidHad=srcOk||!!window.srcAt; tzBackCheck(); setTimeout(tzBackCheck,300); setTimeout(tzBackCheck,3000); setTimeout(tzBackIdle,1200); } });
+/* 10/12/2026 (reports 2699/2702, Samsung Tizen 9: in the middle of a game the TV put Hóng Sub away again and again,
+   36-60 s after the picture came up, 19-235 s after the last remote key, and the TV said nothing about its HDMI ports,
+   so the come-back above never ran; the customer opened the app again by hand each time): the game picture was up and
+   nobody touched the remote in the last 8 s, so the person did not leave (Home, Back, another app all come from the
+   remote): Hóng Sub comes back on top by itself, with the game picture. At most 3 times in 10 minutes, off with the
+   TV's own setting "TV tự chuyển sang PS5: tự mở lại Hóng Sub" */
+function tzBackIdle(){
+  var ka=window.keyAt?(Date.now()-window.keyAt)/1000:999;
+  if(!document.hidden||!window.hidHad||!P.src||ka<8||!backOk()) return;
+  if(Date.now()-(window.tzBackAt||0)<4000) return; window.tzBackAt=Date.now(); backLog.push(Date.now());
+  tlog('tự quay lại app: TV tự đưa app ra sau lúc đang chơi (không bấm remote '+Math.round(ka)+' giây)');
+  try{ var me=tizen.application.getCurrentApplication(); tizen.application.launch(me.appInfo.id,function(){},function(e){ tlog('chưa tự quay lại được: '+(e&&e.message)); }); }catch(e){ tlog('chưa tự quay lại được: '+e.message); }
+}
 document.addEventListener('visibilitychange',function(){ if(document.hidden) setTimeout(function(){ if(document.hidden){ try{ tizen.tvwindow.hide(function(){},function(){}); }catch(e){} srcOk=false; window.srcAt=0; } },1500); });
 
 /* ---------- staying up to date ----------
