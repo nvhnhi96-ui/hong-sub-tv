@@ -9816,6 +9816,40 @@ function flStop(){ if(!S.fl.on&&!S.fl.items.length) return; S.fl.on=false; S.fl.
    in pieces, at different times; each took its colours from its own small place (a white button icon beside it counted
    as the background) and its height from its own reading (with the icon). The labels of the row (3 or more short
    labels side by side at the bottom) share the row's colours (those most of them have) and its height */
+/* 10/12/2026 13:27 (shop: "neo chữ đầu ở 1 số chỗ nhìn nó k dc cân"; Astro's Playroom: "MOTION SENSOR" alone in the
+   middle of the screen, its Vietnamese "CẢM BIẾN CHUYỂN ĐỘNG" started where the English started and ran off to the
+   right; the welcome text, centred lines, was drawn flush left): a text whose setting is not known is set the way its
+   English is set.
+   - several lines: their middles in one line and their left ends not -> centred; their right ends in one line -> right
+   - one line: lined up with other lines of the same screen (left ends -> left, middles -> centred, right ends -> right);
+     on its own: in the middle of the screen or of its own panel -> centred; at the right edge -> right; else left.
+   Never a line with a button (it keeps to its button), a tab, a row of hints, a list row, nor a phone message */
+function fsAlignGuess(list){
+  try{
+    var asp=video.videoWidth?video.videoHeight/video.videoWidth:0.5625;
+    var skip=function(it){ return !it||it.inPh||it.tab||it.hint||it.row||it.hbar||fsTurn(it)||it.ic&&it.ic.length||(typeof fsCell==='function'&&fsCell(it)); };
+    var sp=function(a){ return Math.max.apply(null,a)-Math.min.apply(null,a); };
+    var ones=list.filter(function(it){ return !skip(it)&&String(it.en||'').indexOf('\n')<0; });
+    list.forEach(function(it){
+      if(skip(it)||it.al||it.alG) return; it.alG=1;
+      var E=String(it.en||'').split('\n');
+      if(E.length>1){ var lr=it.lr; if(!lr||lr.length!==E.length) return;
+        var hx=lr.reduce(function(a,r){ return a+r.h; },0)/lr.length*asp, L=lr.map(function(r){ return r.x; }), R=lr.map(function(r){ return r.x+r.w; }), C=lr.map(function(r){ return r.x+r.w/2; });
+        if(sp(L)<hx*0.6) return;   /* left ends in one line: left, as now */
+        if(sp(C)<hx*0.6) it.al='c'; else if(sp(R)<hx*0.6) it.al='r';
+        return; }
+      var r0=it.lr&&it.lr[0]&&it.lr[0].ink; if(r0&&(r0.il!=null||r0.ir!=null)) return;   /* a button at its end */
+      var h=(it.lh||it.h)*asp, cx=it.x+it.w/2, near=ones.filter(function(o){ return o!==it&&Math.abs((o.y+o.h/2)-(it.y+it.h/2))<0.35&&Math.abs(o.y-it.y)>it.h*0.5; });
+      var colL=near.filter(function(o){ return Math.abs(o.x-it.x)<h*0.6; }).length, colC=near.filter(function(o){ return Math.abs(o.x+o.w/2-cx)<h*0.6&&Math.abs(o.x-it.x)>h; }).length, colR=near.filter(function(o){ return Math.abs(o.x+o.w-(it.x+it.w))<h*0.6&&Math.abs(o.x-it.x)>h; }).length;
+      if(colL&&colL>=colC&&colL>=colR) return;
+      if(colC){ it.al='c'; return; }
+      if(colR){ it.al='r'; return; }
+      if(Math.abs(cx-0.5)<0.04){ it.al='c'; return; }
+      if(it.gl>0.01&&it.gr>0.01&&Math.abs(it.gl-it.gr)<Math.max(it.gl,it.gr)*0.3){ it.al='c'; return; }
+      if(it.x+it.w>0.95) it.al='r';
+    });
+  }catch(e){}
+}
 function fsHintRowFix(list){
   try{
     var C=list.filter(function(it){ return it&&!it.inPh&&it.vi&&!it.hid&&String(it.en||'').indexOf('\n')<0&&wordsOf(it.en)<=3&&it.y+it.h/2>0.8&&!fsTurn(it); });
@@ -9838,6 +9872,7 @@ function fsHintRowFix(list){
 function flDraw(){
   fsShortUse(S.fl.items);
   fsHintRowFix(S.fl.items);
+  fsAlignGuess(S.fl.items);
   var b=videoBox(), html='', show=S.fl.on&&!S.fs.on, view=show?fsView(S.fl.items):[];
   view.forEach(function(it){
     var ln=fsLinesHtml(it,b,subFont().replace(/"/g,"'"),view); if(ln){ html+=ln; return; }   /* each line over its English line */
