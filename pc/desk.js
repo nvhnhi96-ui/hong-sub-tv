@@ -391,7 +391,7 @@ D.version().then(function(v){ $('dkVer').textContent='Bản '+v; $('dkVerNote').
     q.addEventListener('change',function(){ if(id==='hsSpeak'){ A.setSpeak(q.checked); } else { o.checked=q.checked; o.dispatchEvent(new Event('change')); } pull(); });
     o.addEventListener('change',pull); o.addEventListener('hs-speak',pull); pull();
   }
-  function chip(){ var on=$('hsSpeak').checked; $('dkSpeakChip').setAttribute('aria-pressed',on?'true':'false'); $('dkSpeakTx').textContent='Đọc phụ đề: '+(on?'bật':'tắt'); }
+  function chip(){ var on=$('hsSpeak').checked; $('dkSpeakChip').setAttribute('aria-pressed',on?'true':'false'); $('dkSpeakTx').textContent='Thuyết minh: '+(on?'bật':'tắt'); }
   mirror('dkQSpeak','hsSpeak',chip); mirror('dkQOvl','dkOvl'); mirror('dkQCast','hsCastAuto'); mirror('dkQCover','hsCover'); mirror('dkQFs','hsFsAuto'); mirror('dkQLive','hsFsLive'); mirror('dkQTalk','hsTalk');
   $('dkSpeakChip').addEventListener('click',function(){ A.setSpeak(!$('hsSpeak').checked); chip(); });
   $('hsSpeak').addEventListener('hs-speak',chip); $('hsSpeak').addEventListener('change',chip); chip();
