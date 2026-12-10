@@ -130,6 +130,9 @@ function gameSound(){}
    picture every time, while 1.0.400 ran for hours on the same TV. Two such closes in a row: the TV opens the stable copy
    1.0.400 from now on (for 3 days, then the newest is tried again). Nothing is opened here meanwhile. */
 (function(){
+  /* 10/12/2026: on the shop's TV (Tizen 6.5) the stable copy froze at once (no remote key worked) and the shop asked to
+     run the newest app there, to see where it fails: TVs listed here never go to the stable copy */
+  if(['83T5XL'].indexOf(P.code)>=0){ if(+load('useStable',0)){ save('useStable',0); save('picDieN',0); save('hdmiCrash',0); tlog('TV này không dùng bản ổn định 1.0.400 nữa (shop thử bản mới)'); } return; }
   var n=+load('picDieN',0); n=window.picDied?n+1:n; save('picDieN',n);
   var us=+load('useStable',0); if(us&&Date.now()-us>3*864e5){ us=0; save('useStable',0); save('picDieN',0); n=0; }
   if(n<2&&!us) return;
