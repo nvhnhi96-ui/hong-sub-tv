@@ -4,9 +4,15 @@
 // app gui "purchase token" len day -> may chu hoi thang Google (Android Publisher API, tai khoan dich vu) xem co that da tra tien
 // khong -> tao don (bang don VIP, ma don HSGxxxxxxxxx) -> cap ma nhu don chuyen khoan (hgs_vip_fulfil, bao Zalo nhu cu)
 // -> tra ma cho app. Cung mot giao dich goi lai nhieu lan (mat mang, mo lai app) van tra cung mot ma, khong cap them.
-// Trang quan tri: Hong Sub VIP > Google Play (dan file JSON cua tai khoan dich vu).
+// Trang quan tri: Hong Sub VIP > Google Play.
+// Cach xac nhan giao dich (10/12/2026): KHONG can khoa bi mat. Google Play bao moi giao dich qua "thong bao thoi gian thuc" (RTDN):
+// Play Console > Thiet lap kiem tien > chu de Pub/Sub projects/api-make-451706/topics/hongsub-play, Pub/Sub day thong bao toi
+// /vip/gplay-rtdn kem the OIDC do Google ky cho tai khoan dich vu hongsub-gplay@api-make-451706.iam.gserviceaccount.com;
+// may chu kiem chu ky bang khoa cong khai cua Google roi ghi nhan "token nay da tra tien". Co dan file JSON tai khoan dich vu
+// (khong bat buoc) thi hoi them Android Publisher API nhu cu.
 
 if (!defined('HGS_GPLAY_PKG')) define('HGS_GPLAY_PKG', 'store.honggame.hongsub');
+if (!defined('HGS_GPLAY_PUSH_SA')) define('HGS_GPLAY_PUSH_SA', 'hongsub-gplay@api-make-451706.iam.gserviceaccount.com');
 
 if (!function_exists('hgs_gplay_products')) {
     // ma san pham tren Play Console -> goi cua shop (VIP tim theo so ngay trong danh sach goi VIP)
@@ -47,6 +53,66 @@ if (!function_exists('hgs_gplay_products')) {
         if ($code >= 300) return new WP_Error('gplay_api', 'Google trả lời ' . $code . (isset($j['error']['message']) ? ': ' . $j['error']['message'] : ''), array('http' => $code));
         return is_array($j) ? $j : array();
     }
+    // ---- thong bao thoi gian thuc cua Google Play (qua Pub/Sub), khong can khoa bi mat ----
+    function hgs_gplay_b64d($s) { return base64_decode(strtr($s, '-_', '+/') . str_repeat('=', (4 - strlen($s) % 4) % 4)); }
+    function hgs_gplay_certs($refresh = false) {
+        $c = $refresh ? false : get_transient('hgs_gplay_certs');
+        if (is_array($c) && $c) return $c;
+        $r = wp_remote_get('https://www.googleapis.com/oauth2/v1/certs', array('timeout' => 10));
+        if (is_wp_error($r) || (int) wp_remote_retrieve_response_code($r) !== 200) return array();
+        $c = json_decode(wp_remote_retrieve_body($r), true);
+        if (!is_array($c)) return array();
+        set_transient('hgs_gplay_certs', $c, HOUR_IN_SECONDS);
+        return $c;
+    }
+    // the OIDC do Pub/Sub gui kem: chu ky Google, dung tai khoan dich vu cua shop, dung dia chi nhan, con han
+    function hgs_gplay_oidc_ok($auth, $aud) {
+        if (stripos($auth, 'bearer ') !== 0) return 'no bearer';
+        $jwt = trim(substr($auth, 7));
+        $p = explode('.', $jwt);
+        if (count($p) !== 3) return 'bad jwt';
+        $h = json_decode(hgs_gplay_b64d($p[0]), true); $c = json_decode(hgs_gplay_b64d($p[1]), true);
+        if (!is_array($h) || !is_array($c) || ($h['alg'] ?? '') !== 'RS256' || empty($h['kid'])) return 'bad head';
+        $certs = hgs_gplay_certs();
+        if (!isset($certs[$h['kid']])) $certs = hgs_gplay_certs(true);
+        if (!isset($certs[$h['kid']])) return 'unknown kid';
+        if (openssl_verify($p[0] . '.' . $p[1], hgs_gplay_b64d($p[2]), $certs[$h['kid']], 'sha256WithRSAEncryption') !== 1) return 'bad sig';
+        if (!in_array($c['iss'] ?? '', array('accounts.google.com', 'https://accounts.google.com'), true)) return 'bad iss';
+        if (($c['aud'] ?? '') !== $aud) return 'bad aud';
+        if ((int) ($c['exp'] ?? 0) < time() - 60) return 'expired';
+        if (strtolower($c['email'] ?? '') !== strtolower(HGS_GPLAY_PUSH_SA) || empty($c['email_verified'])) return 'bad email';
+        return true;
+    }
+    function hgs_gplay_rtdn($req) {
+        $aud = rest_url('hgs-sub/v1/vip/gplay-rtdn');
+        $ok = hgs_gplay_oidc_ok((string) $req->get_header('authorization'), $aud);
+        if ($ok !== true) { update_option('hgs_gplay_rtdn_last', gmdate('Y-m-d H:i:s') . ' | từ chối: ' . $ok, false); return new WP_REST_Response(array('ok' => false), 401); }
+        $b = $req->get_json_params();
+        $d = json_decode((string) base64_decode(isset($b['message']['data']) ? $b['message']['data'] : ''), true);
+        if (!is_array($d)) return array('ok' => true);
+        if (!empty($d['testNotification'])) { update_option('hgs_gplay_rtdn_last', gmdate('Y-m-d H:i:s') . ' | thông báo thử từ Play Console: OK', false); return array('ok' => true); }
+        if (($d['packageName'] ?? '') !== HGS_GPLAY_PKG || empty($d['oneTimeProductNotification'])) return array('ok' => true);
+        $n = $d['oneTimeProductNotification'];
+        $tok = (string) ($n['purchaseToken'] ?? ''); $sku = (string) ($n['sku'] ?? ''); $type = (int) ($n['notificationType'] ?? 0);
+        if ($tok === '' || $sku === '') return array('ok' => true);
+        // 1 = da tra tien, 2 = huy (tien chua toi / bi huy)
+        set_transient('hgs_gp_n_' . sha1($tok), array('sku' => $sku, 'type' => $type, 't' => time()), 30 * DAY_IN_SECONDS);
+        update_option('hgs_gplay_rtdn_last', gmdate('Y-m-d H:i:s') . ' | ' . $sku . ' | ' . ($type === 1 ? 'đã trả tiền' : ($type === 2 ? 'đã hủy' : 'loại ' . $type)), false);
+        return array('ok' => true);
+    }
+    // giao dich nay Google da bao "da tra tien" chua (cho toi ~8 giay)
+    function hgs_gplay_rtdn_state($tok, $pid) {
+        for ($i = 0; $i < 9; $i++) {
+            $n = get_transient('hgs_gp_n_' . sha1($tok));
+            if (is_array($n)) {
+                if ($n['sku'] !== $pid) return 'bad';
+                if ((int) $n['type'] === 1) return 'paid';
+                if ((int) $n['type'] === 2) return 'canceled';
+            }
+            if ($i < 8) sleep(1);
+        }
+        return 'wait';
+    }
     // ket qua cua mot don da cap ma (giong /vip/order)
     function hgs_gplay_done($row) {
         global $wpdb;
@@ -78,7 +144,14 @@ if (!function_exists('hgs_gplay_products')) {
             if ($row->dev !== $dev) return hgs_vip_err('vip_device', 'Giao dịch này đã bật cho máy khác. Nhắn nhóm Telegram Hóng Sub (t.me/honggamesub).', 403);
             return hgs_gplay_done($row);
         }
-        // hoi Google
+        // hoi Google: co tai khoan dich vu (khoa JSON) thi hoi API; khong thi dua vao thong bao thoi gian thuc Google da gui
+        $sa = json_decode((string) get_option('hgs_gplay_sa', ''), true);
+        if (!is_array($sa) || empty($sa['private_key'])) {
+            $rs = hgs_gplay_rtdn_state($tok, $pid);
+            if ($rs === 'wait') return array('ok' => true, 'status' => 'wait');
+            if ($rs !== 'paid') return hgs_vip_err('gplay_bad', 'Google báo giao dịch này chưa trả tiền hoặc đã hủy.', 403);
+            $p = array('purchaseState' => 0, 'orderId' => (string) $req->get_param('order'), 'acknowledgementState' => 1);   // app "dung het" giao dich = bao Google da giao hang
+        } else
         $p = hgs_gplay_api('GET', '/purchases/products/' . rawurlencode($pid) . '/tokens/' . rawurlencode($tok));
         if (is_wp_error($p)) {
             update_option('hgs_gplay_last', gmdate('Y-m-d H:i:s') . ' | ' . $pid . ' | ' . $p->get_error_message(), false);
@@ -132,6 +205,7 @@ if (!function_exists('hgs_gplay_products')) {
 
 add_action('rest_api_init', function () {
     register_rest_route('hgs-sub/v1', '/vip/gplay', array('methods' => 'POST', 'permission_callback' => '__return_true', 'callback' => 'hgs_gplay_claim'));
+    register_rest_route('hgs-sub/v1', '/vip/gplay-rtdn', array('methods' => 'POST', 'permission_callback' => '__return_true', 'callback' => 'hgs_gplay_rtdn'));
 });
 
 // ---------------- Trang quan tri: Hong Sub VIP > Google Play ----------------
@@ -147,8 +221,10 @@ add_action('admin_menu', function () {
         echo '<p>Sản phẩm trên Play Console (loại "Sản phẩm một lần"): <code>hongsub_phanmem_1nam</code>, <code>hongsub_vip_1thang</code>, <code>hongsub_vip_3thang</code>, <code>hongsub_vip_6thang</code>.</p>';
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field('hgs_gplay', '_wpnonce', true, false) . '<input type="hidden" name="action" value="hgs_gplay">';
         echo '<p><label><input type="checkbox" name="on" value="1"' . checked(get_option('hgs_gplay_on', '1'), '1', false) . '> Đang bán qua Google Play</label></p>';
-        echo '<h2>Tài khoản dịch vụ Google</h2><p>' . ($email ? 'Đang dùng: <code>' . esc_html($email) . '</code>' : '<b>Chưa có.</b>') . '</p>';
-        echo '<p>Dán toàn bộ file JSON của tài khoản dịch vụ (Google Cloud &gt; IAM &gt; Service accounts &gt; Keys &gt; Add key &gt; JSON). Để trống nếu không đổi.</p>';
+        echo '<h2>Thông báo giao dịch từ Google Play</h2><p>Không cần khóa bí mật: Google Play báo từng giao dịch qua Pub/Sub (chủ đề <code>projects/api-make-451706/topics/hongsub-play</code>) tới <code>' . esc_html(rest_url('hgs-sub/v1/vip/gplay-rtdn')) . '</code>, máy chủ kiểm chữ ký của Google rồi mới bật gói.</p>';
+        echo '<p>Thông báo gần nhất: <code>' . esc_html((string) get_option('hgs_gplay_rtdn_last', '(chưa có)')) . '</code></p>';
+        echo '<h2>Tài khoản dịch vụ Google (không bắt buộc)</h2><p>' . ($email ? 'Đang dùng: <code>' . esc_html($email) . '</code>' : 'Chưa có (không sao, đang dùng thông báo ở trên).') . '</p>';
+        echo '<p>Có dán file JSON của tài khoản dịch vụ thì máy chủ hỏi thêm Google qua API. Để trống nếu không đổi.</p>';
         echo '<textarea name="sa" rows="6" style="width:100%;font-family:monospace" placeholder="{&quot;type&quot;: &quot;service_account&quot;, ...}"></textarea>';
         echo '<p><button class="button button-primary" name="do" value="save">Lưu</button> <button class="button" name="do" value="test">Kiểm tra kết nối Google</button></p></form>';
         echo '<p>Lần gần nhất: <code>' . esc_html((string) get_option('hgs_gplay_last', '(chưa có)')) . '</code></p>';
