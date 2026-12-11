@@ -300,9 +300,19 @@ function rb393(){ try{
   /* not on this TV yet: this time the page below runs; the old page is fetched meanwhile and runs from the next start.
      (Until 11/12 it waited 10 s, then reloaded with a mark in sessionStorage: on old LG TVs this page kept running.)
      If the TV cannot keep it, it takes over at once rather than never. */
-  note('chưa có trên TV, đang tải về (chạy từ lần mở app sau)');
-  refresh(function(h,ok){ if(!h) return; if(ok){ note('đã tải về, lần mở app sau sẽ chạy'); return; } fin(h); });
-  return false; }catch(e){ return false; } }
+  /* 12/12: not on this TV yet (just installed): wait here for it (at most 15 s) and open it now, as on Samsung, so the
+     first start after installing is not this page (it stops old LG TVs). It does not come: this page, and for 10 minutes
+     nothing waits (a mark kept in localStorage: sessionStorage misbehaved on old LG TVs) */
+  var wt=-1; try{ localStorage.setItem('hs.rb393t','1'); if(localStorage.getItem('hs.rb393t')==='1') wt=+(localStorage.getItem('hs.rb393wait')||0); }catch(e){}
+  if(wt<0||Date.now()-wt<10*60e3){
+    note(wt<0?'TV không giữ được gì: lần này chạy trang hiện tại':'tải lỗi lúc nãy: lần này chạy trang hiện tại, tải lại ngầm');
+    refresh(function(h,ok){ if(!h) return; if(ok){ note('đã tải về, lần mở app sau sẽ chạy'); return; } fin(h); });
+    return false; }
+  note('chưa có trên TV: tải về rồi mở luôn');
+  var gone2=false, giveUp=function(why){ gone2=true; note(why+': lần này chạy trang hiện tại'); try{ localStorage.setItem('hs.rb393wait',String(Date.now())); }catch(e){} location.reload(); };
+  var tw=setTimeout(function(){ giveUp('tải chậm quá 15 giây'); },15000);
+  refresh(function(h){ if(gone2) return; clearTimeout(tw); if(h) fin(h); else giveUp('tải lỗi'); });
+  return true; }catch(e){ return false; } }
 if(rb393()) return;
 if(window.HS_VIRTUAL) HS_VIRTUAL.feed=function(j){ try{ handle(j); }catch(e){} };   /* Hóng Sub's own copy of this page: the messages come straight in */
 var RELAY='https://honggame.store/wp-json/hgs-sub/v1/';
