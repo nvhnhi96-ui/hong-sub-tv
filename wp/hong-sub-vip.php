@@ -275,6 +275,11 @@ if (!function_exists('hgs_vip_table')) {
             // shop 10/12/2026: dung thu 1 ngay chi danh cho Goi phan mem, bo dung thu VIP
             update_option('hgs_vip_trial', '0', false);
         }
+        // shop 11/12/2026 "doi lai thanh vinh vien": ma Goi phan mem 1 nam da ban (con han hoac chua kich hoat) -> vinh vien
+        if (get_option('hgs_sw_forever_mig') !== '1') {
+            $wpdb->query($wpdb->prepare("UPDATE $t SET days=%d, expires=IF(activated IS NULL, expires, NULL) WHERE trial=0 AND off=0 AND days>=360 AND days<%d AND (expires IS NULL OR expires > UTC_TIMESTAMP())", HGS_SW_FOREVER, HGS_SW_FOREVER));
+            update_option('hgs_sw_forever_mig', '1', false);
+        }
         return $t;
     }
     function hgs_sw_plan() {
