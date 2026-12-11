@@ -3066,6 +3066,7 @@ function zTvClearAll(){
     if(fsn){ if(!S.fsTvAgainAt) S.fsTvAgainAt=Date.now(); fsTvAgain(30000); }
     if(!busy&&Date.now()-lastBusy>15000) return;   /* a few more after the last thing went off, then quiet */
     var o=tvBody({kind:'hb',hb:3,vi:'',sv:sv,sid:S.tvSid||0,fsn:fsn}), ip=tvIp();
+    if(liteTv()){ liteFeed(o); if(LT.ready) return; }
     /* over the home network when it works (cheap); honggame.store only without it, and not more than every 5 s */
     if(lanTv()&&LGP()&&LGP().push&&tvCode().length>=4){ LGP().push(tvCode(),o); if(Date.now()-(S.tvLanSeen||0)<15000) return; }
     else if(ip&&S.tvOk===true){ TVD().send(ip,o).catch(function(){}); return; }
@@ -3870,7 +3871,7 @@ function relayWait(box){ var L=relayLim(box), now=Date.now(), w=RB.hold>now?RB.h
 function tvRelay(o){
   if(tvCode().length<4) return Promise.reject(new Error('code'));
   return new Promise(function(res,rej){
-    if(o.kind==='zone'&&o.zid||o.kind==='hb') for(var i=RQ.q.length-1;i>=0;i--){ var e=RQ.q[i].o; if(e.kind===o.kind&&(o.kind==='hb'||e.zid===o.zid)){ RQ.q[i].res({ok:true,merged:true}); RQ.q.splice(i,1); } }
+    if(o.kind==='zone'&&o.zid||o.kind==='hb'||o.kind==='draw'&&o.b) for(var i=RQ.q.length-1;i>=0;i--){ var e=RQ.q[i].o; if(e.kind===o.kind&&(o.kind==='hb'||(o.kind==='draw'?e.b===o.b:e.zid===o.zid))){ RQ.q[i].res({ok:true,merged:true}); RQ.q.splice(i,1); } }
     RQ.q.push({o:o,res:res,rej:rej}); relayPump();
   });
 }
@@ -3939,6 +3940,7 @@ function tvSend(o){
   if(swLocked()){ swNag(); return Promise.reject(new Error('Dịch lên TV cần Gói phần mềm')); }   /* Gói phần mềm (10/12/2026) */
   o=tvBody(o); var ip=tvIp();
   if((!o.kind||o.kind==='sub')&&o.vi&&o.sid) S.tvLookSent={sid:o.sid,col:o.col,size:o.size,at:Date.now()};   /* what this line should look like on the TV */
+  if(liteTv()){ liteFeed(o); if(LT.ready) return Promise.resolve({ok:true,lite:true}); }   /* the light TV app: a ready drawing instead (until it is ready, the old messages too) */
   /* TV LG with the app: straight over the home network (the TV asks this computer), and through honggame.store as a backup */
   if(lanTv()&&LGP()&&LGP().push&&tvCode().length>=4){
     LGP().push(tvCode(),o);
@@ -3963,6 +3965,158 @@ function tvSend(o){
   }
   if(ip) return TVD().send(ip,o).then(function(r){ if(r&&r.ok){ tvLan(true); if(r.tl) tvTlNote(r.tl); return r; } tvLan(false); throw new Error((r&&r.err)||'TV không trả lời'); });
   return tvRelay(o);
+}
+/* ---------- App TV bản nhẹ (12/2026, shop: "giảm bộ nhớ app tivi đến tối thiểu") ----------
+   LG and Samsung TVs began closing the app within seconds of the game picture once the TV page had grown (1.0.448 on),
+   while TVs on the small old pages ran for hours. The light TV app (webos/lite.html) does four things only: the HDMI
+   picture, taking a ready drawing, putting it on the screen, reading aloud. Everything else happens here: a hidden copy
+   of the full TV page (the same page, fetched from the repo, network and sound cut off) gets every message the TV
+   would have got, and what it shows is sent as boxes already laid out for a 1920x1080 screen: place, letters, colours,
+   and the line breaks as words (so the TV measures nothing). Each box carries a number, the higher one wins; every 2 s
+   the list of boxes that should be up goes too, so a lost "take it off" or a lost box is put right. A TV that says it
+   runs the light app ("tv lite-...") gets only these; every other TV gets the messages as before. */
+var LITE_SRC='https://raw.githubusercontent.com/nvhnhi96-ui/hong-sub-tv/main/webos/';
+var LT={at:0,fr:null,win:null,doc:null,busy:false,ready:false,failAt:0,q:[],last:{},d:{},seq:0,sq:0,say:null,soon:false,cfg:{},busyAt:0,stRelayAt:0,ver:''};
+function liteTv(){ return lanTv()&&Date.now()-LT.at<90000; }
+function liteUse(){ return liteTv()&&LT.ready; }
+/* called from inside the hidden copy: what it would have read aloud */
+function liteHook(){ return {say:function(o){ LT.say=o; liteSoon(); },stop:function(){ LT.say={stop:1}; liteSoon(); }}; }
+function liteFrame(){
+  if(LT.fr||LT.busy||Date.now()-LT.failAt<60000||!document.body) return; LT.busy=true;
+  fetch(LITE_SRC+'index.html?t='+Date.now(),{cache:'no-store'}).then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.text(); }).then(function(h){
+    var pre='<base href="'+LITE_SRC+'"><script>(function(){function st(o){return {getItem:function(k){return Object.prototype.hasOwnProperty.call(o,k)?o[k]:null;},setItem:function(k,v){o[k]=String(v);},removeItem:function(k){delete o[k];},clear:function(){},key:function(){return null;},length:0};}'
+      +'try{Object.defineProperty(window,"localStorage",{value:st({}),configurable:true});}catch(e){}try{Object.defineProperty(window,"sessionStorage",{value:st({}),configurable:true});}catch(e){}'
+      +'window.WebSocket=undefined;window.XMLHttpRequest=function(){this.open=this.send=this.setRequestHeader=this.abort=function(){};};try{navigator.sendBeacon=function(){return true;};}catch(e){}'
+      +'window.speechSynthesis=undefined;window.HS_VIRTUAL=parent.liteHook();})();<\/script>';
+    var k=h.indexOf('<head>'); h=k>=0?h.slice(0,k+6)+pre+h.slice(k+6):pre+h;
+    var f=document.createElement('iframe'); f.setAttribute('aria-hidden','true'); f.tabIndex=-1; f.title='';
+    f.style.cssText='position:fixed;left:-5000px;top:0;width:1920px;height:1080px;border:0;opacity:0;pointer-events:none;z-index:-1';
+    document.body.appendChild(f);
+    var d=f.contentDocument; d.open(); d.write(h); d.close();
+    LT.fr=f; LT.win=f.contentWindow; LT.doc=d;
+    var t0=Date.now(), wait=function(){
+      var V=LT.win&&LT.win.HS_VIRTUAL;
+      if(V&&V.feed&&LT.doc.querySelector('#sub')){
+        try{ new LT.win.MutationObserver(liteSoon).observe(LT.doc.body,{subtree:true,childList:true,attributes:true,characterData:true}); }catch(e){}
+        LT.ready=true; LT.busy=false; log('app TV bản nhẹ: Hóng Sub dựng chữ sẵn cho TV');
+        var q=LT.q; LT.q=[]; q.forEach(function(j){ V.feed(j); }); liteSoon(); return; }
+      if(Date.now()-t0>15000){ liteFail('trang dựng chữ không chạy'); return; }
+      setTimeout(wait,100); };
+    wait();
+  }).catch(function(e){ liteFail(e&&e.message||'lỗi'); });
+}
+function liteFail(why){ LT.busy=false; LT.failAt=Date.now(); try{ if(LT.fr) LT.fr.remove(); }catch(e){} LT.fr=LT.win=LT.doc=null; LT.ready=false; log('app TV bản nhẹ: chưa dựng chữ được ('+why+'), gửi phụ đề kiểu cũ'); }
+function liteFeed(o){
+  var j; try{ j=JSON.parse(JSON.stringify(o)); }catch(e){ return; }
+  if(j.zimg&&Date.now()-(S.tvLanSeen||0)>=15000) delete j.zimg;   /* a box as a picture only goes over the home network */
+  ['hdmi','vol'].forEach(function(k){ if(j[k]!==undefined) LT.cfg[k]=j[k]; });
+  if(!LT.ready){ LT.q.push(j); if(LT.q.length>60) LT.q.shift(); liteFrame(); return; }
+  try{ LT.win.HS_VIRTUAL.feed(j); }catch(e){}
+}
+function liteSoon(){ if(LT.soon) return; LT.soon=true; Promise.resolve().then(function(){ LT.soon=false; try{ liteSnap(); }catch(e){ log('app TV bản nhẹ: lỗi dựng chữ '+e.message); } }); }
+function liteR(v){ return Math.round(v*10)/10; }
+/* the computed look, short: only what differs from the light app's own defaults */
+var LITE_AB=[['background-color','bg'],['background-image','bi'],['border-radius','br'],['box-shadow','bs'],['padding','pd'],['transform','tf'],['transform-origin','to'],['color','c'],['font-family','ff'],['font-size','fz'],['font-weight','fw'],['font-style','fi'],['line-height','lh'],['letter-spacing','ls'],['text-align','ta'],['text-shadow','sh'],['text-transform','tt'],['white-space','ws']];
+function liteVal(v){
+  return String(v).replace(/rgba?\(([^)]*)\)/g,function(m,a){ var p=a.split(',').map(function(x){ return x.trim(); });
+      if(p.length===3) return '#'+p.map(function(x){ return ('0'+(+x).toString(16)).slice(-2); }).join('');
+      return 'rgba('+p[0]+','+p[1]+','+p[2]+','+(+(+p[3]).toFixed(2))+')'; })
+    .replace(/(-?\d+\.\d+)px/g,function(m,n){ return liteR(+n)+'px'; }).replace(/,\s+/g,',').replace(/"/g,"'"); }
+function liteCss(cs,box,text){
+  var out=[];
+  LITE_AB.forEach(function(p){ var k=p[1], isBox=/^(bg|bi|br|bs|tf|to)$/.test(k);
+    if(isBox&&!box||!isBox&&k!=='pd'&&!text||k==='pd'&&!(box&&text)) return;
+    var v=cs.getPropertyValue(p[0]); if(!v) return;
+    if(k==='to'&&cs.transform==='none') return;
+    if(k==='ws') v=/^pre/.test(v)?'pre':'nowrap';
+    if(k==='ta') v=v==='start'||v==='-webkit-left'?'left':v==='end'||v==='-webkit-right'?'right':v==='-webkit-center'?'center':v;
+    v=liteVal(v);
+    if(v==='none'||v==='normal'||v==='0px'||v==='rgba(0,0,0,0)'||v==='0px 0px 0px 0px'||k==='fw'&&v==='700'||k==='c'&&v==='#ffffff'||k==='ta'&&v==='center'||k==='ws'&&v==='nowrap') return;
+    out.push(k+':'+v); });
+  return out.join(';'); }
+/* the words of a box with its line breaks as drawn here: every letter's line is measured, a <br> goes where a new line starts */
+function liteEsc(s){ return s.replace(/[&<>"]/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+function liteAttrs(e){ var a='', st=e.getAttribute('style'), cl=e.getAttribute('class'), src=e.tagName==='IMG'?e.getAttribute('src'):'';
+  if(st) a+=' style="'+liteEsc(st)+'"'; if(cl==='who'||cl==='key') a+=' class="'+cl+'"'; if(src&&/^data:image\/(png|jpeg);base64,/.test(src)) a+=' src="'+src+'"'; return a; }
+function liteLines(t,cs){
+  var d=t.ownerDocument, ws=cs.whiteSpace, keep=/^pre(-wrap)?$/.test(ws), hard=ws!=='normal'&&ws!=='nowrap', fz=parseFloat(cs.fontSize)||20;
+  var rg=d.createRange(), lt=null, out='', sp='', empty=true;
+  function top(n,i){ try{ if(n.nodeType===3){ rg.setStart(n,i); rg.setEnd(n,Math.min(n.length,i+1)); } else rg.selectNode(n); var r=rg.getClientRects(); return r.length?r[0].top:null; }catch(e){ return null; } }
+  function put(s,y){ if(y!==null){ if(lt===null) lt=y; else if(y>lt+fz*0.5){ lt=y; if(!empty){ out+='<br>'; sp=''; } } }
+    if(sp){ out+=sp; sp=''; } out+=s; empty=false; }
+  function br(){ out+='<br>'; sp=''; lt=null; empty=true; }
+  (function walk(e){ for(var c=e.firstChild;c;c=c.nextSibling){
+    if(c.nodeType===3){ var s=c.data;
+      for(var i=0;i<s.length;i++){ var ch=s.charAt(i);
+        if((ch==='\n'||ch==='\r')&&hard){ if(ch==='\n') br(); continue; }
+        if(/\s/.test(ch)){ if(keep) sp+=' '; else if(!sp&&!empty) sp=' '; continue; }
+        var cc=s.charCodeAt(i), two=cc>=0xD800&&cc<=0xDBFF&&i+1<s.length;
+        put(liteEsc(two?s.substr(i,2):ch),top(c,i)); if(two) i++; } }
+    else if(c.nodeType===1){ var tg=c.tagName;
+      if(tg==='BR'){ br(); continue; }
+      if(tg==='IMG'){ put('<img'+liteAttrs(c)+'>',top(c)); continue; }
+      if(c.getClientRects().length===0) continue;   /* not shown */
+      if(tg==='SPAN'&&c.className==='key'){ put('<span'+liteAttrs(c)+'>'+liteEsc(c.textContent)+'</span>',top(c)); continue; }
+      var x=tg==='SPAN'||tg==='B'?tg.toLowerCase():'span'; out+='<'+x+liteAttrs(c)+'>'; walk(c); out+='</'+x+'>'; } } })(t);
+  return out; }
+function liteRect(e){ var q=e.getBoundingClientRect(); return [liteR(q.left),liteR(q.top),liteR(q.width),liteR(q.height)]; }
+function liteBox(el,kids){
+  var w=LT.win, cs=w.getComputedStyle(el), o={};
+  /* a box squeezed sideways (screen text): its own place and size, the squeeze in its look */
+  o.r=cs.transform&&cs.transform!=='none'?[el.offsetLeft,el.offsetTop,el.offsetWidth,el.offsetHeight].map(liteR):liteRect(el);
+  o.s=liteCss(cs,true,!kids);
+  if(kids){ var b=el.getBoundingClientRect(); o.c=kids.map(function(t){ var q=t.getBoundingClientRect(), c2=w.getComputedStyle(t);
+      return {r:[q.left-b.left,q.top-b.top,q.width,q.height].map(liteR),s:liteCss(c2,false,true),h:liteLines(t,c2)}; }); }
+  else o.h=liteLines(el,cs);
+  return o; }
+function liteSnap(){
+  var d=LT.doc; if(!d||!d.body) return;
+  var now={}, sub=d.querySelector('#sub'), bx=d.querySelector('#sub .box');
+  if(sub&&bx&&/(^|\s)on(\s|$)/.test(sub.className)){
+    var kids=['vi','en'].map(function(id){ return d.getElementById(id); }).filter(function(e){ return e&&e.style.display!=='none'&&String(e.textContent).trim(); });
+    if(kids.length) now.s=liteBox(bx,kids); }
+  [].forEach.call(d.querySelectorAll('#zl .zb'),function(z){ var id=z.getAttribute('data-z'); if(id&&(String(z.textContent).trim()||z.querySelector('img'))) now['z'+id]=liteBox(z,null); });
+  var out=[];
+  if(LT.say){ LT.sq++; out.push({kind:'draw',b:'',say:LT.say,sq:LT.sq}); LT.say=null; }
+  Object.keys(now).forEach(function(id){ var js=JSON.stringify(now[id]); if(LT.last[id]===js) return; LT.last[id]=js; LT.d[id]=++LT.seq; out.push(Object.assign({kind:'draw',b:id,d:LT.d[id],g:1},now[id])); });
+  Object.keys(LT.last).forEach(function(id){ if(now[id]) return; delete LT.last[id]; delete LT.d[id]; out.push({kind:'draw',b:id,d:++LT.seq,g:0}); });
+  if(out.length) LT.busyAt=Date.now();
+  out.forEach(liteOut);
+}
+/* the same two ways as every TV message: straight over the home network, and the relay (a box too big for the relay,
+   with the game's button pictures, goes there with plain marks instead; a box as a picture only over the home network) */
+function liteSize(o){ return 5+Math.ceil(unescape(encodeURIComponent(JSON.stringify(o))).length/3)*4; }
+function liteSmall(o){
+  if(liteSize(o)<=1450) return o;
+  var x=JSON.parse(JSON.stringify(o)), thin=function(it){ if(typeof it.h==='string') it.h=it.h.replace(/<img[^>]*>/g,'•'); if(it.s) it.s=it.s.replace(/(^|;)(sh|bs):[^;]*/g,''); (it.c||[]).forEach(thin); };
+  thin(x); return liteSize(x)<=1450?x:null; }
+function liteOut(o){
+  var c=tvCode(); if(c.length<4) return;
+  o.snd=TV_SND; if(S.lanPc) o.pc=S.lanPc; o.mid=Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+  var lanFresh=Date.now()-(S.tvLanSeen||0)<15000;
+  if(LGP()&&LGP().push) LGP().push(c,o);
+  if(o.b==='*'){ if(lanFresh&&Date.now()-LT.stRelayAt<4800) return; LT.stRelayAt=Date.now(); }
+  var r=liteSmall(o); if(!r) return;
+  tvRelay(r).catch(function(){});
+}
+/* the whole drawing again: the TV app (re)started, or it missed some boxes */
+function liteAgain(ids){
+  Object.keys(LT.last).forEach(function(id){ if(ids&&ids.indexOf(id)<0) return; var it; try{ it=JSON.parse(LT.last[id]); }catch(e){ return; } liteOut(Object.assign({kind:'draw',b:id,d:LT.d[id],g:1},it)); }); }
+function liteState(){
+  if(!liteUse()) return;
+  var ids=Object.keys(LT.last).map(function(id){ return id+':'+LT.d[id]; });
+  if(ids.length) LT.busyAt=Date.now(); else if(Date.now()-LT.busyAt>15000) return;
+  liteOut({kind:'draw',b:'*',ids:ids.join(','),hdmi:LT.cfg.hdmi,vol:LT.cfg.vol});
+}
+(function(){ function loop(){ try{ liteState(); }catch(e){} later(loop,2000); } setTimeout(loop,5000); })();
+/* what the light TV app says (hello, alive every 20 s, the boxes it missed) */
+function liteBack(j){
+  var v=(String(j.vi||'').match(/^tv (lite-\S+)/)||[])[1]; if(!v) return;
+  var was=liteTv(); LT.at=Date.now(); LT.ver=v;
+  if(!was) log('TV đang chạy app Hóng Sub TV bản nhẹ ('+v+')');
+  if(!LT.ready) liteFrame();
+  if(j.kind==='hello') liteAgain(null);
+  var m=/^need (.+)/.exec(String(j.en||'')); if(m) liteAgain(m[1].split(','));
 }
 /* short messages to the TV (Hóng Sub opened, PS5 waking up...), shown there but not read aloud */
 function tvNotice(text){ if((!D&&!TVD())||(!tvIp()&&tvCode().length<4)) return; tvSend({vi:text,who:'Hóng Sub',kind:'notice'}).catch(function(){}); }
@@ -4038,6 +4192,7 @@ function tvTlNote(t){
 function tvBack(j,first){
   var c=tvCode(), ip=tvIp(); if(j.crash) j.en='crash '+j.crash;
     S.tvSeen=Date.now();
+  liteBack(j);
   var tvv=(String(j.vi||'').match(/^tv (\S+)/)||[])[1]; if(tvv&&(!S.tvVer||!S.tvOk)){ S.tvVer=tvv;   /* the app's version, also when the TV is reached only through the TV code */
     if(tvOld()&&!S.tvOldTold){ S.tvOldTold=true; log('app TV bản cũ (qua mã TV): '+tvv); status('warn','App Hóng Sub TV trên TV là bản cũ ('+tvv+'). Trên TV mở app Hóng Sub TV, bấm Cập nhật.'); } }
   tvState();
@@ -4050,11 +4205,12 @@ function tvBack(j,first){
 }
 function tvListen(){
   var ip=tvIp(), c=tvCode();
+  if(lanTv()&&D&&D.lg&&D.lg.ver&&c.length>=4&&Date.now()-(S.tvLanSeen||0)<20000) D.lg.ver(c).then(function(v){ if(/^lite-/.test(v||'')) liteBack({kind:'alive',vi:'tv '+v}); }).catch(function(){});
   if(lanTv()&&LGP()&&LGP().seen&&c.length>=4) LGP().seen(c).then(function(at){ if(at&&at>(S.tvLanSeen||0)){ S.tvLanSeen=at; tvState(); } }).catch(function(){});
   /* the TV LG runs an older Hóng Sub app: update it with the key kept from the first install, once per start */
   if(S.tvType==='lg'&&D&&D.lg&&D.lg.ver&&D.lg.update&&c.length>=4&&!S.lgUpd&&Date.now()-(S.tvLanSeen||0)<20000&&S.appVer)
     D.lg.ver(c).then(function(v){
-      if(S.lgUpd||v===S.appVer) return;
+      if(S.lgUpd||v===S.appVer||/^lite-/.test(v||'')) return;
       S.lgUpd=true; log('app trên TV LG là bản '+(v||'cũ')+', đang cập nhật lên '+S.appVer); status('busy','Đang cập nhật app Hóng Sub trên TV LG...');
       D.lg.update(c).then(function(r){ log(r&&r.ok?'đã cập nhật app trên TV LG':'cập nhật app TV LG chưa được: '+((r&&r.err)||'')); status(S.running?'run':'idle',r&&r.ok?'Đã cập nhật app trên TV LG':'Chưa cập nhật được app trên TV LG, vào Kết nối TV bấm Cài lại'); });
     }).catch(function(){});

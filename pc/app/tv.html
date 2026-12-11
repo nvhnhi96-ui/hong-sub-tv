@@ -216,6 +216,23 @@ body.pan #sub{right:40vw}
 <script>
 (function(){
 'use strict';
+/* 12/2026 Hóng Sub TV bản nhẹ (webos/lite.html): the TVs on the list (webos/lite-tvs.txt: their TV codes, or * for every
+   TV) open the light page instead of this one. It only shows the HDMI picture and the drawing Hóng Sub sends ready-made,
+   and reads aloud. The list and the page are kept on the TV and refreshed in the background, so a change reaches a TV
+   at its next start. Anything missing: this page runs as before. */
+function liteGo(){ try{
+  if(!(window.PalmSystem||typeof tizen!=='undefined')||sessionStorage.getItem('hs.nolite')) return false;
+  var G='https://raw.githubusercontent.com/nvhnhi96-ui/hong-sub-tv/main/webos/';
+  var get=function(u,cb){ try{ var x=new XMLHttpRequest(); x.onreadystatechange=function(){ if(x.readyState===4) cb(x.status===200?x.responseText:null); }; x.open('GET',G+u+'?t='+Date.now(),true); x.timeout=15000; x.send(); }catch(e){ cb(null); } };
+  var ls=function(k,v){ try{ if(v===undefined) return localStorage.getItem(k); localStorage.setItem(k,v); }catch(e){ return null; } };
+  get('lite-tvs.txt',function(t){ if(t!==null&&t.length<20000) ls('hs.litetvs',t); });
+  get('lite.html',function(h){ if(h&&h.indexOf("var LV='lite-")>0) ls('hs.lite.html',h); });
+  var code=''; try{ code=String(JSON.parse(localStorage.getItem('hs.code'))||''); }catch(e){}
+  var list=String(ls('hs.litetvs')||'').split(/[\s,]+/), on=false;
+  for(var i=0;i<list.length;i++) if(list[i]==='*'||(code&&list[i].toUpperCase()===code)) on=true;
+  var h=ls('hs.lite.html'); if(!on||!h||h.indexOf("var LV='lite-")<0) return false;
+  document.open(); document.write(h); document.close(); return true; }catch(e){ return false; } }
+if(liteGo()) return;
 var VERSION='1.0.0';
 /* 11/12/2026 rollback (the shop: "làm bước 1"): since about 1.0.448 (late 11/2026) LG and Samsung TVs close the app
    within seconds of the game picture more and more (LG: closes before 30 s in 2 of 29 cases up to 1.0.447, 15 of 24
@@ -248,6 +265,7 @@ function rb393(){ try{
   x.open('GET','https://raw.githubusercontent.com/nvhnhi96-ui/hong-sub-tv/main/webos/rollback-1.0.393-lg.html?t='+Date.now(),true); x.send();
   return true; }catch(e){ return false; } }
 if(rb393()) return;
+if(window.HS_VIRTUAL) HS_VIRTUAL.feed=function(j){ try{ handle(j); }catch(e){} };   /* Hóng Sub's own copy of this page: the messages come straight in */
 var RELAY='https://honggame.store/wp-json/hgs-sub/v1/';
 var ALPHA='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 var $=function(id){ return document.getElementById(id); };
@@ -656,7 +674,7 @@ function icHtml(t,ic){ return icEsc(t).replace(/\{\{(\d+)\}\}/g,function(m,k){ v
 function zoneShow(j,vi){
   var id=String(j.zid||''); if(!id) return;
   if(!vi){ zoneOff(id); return; }
-  var z=zones[id]; if(!z){ z=zones[id]={el:document.createElement('div'),t:0}; z.el.className='zb'; $('zl').appendChild(z.el); }
+  var z=zones[id]; if(!z){ z=zones[id]={el:document.createElement('div'),t:0}; z.el.className='zb'; z.el.setAttribute('data-z',id); $('zl').appendChild(z.el); }
   var W=window.innerWidth, H=window.innerHeight;
   /* the box as a picture drawn on the computer (screen text over the home network): shown as it is, at its place,
      so the TV looks exactly like the computer: same letters, same lines, the game's button icons */
@@ -793,6 +811,7 @@ function sayVk(t,vku){
   aq.push(it); ttsLoad(it); playNext(); return true;
 }
 function say(t,vku){ saidN++; saidLast=String(t||'');
+  if(window.HS_VIRTUAL&&HS_VIRTUAL.say){ HS_VIRTUAL.say({t:String(t||''),vku:vku||null,en:spkEn,rt:sayRt,vol:P.vol}); return; }   /* Hóng Sub's own copy of this page (it lays out the drawing for the light TV app): the TV reads it */
   if(!t) return;
   if(vku&&vku.length&&sayVk(t,vku)) return;
   if(window.speechSynthesis&&viVoice){
@@ -929,7 +948,7 @@ function handle(j){
   /* "auto": the computer decides where lines are read. pcv: the computer sends its own voice for the TV to play
      (kind "say"), so the TV's voice stays quiet even on "Luôn đọc": two voices read the same line */
   var readIt=!pcOff&&!j.pcv&&Date.now()-sayAt>60000&&(P.read==='on'||(P.read==='auto'&&!!j.speak));   /* the computer's voice came in the last minute: the TV's voice stays quiet */
-  if(pcOff||(kind==='ctl'&&P.read==='auto'&&j.hasOwnProperty('speak')&&!j.speak)) sayStop();   /* an area or a notice never cuts the line being read */
+  if(pcOff||(kind==='ctl'&&P.read==='auto'&&j.hasOwnProperty('speak')&&!j.speak)){ sayStop(); if(window.HS_VIRTUAL&&HS_VIRTUAL.stop) HS_VIRTUAL.stop(); }   /* an area or a notice never cuts the line being read */
   if(+j.rt>=0.5&&+j.rt<=3) sayRt=+j.rt;
   var size=+j.size||0, pos=j.pos||'', changed=false;
   if(size>=10&&size!==P.size){ P.size=size; save('size',size); changed=true; }

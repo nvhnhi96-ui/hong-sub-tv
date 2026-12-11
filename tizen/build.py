@@ -55,7 +55,7 @@ if(t393()) return;
 if not re.search(r"var VERSION='[^']*';", t):
     sys.exit('tizen build: VERSION line not found')
 t = re.sub(r"var VERSION='[^']*';", "var VERSION='%s';" % ver, t, count=1)
-rep("(function(){\n'use strict';\nvar VERSION='%s';\n" % ver, "(function(){\n'use strict';\nvar VERSION='%s';\n" % ver + T393, 1)
+rep("if(liteGo()) return;\nvar VERSION='%s';\n" % ver, "if(liteGo()) return;\nvar VERSION='%s';\n" % ver + T393, 1)
 # Samsung's own scripts (the IP of the TV); missing in a browser, harmless
 # pkg.js (10/12/2026): only in packages built from now on (the ones without "chạy nền"), so the page knows which package the TV has
 rep('<script>\n', '<script src="$WEBAPIS/webapis/webapis.js"></script>\n<script src="preset.js"></script>\n<script src="pkg.js"></script>\n<script>\n', 1)
