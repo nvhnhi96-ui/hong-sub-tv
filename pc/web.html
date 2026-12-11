@@ -403,6 +403,7 @@ html.hs-phone .hs-gw,html.hs-phone #hsMobile,html.hs-phone #hsPip,html.hs-phone 
         <div class="hs-msg" id="hsPsMsg" hidden></div>
         <label class="hs-sw" style="margin-top:12px">Chỉ xem để dịch, vẫn chơi bằng tay cầm trên TV <input type="checkbox" id="hsPsWatch"></label>
           <label class="hs-sw">Tự bật máy PS khi mở Hóng Sub hoặc mở app TV <input type="checkbox" id="hsPsAutoWake" checked></label>
+          <label class="hs-sw">Tự mở app Hóng Sub trên TV LG / Samsung khi mở Hóng Sub <input type="checkbox" id="hsTvAutoOpen" checked></label>
         <p class="hs-note">Bật cái này thì máy tính chỉ nhận hình để dịch, không giành tay cầm. Nên đăng nhập PSN bằng tài khoản phụ.</p>
         <div class="hs-f" style="margin-top:12px">
           <label for="hsPsQ">Chất lượng hình</label>
@@ -11891,6 +11892,7 @@ function toastOnce(m){ status('warn',m); }
 $('hsRead').value='local'; if(load('read','local')!=='local') save('read','local');   /* "Gửi ảnh cho AI đọc" is gone (7/12/2026: nobody among the machines that sent reports used it, and every changed line cost a request): the subtitles are read on the device. Only when the reader cannot be loaded at all does the picture still go to the AI */
 $('hsPsWatch').checked=load('psWatch',null)===null?!!(load('tvip','')||load('tv','')):load('psWatch',false);
 $('hsPsWatch').addEventListener('change',function(){ save('psWatch',this.checked); });
+if($('hsTvAutoOpen')){ $('hsTvAutoOpen').checked=load('tvAutoOpen',true); $('hsTvAutoOpen').addEventListener('change',function(){ save('tvAutoOpen',this.checked); }); }
 $('hsPsAutoWake').checked=load('psWake',true); $('hsPsAutoWake').addEventListener('change',function(){ save('psWake',this.checked); save('psAuto',this.checked); });
 if(!load('fsautoOff2',false)){ save('fsauto',false); save('fsautoOff2',true); }   /* off by default; the switch is hidden since 1.0.290, so every device that still had it on (turned on after the first reset of 18/11) is switched off once more. The feature itself stays: show the switch again and turning it on is remembered */
 $('hsFsAuto').checked=load('fsauto',false); $('hsFsAuto').addEventListener('change',function(){ save('fsauto',this.checked); });
@@ -14217,6 +14219,19 @@ function psHelperCrash(ev){
   clearTimeout(PS.inUseT); PS.inUseT=setTimeout(function(){ psPlay(h,opt); },1500+1500*k);
   return true;
 }
+/* 11/12/2026 (shop: "khi mở app lên thì nó tự gọi kết nối mở cả tivi và ps"): Hóng Sub opening also opens the Hóng Sub
+   app on the TV LG / Samsung used last time, with its TV code (the PS is woken and connected already: psWakeUp). Only
+   where this device can: the phone through the TV's remote-control service (Samsung) or the key kept from installing
+   the app (LG); the computer when it installed the app on that TV. Not when the TV app is open already. The TV app
+   opening then connects the PS too (tvHello). Off: "Tự mở app Hóng Sub trên TV" in the PS steps. */
+function tvAutoOpen(){
+  if(!load('tvAutoOpen',true)||!lanTv()||tvCode().length<4) return;
+  if(Date.now()-Math.max(S.tvSeen||0,S.tvLanSeen||0)<30000) return;
+  var f=S.tvType==='lg'?(window.hsLgOpen||(D&&D.lg&&D.lg.launch&&function(){ return D.lg.launch(tvCode()); })):(window.hsTzOpen||(D&&D.tz&&D.tz.launch&&function(){ return D.tz.launch(); }));
+  if(!f){ log('chưa tự mở được app trên TV '+(S.tvType==='lg'?'LG':'Samsung')+': máy này chưa cài app lên TV đó'+(S.tvType==='samsung'&&!D?' (bấm Tìm TV Samsung một lần)':'')); return; }
+  log('tự mở Hóng Sub trên TV '+(S.tvType==='lg'?'LG':'Samsung')+' (mã '+tvCode()+')');
+  try{ Promise.resolve(f()).then(function(r){ log(r&&r.ok?'đã bảo TV mở Hóng Sub':'TV chưa mở Hóng Sub ('+((r&&(r.err||r.status))||'TV tắt hoặc khác mạng')+')'); }).catch(function(){}); }catch(e){}
+}
 function psInit(){
   window.hsPsT={PS:PS,dps:DPS,ev:psEvent,tick:psWatchTick,dec:psDecoder,ah:psAudioHeader,a:psAudio};   /* for testing */
   if(!DPS) return;
@@ -14259,6 +14274,7 @@ function psInit(){
   $('hsPsFw').onclick=function(){ psFwFix(); };
   tvNotice('Hóng Sub trên '+psDev()+' đã mở. Đang tìm máy PS...');
   psRefresh().then(function(){ return psWakeUp('start'); }).catch(function(){});
+  later(tvAutoOpen,6000);
   if(D) later(tvListen,3000);
   $('hsPsAutoGo').onclick=function(){ psAutoRun(); };
   setInterval(psSteps,1000); psSteps();
