@@ -59,6 +59,8 @@ if (!function_exists('hgs_tm_rename')) {
 
 // O tim kiem game trong app chi goi y ten dung cua nha phat hanh: /tm/games chi tra cac game cua hang da chi dinh (co cau q=3),
 // bo ten gop kieu "A / B", ten trong danh sach an (option hgs_tm_hide, sua qua /tm/hide). 10/12/2026
+// s = so cau shop nap bang file (q=3): app ghi "Kho day du" cho moi game shop da nap file (s >= 500). 11/12/2026, shop:
+// "toi gui file len thi phai la chu kho day du", "ap dung cho tat ca cac game toi dua file nhap"
 add_action('rest_api_init', function () {
     if (!function_exists('hgs_tm_table')) return;
     register_rest_route('hgs-sub/v1', '/tm/hide', array('methods' => 'POST', 'callback' => 'hgs_tm_hide', 'permission_callback' => function () { return current_user_can('manage_options'); }));
@@ -74,14 +76,14 @@ if (!function_exists('hgs_tm_games_official')) {
         if (is_array($c)) return $c;
         global $wpdb;
         $t = hgs_tm_table();
-        $rows = $wpdb->get_results("SELECT g, MAX(gn) AS name, SUM(kind='s') AS n FROM $t WHERE g NOT LIKE 'zz %' GROUP BY g HAVING SUM(q=3)>0 ORDER BY n DESC LIMIT 400", ARRAY_A);
+        $rows = $wpdb->get_results("SELECT g, MAX(gn) AS name, SUM(kind='s') AS n, SUM(kind='s' AND q=3) AS s FROM $t WHERE g NOT LIKE 'zz %' GROUP BY g HAVING SUM(q=3)>0 ORDER BY n DESC LIMIT 400", ARRAY_A);
         $hide = (array) get_option('hgs_tm_hide', array());
         $out = array();
         foreach ($rows as $r) {
             if (in_array($r['g'], $hide, true)) continue;
             if (strpos($r['name'], ' / ') !== false || preg_match('/\((chung|các phần|cac phan)/iu', $r['name'])) continue;
             if (preg_match('/^(kiểu chung|kieu chung|nhan chung)/iu', $r['name'])) continue;
-            $out[] = array('g' => $r['g'], 'name' => $r['name'], 'n' => (int) $r['n']);
+            $out[] = array('g' => $r['g'], 'name' => $r['name'], 'n' => (int) $r['n'], 's' => (int) $r['s']);
         }
         set_transient('hgs_tm_games3', $out, 600);
         return $out;
@@ -132,14 +134,14 @@ if (!function_exists('hgs_tm_games_ai')) {
         if (!is_array($out)) {
             global $wpdb;
             $t = hgs_tm_table();
-            $rows = $wpdb->get_results("SELECT g, MAX(gn) AS name, SUM(kind='s') AS n FROM $t WHERE g NOT LIKE 'zz %' GROUP BY g HAVING SUM(q=3)=0 AND SUM(kind='s')>=30 ORDER BY n DESC LIMIT 300", ARRAY_A);
+            $rows = $wpdb->get_results("SELECT g, MAX(gn) AS name, SUM(kind='s') AS n, SUM(kind='s' AND q=3) AS s FROM $t WHERE g NOT LIKE 'zz %' GROUP BY g HAVING SUM(q=3)=0 AND SUM(kind='s')>=30 ORDER BY n DESC LIMIT 300", ARRAY_A);
             $hide = (array) get_option('hgs_tm_hide', array());
             $out = array();
             foreach ((array) $rows as $r) {
                 if (in_array($r['g'], $hide, true)) continue;
                 if (strpos($r['name'], ' / ') !== false || preg_match('/\((chung|các phần|cac phan)/iu', $r['name'])) continue;
                 if (preg_match('/^(kiểu chung|kieu chung|nhan chung)/iu', $r['name'])) continue;
-                $out[] = array('g' => $r['g'], 'name' => $r['name'], 'n' => (int) $r['n']);
+                $out[] = array('g' => $r['g'], 'name' => $r['name'], 'n' => (int) $r['n'], 's' => (int) $r['s']);
             }
             set_transient('hgs_tm_games_ai', $out, 600);
         }
