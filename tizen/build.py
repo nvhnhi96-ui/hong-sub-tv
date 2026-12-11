@@ -413,11 +413,28 @@ LOADER = r"""<!DOCTYPE html>
 </script></body></html>
 """
 
+# 11/12/2026 lite-2: the light TV page (webos/lite.html) goes into the package as lite.html, with Samsung's own scripts
+# (webapis for the screen saver and the TV's address, preset.js for the code Hóng Sub set at install). The loader opens
+# it straight away on the TVs listed in webos/lite-tvs.txt, the same way as on LG (the gate is taken from webos/loader.html).
+LG_LOADER = (SRC / 'loader.html').read_text(encoding='utf-8')
+g0 = LG_LOADER.index('/* 11/12/2026 lite-2')
+g1 = LG_LOADER.index("(function(){\n  if(HS_LITE&&HS_LITE.go) return;")
+GATE = LG_LOADER[g0:g1]
+GUARD = "(function(){\n  if(HS_LITE&&HS_LITE.go) return;\n  if(HS_LITE&&HS_LITE.wait){ HS_LITE.then=arguments.callee; return; }\n"
+assert LOADER.count("(function(){\n  var BUNDLED='%VER%',") == 1
+LOADER = LOADER.replace("(function(){\n  var BUNDLED='%VER%',", GATE + GUARD + "  var BUNDLED='%VER%',", 1)
+assert LOADER.count('<script>\n/* Hóng Sub for Samsung') == 1
+LOADER = LOADER.replace('<script>\n/* Hóng Sub for Samsung', '<script src="preset.js"></script>\n<script>\n/* Hóng Sub for Samsung', 1)
+LITE = (SRC / 'lite.html').read_text(encoding='utf-8')
+assert LITE.count('<div id="pill"></div>\n<script>\n') == 1
+LITE = LITE.replace('<div id="pill"></div>\n<script>\n', '<div id="pill"></div>\n<script src="$WEBAPIS/webapis/webapis.js"></script>\n<script src="preset.js"></script>\n<script src="pkg.js"></script>\n<script>\n', 1)
+
 if OUT.exists():
     shutil.rmtree(OUT)
 (OUT / 'fonts').mkdir(parents=True)
 (OUT / 'app.html').write_text(t, encoding='utf-8')
 (OUT / 'index.html').write_text(LOADER.replace('%VER%', ver), encoding='utf-8')
+(OUT / 'lite.html').write_text(LITE, encoding='utf-8')
 # 10/12/2026: background-support back to "disable" (it was "enable" from 29/11, build 395). From the first days of
 # December TVs on Tizen 6.0/6.5 stop the app (frozen picture, dead remote) within seconds of the HDMI picture, on every
 # page version including the 1.0.400 copy, while a TV still on a package from before 29/11 ran for hours with the same

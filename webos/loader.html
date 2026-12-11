@@ -5,7 +5,32 @@
 <script>
 /* Hóng Sub for LG (webOS): opens the newest version from the internet (no reinstall needed);
    the copy installed on the TV (app.html) is used when the internet is slow or down. */
+/* 11/12/2026 lite-2: the TVs on webos/lite-tvs.txt (their TV code, or * for every TV) open the light page that is in
+   this package (lite.html) straight away: no page from the internet written over the app. The list is kept on the TV
+   and refreshed at every start; with no list kept yet, the start waits for it at most 4 s. "Về bản thường" on the light
+   page (hs.nolite) keeps this TV on the usual page for 7 days. */
+var HS_LITE=(function(){ try{
+  var ls=window.localStorage, LIST='https://raw.githubusercontent.com/nvhnhi96-ui/hong-sub-tv/main/webos/lite-tvs.txt';
+  var no=+(ls.getItem('hs.nolite')||0); if(no&&Date.now()-no<7*864e5) return null;
+  var code=''; try{ code=String(JSON.parse(ls.getItem('hs.code'))||''); }catch(e){}
+  try{ var s=window.PalmSystem&&window.PalmSystem.launchParams, o=s?(typeof s==='string'?JSON.parse(s):s):null; if(o&&o.code) code=String(o.code); }catch(e){}
+  try{ if(window.HS_PRESET&&HS_PRESET.code) code=String(HS_PRESET.code); }catch(e){}
+  code=code.toUpperCase();
+  var on=function(t){ var l=String(t||'').split(/[\s,]+/); for(var i=0;i<l.length;i++) if(l[i]==='*'||(code&&l[i].toUpperCase()===code)) return true; return false; };
+  return {kept:ls.getItem('hs.litetvs'),on:on,fetch:function(cb){ var x=new XMLHttpRequest(), fin=false;
+    var t=setTimeout(function(){ if(fin) return; fin=true; try{ x.abort(); }catch(e){} cb(null); },4000);
+    x.onreadystatechange=function(){ if(x.readyState!==4||fin) return; fin=true; clearTimeout(t); var v=x.status===200?String(x.responseText||''):null; if(v!==null&&v.length<20000){ try{ ls.setItem('hs.litetvs',v); }catch(e){} } else v=null; cb(v); };
+    try{ x.open('GET',LIST+'?t='+Date.now(),true); x.send(); }catch(e){ if(!fin){ fin=true; clearTimeout(t); cb(null); } } }};
+}catch(e){ return null; } })();
+function hsLiteGo(){ location.replace('lite.html'); }
 (function(){
+  if(!HS_LITE) return;
+  if(HS_LITE.kept!==null){ if(HS_LITE.on(HS_LITE.kept)){ HS_LITE.go=true; HS_LITE.fetch(function(){}); hsLiteGo(); } else HS_LITE.fetch(function(){}); return; }
+  HS_LITE.wait=true; HS_LITE.fetch(function(v){ HS_LITE.wait=false; if(v!==null&&HS_LITE.on(v)){ HS_LITE.go=true; hsLiteGo(); return; } if(HS_LITE.then) HS_LITE.then(); });
+})();
+(function(){
+  if(HS_LITE&&HS_LITE.go) return;
+  if(HS_LITE&&HS_LITE.wait){ HS_LITE.then=arguments.callee; return; }
   var BUNDLED='1.0.0', LIVE='https://raw.githubusercontent.com/nvhnhi96-ui/hong-sub-tv/tv-live/lg/', ls=null, done=false;
   try{ ls=window.localStorage; }catch(e){}
   function vn(v){ var p=String(v||'').split('.'); return (+p[0]||0)*1e8+(+p[1]||0)*1e4+(+p[2]||0); }

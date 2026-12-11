@@ -83,7 +83,7 @@ html.see,html.see body{background:transparent}
 #L .key{display:inline-block;height:1.08em;width:1.08em;vertical-align:-.2em;margin:0 .08em;border-radius:.2em}
 #L span.key{height:auto;width:auto;padding:0 .3em;font-size:.82em;line-height:1.25;border:.1em solid currentColor;border-radius:.35em;vertical-align:.05em}
 #P{position:fixed;left:6vw;right:6vw;bottom:7vh;text-align:center;z-index:2;display:none}
-#P div{display:inline-block;padding:.3em .7em .36em;border-radius:.4em;background:rgba(8,9,12,.78);font-weight:700;line-height:1.32;text-shadow:0 2px 4px rgba(0,0,0,.6)}
+#P div{display:inline-block;padding:.3em .7em .36em;border-radius:.4em;background:rgba(8,9,12,.78);font-weight:700;line-height:1.32;text-shadow:0 1px 2px rgba(0,0,0,.6)}
 #P b{color:#FFC400;margin-right:.3em}
 #home{position:fixed;left:0;top:0;width:100%;height:100%;padding:6vh 5vw;background:#0B0B0D;z-index:5}
 #home.off{display:none}
@@ -118,9 +118,10 @@ html.see,html.see body{background:transparent}
   <p class="hm">Trên máy tính hoặc điện thoại: Hóng Sub › Kết nối PS và TV › chọn TV LG / TV Samsung rồi gõ mã TV này. Cỡ chữ, chỗ hiện chữ và giọng đọc chỉnh trên Hóng Sub, TV đổi theo ngay.</p>
   <div class="row" id="btns">
     <button class="btn" type="button" data-h="1">HDMI 1</button><button class="btn" type="button" data-h="2">HDMI 2</button><button class="btn" type="button" data-h="3">HDMI 3</button><button class="btn" type="button" data-h="4">HDMI 4</button>
-    <button class="btn pri" type="button" id="bRun">Bật phụ đề</button><button class="btn" type="button" id="bCode">Đổi mã TV</button>
+    <button class="btn pri" type="button" id="bRun">Bật phụ đề</button><button class="btn" type="button" id="bCode">Đổi mã TV</button><button class="btn" type="button" id="bOld">Về bản thường</button>
   </div>
   <p class="hm">Chọn cổng HDMI đang cắm PS5 rồi bấm Bật phụ đề. Bấm Back để quay lại đây. Cần hỗ trợ: nhóm Telegram Hóng Sub (t.me/honggamesub).</p>
+  <p class="hm" id="ver"></p>
 </section>
 <div id="pill"></div>
 <script>
@@ -131,7 +132,14 @@ html.see,html.see body{background:transparent}
    picture, while TVs on the small old pages ran for hours. Plain ES5 (webOS 3 / Chromium 38). */
 (function(){
 'use strict';
-var LV='lite-1';
+var LV='lite-2';
+/* lite-2 (11/12/2026, after comparing with the two TV apps that run for hours, Dịch Phụ Đề Game and Console Translator):
+   installed inside the app package and opened from it (no page fetched from the internet and written over the app);
+   the TV kept awake while the game plays (LG: the TV's screen saver answered "no" and its user-activity timer restarted,
+   as Console Translator does; Samsung: screen saver off, as Dịch Phụ Đề Game does); the Samsung HDMI picture placed in
+   screen pixels like Dịch Phụ Đề Game; never opened twice at once; no TV speech engine (only sound files); no glow
+   (box-shadow) and only light letter shadows over the HDMI picture; the diary kept in memory, written to the TV now and
+   then instead of on every line. */
 var $=function(id){ return document.getElementById(id); };
 var RELAY='https://honggame.store/wp-json/hgs-sub/v1/', NR_HOST='hongsub-relay.nvhnhi96.workers.dev';
 var ALPHA='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -141,15 +149,19 @@ function save(k,v){ try{ localStorage.setItem('hs.'+k,JSON.stringify(v)); }catch
 
 /* ---------- a short diary: goes with "alive" to Hóng Sub, so its error report says what the TV did ---------- */
 var TL=load('ltl',[]); if(!(TL instanceof Array)) TL=[];
-function tlog(m){ var d=new Date(), p=function(x){ return ('0'+x).slice(-2); }; TL.push(p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds())+' '+m); if(TL.length>24) TL=TL.slice(-24); save('ltl',TL); }
-var T0=Date.now(), was=load('lrun',0); save('lrun',T0);
-tlog('mở app '+LV+(was?' (lần trước app bị đóng khi đang chạy '+Math.round((+load('lalive',was)-was)/1000)+' giây)':''));
+/* kept in memory; written to the TV's storage only every 30 s (the 10 s timer below), when the app is put away and when it closes */
+var tlDirty=false;
+function tlog(m){ var d=new Date(), p=function(x){ return ('0'+x).slice(-2); }; TL.push(p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds())+' '+m); if(TL.length>24) TL=TL.slice(-24); tlDirty=true; }
+function tlKeep(){ if(tlDirty){ tlDirty=false; save('ltl',TL); } }
+var T0=Date.now(), was=load('lrun',0), wasRan=was?Math.max(0,Math.round((+load('lalive',was)-was)/1000)):0; save('lrun',T0); save('lalive',T0);
+tlog('mở app '+LV+(was?' (lần trước app bị đóng khi đang chạy khoảng '+wasRan+' giây)':''));
 
 var P={code:String(load('code','')||''),src:+load('src',1)||1,pc:String(load('pc','')||'')};
 function launch(){ var o=null;
   try{ var s=window.PalmSystem&&window.PalmSystem.launchParams; o=s?(typeof s==='string'?JSON.parse(s):s):null; }catch(e){}
   if(!o&&tz) try{ var r=tizen.application.getCurrentApplication().getRequestedAppControl(), d=(r&&r.appControl&&r.appControl.data)||[];
     for(var i=0;i<d.length&&!o;i++){ var vs=d[i].value||[]; for(var k=0;k<vs.length;k++){ try{ var x=JSON.parse(vs[k]); if(x&&(x.code||x.pc)){ o=x; break; } }catch(e){} } } }catch(e){}
+  if(!o&&window.HS_PRESET&&typeof window.HS_PRESET==='object') o=window.HS_PRESET;   /* Samsung: written by Hóng Sub when it installed the app (preset.js) */
   o=o||{}; var c=String(o.code||'').toUpperCase(), a=String(o.pc||'');
   if(/^[A-Z0-9]{4,8}$/.test(c)&&c!==P.code){ P.code=c; save('code',c); }
   if(/^\d{1,3}(\.\d{1,3}){3}:\d{2,5}$/.test(a)){ P.pc=a; save('pc',a); } }
@@ -159,20 +171,26 @@ function codeDraw(){ $('code').textContent=P.code; }
 codeDraw();
 
 /* ---------- 1. the game picture ---------- */
-var video=$('tvin'), srcOk=false, srcT=0, srcTry=0, want=false;
+var video=$('tvin'), srcOk=false, srcT=0, srcTry=0, want=false, srcAt=0, srcN=0;
 function homeShow(){ $('home').className=''; }
 function homeHide(){ $('home').className='off'; }
 function btns(){ var b=document.querySelectorAll('[data-h]'); for(var i=0;i<b.length;i++) b[i].className='btn'+(+b[i].getAttribute('data-h')===P.src?' on':''); }
 function state(t){ $('st').textContent=t; }
-function picOk(how){ if(!srcOk) tlog('hình HDMI '+P.src+' đang hiện ('+how+')'); srcOk=true; srcTry=0; clearTimeout(srcT); homeHide(); }
-function picFail(n,why){ tlog('HDMI '+n+' chưa mở được: '+why); if(P.src!==n) return; srcOk=false; homeShow(); state('Chưa thấy hình ở HDMI '+n+' ('+why+'). Kiểm tra PS5 đã bật và cắm ở cổng này.');
+function picOk(how){ if(!srcOk) tlog('hình HDMI '+P.src+' đang hiện ('+how+')'); srcOk=true; srcTry=0; clearTimeout(srcT); homeHide(); awake(true); }
+function picFail(n,why){ tlog('HDMI '+n+' chưa mở được: '+why); srcAt=0; if(P.src!==n) return; srcOk=false; homeShow(); state('Chưa thấy hình ở HDMI '+n+' ('+why+'). Kiểm tra PS5 đã bật và cắm ở cổng này.');
   if(++srcTry<=12){ clearTimeout(srcT); srcT=setTimeout(function(){ if(P.src===n&&!srcOk&&!document.hidden) setSource(n); },5000); } }
+/* the same port is never asked for twice within 5 s: on LG a second open cut the first one off ("abort") and the TV
+   then closed the app (diaries 25-27/11/2026); a TV says "visible" right as the app starts */
 function setSource(n){
+  if(n===srcN&&srcAt&&Date.now()-srcAt<5000){ tlog('HDMI '+n+' đang mở, không mở lần nữa'); return; }
+  srcN=n; srcAt=Date.now();
   srcOk=false; btns(); tlog('mở hình HDMI '+n);
   if(tz){
     if(!tizen.tvwindow){ picFail(n,'TV không cho mở hình'); return; }
+    /* the screen in pixels, the way Dịch Phụ Đề Game places it (a TV app that runs for hours on the same TVs) */
+    var W=Math.round(window.innerWidth||1920), H=Math.round(window.innerHeight||1080);
     var go=function(s){ try{ tizen.tvwindow.setSource(s,function(){
-        tizen.tvwindow.show(function(){ if(P.src!==n) return; document.documentElement.className='see'; picOk('tvwindow'); },function(e){ picFail(n,(e&&e.message)||'TV từ chối'); },['0px','0px','100%','100%'],'MAIN','BEHIND');
+        tizen.tvwindow.show(function(){ if(P.src!==n) return; document.documentElement.className='see'; picOk('tvwindow'); },function(e){ picFail(n,(e&&e.message)||'TV từ chối'); },['0px','0px',W+'px',H+'px'],'MAIN','BEHIND');
       },function(e){ picFail(n,(e&&e.message)||'TV từ chối'); },'MAIN'); }catch(e){ picFail(n,e.message||'lỗi'); } };
     /* the TV takes only its own description of the input, from its list of sources */
     var done=false, tm=setTimeout(function(){ if(!done){ done=true; picFail(n,'TV chưa trả lời danh sách cổng'); } },8000);
@@ -205,13 +223,73 @@ function hdmiFind(){
     b.call('luna://com.webos.service.eim/getAllInputStatus','{"subscribe":false}'); }catch(e){}
 }
 
+/* ---------- 1b. the TV kept awake while the game plays (lite-2) ----------
+   Nobody presses the remote while playing on the PS5 pad, so a TV decides nobody is there:
+   - LG asks every app before its screen saver: while the game picture is up the answer is "no" (as Kodi and the full
+     Hóng Sub page do). LG also closes an app drawn over the HDMI picture after a while with no remote (about 120 s, and
+     about 15 s on some 2017 TVs, per Console Translator): its user-activity timer is restarted every 5 s while Hóng Sub
+     sends subtitles, every 45 s otherwise, exactly as Console Translator does. Only while the game picture is up, so an
+     idle TV still sleeps by itself.
+   - Samsung: its screen saver off while the game picture is up, as Dịch Phụ Đề Game does, back on when the app goes
+     away. A TV that closed the app right after that call is remembered and not sent it again (same mark as the full
+     page). The TV's own "switch off after 4 hours with no remote" is not touched. */
+var pbs=[], CN='store.honggame.hongsubtv.wakelock';
+function luna(uri,params,cb){ if(!window.PalmServiceBridge) return;
+  try{ var b=new PalmServiceBridge(); pbs.push(b); if(pbs.length>12) pbs.splice(0,pbs.length-12);   /* kept referenced, or the answer can be lost */
+    b.onservicecallback=function(m){ if(!cb) return; var j=null; try{ j=JSON.parse(m); }catch(e){} if(j) cb(j); };
+    b.call(uri,JSON.stringify(params||{})); }catch(e){ tlog('lệnh TV lỗi: '+String(uri).split('/').pop()+' '+((e&&e.message)||'')); } }
+function playingNow(){ return srcOk&&!document.hidden; }
+var ssLg=null;
+if(lg&&!tz&&window.PalmServiceBridge){ try{ ssLg=new PalmServiceBridge();
+    ssLg.onservicecallback=function(m){ try{ var j=JSON.parse(m); if(j.timestamp==null) return; var p=playingNow();
+      luna('luna://com.webos.service.tvpower/power/responseScreenSaverRequest',{clientName:CN,ack:!p,timestamp:j.timestamp});
+      tlog(p?'TV định vào chế độ nghỉ: giữ màn hình sáng vì đang chơi':'TV vào chế độ nghỉ (không có hình game)'); }catch(e){} };
+    ssLg.call('luna://com.webos.service.tvpower/power/registerScreenSaverRequest',JSON.stringify({subscribe:true,clientName:CN})); }catch(e){ tlog('chưa đăng ký được chế độ nghỉ: '+e.message); } }
+var actAt=0, actBad=false, actOk=false;
+setInterval(function(){ if(!lg||tz||!playingNow()) return;
+  var busy=pcAt&&Date.now()-pcAt<60000; if(Date.now()-actAt<(busy?5000:45000)-500) return; actAt=Date.now();
+  luna('luna://com.webos.surfacemanager.screenSaver/restartUserActivityTimer',{},function(j){
+    if(j.returnValue===false){ if(!actBad){ actBad=true; tlog('TV không nhận lệnh giữ app: '+(j.errorText||j.errorCode||'')); } }
+    else if(!actOk){ actOk=true; tlog('giữ app khi chơi: TV nhận lệnh'); } }); },5000);
+var ssBad=tz?+load('ssBad2',0):1, ssOn=false;
+(function(){ if(!tz) return; var pend=+load('ssPend',0); if(pend){ save('ssPend',0); if(Date.now()-pend<60000){ ssBad=1; save('ssBad2',1); tlog('TV đóng app ngay sau lệnh tắt chế độ nghỉ: từ nay không gửi lệnh này'); } } })();
+function ssCall(off){ if(ssBad) return;
+  try{ var A=window.webapis&&webapis.appcommon; if(!A||!A.setScreenSaver) return;
+    if(off){ save('ssPend',Date.now()); setTimeout(function(){ save('ssPend',0); },12000); }
+    A.setScreenSaver(off?A.AppCommonScreenSaverState.SCREEN_SAVER_OFF:A.AppCommonScreenSaverState.SCREEN_SAVER_ON,function(){},function(e){ tlog('chưa đổi được chế độ nghỉ của TV: '+((e&&e.message)||e)); });
+    if(off&&!ssOn) tlog('tắt chế độ nghỉ của TV trong lúc chơi'); ssOn=off; }catch(e){ save('ssPend',0); } }
+function awake(on){ if(!tz) return; if(on) ssCall(true); else if(ssOn) ssCall(false); }
+/* LG: the TV jumped to the PS5's HDMI input by itself (HDMI-CEC: the PS5 woke, a pad button was pressed) and put the app
+   away: it comes back on top with the same picture, at most 3 times in 10 minutes. Not when the TV now shows Home,
+   another app or live TV (the person left on purpose). */
+var backLog=[];
+function backOk(){ var n=Date.now(); backLog=backLog.filter(function(t){ return n-t<600000; }); return backLog.length<3; }
+document.addEventListener('visibilitychange',function(){
+  if(!document.hidden||tz||!lg||!window.PalmServiceBridge) return;
+  var ok=packaged&&srcOk&&backOk();
+  setTimeout(function(){ if(!document.hidden) return;
+    luna('luna://com.webos.applicationManager/getForegroundAppInfo',{},function(j){
+      var id=String(j.appId||(j.foregroundAppInfo&&j.foregroundAppInfo[0]&&j.foregroundAppInfo[0].appId)||'');
+      tlog('TV đang mở: '+(id||'không rõ'));
+      if(ok&&document.hidden&&/hdmi|externalinput|inputcommon/i.test(id)){ backLog.push(Date.now()); tlog('tự quay lại app: TV tự chuyển sang '+id);
+        luna('luna://com.webos.applicationManager/launch',{id:'store.honggame.hongsubtv'}); } }); },1200);
+});
+
 /* ---------- 2 + 3. the drawing from Hóng Sub, put on the screen as it comes ---------- */
 var BX={}, lastDraw=0, said=0, saidSnd='';
 function fit(){ var L=$('L'), s='scale('+(window.innerWidth/1920)+','+(window.innerHeight/1080)+')'; L.style.webkitTransform=s; L.style.transform=s; }
 fit(); window.addEventListener('resize',fit);
 var AB={bg:'background-color',bi:'background-image',br:'border-radius',bs:'box-shadow',pd:'padding',tf:'transform',to:'transform-origin',c:'color',ff:'font-family',fz:'font-size',fw:'font-weight',fi:'font-style',lh:'line-height',ls:'letter-spacing',ta:'text-align',sh:'text-shadow',tt:'text-transform',ws:'white-space'};
+/* lite-2: over the TV's HDMI picture no glow around a box (box-shadow) and at most two letter shadows of at most 3 px
+   (the Samsung Tizen 6 TVs closed the app when an effect was drawn over the HDMI layer, report 2059) */
+function shLight(v){ var out=[], depth=0, cur='';
+  for(var i=0;i<v.length;i++){ var ch=v.charAt(i); if(ch==='(') depth++; else if(ch===')') depth--; if(ch===','&&depth===0){ out.push(cur); cur=''; } else cur+=ch; }
+  if(cur) out.push(cur);
+  return out.slice(0,2).map(function(s){ return s.replace(/(-?\d+(?:\.\d+)?)px/g,function(m,n){ var x=+n; return (x>3?3:x<-3?-3:x)+'px'; }); }).join(','); }
 function css(s){ var out=[], p=String(s||'').split(';');
-  for(var i=0;i<p.length;i++){ var k=p[i].indexOf(':'); if(k<1) continue; var n=AB[p[i].slice(0,k)], v=p[i].slice(k+1); if(!n||/url\(|expression|[<>{}]/i.test(v)) continue;
+  for(var i=0;i<p.length;i++){ var k=p[i].indexOf(':'); if(k<1) continue; var key=p[i].slice(0,k), n=AB[key], v=p[i].slice(k+1); if(!n||/url\(|expression|[<>{}]/i.test(v)) continue;
+    if(key==='bs') continue;
+    if(key==='sh') v=shLight(v);
     out.push(n+':'+v); if(n==='transform'||n==='transform-origin') out.push('-webkit-'+n+':'+v); }
   return out.join(';'); }
 /* only what Hóng Sub draws: text, line breaks, coloured words and the game's button icons */
@@ -271,10 +349,10 @@ function plain(j){
   clearTimeout(plainT); plainT=setTimeout(plainOff,Math.max(4500,Math.min(12000,vi.length*110)));
 }
 
-/* ---------- 4. reading aloud: the TV's own Vietnamese voice, else the sound fetched from Hóng Sub / Cloudflare ---------- */
-var vv=null, aq=[], playing=null, actx=null, catchOn=false, ssEnd=0, vol=150;
-function pickVoice(){ try{ var v=speechSynthesis.getVoices(); for(var i=0;i<v.length;i++) if(/^vi/i.test(v[i].lang)){ vv=v[i]; return; } }catch(e){} }
-if(window.speechSynthesis){ pickVoice(); try{ speechSynthesis.onvoiceschanged=pickVoice; }catch(e){} }
+/* ---------- 4. reading aloud: only sound files (the voice store, Hóng Sub on the computer, Cloudflare), played as they
+   come. lite-2: the TV's own speech engine is not used any more (neither Dịch Phụ Đề Game nor Console Translator use it;
+   it is the part of a TV most likely to stall) ---------- */
+var aq=[], playing=null, actx=null, catchOn=false, vol=150;
 function ac(){ if(!actx){ var C=window.AudioContext||window.webkitAudioContext; if(C) try{ actx=new C(); }catch(e){} } if(actx&&actx.state==='suspended'&&actx.resume) try{ actx.resume(); }catch(e){} return actx; }
 function chunks(t){ var out=[], s=String(t).replace(/\s+/g,' ').trim();
   while(s.length>180){ var cut=-1, sp=['. ','! ','? ','; ',', ',' ']; for(var i=0;i<sp.length&&cut<0;i++){ var k=s.lastIndexOf(sp[i],180); if(k>40) cut=k+1; } if(cut<0) cut=180; out.push(s.slice(0,cut).trim()); s=s.slice(cut).trim(); }
@@ -302,7 +380,7 @@ function next(){
   s.connect(out); playing=cur; s.onended=function(){ if(playing===cur){ playing=null; next(); } };
   try{ s.start(0); }catch(e){ playing=null; next(); }
 }
-function sayStop(){ try{ if(window.speechSynthesis) speechSynthesis.cancel(); }catch(e){} aq.length=0; if(playing){ try{ playing.s.stop(0); }catch(e){} playing=null; } }
+function sayStop(){ aq.length=0; if(playing){ try{ playing.s.stop(0); }catch(e){} playing=null; } }
 function say(o){
   if(!o) return; if(o.stop){ sayStop(); return; }
   if(+o.vol>=30&&+o.vol<=300) vol=+o.vol;
@@ -311,8 +389,6 @@ function say(o){
   var t=String(o.t||'').trim(); if(!t) return;
   if(o.vku&&o.vku.length){ var w=String(o.en||'').split(/\s+/).filter(function(x){ return /[A-Za-z0-9]/.test(x); }).length;
     queue({urls:o.vku.slice(0,3),fb:function(){ say({t:t,rt:o.rt}); },fit:Math.max(1.2,w*0.36+0.4)+0.6,rate:k}); return; }
-  if(vv){ var ss=speechSynthesis, now=Date.now(); if(!(ss.speaking||ss.pending)||ssEnd<now) ssEnd=now; var b=boost(ssEnd-now); ssEnd+=t.length/(13*1.1*k*b)*1000+300;
-    var u=new SpeechSynthesisUtterance(t); u.voice=vv; u.lang=vv.lang; u.rate=Math.min(3,1.1*k*b); u.volume=Math.min(1,vol/100); ss.speak(u); return; }
   var ch=chunks(t); for(var i=0;i<ch.length;i++) queue({urls:ttsUrls(ch[i]),rate:k});
 }
 document.addEventListener('visibilitychange',function(){ if(document.hidden) sayStop(); });
@@ -407,25 +483,33 @@ function note(what){
     var tv=tz?'Samsung':'LG';
     x.send(JSON.stringify({kind:'tv-out',ver:('App TV '+tv+' '+LV).slice(0,60),head:('Theo dõi: app TV nhẹ '+what+' | hình: '+(srcOk?'có':'chưa')+' | mã TV '+P.code).slice(0,200),
       text:'Hóng Sub - báo lỗi\nTheo dõi app TV bản nhẹ ('+LV+') trên TV '+tv+'\nTV: '+navigator.userAgent+'\nMã TV: '+P.code+'\n'+what+'\nHình game: '+(srcOk?'đang hiện':'chưa có')+', đã vẽ chữ: '+(drawn?'có':'chưa')+'\n\nNhật ký:\n'+TL.join('\n')})); }catch(e){} }
-if(was&&!load('lback',0)) setTimeout(function(){ note('lần trước bị đóng sau '+Math.round((+load('lalive',was)-was)/1000)+' giây'); },20000);
+if(was&&!load('lback',0)) setTimeout(function(){ note('lần trước bị đóng sau khoảng '+wasRan+' giây'); },20000);
 save('lback',0);
 setTimeout(function(){ note('còn chạy 180 giây'); },180000);
 
 /* one timer: every 10 s. Still here (the diary), and the drawing taken off when Hóng Sub went quiet */
 var tick=0;
-setInterval(function(){ tick++; save('lalive',Date.now());
+setInterval(function(){ tick++;
+  if(tick%3===0){ save('lalive',Date.now()); tlKeep(); }   /* lite-2: the TV's storage written every 30 s, not every 10 s */
   if(pcAt&&Date.now()-pcAt>40000){ boxClear(); plainOff(); pcAt=0; }
   if(tick%2===0&&!document.hidden) alive();
+  if(tick%30===0&&playingNow()) awake(true);   /* Samsung: screen saver off again every 5 minutes while playing */
   nrSync(); },10000);
 
 /* ---------- keys and the welcome screen ---------- */
-function quit(){ save('lback',1); save('lrun',0); sayStop(); try{ if(tz){ tizen.tvwindow.hide(function(){},function(){}); tizen.application.getCurrentApplication().exit(); } else if(window.webOS&&window.webOS.platformBack) window.webOS.platformBack(); else window.close(); }catch(e){ window.close(); } }
+function quit(){ save('lback',1); save('lrun',0); tlKeep(); sayStop(); awake(false); try{ if(tz){ tizen.tvwindow.hide(function(){},function(){}); tizen.application.getCurrentApplication().exit(); } else if(window.webOS&&window.webOS.platformBack) window.webOS.platformBack(); else window.close(); }catch(e){ window.close(); } }
 var pillT=0;
 function pill(t){ var p=$('pill'); p.textContent=t; p.style.display='block'; clearTimeout(pillT); pillT=setTimeout(function(){ p.style.display='none'; },3500); }
 function run(){ want=true; state('Đang mở hình HDMI '+P.src+'...'); setSource(P.src); }
 var hb=document.querySelectorAll('[data-h]');
 for(var bi=0;bi<hb.length;bi++) hb[bi].onclick=function(){ P.src=+this.getAttribute('data-h'); save('src',P.src); save('srcPick',true); run(); };
 $('bRun').onclick=run;
+/* lite-2: back to the usual TV page on this TV for 7 days (the app's loader and the full page both look at hs.nolite) */
+$('bOld').onclick=function(){ tlog('chuyển về bản thường'); tlKeep(); try{ localStorage.setItem('hs.nolite',String(Date.now())); }catch(e){} try{ sessionStorage.setItem('hs.nolite','1'); }catch(e){}
+  awake(false); sayStop(); try{ if(tz) tizen.tvwindow.hide(function(){},function(){}); }catch(e){} location.replace('index.html'); };
+var bundled=/lite\.html$/i.test(location.pathname);   /* opened from the app package itself, not written over another page */
+$('ver').textContent='Bản nhẹ '+LV+(bundled?' · cài sẵn trong app':' · tải từ mạng');
+tlog(bundled?'chạy bản cài sẵn trong app':'chạy bản tải từ mạng (cài lại app TV để dùng bản cài sẵn)');
 $('bCode').onclick=function(){ P.code=''; for(var i=0;i<6;i++) P.code+=ALPHA.charAt(Math.floor(Math.random()*ALPHA.length)); save('code',P.code); codeDraw(); lanSeq=-1; lastSeq=-1; nrSync(); tlog('đổi mã TV'); };
 function move(d){ var b=[].slice.call(document.querySelectorAll('#btns .btn')), i=b.indexOf(document.activeElement); i=i<0?0:(i+d+b.length)%b.length; b[i].focus(); }
 var bkAt=0;
@@ -439,8 +523,8 @@ document.addEventListener('keydown',function(e){
   if(!home&&k===13){ homeShow(); move(0); e.preventDefault(); }
 });
 document.addEventListener('visibilitychange',function(){
-  if(!document.hidden){ tlog('app hiện lại'); if(want&&!srcOk) setSource(P.src); return; }
-  tlog('TV ẩn app');
+  if(!document.hidden){ tlog('app hiện lại'); if(want&&!srcOk) setSource(P.src); else if(srcOk) awake(true); return; }
+  tlog('TV ẩn app'); awake(false); tlKeep();
   if(tz) setTimeout(function(){ if(document.hidden){ try{ tizen.tvwindow.hide(function(){},function(){}); }catch(e){} srcOk=false; } },1500);
 });
 document.addEventListener('webOSRelaunch',function(){ var c=P.code; launch(); if(P.code!==c){ codeDraw(); lanSeq=-1; lastSeq=-1; nrSync(); } if(!srcOk) run(); });
