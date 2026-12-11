@@ -20,13 +20,14 @@ if(!D||!A) return;
 var S=A.S;
 
 /* ---------- pages ---------- */
-var TITLES={choi:'Màn hình chơi',game:'Thư viện Việt hóa',vung:'Cài đặt › Vùng dịch',ketnoi:'Kết nối PS5/PS4 và TV',dich:'Cài đặt › Mã AI',giong:'Cài đặt › Giọng đọc',phude:'Cài đặt › Phụ đề',loinoi:'Cài đặt › Lời nhân vật nói',nhanvat:'Cài đặt › Nhân vật',phim:'Cài đặt › Phím tắt',khac:'Hỗ trợ',vip:'Gói VIP Hóng Sub'};
+var TITLES={choi:'Màn hình chơi',game:'Thư viện Việt hóa',vung:'Cài đặt › Vùng dịch',ketnoi:'Kết nối PS5/PS4 và TV',dich:'Cài đặt › Mã AI',giong:'Cài đặt › Giọng đọc & nhân vật',phude:'Cài đặt › Phụ đề',loinoi:'Cài đặt › Lời nhân vật nói',nhanvat:'Cài đặt › Nhân vật',phim:'Cài đặt › Phím tắt',khac:'Hỗ trợ',vip:'Gói VIP Hóng Sub'};
 var SETP=['dich','phude','loinoi','vung','giong','nhanvat','phim'];
 /* Thư viện Việt hóa is in the main menu (10/12/2026, the shop: "Kho việt hóa đem ra ngoài menu chính"). On a phone, Hỗ trợ is a chip
    under Cài đặt (one tab fewer on the bar) */
 function inSetP(p){ return SETP.indexOf(p)>=0||(p==='khac'&&document.documentElement.classList.contains('hs-phone')); }
 function subOpen(on){ $('dkSub').classList.toggle('open',on); $('dkSetBtn').classList.toggle('open',on); $('dkSetBtn').setAttribute('aria-expanded',on?'true':'false'); }
 function go(p){
+  if(p==='nhanvat') p='giong';   /* 11/12/2026: Nhân vật nằm chung trang Giọng đọc & nhân vật */
   if(!TITLES[p]) p='choi';
   var inSet=inSetP(p); subOpen(inSet);
   document.querySelectorAll('.dk-nav button').forEach(function(b){ b.classList.toggle('on',b.dataset.p===p); if(b.dataset.p===p) b.setAttribute('aria-current','page'); else b.removeAttribute('aria-current'); });

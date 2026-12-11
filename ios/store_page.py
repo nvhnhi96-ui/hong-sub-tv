@@ -159,6 +159,7 @@ STUBBED = {'vipOn', 'vipAsk', 'vipAskCall', 'vipMoney', 'vipDev', 'swLocked', 's
 cut_js("/* ---------- Thư viện Việt hóa: what the shop sells there", "/* ---------- end of what the shop sells on the library page ---------- */",
        """/* iPhone app: the library shows the games only, nothing is sold here (ios/store_page.py) */
 function gfTierChips(){ return []; }
+function readyLockHtml(){ return ''; }
 function gfBuyHtml(){ return ''; }
 function gfBuyWire(){}
 function gfPlusUi(){}

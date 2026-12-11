@@ -2294,6 +2294,7 @@ ov.addEventListener('pointerup',function(){
    3. Đang dịch trên điện thoại: màn hình gọn, 3 nút lớn Thuyết minh, Đè chữ, Lên TV; công cụ khác gom vào nút Công cụ. */
 function readyUi(){
   var em=$('hsEmpty'), box=em&&em.querySelector('#hsReady');
+  if(!box&&$('hsReadyHost')) box=$('hsReadyHost').querySelector('#hsReady');
   if(em&&!box&&$('dkSrcCard')){   /* the app layout (computer, phone); the web page has its own steps */
     var host=em.querySelector('.hs-row'); if(!host) return;
     box=document.createElement('div'); box.id='hsReady'; box.className='hs-ready';
@@ -2301,7 +2302,8 @@ function readyUi(){
       +'<div class="hs-rd" data-r="ps"><i></i><span><b>Kết nối máy PS</b><small></small></span><button class="dk-link" type="button"></button></div>'
       +'<div class="hs-rd" data-r="game"><i></i><span><b>Chọn game</b><small></small></span><button class="dk-link" type="button"></button></div>'
       +'<div class="hs-rd" data-r="ai"><i></i><span><b>Cách dịch</b><small></small></span><button class="dk-link" type="button"></button></div>';
-    host.parentNode.insertBefore(box,host.nextSibling);
+    /* 11/12/2026 (bản thiết kế Màn hình chơi mới): the 3 steps sit in the "Sẵn sàng chơi" card on the right, over the big "Chơi & dịch" button */
+    if($('hsReadyHost')&&document.body.classList.contains('desk')) $('hsReadyHost').appendChild(box); else host.parentNode.insertBefore(box,host.nextSibling);
     box.addEventListener('click',function(e){
       var r=e.target.closest&&e.target.closest('.hs-rd'); if(!r||!e.target.closest('button')) return;
       var k=r.dataset.r, go=window.hsGo||function(){};
@@ -2321,10 +2323,93 @@ function readyUi(){
   set('game',!!g&&!kn,g?(kn?g+' · '+kn:g):'Chưa chọn: Hóng Sub tự nhận khi chơi, chọn trước thì dịch đúng tên hơn',kn?'Xem':g?'Đổi':'Chọn');
   var k=keys().length;
   set('ai',!!k,aiPlanSub(k),k?'Đổi':'Chọn');
+  var rn=$('hsReadyN'); if(rn) rn.textContent=box.querySelectorAll('.hs-rd.ok').length+'/3 bước';
+  var gr=box.querySelector('[data-r="game"]'), lk=gr&&gr.querySelector('.pl-lock'), lh=g&&kn?readyLockHtml(g):'';
+  if(gr){ if(lh&&!lk){ lk=document.createElement('div'); lk.className='pl-lock'; gr.querySelector('span').appendChild(lk); } if(lk){ if(lh){ if(lk.dataset.g!==g){ lk.dataset.g=g; lk.innerHTML=lh; } } else lk.remove(); } }
   document.documentElement.classList.toggle('hs-run',!!S.running);
   quickUi();
 }
 setInterval(function(){ try{ if(!S.stream) readyUi(); }catch(e){} },4000);   /* the PS list and the game box change outside steps() */
+/* ---------- the new look of the play screen, the connect page and the settings pages (11/12/2026, the shop's approved designs) ---------- */
+(function(){
+  /* "Hình lấy từ": the sources as one row of chips over the picture (computer app); each chip presses the old source button */
+  var bar=$('dkSrcBar');
+  if(bar){
+    var mark=function(){ var cur=load('srcbar','')||'', on=!!S.stream; bar.querySelectorAll('button').forEach(function(b){ b.classList.toggle('on',on&&b.dataset.src===cur); b.setAttribute('aria-pressed',on&&b.dataset.src===cur?'true':'false'); }); };
+    bar.addEventListener('click',function(e){ var b=e.target.closest('button[data-src]'); if(!b) return; save('srcbar',b.dataset.src); var t=$(b.dataset.src); if(t) t.click(); setTimeout(mark,800); });
+    setInterval(mark,1500); mark();
+  }
+  /* "Chơi & dịch": no picture yet -> the source picked last (or the first one); picture on -> start translating */
+  var go=$('hsPlayGo');
+  if(go) go.addEventListener('click',function(){
+    if(S.stream){ var r=$('hsRun'); if(r&&!r.disabled) r.click(); return; }
+    var id=load('srcbar','')||(document.body.classList.contains('desk')?'dkSrcPs':'dkSrcSony'), t=$(id); if(t&&t.offsetParent!==null||t) t.click();
+  });
+  /* the connect page: Máy PS -> this device -> TV, and "Sẵn sàng chơi!" once the PS and the TV are both on */
+  var pc=$('knChipPc');
+  if(pc){
+    var dev=document.documentElement.classList.contains('hs-phone')?'Điện thoại này':document.body.classList.contains('desk')?'Máy tính này':'Trình duyệt này';
+    var flow=function(){
+      var psOk=$('knChipPs')&&$('knChipPs').classList.contains('ok'), tvOk=$('knChipTv')&&$('knChipTv').classList.contains('ok'), on=!!S.stream;
+      pc.className='kn-chip'+(on?' ok':''); $('knChipPcT').textContent=dev+(on?': đang nhận hình':': Hóng Sub đang chạy');
+      var n=(psOk?1:0)+(on?1:0)+(tvOk?1:0), fn=$('knFlowN'); if(fn) fn.innerHTML='Xong <b>'+n+'/3</b>';
+      var rd=$('knReady'); if(rd) rd.hidden=!(psOk&&(tvOk||on));
+      var ps=$('knChipPs'), ar=ps&&ps.nextElementSibling; if(ar&&ar.classList.contains('kn-arr')) ar.hidden=ps.offsetParent===null;   /* no PS step here (web page): no arrow in front of this device */
+    };
+    var rg=$('knReadyGo'); if(rg) rg.addEventListener('click',function(){ if(window.hsGo) hsGo('choi'); var r=$('hsRun'); if(r&&!r.disabled) setTimeout(function(){ r.click(); },300); });
+    setInterval(flow,1500); flow();
+  }
+  /* Mã AI: the keys are shown hidden (first and last characters), the box to paste them opens with "+ Thêm / sửa mã" */
+  var mask=function(k){ k=String(k); return k.length>14?k.slice(0,7)+' ••••••••••• '+k.slice(-4):'••••••••'; };
+  var akList=function(listId,editId,taId,name,list){
+    var L=$(listId), E=$(editId), T=$(taId); if(!L||!E||!T) return;
+    var ks=list(), open=L.dataset.all==='1';
+    if(!ks.length){ L.innerHTML=''; E.hidden=false; return; }
+    if(!E.dataset.user) E.hidden=true;
+    var show=open?ks:ks.slice(0,4);
+    L.innerHTML=show.map(function(k,i){ return '<div class="ak-row"><i></i><span>'+name+' '+(i+1)+'</span><code>'+esc(mask(k))+'</code><button type="button" data-akdel="'+i+'" aria-label="Xóa mã '+name+' '+(i+1)+'">×</button></div>'; }).join('')
+      +(ks.length>4?'<button type="button" class="ak-more" data-akall="1">'+(open?'Thu gọn ▴':'Xem thêm '+(ks.length-4)+' mã ▾')+'</button>':'');
+  };
+  var akAll=function(){ akList('hsKeyList','hsKeyEdit','hsKeys','Gemini',gKeys); akList('hsGroqList','hsGroqEdit','hsGroq','Groq',groqKeys); aiSum(); };
+  var akWire=function(listId,taId,list){
+    var L=$(listId), T=$(taId); if(!L||!T) return;
+    L.addEventListener('click',function(e){
+      var d=e.target.closest('[data-akdel]'), m=e.target.closest('[data-akall]');
+      if(m){ L.dataset.all=L.dataset.all==='1'?'':'1'; akAll(); return; }
+      if(!d) return; var ks=list(), k=ks[+d.dataset.akdel]; if(!k) return;
+      T.value=T.value.split('\n').filter(function(x){ return x.trim()!==k; }).join('\n'); T.dispatchEvent(new Event('input',{bubbles:true})); T.dispatchEvent(new Event('change',{bubbles:true})); akAll();
+    });
+    T.addEventListener('input',akAll); T.addEventListener('change',akAll);
+  };
+  akWire('hsKeyList','hsKeys',gKeys); akWire('hsGroqList','hsGroq',groqKeys);
+  document.addEventListener('click',function(e){ var b=e.target.closest&&e.target.closest('[data-akadd]'); if(!b) return; var E=$(b.dataset.akadd); if(!E) return; E.dataset.user='1'; E.hidden=!E.hidden; if(!E.hidden){ var t=E.querySelector('textarea'); if(t) t.focus(); } });
+  function aiSum(){
+    var b=$('dkAiSum'); if(!b) return;
+    var g=gKeys().length, q=groqKeys().length, o=(typeof orKeys==='function'?orKeys().length:0), ok=g>=3||(g>0&&q>0);
+    var t=g?'Đang dịch bằng Gemini'+(q?', hết lượt thì chuyển sang Groq':'')+'.':q?'Đang dịch bằng Groq.':'Chưa có mã AI: đang dùng máy dịch miễn phí.';
+    var sub=g>=3?'Đủ mã để dịch liên tục.':g?'Nên có ít nhất 3 mã Gemini, mỗi mã ở một dự án khác nhau.':'Thêm mã Gemini miễn phí bên dưới để dịch hay hơn, đúng xưng hô.';
+    b.className='dk-card ai-sum'+(ok?'':' warn');
+    b.innerHTML='<span class="as-ic" aria-hidden="true">'+(ok?'✓':'!')+'</span><span class="as-t"><b>'+t+'</b><small>'+sub+'</small></span>'
+      +'<span class="as-n"><div><b>'+g+'</b><small>mã Gemini</small></div><div><b>'+q+'</b><small>mã Groq</small></div>'+(o?'<div><b>'+o+'</b><small>mã OpenRouter</small></div>':'')+'</span>'
+      +'<button class="hs-btn" type="button" data-akcheck="1">Kiểm tra tất cả mã</button>';
+  }
+  document.addEventListener('click',function(e){ if(e.target.closest&&e.target.closest('[data-akcheck]')){ var c=$('hsCheck'); if(c) c.click(); } });
+  akAll(); setInterval(aiSum,5000);
+  /* Phụ đề › Tốc độ dịch: 3 levels instead of the sliders (the sliders stay under "Tùy chỉnh chi tiết") */
+  var PRE={fast:{dkScan:250,dkWait:600},mid:{dkScan:300,dkWait:900},save:{dkScan:800,dkWait:1300}};
+  var pre=$('dkSpeedPre');
+  if(pre){
+    var markPre=function(){ var sc=+(($('dkScan')||{}).value||0), wt=+(($('dkWait')||{}).value||0), cur='';
+      Object.keys(PRE).forEach(function(k){ if(PRE[k].dkScan===sc&&PRE[k].dkWait===wt) cur=k; });
+      pre.querySelectorAll('button').forEach(function(b){ b.classList.toggle('on',b.dataset.pre===cur); b.setAttribute('aria-checked',b.dataset.pre===cur?'true':'false'); }); };
+    pre.addEventListener('click',function(e){ var b=e.target.closest('button[data-pre]'); if(!b) return; var v=PRE[b.dataset.pre];
+      Object.keys(v).forEach(function(id){ var r=$(id); if(!r) return; r.value=v[id]; r.dispatchEvent(new Event('input',{bubbles:true})); r.dispatchEvent(new Event('change',{bubbles:true})); }); markPre(); });
+    ['dkScan','dkWait'].forEach(function(id){ var r=$(id); if(r){ r.addEventListener('input',markPre); r.addEventListener('change',markPre); } });
+    var df=$('dkDefaults'); if(df) df.addEventListener('click',function(){ setTimeout(markPre,100); });
+    setTimeout(markPre,300);
+  }
+})();
+
 
 /* the frame guide (bước 1 khung vàng, bước 2 khung xanh) */
 var GUIDE={step:0};
@@ -7493,6 +7578,8 @@ function gfRecentUi(all){
 })();
 /* ---------- Thư viện Việt hóa: what the shop sells there (not in the iPhone app: ios/store_page.py cuts this block) ---------- */
 function gfTierChips(){ return vipShop()&&!vipOn()?[['all','Tất cả'],['free','Miễn phí'],['lock','VIP']]:[]; }
+/* the play screen, step "Chọn game": a game whose library needs VIP says so right there, with the way to unlock it */
+function readyLockHtml(g){ if(!vipShop()) return ''; return '<b>VIP</b> · Game này có sẵn bản Việt hóa trong thư viện: câu thoại hiện tức thì, đúng xưng hô. Mở bằng gói VIP.<div class="hs-row"><button class="hs-btn pri" type="button" data-go="vip" onclick="window.hsGo&&hsGo(\'vip\')">Mở khóa VIP</button><button class="hs-btn" type="button" onclick="window.hsGo&&hsGo(\'dich\')">Dịch bằng mã của tôi</button></div>'; }
 function gfOpen(u){ try{ if(window.hsDeskApi&&hsDeskApi.openUrl){ hsDeskApi.openUrl(u); return; } }catch(e){} window.open(u,'_blank','noopener'); }
 function gfBuyHtml(n){ if(!vipShop()) return ''; return '<button type="button" class="gf-buy" data-gfbuy="'+esc(n)+'"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2 3h3l2.7 12.4a2 2 0 0 0 2 1.6h8.6a2 2 0 0 0 2-1.6L22 7H6"/></svg>Chưa có game? Mua tại shop</button>'; }
 function gfBuyWire(box){ if(!box||box.dataset.buyOn) return; box.dataset.buyOn='1';
