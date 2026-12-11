@@ -17,7 +17,7 @@ if (!defined('HGS_GPLAY_PUSH_SA')) define('HGS_GPLAY_PUSH_SA', 'hongsub-gplay@ap
 if (!function_exists('hgs_gplay_products')) {
     // ma san pham tren Play Console -> goi cua shop (VIP tim theo so ngay trong danh sach goi VIP)
     function hgs_gplay_products() {
-        return array('hongsub_phanmem_1nam' => 'sw', 'hongsub_vip_1thang' => 30, 'hongsub_vip_3thang' => 90, 'hongsub_vip_1nam' => 365, 'hongsub_vip_6thang' => 180);
+        return array('hongsub_phanmem_1nam' => 'sw', 'hongsub_vip_1tuan' => 7, 'hongsub_vip_1thang' => 30, 'hongsub_vip_3thang' => 90, 'hongsub_vip_1nam' => 365, 'hongsub_vip_6thang' => 180);
     }
     function hgs_gplay_b64u($s) { return rtrim(strtr(base64_encode($s), '+/', '-_'), '='); }
     // the truy cap Google (1 gio), tu tai khoan dich vu

@@ -154,6 +154,16 @@ a = t.index("(function(){ var k=load('keys',[]); $('hsKeys').value=")
 t = t[:a] + STUB + t[a:]
 STUBBED = {'vipOn', 'vipAsk', 'vipAskCall', 'vipMoney', 'vipDev', 'swLocked', 'swNag', 'aiPlanSub', 'aiPlanGo', 'khoLock', 'khoBadge', 'khoNote', 'khoGo', 'khoPlanUi', 'khoOpen'}
 
+# Thư viện Việt hóa (11/12/2026): the "Miễn phí / VIP" filter, "Chưa có game? Mua tại shop" on each game and the shop's
+# game packs under the library (the shop: "chỉ là Iphone không đưa mua bán lên đây gì cả"): the iPhone app sells nothing
+cut_js("/* ---------- Thư viện Việt hóa: what the shop sells there", "/* ---------- end of what the shop sells on the library page ---------- */",
+       """/* iPhone app: the library shows the games only, nothing is sold here (ios/store_page.py) */
+function gfTierChips(){ return []; }
+function gfBuyHtml(){ return ''; }
+function gfBuyWire(){}
+function gfPlusUi(){}
+""")
+
 # the shop's own tool (re-translate a game's whole store through the VIP server), opened by a hidden gesture
 cut_js("/* ---------- the shop's own tool: one pass over the dialogue lines of this game's store", "async function tmFlush(){")
 
@@ -189,7 +199,7 @@ rep("(IOS?'Cập nhật trong app TestFlight. Mở TestFlight › Hóng Sub, b�
     "(IOS?'Khi có bản mới, Hóng Sub báo ở đây kèm nút mở trang cập nhật.':")
 
 # ---------------------------------------------------------------- 4. the markup: the VIP page and every way into it
-for el in ('p-vip', 'dkVipNav', 'dkVipChip', 'hsVipEmpty', 'hsVipNudge', 'hsVipHint', 'hsVipPromo', 'hsTmRedoRow', 'hsSwTv'):
+for el in ('p-vip', 'dkVipNav', 'dkVipChip', 'hsVipEmpty', 'hsVipNudge', 'hsVipHint', 'hsVipPromo', 'hsTmRedoRow', 'hsSwTv', 'hsPsPlus'):
     cut_el(el)
 
 # HTML comments about what was cut

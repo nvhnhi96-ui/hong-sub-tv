@@ -1511,12 +1511,12 @@ function khoPlanUi(){
   var on=vipOn(), fl=khoFreeList();
   b.classList.toggle('on',on);
   b.innerHTML=on?'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg><span><b>VIP đang bật:</b> dùng toàn bộ Thư viện Việt hóa, mọi game.</span>'
-    :'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg><span><b>Thư viện Việt hóa dành cho VIP.</b> '+(fl.length?'Miễn phí: '+fl.map(esc).join(', ')+'. ':'')+'Game có nhãn <b class="kv-tag">VIP</b> cần gói VIP để câu dịch sẵn hiện ngay; chưa có VIP game vẫn dịch bằng mã AI hoặc máy dịch miễn phí.</span><button class="hs-btn pri" type="button" data-go="vip">Xem gói VIP</button>';
+    :'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg><span>'+(fl.length?'<b>'+fl.length+' game miễn phí cho mọi người'+(fl.some(function(x){ return /grand theft auto vi\b|gta ?(6|vi)\b/i.test(x); })?', có cả GTA VI':'')+'.</b> ':'')+'Game có nhãn <b class="kv-tag">VIP</b> cần gói VIP để dùng câu dịch sẵn; chưa có VIP vẫn chơi được bằng mã AI hoặc máy dịch miễn phí.</span><button class="hs-btn pri" type="button" data-go="vip">Xem gói VIP</button>';
 }
 /* "Cách dịch" on the play screen (readyUi): what translates, and where its button goes. iPhone: ios/store_page.py answers these */
 function aiPlanSub(k){ return vipOn()?'Gói VIP: máy chủ của shop dịch':k?'Mã AI riêng ('+gKeys().length+' mã)':'Đang dùng máy dịch miễn phí. Thêm mã AI'+(vipShop()?' hoặc gói VIP':'')+' để dịch hay hơn'; }
 function aiPlanGo(){ return !keys().length&&vipShop()?'vip':'dich'; }
-var GP_IDS={sw:'hongsub_phanmem_1nam',30:'hongsub_vip_1thang',90:'hongsub_vip_3thang',365:'hongsub_vip_1nam'};   /* product ids can't be renamed: hongsub_phanmem_1nam is now the lifetime plan */
+var GP_IDS={sw:'hongsub_phanmem_1nam',7:'hongsub_vip_1tuan',30:'hongsub_vip_1thang',90:'hongsub_vip_3thang',365:'hongsub_vip_1nam'};   /* product ids can't be renamed: hongsub_phanmem_1nam is now the lifetime plan */
 function gpBuy(kind){
   var id=null;
   if(kind==='sw') id=GP_IDS.sw;
@@ -1596,16 +1596,25 @@ function vipPlansUi(){
     /* 10/12/2026 (the shop: "chưa thấy rõ quyền lợi của VIP"): what VIP gives, shown above the plans, the library first */
     var perks=common.length?common.slice():['Thư viện Việt hóa: mọi game, không giới hạn','Dịch bằng máy chủ riêng của shop, không cần mã AI','Trợ lý chơi game: gợi ý nhiệm vụ, giải đố','Được hỗ trợ trước trong nhóm Telegram Hóng Sub'];
     perks.sort(function(a,b){ return (/thư viện/i.test(b)?1:0)-(/thư viện/i.test(a)?1:0); });
-    var cm='<div class="vq-lab">Quyền lợi VIP</div><ul>'+perks.map(function(p){ return li(p); }).join('')+'</ul>';
+    var cm='<div class="vq-lab">Quyền lợi VIP</div><ul class="vp-pgrid">'+perks.map(function(p){ var k=p.search(/[:,]/); return '<li>'+ck+'<span>'+(k>0?'<b>'+esc(p.slice(0,k).trim())+'</b><small>'+esc(p.slice(k+1).trim().replace(/^./,function(c){ return c.toUpperCase(); }))+'</small>':'<b>'+esc(p)+'</b>')+'</span></li>'; }).join('')+'</ul>';
     if(cbox){ cbox.innerHTML=cm; cbox.hidden=!cm; }
     h='<div class="vq-grid'+(byDays?' vm':'')+'" role="radiogroup" aria-label="Chọn gói">'+pl.map(function(x,i){
       var on=i===S.vipPlan, u=unit[i], save=u&&umax>u*1.04?Math.round((1-u/umax)*100):0, ut='';
-      if(byDays){   /* 10/12/2026 (the shop: "mục này nhìn hơi rối"): gói theo tháng as three plain cards: thời gian, giá, tiết kiệm bao nhiêu */
-        var sv=save?Math.round((umax*Math.max(1,Math.round(x.days/30))-x.amount)/1000)*1000:0;   /* 1 năm = 12 tháng, not 365/30 */
+      if(byDays){   /* 11/12/2026 (bản thiết kế trang Gói VIP mới): mỗi gói một thẻ: thời gian, giá, giá mỗi ngày, so với gói ngắn hơn; nhãn Phổ biến nhất (1 tháng) và Tiết kiệm nhất */
+        var srt=pl.map(function(y,k){ return k; }).filter(function(k){ return pl[k].amount>0; }).sort(function(a,b){ return pl[a].days-pl[b].days; }), pos=srt.indexOf(i), prev=pos>0?pl[srt[pos-1]]:null;
+        var pd=x.amount&&x.days?x.amount/x.days:0, best=srt.length>1&&srt.every(function(k){ return pl[k].amount/pl[k].days>=pd; });
+        var nt='', good=false;
+        if(prev&&pd){ var ppd=prev.amount/prev.days, pn=String(prev.name).replace(/^\s*VIP\s+/i,'').replace(/^1\s+/,'');
+          if(x.days>=300&&prev.days>=28){ var m=Math.round(x.days/30.4), sv=prev.amount*Math.max(1,Math.round(m*30/prev.days))-x.amount; if(m>=11) sv=prev.amount*12-x.amount; if(sv>0){ nt='Tiết kiệm '+vipMoney(Math.round(sv/1000)*1000)+' so với mua theo '+pn; good=true; } }
+          if(!nt&&ppd>pd*1.05){ nt='Rẻ hơn ~'+Math.round((1-pd/ppd)*10)*10+'% so với mua theo '+pn; good=true; } }
+        else if(x.days<=7) nt='Hợp để chơi thử, chơi cuối tuần';
+        var bd=x.days>=28&&x.days<=31&&pl.length>2?'Phổ biến nhất':best?'Tiết kiệm nhất':'';
         return '<button type="button" class="vq-card vm-card'+(on?' on':'')+'" role="radio" aria-checked="'+on+'" data-i="'+i+'">'
-          +'<span class="vm-dur">'+esc(String(x.name).replace(/^\s*VIP\s+/i,'')||x.name)+'</span>'
+          +(bd?'<em class="vq-badge'+(bd==='Tiết kiệm nhất'?' g':'')+'">'+bd+'</em>':'')
+          +'<span class="vm-dur"><span class="vq-radio"></span>'+esc(String(x.name).replace(/^\s*VIP\s+/i,'')||x.name)+'</span>'
           +'<span class="vq-price">'+(x.amount?vipMoney(x.amount):'Đang cập nhật giá')+'</span>'
-          +'<span class="vm-note'+(sv>0?' save':'')+'">'+(sv>0?'Tiết kiệm '+vipMoney(sv):'')+'</span>'
+          +(pd?'<span class="vm-day">≈ '+vipMoney(Math.round(pd/100)*100)+' / ngày</span>':'')
+          +'<span class="vm-note'+(good?' save':'')+'">'+esc(nt)+'</span>'
           +own[i].slice(0,2).map(function(p){ return '<span class="vm-own">'+esc(p)+'</span>'; }).join('')+'</button>';
       }
       if(u&&x.cau>0) ut=(Math.abs(u-Math.round(u))<.05?'':'≈ ')+vipMoney(Math.round(u))+' / câu';
@@ -1635,7 +1644,8 @@ function vipPlansUi(){
   }); });
   var on=vipOn(), buy=vipBuyMode(), set=function(id,f){ var x=$(id); if(x) f(x); }, byQ=pl.some(function(x){ return x.cau>0; });   /* gói theo số câu (không hạn ngày) */
   set('hsVipBuyH',function(x){ x.textContent=on?(byQ?'Mua thêm câu':'Gia hạn VIP'):(byQ?'Mua gói VIP':'Gói VIP: dịch bằng máy chủ của shop'); });
-  set('hsVipHow',function(x){ x.textContent=GPLAY?'Thanh toán qua Google Play, VIP tự bật ngay.':'Quét mã QR bằng app ngân hàng, VIP tự bật ngay.'; });
+  set('hsVipHow',function(x){ var c=pl[S.vipPlan]||{}; x.innerHTML=(c.amount?'Bạn chọn <b>'+esc(c.name)+' · '+vipMoney(c.amount)+'</b><br>':'')+(GPLAY?'Thanh toán qua Google Play, VIP tự bật ngay.':'Quét mã QR bằng app ngân hàng, VIP tự bật trong vài giây.'); });
+  set('hsVipFrom',function(x){ var am=pl.map(function(y){ return y.amount||0; }).filter(Boolean); x.textContent=am.length?'chỉ từ '+vipMoney(Math.min.apply(null,am)):''; });
   set('hsVipBuyNote',function(x){ x.textContent=byQ?(on?'Số câu mua thêm được cộng dồn vào VIP đang dùng trên máy này.':'Chọn gói số câu, bấm Mua ngay rồi quét mã QR bằng app ngân hàng. Câu dùng đến khi hết, không giới hạn ngày.'):(on?'Thời gian mua thêm được cộng dồn vào VIP đang dùng trên máy này.':$('hsVipHow')?'Không cần tạo mã AI, dịch nhanh, không lo hết mã.'+(S.swPlan?' Gói VIP không gồm phụ đề lên TV (mua Gói phần mềm riêng).':''):(GPLAY?'Chọn gói và thời gian sử dụng, bấm Mua ngay rồi thanh toán qua Google Play. VIP tự bật ngay sau khi thanh toán.':'Chọn gói và thời gian sử dụng, bấm Mua ngay rồi quét mã QR bằng app ngân hàng. Mua lúc nào cũng được.')); });
   set('hsVipReg',function(x){ var a=(pl[S.vipPlan]||{}).amount; x.textContent=(on?(byQ?'Mua thêm':'Gia hạn ngay'):'Mua ngay')+(a?' · '+vipMoney(a):''); x.disabled=!buy; x.title=buy?'':'Tạm thời chưa mua được, quay lại sau ít phút'; });
 }
@@ -1643,6 +1653,8 @@ function vipPlansLoad(){
   if(!$('hsVipPlans')) return;
   fetch(VIPAPI+'plans?t='+Math.floor(Date.now()/6e4)).then(function(r){ return r.json(); }).then(function(j){ if(j&&j.ok&&Array.isArray(j.plans)&&j.plans.length){ S.vipPlans=j.plans; save('vipplans',j.plans); S.vipCanBuy=!!j.buy; save('vipcanbuy',S.vipCanBuy); S.vipTrialOk=!!j.trial; save('viptrialok',S.vipTrialOk); S.swPlan=j.sw||null; save('swplan',S.swPlan); vipPlansUi(); swUi(); } },function(){});
 }
+/* the two quick-pick tiles at the top of the plans page take the page down to their plan */
+document.addEventListener('click',function(ev){ var t=ev.target.closest&&ev.target.closest('[data-vpk]'); if(!t) return; var c=$(t.dataset.vpk); if(c&&c.scrollIntoView) c.scrollIntoView({block:'start',behavior:'smooth'}); });
 /* "Dùng thử 1 ngày" (10/12/2026, the shop: "cho dùng thử 1 ngày trước"): computer and web page only, once per machine */
 S.vipTrialOk=load('viptrialok',false);
 function vipTrialUi(){
@@ -7440,38 +7452,119 @@ function gfArtWire(root){
   });
 }
 function gfColors(e){ if(e.f&&e.f.a) return [e.f.a,e.f.b]; var h=0,s=e.n; for(var i=0;i<s.length;i++) h=(h*31+s.charCodeAt(i))>>>0; return GF_PAL[h%GF_PAL.length]; }
+/* ---------- Thư viện Việt hóa, giao diện mới (11/12/2026): lọc, sắp xếp, game chơi gần đây ---------- */
+function gfNorm(x){ return String(x||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/đ/g,'d').replace(/[^a-z0-9]+/g,' ').trim(); }
+function gfInit(n){ return gfNorm(n).split(' ').filter(Boolean).map(function(w){ return /^\d+$/.test(w)?w:w[0]; }).join(''); }   /* "rdr2", "gta6"-like short names */
+var GF_GEN=[['act','Hành động',/hành động|phiêu lưu|điệp viên|siêu anh hùng|samurai/i],['rpg','Nhập vai',/nhập vai|rpg|souls/i],['anime','Anime',/anime|nhật bản/i],['horror','Kinh dị',/kinh dị/i],['shoot','Bắn súng',/bắn súng|quân đội/i],['sport','Thể thao, đua xe',/thể thao|đua xe|đối kháng/i]];
+function gfGenre(e){ var t=((e.p&&e.p.group)||'')+' '+((e.f&&e.f.t)||''); for(var i=0;i<GF_GEN.length;i++) if(GF_GEN[i][2].test(t)) return GF_GEN[i][0]; return 'other'; }
+function gfTierOk(){ return gfTierChips().length>0; }
+function gfBarUi(all,n){
+  var bar=$('hsGfBar'); if(!bar) return;
+  var has={}; all.forEach(function(e){ has[gfGenre(e)]=1; });
+  var tiers=gfTierChips(), gens=[['all','Mọi thể loại']].concat(GF_GEN.filter(function(g){ return has[g[0]]; }).map(function(g){ return [g[0],g[1]]; }));
+  var chip=function(k,l,kind,cur){ return '<button type="button" class="gf-chip'+(k===cur?' on':'')+'" data-'+kind+'="'+k+'" aria-pressed="'+(k===cur)+'">'+esc(l)+'</button>'; };
+  bar.innerHTML=(tiers.length?tiers.map(function(t){ return chip(t[0],t[1],'gft',S.gfTier||'all'); }).join('')+'<span class="gf-sep" aria-hidden="true"></span>':'')
+    +gens.map(function(g){ return chip(g[0],g[1],'gfg',S.gfGen||'all'); }).join('')
+    +'<span class="gf-count">Có <b>'+n+'</b> game</span>'
+    +'<span class="gf-seg" role="group" aria-label="Sắp xếp"><button type="button" data-gfs="pop"'+(S.gfSort!=='az'?' class="on"':'')+'>Phổ biến</button><button type="button" data-gfs="az"'+(S.gfSort==='az'?' class="on"':'')+'>A–Z</button></span>';
+  if(!bar.dataset.on){ bar.dataset.on='1'; bar.addEventListener('click',function(ev){ var t=ev.target.closest('button'); if(!t) return;
+    if(t.dataset.gft) S.gfTier=t.dataset.gft; else if(t.dataset.gfg) S.gfGen=t.dataset.gfg; else if(t.dataset.gfs) S.gfSort=t.dataset.gfs; else return;
+    S.gfPage=1; fullGamesUi(); }); }
+}
+/* "Bạn chơi gần đây": the last 3 games translated on this device that are in the library, with "Chơi tiếp" */
+function gfRecentUi(all){
+  var box=$('hsGfRecent'); if(!box) return;
+  var byK={}; all.forEach(function(e){ byK[akaKey(e.n)]=e; });
+  var pl=Object.keys(S.played||{}).map(function(k){ return S.played[k]; }).filter(function(x){ return x&&x.n&&x.t; }).sort(function(a,b){ return b.t-a.t; });
+  var out=[], seen={};
+  for(var i=0;i<pl.length&&out.length<3;i++){ var f=fullGameOf(pl[i].n), nm=f?f.n:(officialName(pl[i].n)||pl[i].n), e=byK[akaKey(nm)]; if(!e||seen[e.n]) continue; seen[e.n]=1; out.push({e:e,t:pl[i].t}); }
+  box.hidden=!out.length; if(!out.length){ box.innerHTML=''; return; }
+  var ago=function(t){ var d=Math.floor((Date.now()-t)/864e5); return d<=0?'Chơi hôm nay':d===1?'Chơi hôm qua':'Chơi '+d+' ngày trước'; };
+  box.innerHTML='<h3>Bạn chơi gần đây</h3><div class="gf-rl">'+out.map(function(x){ var e=x.e, col=gfColors(e), art=gfArt(e), m=(e.f&&e.f.m)||gfMono(e.n);
+    return '<div class="gf-ri"><span class="gp-dot" style="--a:'+col[0]+';--b:'+col[1]+'">'+(art?'<img class="gf-img" src="'+esc(art)+'" alt="" decoding="async" referrerpolicy="no-referrer">':'')+'<span class="gp-ini">'+esc(String(m).slice(0,6))+'</span></span>'
+      +'<span class="t"><b>'+esc(e.n)+'</b><small>'+ago(x.t)+'</small></span><button class="hs-btn pri" type="button" data-gfr="'+esc(e.n)+'">Chơi tiếp</button></div>'; }).join('')+'</div>';
+  box.querySelectorAll('.gp-dot img').forEach(function(im){ var ok=function(){ if(im.naturalWidth>0&&im.parentNode) im.parentNode.classList.add('has-img'); }; if(im.complete&&im.naturalWidth>0) ok(); else{ im.addEventListener('load',ok); im.addEventListener('error',function(){ im.remove(); }); } });
+  if(!box.dataset.on){ box.dataset.on='1'; box.addEventListener('click',function(ev){ var b=ev.target.closest('[data-gfr]'); if(!b) return; S.gfQ=''; tmPickGame(b.dataset.gfr); setTimeout(fullGamesUi,50); if(window.hsGo) hsGo('choi'); }); }
+}
+/* typing in the search box filters the cards; picking a game (change) clears the filter */
+(function(){ var g=$('hsGame'); if(!g) return;
+  g.addEventListener('input',function(){ S.gfQ=g.value; S.gfPage=1; clearTimeout(S.gfQT); S.gfQT=setTimeout(fullGamesUi,120); });
+  g.addEventListener('change',function(){ if(S.gfQ){ S.gfQ=''; S.gfPage=1; setTimeout(fullGamesUi,60); } });
+})();
+/* ---------- Thư viện Việt hóa: what the shop sells there (not in the iPhone app: ios/store_page.py cuts this block) ---------- */
+function gfTierChips(){ return vipShop()&&!vipOn()?[['all','Tất cả'],['free','Miễn phí'],['lock','VIP']]:[]; }
+function gfOpen(u){ try{ if(window.hsDeskApi&&hsDeskApi.openUrl){ hsDeskApi.openUrl(u); return; } }catch(e){} window.open(u,'_blank','noopener'); }
+function gfBuyHtml(n){ if(!vipShop()) return ''; return '<button type="button" class="gf-buy" data-gfbuy="'+esc(n)+'"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2 3h3l2.7 12.4a2 2 0 0 0 2 1.6h8.6a2 2 0 0 0 2-1.6L22 7H6"/></svg>Chưa có game? Mua tại shop</button>'; }
+function gfBuyWire(box){ if(!box||box.dataset.buyOn) return; box.dataset.buyOn='1';
+  box.addEventListener('click',function(ev){ var b=ev.target.closest('[data-gfbuy]'); if(!b) return; ev.stopPropagation(); gfOpen('https://honggame.store/?s='+encodeURIComponent(b.dataset.gfbuy)+'&post_type=product'); }); }
+var GF_PACKS=[['GÓI ONLINE','Chơi online 1 năm','750k','/ năm','Cho game có chế độ chơi mạng.',0],['GÓI 500 GAME','Kho 500 game','950k','','Chơi kèm Hóng Sub để có phụ đề tiếng Việt.',0],['GÓI 1000 GAME','Kho 1000 game','1.100k','','Gấp đôi kho game, chỉ thêm 150k so với gói 500.',1]];
+function gfPlusUi(){
+  var b=$('hsPsPlus'); if(!b) return;
+  if(!vipShop()){ b.hidden=true; return; }
+  if(b.dataset.on) { b.hidden=false; return; } b.dataset.on='1'; b.hidden=false;
+  b.innerHTML='<h3>Chưa có game để chơi? Xem gói của shop</h3><p>Thư viện Việt hóa dùng được cho game bạn <b>đã có sẵn trên máy</b>, không cần mua gói nào. Các gói dưới đây dành cho bạn chưa có game hoặc muốn có thêm game để chơi.</p>'
+    +'<div class="gf-packs">'+GF_PACKS.map(function(p){ return '<div class="gf-pack'+(p[5]?' top':'')+'">'+(p[5]?'<span class="tag">Nhiều game nhất</span>':'')+'<small>'+p[0]+'</small><b>'+p[1]+'</b><span class="pr">'+p[2]+(p[3]?'<span> '+p[3]+'</span>':'')+'</span><p>'+p[4]+'</p><button class="hs-btn'+(p[5]?' pri':'')+'" type="button" data-gfpack="1">Nhắn shop đặt gói</button></div>'; }).join('')+'</div>';
+  b.addEventListener('click',function(ev){ if(ev.target.closest('[data-gfpack]')) gfOpen('https://zalo.me/0949099992'); });
+}
+/* ---------- end of what the shop sells on the library page ---------- */
 function fullGamesUi(){
   var box=$('hsFullGames'), now=$('hsGameNow'); if(!box&&!now) return;
   var cur=($('hsGame')||{}).value||'', cp=presetOf(cur), ck='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
   var list=gfList(), curK=akaKey(cur.trim()?(fullGameOf(cur)?fullGameOf(cur).n:officialName(cur)||cur):''), curE=null;
   list.forEach(function(e){ if(curK&&akaKey(e.n)===curK) curE=e; });
   if(box){
-    if(curE){ list=[curE].concat(list.filter(function(e){ return e!==curE; })); }   /* the game being played first */
+    /* 11/12/2026, the library's new look (shop: "đưa trang thư viện việt hóa lên tất cả nền tảng"): the search box filters
+       the cards while typing, chips filter by free / VIP and by kind of game, two sort orders, the 3 games with the most
+       lines get a "Top" label, "Bạn chơi gần đây" above the filters, and a message when nothing matches */
+    var all=list, hot={}; all.slice().sort(function(x,y){ return y.c-x.c; }).slice(0,3).forEach(function(e,i){ hot[e.n]=i+1; });
+    var q=gfNorm(S.gfQ||''), tier=S.gfTier||'all', gen=S.gfGen||'all';
+    if(tier!=='all'&&!gfTierOk()) tier=S.gfTier='all';
+    list=all.filter(function(e){
+      if(q&&gfNorm(e.n+' '+(e.p&&e.p.aka||[]).join(' ')+' '+gfMono(e.n)).indexOf(q)<0&&gfInit(e.n).indexOf(q.replace(/\s+/g,''))!==0) return false;
+      if(tier==='free'&&!khoIsFree(e.n)) return false;
+      if(tier==='lock'&&khoIsFree(e.n)) return false;
+      if(gen!=='all'&&gfGenre(e)!==gen) return false;
+      return true; });
+    if(S.gfSort==='az') list.sort(function(x,y){ return String(x.n).localeCompare(String(y.n),'vi'); });
+    else if(curE&&!q&&list.indexOf(curE)>=0){ list=[curE].concat(list.filter(function(e){ return e!==curE; })); }   /* the game being played first */
+    gfBarUi(all,list.length);
+    var soon=box.parentNode&&box.parentNode.querySelector('.gf-soon'); if(soon) soon.hidden=!!(q||tier!=='all'||gen!=='all');
+    gfRecentUi(all);
+    var emp=$('hsGfEmpty');
+    if(emp){ emp.hidden=list.length>0; if(!list.length) emp.innerHTML=q
+      ?'<b>Chưa có “'+esc(S.gfQ.trim())+'” trong thư viện</b><p>Không sao, game nào cũng dịch được. Chọn game này rồi bấm chơi, Hóng Sub dịch bằng AI ngay khi chữ hiện trên màn hình.</p><button class="hs-btn pri" type="button" data-gfpick="1">Chơi “'+esc(S.gfQ.trim())+'” với dịch AI</button>'
+      :'<b>Chưa có game nào ở mục này</b><p>Chọn mục khác ở trên, hoặc gõ tên game vào ô tìm.</p>';
+      if(!emp.dataset.on){ emp.dataset.on='1'; emp.addEventListener('click',function(ev){ if(!ev.target.closest('[data-gfpick]')) return; var g=$('hsGame'); if(g){ g.dispatchEvent(new Event('change')); } S.gfQ=''; fullGamesUi(); gpNowGo(); }); } }
     var pages=Math.max(1,Math.ceil(list.length/GF_SHOW)), pg=Math.min(Math.max(1,S.gfPage||1),pages); S.gfPage=pg;
     var shown=list.slice((pg-1)*GF_SHOW,pg*GF_SHOW);
-    var mono={}, monoN={}; list.forEach(function(e){ var m=e.f&&e.f.m?e.f.m:gfMono(e.n); mono[e.n]=m; monoN[m]=(monoN[m]||0)+1; });
-    list.forEach(function(e){ var sub=String(e.n).split(':')[1]; if(!e.f&&monoN[mono[e.n]]>1&&sub){ sub=sub.replace(/^\s*The\s+/i,'').trim(); if(sub&&sub.length<=14) mono[e.n]=sub; } });   /* two Spider-Man: the second one by its subtitle (Miles Morales) */
+    var mono={}, monoN={}; all.forEach(function(e){ var m=e.f&&e.f.m?e.f.m:gfMono(e.n); mono[e.n]=m; monoN[m]=(monoN[m]||0)+1; });
+    all.forEach(function(e){ var sub=String(e.n).split(':')[1]; if(!e.f&&monoN[mono[e.n]]>1&&sub){ sub=sub.replace(/^\s*The\s+/i,'').trim(); if(sub&&sub.length<=14) mono[e.n]=sub; }
+      else if(!e.f&&monoN[mono[e.n]]>1){ var w=String(e.n).split(/\s+/).slice(2).join(' '); if(w&&w.length<=14) mono[e.n]=w; } });   /* two Spider-Man: the second one by its subtitle (Miles Morales); Assassin's Creed Valhalla: "Valhalla" */
+    var fire='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c1 4 5 6 5 11a5 5 0 0 1-10 0c0-2 1-3.5 2-4.5 0 2 1 3 2 3 0-3-1-6 1-9.5z"/></svg>';
     box.innerHTML=shown.map(function(e){ var on=e===curE, col=gfColors(e), m=mono[e.n], art=gfArt(e);
-      return '<button type="button" class="gf-card'+(on?' on':'')+'" data-n="'+esc(e.n)+'" aria-pressed="'+on+'">'
-        +'<span class="gf-art" style="--a:'+col[0]+';--b:'+col[1]+'">'+(art?'<img class="gf-img" src="'+esc(art)+'" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">':'')+'<span class="gf-mono'+(m.length>8?' sm':'')+'">'+esc(m)+'</span><em class="gf-badge'+(e.f?'':' part')+'">'+ck+(e.f?'Kho đầy đủ':'Có kho dịch')+'</em>'+khoBadge(e.n)+'</span>'
-        +'<span class="gf-body"><b>'+esc(e.n)+'</b><small>'+esc(e.f&&e.f.t||e.p&&!/^Kiểu chung/i.test(e.p.name)&&e.p.group||'Thư viện Việt hóa')+'</small>'
-        +'<span class="gf-meta">Câu có sẵn hiện ngay, không tốn lượt mã</span>'
-        +'<span class="gf-cta">'+(on?ck.replace('<svg','<svg style="width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:3"')+'Đang chơi game này':'Chơi game này →')+'</span></span></button>';
+      return '<div class="gf-cw"><button type="button" class="gf-card'+(on?' on':'')+'" data-n="'+esc(e.n)+'" aria-pressed="'+on+'">'
+        +'<span class="gf-art" style="--a:'+col[0]+';--b:'+col[1]+'">'+(art?'<img class="gf-img" src="'+esc(art)+'" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">':'')+'<span class="gf-mono'+(m.length>8?' sm':'')+'">'+esc(m)+'</span><em class="gf-badge'+(e.f?'':' part')+'">'+ck+(e.f?'Kho đầy đủ':'Có kho dịch')+'</em>'+khoBadge(e.n)
+        +(hot[e.n]?'<em class="gf-hot">'+fire+'Top '+hot[e.n]+'</em>':'')
+        +'<span class="gf-go">'+(on?'Đang chơi game này':'Chơi game này')+'</span></span>'
+        +'<span class="gf-body"><b>'+esc(e.n)+'</b><small>'+esc(e.f&&e.f.t||e.p&&!/^Kiểu chung/i.test(e.p.name)&&e.p.group||'Thư viện Việt hóa')+'</small></span></button>'
+        +gfBuyHtml(e.n)+'</div>';
     }).join('');
     /* the pages under the cards: ‹ 1 2 … 11 › */
     var grid=box.parentNode, pgr=$('hsGfPager');
     if(!pgr&&grid&&grid.parentNode){ pgr=document.createElement('div'); pgr.id='hsGfPager'; pgr.className='gf-pager'; grid.parentNode.insertBefore(pgr,grid.nextSibling); }
     if(pgr&&!pgr.dataset.on){ pgr.dataset.on='1';
       pgr.addEventListener('click',function(ev){ var t=ev.target.closest('button[data-pg]'); if(!t||t.disabled) return; S.gfPage=+t.dataset.pg; fullGamesUi(); var gg=box.parentNode; if(gg&&gg.scrollIntoView) gg.scrollIntoView({block:'start',behavior:'smooth'}); }); }
-    if(pgr){ var nums=[]; for(var q=1;q<=pages;q++){ if(pages<=9||q===1||q===pages||Math.abs(q-pg)<=1) nums.push(q); else if(nums[nums.length-1]!=='…') nums.push('…'); }
+    if(pgr){ var nums=[]; for(var q2=1;q2<=pages;q2++){ if(pages<=9||q2===1||q2===pages||Math.abs(q2-pg)<=1) nums.push(q2); else if(nums[nums.length-1]!=='…') nums.push('…'); }
       pgr.hidden=pages<2;
       pgr.innerHTML='<button type="button" data-pg="'+(pg-1)+'"'+(pg<=1?' disabled':'')+' aria-label="Trang trước">‹</button>'
-        +nums.map(function(q){ return q==='…'?'<span>…</span>':'<button type="button" data-pg="'+q+'"'+(q===pg?' class="on" aria-current="page"':'')+'>'+q+'</button>'; }).join('')
+        +nums.map(function(x){ return x==='…'?'<span>…</span>':'<button type="button" data-pg="'+x+'"'+(x===pg?' class="on" aria-current="page"':'')+'>'+x+'</button>'; }).join('')
         +'<button type="button" data-pg="'+(pg+1)+'"'+(pg>=pages?' disabled':'')+' aria-label="Trang sau">›</button>'
         +'<small>'+list.length+' game · trang '+pg+'/'+pages+'</small>'; }
     gfArtWire(box);
     box.querySelectorAll('.gf-card').forEach(function(b){ b.addEventListener('click',function(){
-      S.gfPage=1; tmPickGame(b.dataset.n); setTimeout(fullGamesUi,50); gpNowGo(); }); });
+      S.gfPage=1; S.gfQ=''; tmPickGame(b.dataset.n); setTimeout(fullGamesUi,50); gpNowGo(); }); });
+    gfBuyWire(box);
+    gfPlusUi();
   }
   if(now){
     var cf=fullGameOf(cur), nm=cur.trim()?(cf?cf.n:cp?cp.name:cur.trim()):'', T=S.tm||{}, tag='';

@@ -173,9 +173,10 @@ if (!function_exists('hgs_vip_table')) {
     function hgs_vip_default_plans() {
         $pk = "Thư viện Việt hóa không giới hạn\nDịch bằng máy chủ riêng của shop, không cần mã Gemini\nCâu thoại hiện nhanh, dịch chuẩn xưng hô theo từng game\nTrợ lý chơi game: gợi ý nhiệm vụ, giải đố\nĐược hỗ trợ trước trong nhóm Telegram Hóng Sub\nƯu đãi khi mua game, PS Plus tại Hóng Game Store\nThanh toán tự động: quét mã QR chuyển khoản, VIP tự kích hoạt ngay";
         return array(
+            // 11/12/2026 (shop: "giá gói mới này áp dụng luôn"): 1 tuần 75k, 1 tháng 150k, 1 năm 500k
+            array('name' => 'VIP 1 tuần', 'days' => 7, 'price' => '75.000đ', 'lim' => 0, 'hint' => 1, 'perks' => $pk),
             array('name' => 'VIP 1 tháng', 'days' => 30, 'price' => '150.000đ', 'lim' => 0, 'hint' => 1, 'perks' => $pk),
-            array('name' => 'VIP 3 tháng', 'days' => 90, 'price' => '300.000đ', 'lim' => 0, 'hint' => 1, 'perks' => $pk),
-            array('name' => 'VIP 1 năm', 'days' => 365, 'price' => '800.000đ', 'lim' => 0, 'hint' => 1, 'perks' => $pk),
+            array('name' => 'VIP 1 năm', 'days' => 365, 'price' => '500.000đ', 'lim' => 0, 'hint' => 1, 'perks' => $pk),
         );
     }
     // han muc ngam cua ma (0 = khong co): ma theo cau va ma co gioi han ngay (goi cu) giu cach tinh cu
