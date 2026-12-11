@@ -45,7 +45,13 @@ function t393(){ try{
     document.open(); document.write(h); document.close(); };
   var keep=null; try{ keep=localStorage.getItem('hs.t393.html'); }catch(e){}
   var U='https://raw.githubusercontent.com/nvhnhi96-ui/hong-sub-tv/main/tizen/test-1.0.393.html?t='+Date.now();
-  if(keep&&keep.indexOf(SV)>0){ setTimeout(function(){ fin(keep); },0); try{ var y=new XMLHttpRequest(); y.onreadystatechange=function(){ if(y.readyState===4&&y.status===200&&y.responseText.indexOf(SV)>0) try{ localStorage.setItem('hs.t393.html',y.responseText); }catch(e){} }; y.open('GET',U,true); y.send(); }catch(e){} return true; }
+  /* 11/12 22:20: the newest copy first (at most 5 s), the one kept on the TV if it does not come: a copy fetched in the
+     background while the kept one took the screen was never kept on the shop's TV, so a change never reached it */
+  if(keep&&keep.indexOf(SV)>0){ var gone=false, tk=setTimeout(function(){ gone=true; fin(keep); },5000);
+    try{ var y=new XMLHttpRequest(); y.onreadystatechange=function(){ if(y.readyState!==4) return; var ok=y.status===200&&String(y.responseText||'').indexOf(SV)>0;
+        if(ok) try{ localStorage.setItem('hs.t393.html',y.responseText); }catch(e){}
+        if(gone) return; clearTimeout(tk); fin(ok?y.responseText:keep); }; y.open('GET',U,true); y.send(); }catch(e){}
+    return true; }
   setTimeout(function(){ fin(null); },10000);
   var x=new XMLHttpRequest(); x.onreadystatechange=function(){ if(x.readyState===4) fin(x.status===200?x.responseText:null); };
   x.open('GET',U,true); x.send();
