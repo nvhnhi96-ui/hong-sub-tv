@@ -732,9 +732,41 @@ function drAll(j){
   for(id in DR.BX) if(DR.BX.hasOwnProperty(id)&&DR.BX[id].snd===snd&&DR.BX[id].el&&!list.hasOwnProperty(id)) drOff(id);
   for(id in list) if(list.hasOwnProperty(id)&&(!DR.BX[id]||DR.BX[id].snd!==snd||DR.BX[id].d<list[id])) need.push(id);
   if(need.length&&Date.now()-DR.needAt>1800&&NR.tx&&NR.tx.open){ DR.needAt=Date.now(); NR.tx.send({kind:'alive',vi:tvVi(),en:'need '+need.join(',').slice(0,600)}); } }
+/* the reading as set in Hóng Sub (11/12 23:30, shop: "làm luôn phần giọng đọc"): its reading speed, and the voices of
+   the shared voice store (a recorded line per character) when Hóng Sub has one for the line, fitted to the time the
+   game gives the line; no recording (or it does not load): this page's own voice, at the speed set in Hóng Sub */
+function drSpeak(t,k){
+  if(window.speechSynthesis&&viVoice){
+    var ss=window.speechSynthesis, busy=ss.speaking||ss.pending, now=Date.now(); if(!busy||ssEnd<now) ssEnd=now; var b=boost(ssEnd-now);
+    ssEnd+=t.length/(13*1.1*k*b)*1000+300;
+    var u=new SpeechSynthesisUtterance(t); u.voice=viVoice; u.lang=viVoice.lang; u.rate=Math.min(3,1.1*k*b); u.volume=Math.min(1,(P.vol||150)/100);
+    u.onend=function(){ if(!ss.pending) ssEnd=Date.now(); };
+    ss.speak(u); return; }
+  if(aq.length>=80) aq.splice(0,aq.length-60);
+  var at=Date.now(); chunks(t).forEach(function(c){ var it={t:c,rate:k,done:false,buf:null,at:at}; aq.push(it); ttsLoad(it); });
+  playNext(); }
+function drLoad(it){
+  var c=ac(); if(!c){ it.done=true; return; }
+  var u=it.urls.shift();
+  if(!u){ var f=it.fb; it.fb=null; it.done=true; if(aq[0]===it) playNext(); if(f) f(); return; }
+  var x=new XMLHttpRequest(), fin=function(buf){ if(it.done) return; if(!buf){ drLoad(it); return; } it.buf=buf;
+    if(it.fit&&buf.duration){ var left=Math.max(it.fit*0.7,it.fit-(Date.now()-it.at)/1000); it.rate=Math.min(1.9,Math.max(it.rate||1,buf.duration/left)); }
+    it.done=true; if(aq[0]===it) playNext(); };
+  try{ x.open('GET',u,true); x.responseType='arraybuffer'; x.timeout=9000;
+    x.onload=function(){ if(x.status!==200||!x.response||x.response.byteLength<200){ fin(null); return; } try{ c.decodeAudioData(x.response,function(b){ fin(b); },function(){ fin(null); }); }catch(e){ fin(null); } };
+    x.onerror=x.ontimeout=function(){ fin(null); }; x.send(); }catch(e){ fin(null); } }
+function drSay(s){
+  var t=String(s.t||'').trim(); if(!t) return;
+  if(+s.vol>=30&&+s.vol<=300) P.vol=+s.vol;
+  var k=Math.max(0.7,Math.min(2.4,(+s.rt||1.1)/1.1));
+  var vk=(s.vku instanceof Array)?s.vku.filter(function(v){ return /^https?:\/\//.test(String(v)); }).slice(0,3):[];
+  if(vk.length){ var w=String(s.en||'').split(/\s+/).filter(function(x){ return /[A-Za-z0-9]/.test(x); }).length;
+    var it={urls:vk,rate:k,fit:Math.max(1.2,w*0.36+0.4)+0.6,done:false,buf:null,at:Date.now(),fb:function(){ drSpeak(t,k); }};
+    if(aq.length>=80) aq.splice(0,aq.length-60); aq.push(it); drLoad(it); playNext(); return; }
+  drSpeak(t,k); }
 function drawTake(j){
   if(j.say&&(String(j.snd||'')!==DR.saidSnd||+j.sq>DR.said)){ DR.saidSnd=String(j.snd||''); DR.said=+j.sq||0; var s=j.say;
-    if(s.stop) sayStop(); else if(s.clip) sayClip(s.clip,s.rate); else if(s.t&&P.read!=='off') say(String(s.t)); }
+    if(s.stop) sayStop(); else if(s.clip) sayClip(s.clip,s.rate); else if(s.t&&P.read!=='off') drSay(s); }
   if(!DR.on||!j.b) return;
   if(DR.first){ DR.first=false; tlog('vẽ khung chữ đầu tiên từ Hóng Sub'); try{ handle({kind:'clr'}); zonesClear(); }catch(e){} }   /* the page's own lines from before: off */
   if(j.b==='*') drAll(j); else drBox(j);
