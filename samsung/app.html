@@ -229,17 +229,42 @@ function liteGo(){ try{
   try{ if(window.sessionStorage&&sessionStorage.getItem('hs.nolite')) return false; }catch(e){}
   try{ var no=+(localStorage.getItem('hs.nolite')||0); if(no&&Date.now()-no<7*864e5) return false; }catch(e){}   /* "Về bản thường" on the light page: 7 days */
   var G='https://raw.githubusercontent.com/nvhnhi96-ui/hong-sub-tv/main/webos/';
-  var get=function(u,cb){ try{ var x=new XMLHttpRequest(); x.onreadystatechange=function(){ if(x.readyState===4) cb(x.status===200?x.responseText:null); }; x.open('GET',G+u+'?t='+Date.now(),true); x.timeout=15000; x.send(); }catch(e){ cb(null); } };
   var ls=function(k,v){ try{ if(v===undefined) return localStorage.getItem(k); localStorage.setItem(k,v); }catch(e){ return null; } };
-  get('lite-tvs.txt',function(t){ if(t!==null&&t.length<20000) ls('hs.litetvs',t); });
-  get('lite.html',function(h){ if(h&&h.indexOf("var LV='lite-")>0) ls('hs.lite.html',h); });
+  ls('hs.lt.t','1'); if(ls('hs.lt.t')!=='1') return false;   /* nothing can be kept on this TV: the usual page */
+  var get=function(u,ms,cb){ var fin=false, x=null, end=function(v){ if(fin) return; fin=true; cb(v); };
+    var t=setTimeout(function(){ try{ if(x) x.abort(); }catch(e){} end(null); },ms);
+    try{ x=new XMLHttpRequest(); x.onreadystatechange=function(){ if(x.readyState===4){ clearTimeout(t); end(x.status===200?String(x.responseText||''):null); } }; x.open('GET',G+u+'?t='+Date.now(),true); x.send(); }catch(e){ clearTimeout(t); end(null); } };
   var code=''; try{ code=String(JSON.parse(localStorage.getItem('hs.code'))||''); }catch(e){}
-  var list=String(ls('hs.litetvs')||'').split(/[\s,]+/), on=false;
-  for(var i=0;i<list.length;i++) if(list[i]==='*'||(code&&list[i].toUpperCase()===code)) on=true;
-  var h=ls('hs.lite.html'); if(!on||!h||h.indexOf("var LV='lite-")<0) return false;
-  document.open(); document.write(h); document.close(); return true; }catch(e){ return false; } }
+  var on=function(t){ var l=String(t||'').split(/[\s,]+/); for(var i=0;i<l.length;i++) if(l[i]==='*'||(code&&l[i].toUpperCase()===code)) return true; return false; };
+  var ok=function(h){ return !!h&&h.indexOf("var LV='lite-")>0; };
+  var write=function(h){
+    /* Samsung: the TV's own scripts, as in the light page inside the app package (screen saver off while playing) */
+    if(typeof tizen!=='undefined'&&h.indexOf('webapis/webapis.js')<0) h=h.replace('<div id="pill"></div>\n<script>\n','<div id="pill"></div>\n<script src="$WEBAPIS/webapis/webapis.js"><\/script>\n<script>\n');
+    document.open(); document.write(h); document.close(); };
+  /* the light page stopped twice in a row within 90 s with no Back (frozen, the TV closed it): the usual page for 12 hours */
+  try{ var lrun=+JSON.parse(localStorage.getItem('hs.lrun')||'0')||0, lal=+JSON.parse(localStorage.getItem('hs.lalive')||'0')||0, lbk=+JSON.parse(localStorage.getItem('hs.lback')||'0')||0, nf=+(ls('hs.litefail')||0);
+    if(lrun&&String(lrun)!==ls('hs.litefailrun')){ ls('hs.litefailrun',String(lrun)); nf=(!lbk&&lal-lrun<90000)?nf+1:0; ls('hs.litefail',String(nf)); }
+    if(nf>=2){ ls('hs.litebad',String(Date.now())); ls('hs.litefail','0'); }
+    if(Date.now()-(+(ls('hs.litebad')||0))<12*36e5) return false; }catch(e){}
+  var bg=function(){ get('lite-tvs.txt',15000,function(t){ if(t!==null&&t.length<20000) ls('hs.litetvs',t); }); get('lite.html',30000,function(h){ if(ok(h)) ls('hs.lite.html',h); }); };
+  var list=ls('hs.litetvs'), page=ls('hs.lite.html');
+  /* 11/12 evening: on the shop's Samsung the list and the page were fetched in the background while the old page took over
+     the screen, and were never kept, so the TV stayed on the old page. Now a TV on the list (or whose list is not known
+     yet) waits here for them. If that fails, the usual page runs and for 10 minutes nothing waits again. */
+  var waited=+(ls('hs.litewait')||0);
+  if(Date.now()-waited<10*60e3||list!==null&&!on(list)){ bg(); if(list!==null&&on(list)&&ok(page)){ write(page); return true; } return false; }
+  if(list!==null&&ok(page)){ bg(); write(page); return true; }
+  var fail=function(){ ls('hs.litewait',String(Date.now())); location.reload(); };
+  var fetchPage=function(){ get('lite.html',20000,function(h){ if(!ok(h)){ fail(); return; } ls('hs.lite.html',h); write(h); }); };
+  if(list===null){ get('lite-tvs.txt',6000,function(t){
+      if(t===null||t.length>=20000){ fail(); return; }
+      ls('hs.litetvs',t); if(ls('hs.litetvs')===null){ fail(); return; }
+      if(!on(t)){ location.reload(); return; }   /* not on the list: the usual page, now without waiting */
+      if(ok(page)){ write(page); get('lite.html',30000,function(h){ if(ok(h)) ls('hs.lite.html',h); }); } else fetchPage(); });
+    return true; }
+  fetchPage(); return true; }catch(e){ return false; } }
 if(liteGo()) return;
-var VERSION='1.0.649';
+var VERSION='1.0.650';
 
 function t393(){ try{
   if(typeof tizen==='undefined') return false;   /* 11/12: the rollback, every Samsung TV (see the note in webos/index.html) */
@@ -274,7 +299,7 @@ if(t393()) return;
    this page runs as usual. Samsung: the same in tizen/build.py. */
 function rb393(){ try{
   if(!window.PalmSystem||window.tizen) return false;
-  var SV="var VERSION='1.0.649'", done=false;
+  var SV="var VERSION='1.0.650'", done=false;
   /* what happened goes into the TV's diary, so the next error report shows why a TV still runs this page */
   var note=function(m){ try{ if(TL&&typeof tlog==='function'){ tlog('bản quay về 1.0.393: '+m); return; } }catch(e){}   /* this page already running: its own diary */
     try{ var a=[]; try{ a=JSON.parse(localStorage.getItem('hs.tlog'))||[]; }catch(e){} if(!(a instanceof Array)) a=[]; var d=new Date(), p=function(x){ return ('0'+x).slice(-2); };
