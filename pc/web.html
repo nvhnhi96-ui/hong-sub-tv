@@ -3162,7 +3162,7 @@ function zTvClearAll(){
     if(fsn){ if(!S.fsTvAgainAt) S.fsTvAgainAt=Date.now(); fsTvAgain(30000); }
     if(!busy&&Date.now()-lastBusy>15000) return;   /* a few more after the last thing went off, then quiet */
     var o=tvBody({kind:'hb',hb:3,vi:'',sv:sv,sid:S.tvSid||0,fsn:fsn}), ip=tvIp();
-    if(liteTv()){ liteFeed(o); if(LT.ready) return; }
+    if(liteTv()){ liteFeed(o); if(liteUse()) return; }
     /* over the home network when it works (cheap); honggame.store only without it, and not more than every 5 s */
     if(lanTv()&&LGP()&&LGP().push&&tvCode().length>=4){ LGP().push(tvCode(),o); if(Date.now()-(S.tvLanSeen||0)<15000) return; }
     else if(ip&&S.tvOk===true){ TVD().send(ip,o).catch(function(){}); return; }
@@ -3936,7 +3936,7 @@ function tvIcons(o){
    second device's lines were dropped, and the heartbeat of one took the other's line off. Every message now says
    which run of which app sent it; the TV keeps each sender's order apart */
 var TV_SND=(Date.now().toString(36)+Math.random().toString(36).slice(2,6)).slice(-8);
-function tvBody(o){ o=tvIcons(o); o.snd=TV_SND; if(lanTv()&&S.lanPc) o.pc=S.lanPc; if(S.appVer) o.appv=S.appVer;   /* the Android TV app updates itself when the computer runs a newer build */ o.vol=tvVol(); var lk=tvLook(); o.size=lk.size; o.col=lk.col; o.bg=lk.bg; o.wid=lk.wid; o.font=lk.font; var sr=coverOn()&&S.region?subRect():null; o.cov=sr?camRect(sr):null; if(o.cov&&sr.spot){ o.cspot=1; o.cal=sr.al; var tk=o.cov.h/sr.h; o.cfs=Math.max(8,Math.round(viFz(sr.lh,sr.xb,sr.caps)*tk*1080)); if(sr.xb>0){ o.cxb=+(sr.xb*tk).toFixed(5); o.ccap=sr.caps?1:0; } o.cn=sr.n; }   /* the letters' own height on the TV's screen: the TV sizes its own font to it (older TV apps: cfs) */
+function tvBody(o){ o=tvIcons(o); o.snd=TV_SND; o.dw=1;   /* this Hóng Sub can send the TV a ready drawing (the TV does not ask it to update) */ if(lanTv()&&S.lanPc) o.pc=S.lanPc; if(S.appVer) o.appv=S.appVer;   /* the Android TV app updates itself when the computer runs a newer build */ o.vol=tvVol(); var lk=tvLook(); o.size=lk.size; o.col=lk.col; o.bg=lk.bg; o.wid=lk.wid; o.font=lk.font; var sr=coverOn()&&S.region?subRect():null; o.cov=sr?camRect(sr):null; if(o.cov&&sr.spot){ o.cspot=1; o.cal=sr.al; var tk=o.cov.h/sr.h; o.cfs=Math.max(8,Math.round(viFz(sr.lh,sr.xb,sr.caps)*tk*1080)); if(sr.xb>0){ o.cxb=+(sr.xb*tk).toFixed(5); o.ccap=sr.caps?1:0; } o.cn=sr.n; }   /* the letters' own height on the TV's screen: the TV sizes its own font to it (older TV apps: cfs) */
   /* over the whole subtitle area (no line found yet): letters measured on the picture like on the phone/computer
      (Cỡ chữ 28 = 1.7% of the picture's height... x size/30 on the TV), not the TV's own text size, and a box that
      hides the English like the dark box on the picture */
@@ -4036,7 +4036,7 @@ function tvSend(o){
   if(swLocked()){ swNag(); return Promise.reject(new Error('Dịch lên TV cần Gói phần mềm')); }   /* Gói phần mềm (10/12/2026) */
   o=tvBody(o); var ip=tvIp();
   if((!o.kind||o.kind==='sub')&&o.vi&&o.sid) S.tvLookSent={sid:o.sid,col:o.col,size:o.size,at:Date.now()};   /* what this line should look like on the TV */
-  if(liteTv()){ liteFeed(o); if(LT.ready) return Promise.resolve({ok:true,lite:true}); }   /* the light TV app: a ready drawing instead (until it is ready, the old messages too) */
+  if(liteTv()){ liteFeed(o); if(liteUse()) return Promise.resolve({ok:true,lite:true}); }   /* the light TV app: a ready drawing instead (until it is ready, the old messages too) */
   /* TV LG with the app: straight over the home network (the TV asks this computer), and through honggame.store as a backup */
   if(lanTv()&&LGP()&&LGP().push&&tvCode().length>=4){
     LGP().push(tvCode(),o);
@@ -4074,7 +4074,9 @@ function tvSend(o){
 var LITE_SRC='https://raw.githubusercontent.com/nvhnhi96-ui/hong-sub-tv/main/webos/';
 var LT={at:0,fr:null,win:null,doc:null,busy:false,ready:false,failAt:0,q:[],last:{},d:{},seq:0,sq:0,say:null,soon:false,cfg:{},busyAt:0,stRelayAt:0,ver:''};
 function liteTv(){ return lanTv()&&Date.now()-LT.at<90000; }
-function liteUse(){ return liteTv()&&LT.ready; }
+/* the drawing only goes where it can arrive whole: the TV on the Cloudflare relay, or on the home network. A TV reached
+   only through honggame.store (a network that blocks the relay; 600 letters a message there) gets the usual messages */
+function liteUse(){ return liteTv()&&LT.ready&&(nrTv()||Date.now()-(S.tvLanSeen||0)<15000); }
 /* called from inside the hidden copy: what it would have read aloud */
 function liteHook(){ return {say:function(o){ LT.say=o; liteSoon(); },stop:function(){ LT.say={stop:1}; liteSoon(); }}; }
 function liteFrame(){
@@ -4187,7 +4189,7 @@ function liteSmall(o){
   var x=JSON.parse(JSON.stringify(o)), thin=function(it){ if(typeof it.h==='string') it.h=it.h.replace(/<img[^>]*>/g,'•'); if(it.s) it.s=it.s.replace(/(^|;)(sh|bs):[^;]*/g,''); (it.c||[]).forEach(thin); };
   thin(x); return liteSize(x)<=1450?x:null; }
 function liteOut(o){
-  var c=tvCode(); if(c.length<4) return;
+  var c=tvCode(); if(c.length<4||!liteUse()) return;
   o.snd=TV_SND; if(S.lanPc) o.pc=S.lanPc; o.mid=Date.now().toString(36)+Math.random().toString(36).slice(2,6);
   var lanFresh=Date.now()-(S.tvLanSeen||0)<15000;
   if(LGP()&&LGP().push) LGP().push(c,o);
