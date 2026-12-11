@@ -1325,6 +1325,7 @@ html:not(.hs-phone) .hs-rd .dk-link{font-size:12.5px}
                   <label class="hs-sw dk-sw">Chỉ xem để dịch, vẫn chơi bằng tay cầm trên TV <input type="checkbox" id="hsPsWatch"></label>
                   <p class="hs-note">Máy tính chỉ nhận hình để dịch, không giành tay cầm. Nên đăng nhập PSN bằng tài khoản phụ.</p>
                   <label class="hs-sw dk-sw">Tự bật máy PS khi mở Hóng Sub hoặc mở app TV <input type="checkbox" id="hsPsAutoWake" checked></label>
+                  <label class="hs-sw dk-sw">Tự mở app Hóng Sub trên TV LG / Samsung khi mở Hóng Sub <input type="checkbox" id="hsTvAutoOpen" checked></label>
                   <div class="dk-set">
                     <label class="lab" for="hsPsQ">Chất lượng hình</label>
                     <select class="hs-in" id="hsPsQ"><option value="1080/60/15000">1080p, 60 hình/giây (15 Mbps, khuyên dùng)</option><option value="1080/60/30000">1080p, 60 hình/giây, nét cao (30 Mbps, cần cắm dây mạng)</option><option value="1080/60/40000">1080p, 60 hình/giây, nét nhất (40 Mbps, cắm dây mạng cả PS5 lẫn máy này)</option><option value="720/60/10000">720p, 60 hình/giây</option><option value="540/30/6000">540p, 30 hình/giây (mạng yếu)</option></select>
@@ -4657,7 +4658,7 @@ function zTvClearAll(){
     if(fsn){ if(!S.fsTvAgainAt) S.fsTvAgainAt=Date.now(); fsTvAgain(30000); }
     if(!busy&&Date.now()-lastBusy>15000) return;   /* a few more after the last thing went off, then quiet */
     var o=tvBody({kind:'hb',hb:3,vi:'',sv:sv,sid:S.tvSid||0,fsn:fsn}), ip=tvIp();
-    if(liteTv()){ liteFeed(o); if(LT.ready) return; }
+    if(liteTv()){ liteFeed(o); if(liteUse()) return; }
     /* over the home network when it works (cheap); honggame.store only without it, and not more than every 5 s */
     if(lanTv()&&LGP()&&LGP().push&&tvCode().length>=4){ LGP().push(tvCode(),o); if(Date.now()-(S.tvLanSeen||0)<15000) return; }
     else if(ip&&S.tvOk===true){ TVD().send(ip,o).catch(function(){}); return; }
@@ -5431,7 +5432,7 @@ function tvIcons(o){
    second device's lines were dropped, and the heartbeat of one took the other's line off. Every message now says
    which run of which app sent it; the TV keeps each sender's order apart */
 var TV_SND=(Date.now().toString(36)+Math.random().toString(36).slice(2,6)).slice(-8);
-function tvBody(o){ o=tvIcons(o); o.snd=TV_SND; if(lanTv()&&S.lanPc) o.pc=S.lanPc; if(S.appVer) o.appv=S.appVer;   /* the Android TV app updates itself when the computer runs a newer build */ o.vol=tvVol(); var lk=tvLook(); o.size=lk.size; o.col=lk.col; o.bg=lk.bg; o.wid=lk.wid; o.font=lk.font; var sr=coverOn()&&S.region?subRect():null; o.cov=sr?camRect(sr):null; if(o.cov&&sr.spot){ o.cspot=1; o.cal=sr.al; var tk=o.cov.h/sr.h; o.cfs=Math.max(8,Math.round(viFz(sr.lh,sr.xb,sr.caps)*tk*1080)); if(sr.xb>0){ o.cxb=+(sr.xb*tk).toFixed(5); o.ccap=sr.caps?1:0; } o.cn=sr.n; }   /* the letters' own height on the TV's screen: the TV sizes its own font to it (older TV apps: cfs) */
+function tvBody(o){ o=tvIcons(o); o.snd=TV_SND; o.dw=1;   /* this Hóng Sub can send the TV a ready drawing (the TV does not ask it to update) */ if(lanTv()&&S.lanPc) o.pc=S.lanPc; if(S.appVer) o.appv=S.appVer;   /* the Android TV app updates itself when the computer runs a newer build */ o.vol=tvVol(); var lk=tvLook(); o.size=lk.size; o.col=lk.col; o.bg=lk.bg; o.wid=lk.wid; o.font=lk.font; var sr=coverOn()&&S.region?subRect():null; o.cov=sr?camRect(sr):null; if(o.cov&&sr.spot){ o.cspot=1; o.cal=sr.al; var tk=o.cov.h/sr.h; o.cfs=Math.max(8,Math.round(viFz(sr.lh,sr.xb,sr.caps)*tk*1080)); if(sr.xb>0){ o.cxb=+(sr.xb*tk).toFixed(5); o.ccap=sr.caps?1:0; } o.cn=sr.n; }   /* the letters' own height on the TV's screen: the TV sizes its own font to it (older TV apps: cfs) */
   /* over the whole subtitle area (no line found yet): letters measured on the picture like on the phone/computer
      (Cỡ chữ 28 = 1.7% of the picture's height... x size/30 on the TV), not the TV's own text size, and a box that
      hides the English like the dark box on the picture */
@@ -5531,7 +5532,7 @@ function tvSend(o){
   if(swLocked()){ swNag(); return Promise.reject(new Error('Dịch lên TV cần Gói phần mềm')); }   /* Gói phần mềm (10/12/2026) */
   o=tvBody(o); var ip=tvIp();
   if((!o.kind||o.kind==='sub')&&o.vi&&o.sid) S.tvLookSent={sid:o.sid,col:o.col,size:o.size,at:Date.now()};   /* what this line should look like on the TV */
-  if(liteTv()){ liteFeed(o); if(LT.ready) return Promise.resolve({ok:true,lite:true}); }   /* the light TV app: a ready drawing instead (until it is ready, the old messages too) */
+  if(liteTv()){ liteFeed(o); if(liteUse()) return Promise.resolve({ok:true,lite:true}); }   /* the light TV app: a ready drawing instead (until it is ready, the old messages too) */
   /* TV LG with the app: straight over the home network (the TV asks this computer), and through honggame.store as a backup */
   if(lanTv()&&LGP()&&LGP().push&&tvCode().length>=4){
     LGP().push(tvCode(),o);
@@ -5569,7 +5570,9 @@ function tvSend(o){
 var LITE_SRC='https://raw.githubusercontent.com/nvhnhi96-ui/hong-sub-tv/main/webos/';
 var LT={at:0,fr:null,win:null,doc:null,busy:false,ready:false,failAt:0,q:[],last:{},d:{},seq:0,sq:0,say:null,soon:false,cfg:{},busyAt:0,stRelayAt:0,ver:''};
 function liteTv(){ return lanTv()&&Date.now()-LT.at<90000; }
-function liteUse(){ return liteTv()&&LT.ready; }
+/* the drawing only goes where it can arrive whole: the TV on the Cloudflare relay, or on the home network. A TV reached
+   only through honggame.store (a network that blocks the relay; 600 letters a message there) gets the usual messages */
+function liteUse(){ return liteTv()&&LT.ready&&(nrTv()||Date.now()-(S.tvLanSeen||0)<15000); }
 /* called from inside the hidden copy: what it would have read aloud */
 function liteHook(){ return {say:function(o){ LT.say=o; liteSoon(); },stop:function(){ LT.say={stop:1}; liteSoon(); }}; }
 function liteFrame(){
@@ -5682,7 +5685,7 @@ function liteSmall(o){
   var x=JSON.parse(JSON.stringify(o)), thin=function(it){ if(typeof it.h==='string') it.h=it.h.replace(/<img[^>]*>/g,'•'); if(it.s) it.s=it.s.replace(/(^|;)(sh|bs):[^;]*/g,''); (it.c||[]).forEach(thin); };
   thin(x); return liteSize(x)<=1450?x:null; }
 function liteOut(o){
-  var c=tvCode(); if(c.length<4) return;
+  var c=tvCode(); if(c.length<4||!liteUse()) return;
   o.snd=TV_SND; if(S.lanPc) o.pc=S.lanPc; o.mid=Date.now().toString(36)+Math.random().toString(36).slice(2,6);
   var lanFresh=Date.now()-(S.tvLanSeen||0)<15000;
   if(LGP()&&LGP().push) LGP().push(c,o);
@@ -12037,6 +12040,8 @@ function fsPrompt(list){
     'Translate only text written for the player to read: dialogue, messages and chats, notes, emails, posts, quest and mission text, item descriptions, tutorials, menus and button hints. '+
     (GUARD.kind==='map'?'':'Do NOT translate writing that is part of the game world: street and road signs, shop and business signs, billboards, posters, graffiti, logos and brand names, writing on buildings, vehicles, clothes or products, license plates: for such a block return "vi":"". ')+
     'Character names, nicknames, contact names, usernames and social media account names/handles (with or without @) stay exactly as they are, also inside a translated sentence; a block that is only a name or a handle gets "vi":"".\n'+
+    /* 12/12/2026 (shop: "tên game, logo game không dc dịch") */
+    'The title of a video game (this one\'s or any other), its logo, its edition ("Director\'s Cut", "Remastered", "Game of the Year Edition") and the names of game studios and publishers are never translated: they stay in English, also inside a translated sentence; a block that is only such a title or name gets "vi":"".\n'+
     'Return "items" with one entry per block: "i" is the block number, "vi" is natural, short Vietnamese that fits the same space (exactly the same number of lines as the block, each Vietnamese line saying what the same English line says, joined with \\n). Keep names of characters, places, items and skills as they are; numbers and button names stay the same; button hints ("Back", "Select", "Restore Defaults") are translated short like a game menu, and a block marked "label: at most N letters" fits in N letters (say it shorter rather than longer); common English words Vietnamese gamers use as they are stay in English (Camera, Account, Audio, UI, HUD, HDR, Online, Menu, Radio, Video, Game, Level, Combo, Skin, Replay); a line in CAPITALS stays in CAPITALS, a Title Case label stays Title Case. For a block that is not real text (numbers only, symbols, OCR junk) return "vi":"".\n'+glossHints(list.join('\n'))+context(list.join(' '));
 }
 async function fsRun(){
@@ -12421,15 +12426,59 @@ function fsPhoneKeep(b){
 /* 8/12/2026 22:21 (shop, GTA VI pause menu "Map / Game / Store / Help"): rows of a menu read as one text of several
    lines ("Game / store" -> "Cửa hàng trò chơi", drawn over two rows and their icons). Lines that are each a short label
    (up to 3 words, no sentence mark) with the room of a row between them are separate texts */
+/* 12/12/2026 00:15 (shop: "tên game, logo game không dc dịch"): the name of a game, its logo and its edition stay in
+   English. Kept as they are (not sent to be translated):
+   - the game being played: its whole name (as typed, or its publisher's name), or part of it in large letters (a logo);
+     a letter misread in a stylized logo still counts ("GH0ST OF TSUSHlMA");
+   - any other game's whole name in large letters (a logo on a title, a "next game" banner): the game list, the library,
+     the PlayStation Store's list when loaded;
+   - an edition ("DIRECTOR'S CUT", "REMASTERED", "GAME OF THE YEAR EDITION") with the name, or beside it;
+   - a studio's or publisher's name standing alone (ROCKSTAR GAMES, NAUGHTY DOG, SANTA MONICA STUDIO) */
+var GN_ED=('directors director cut remastered remaster remake definitive edition deluxe ultimate complete gold goty game of the year '+
+  'anniversary collection legacy enhanced special standard premium digital royal golden ps4 ps5 playstation tm').split(' ');
+var GN_PUB=['rockstar games','naughty dog','santa monica studio','insomniac games','sucker punch','sucker punch productions','guerrilla','guerrilla games','bungie',
+  'sony interactive entertainment','playstation studios','ubisoft','electronic arts','ea sports','activision','blizzard','bethesda',
+  'bethesda softworks','capcom','square enix','bandai namco','bandai namco entertainment','konami','sega','atlus','fromsoftware','from software',
+  'cd projekt red','cd projekt','warner bros games','wb games','2k','2k games','take two interactive','kojima productions','remedy',
+  'remedy entertainment','quantic dream','koei tecmo','team ninja','platinumgames','platinum games','annapurna interactive','devolver digital',
+  'focus entertainment','deep silver','thq nordic','505 games','nacon','cygames','hoyoverse','krafton','netease games','tencent games',
+  'mojang studios','xbox game studios','epic games','unreal engine','respawn entertainment','codemasters','bluepoint games',
+  'housemarque','media molecule','firesprite','team asobi','polyphony digital','larian studios','obsidian entertainment','id software','arkane studios'];
+function gnWords(s){ return String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/['’]s\b/g,'').replace(/\{\{\d+\}\}/g,' ')
+  .replace(/[™®©]/g,' ').replace(/[^a-z0-9]+/g,' ').trim().split(' ').filter(function(w){ return w.length>=2||/^\d$/.test(w); }); }
+function gnLike(w,g){ if(w===g) return true; if(g.length>=5&&w.length>=4&&g.indexOf(w)===0) return true;
+  if(g.length<5||Math.abs(w.length-g.length)>1) return false;   /* one letter misread, missing or extra in a long word */
+  var i=0,j=0,e=0; while(i<w.length&&j<g.length){ if(w[i]===g[j]){ i++; j++; continue; } if(++e>1) return false;
+    if(w.length>g.length) i++; else if(w.length<g.length) j++; else { i++; j++; } }
+  return e+(w.length-i)+(g.length-j)<=1; }
+function gnNames(){
+  var cur=String(($('hsGame')||{}).value||'').trim(), c=gnNames.c;
+  if(c&&c.cur===cur&&c.ps===!!S.psNames) return c;
+  var own=[]; if(cur){ own.push(cur); var o=officialName(cur); if(o) own.push(o); var p=presetOf(cur); if(p) titlesOf(p).forEach(function(x){ own.push(x); }); }
+  var ed=function(w){ return GN_ED.indexOf(w)<0; }, other={};
+  function add(n){ var w=gnWords(n).filter(ed); if(w.length) other[w.join(' ')]=w; }
+  PRESETS.forEach(function(p){ titlesOf(p).forEach(add); }); LIB_GAMES.forEach(function(g){ add(g[0]); }); GF_ART.forEach(function(g){ add(g[1]); });
+  if(S.psNames) Object.keys(S.psNames).forEach(function(k){ add(S.psNames[k]); });
+  c=gnNames.c={cur:cur,ps:!!S.psNames,own:own.map(function(n){ return gnWords(n).filter(ed); }).filter(function(w){ return w.length; }),other:other,pub:{}};
+  GN_PUB.forEach(function(n){ c.pub[gnWords(n).join(' ')]=1; });
+  return c; }
+/* 0: translate it; 1: a game's name (or logo) or a studio's; 2: an edition alone (kept only beside a name) */
 function fsGameName(b){
   try{
-    var gn=String(($('hsGame')||{}).value||'').toLowerCase().replace(/['’]s\b/g,'').replace(/[^a-z0-9]+/g,' ').trim(); if(!gn) return false;
-    var GW=gn.split(' ').filter(function(w){ return w.length>=2; }); if(!GW.length) return false;
-    var bw=String(b.en||'').toLowerCase().replace(/['’]s\b/g,'').replace(/\{\{\d+\}\}/g,' ').replace(/[^a-z0-9]+/g,' ').trim().split(' ').filter(function(w){ return w.length>=2; });
-    if(!bw.length||!bw.every(function(w){ return GW.indexOf(w)>=0||GW.some(function(g){ return g.length>=5&&g.indexOf(w)===0&&w.length>=4; }); })) return false;
-    var all=GW.every(function(g){ return bw.indexOf(g)>=0; });
-    return all||(b.lh||b.h)>=0.05;   /* part of the name: only in large letters (a logo), not a small menu word that happens to be in the name */
-  }catch(e){ return false; }
+    var bw=gnWords(b.en); if(!bw.length) return 0;
+    var N=gnNames(), lh=b.lh||b.h, big=lh>=0.05, words=bw.filter(function(w){ return GN_ED.indexOf(w)<0; });
+    if(!words.length) return bw.length<=5&&lh>=0.025&&!/[.!?]$/.test(String(b.en).trim())?2:0;
+    for(var i=0;i<N.own.length;i++){ var GW=N.own[i];
+      if(!words.every(function(w){ return /^\d+$/.test(w)||GW.some(function(g){ return gnLike(w,g); }); })||words.every(function(w){ return /^\d+$/.test(w); })) continue;
+      var all=GW.every(function(g){ return words.some(function(w){ return gnLike(w,g); }); });
+      if(all||big) return 1; }
+    if(big&&words.length<=6){ var key=words.join(' ');
+      /* one word: only a name that is not an everyday word ("CELESTE", "MINECRAFT"; not "CONTROL", "INSIDE", "JOURNEY") */
+      if(N.other[key]&&(words.length>=2||words[0].length>=5&&DICT.common&&!DICT.common[words[0]]&&!(DICT.rare&&DICT.rare[words[0]]))) return 1;
+      if(words.length>=2&&Object.keys(N.other).some(function(k){ var g=N.other[k]; return g.length===words.length&&g.every(function(x,j){ return gnLike(words[j],x); }); })) return 1; }
+    if(bw.length<=5&&N.pub[words.join(' ')]) return 1;
+    return 0;
+  }catch(e){ return 0; }
 }
 function fsSplitList(blocks){
   var out=[];
@@ -13120,7 +13169,10 @@ async function flRead0(my,first){
   /* 10/12/2026 12:48 (shop, "làm 2"; Astro's Playroom: the logo "ASTRO PLAYROOM" on the title screen was translated
      "PHÒNG CHƠI" over the art): the name of the game being played is left as it is. A text made only of the words of
      the game's name: the whole name, or part of it in large letters (a logo) */
-  blocks=blocks.filter(function(b){ if(!fsGameName(b)) return true; if(!S.fl.gnLog||Date.now()-S.fl.gnLog>60000){ S.fl.gnLog=Date.now(); log('chữ trên màn hình: "'+String(b.en).replace(/\s+/g,' ').slice(0,40)+'" là tên game đang chơi, giữ nguyên'); } return false; });
+  var gnK=blocks.map(function(b){ return fsGameName(b); });
+  blocks=blocks.filter(function(b,i){ var k=gnK[i]; if(!k) return true;
+    /* an edition alone stays only with a game's name just above or beside it */
+    if(k===2&&!blocks.some(function(o,j){ return gnK[j]===1&&Math.abs((o.x+o.w/2)-(b.x+b.w/2))<Math.max(o.w,b.w)*0.6+0.05&&b.y-(o.y+o.h)<Math.max(o.h,b.h)*1.5&&b.y+b.h>o.y-0.02; })) return true; if(!S.fl.gnLog||Date.now()-S.fl.gnLog>60000){ S.fl.gnLog=Date.now(); log('chữ trên màn hình: "'+String(b.en).replace(/\s+/g,' ').slice(0,40)+'" là tên game đang chơi, giữ nguyên'); } return false; });
   /* 9/12/2026 18:09 (shop: a bubble's Vietnamese drawn as one long line far past both sides of the phone): the phone
      not found in this one picture (a hand over it, a dark moment) still holds the text where it was a moment ago */
   var phNow=S.fph||(S.fphLast&&Date.now()-S.fphLast.at<4000?S.fphLast:null);
@@ -13384,6 +13436,7 @@ function toastOnce(m){ status('warn',m); }
 $('hsRead').value='local'; if(load('read','local')!=='local') save('read','local');   /* "Gửi ảnh cho AI đọc" is gone (7/12/2026: nobody among the machines that sent reports used it, and every changed line cost a request): the subtitles are read on the device. Only when the reader cannot be loaded at all does the picture still go to the AI */
 $('hsPsWatch').checked=load('psWatch',null)===null?!!(load('tvip','')||load('tv','')):load('psWatch',false);
 $('hsPsWatch').addEventListener('change',function(){ save('psWatch',this.checked); });
+if($('hsTvAutoOpen')){ $('hsTvAutoOpen').checked=load('tvAutoOpen',true); $('hsTvAutoOpen').addEventListener('change',function(){ save('tvAutoOpen',this.checked); }); }
 $('hsPsAutoWake').checked=load('psWake',true); $('hsPsAutoWake').addEventListener('change',function(){ save('psWake',this.checked); save('psAuto',this.checked); });
 if(!load('fsautoOff2',false)){ save('fsauto',false); save('fsautoOff2',true); }   /* off by default; the switch is hidden since 1.0.290, so every device that still had it on (turned on after the first reset of 18/11) is switched off once more. The feature itself stays: show the switch again and turning it on is remembered */
 $('hsFsAuto').checked=load('fsauto',false); $('hsFsAuto').addEventListener('change',function(){ save('fsauto',this.checked); });
@@ -15710,6 +15763,19 @@ function psHelperCrash(ev){
   clearTimeout(PS.inUseT); PS.inUseT=setTimeout(function(){ psPlay(h,opt); },1500+1500*k);
   return true;
 }
+/* 11/12/2026 (shop: "khi mở app lên thì nó tự gọi kết nối mở cả tivi và ps"): Hóng Sub opening also opens the Hóng Sub
+   app on the TV LG / Samsung used last time, with its TV code (the PS is woken and connected already: psWakeUp). Only
+   where this device can: the phone through the TV's remote-control service (Samsung) or the key kept from installing
+   the app (LG); the computer when it installed the app on that TV. Not when the TV app is open already. The TV app
+   opening then connects the PS too (tvHello). Off: "Tự mở app Hóng Sub trên TV" in the PS steps. */
+function tvAutoOpen(){
+  if(!load('tvAutoOpen',true)||!lanTv()||tvCode().length<4) return;
+  if(Date.now()-Math.max(S.tvSeen||0,S.tvLanSeen||0)<30000) return;
+  var f=S.tvType==='lg'?(window.hsLgOpen||(D&&D.lg&&D.lg.launch&&function(){ return D.lg.launch(tvCode()); })):(window.hsTzOpen||(D&&D.tz&&D.tz.launch&&function(){ return D.tz.launch(); }));
+  if(!f){ log('chưa tự mở được app trên TV '+(S.tvType==='lg'?'LG':'Samsung')+': máy này chưa cài app lên TV đó'+(S.tvType==='samsung'&&!D?' (bấm Tìm TV Samsung một lần)':'')); return; }
+  log('tự mở Hóng Sub trên TV '+(S.tvType==='lg'?'LG':'Samsung')+' (mã '+tvCode()+')');
+  try{ Promise.resolve(f()).then(function(r){ log(r&&r.ok?'đã bảo TV mở Hóng Sub':'TV chưa mở Hóng Sub ('+((r&&(r.err||r.status))||'TV tắt hoặc khác mạng')+')'); }).catch(function(){}); }catch(e){}
+}
 function psInit(){
   window.hsPsT={PS:PS,dps:DPS,ev:psEvent,tick:psWatchTick,dec:psDecoder,ah:psAudioHeader,a:psAudio};   /* for testing */
   if(!DPS) return;
@@ -15752,6 +15818,7 @@ function psInit(){
   $('hsPsFw').onclick=function(){ psFwFix(); };
   tvNotice('Hóng Sub trên '+psDev()+' đã mở. Đang tìm máy PS...');
   psRefresh().then(function(){ return psWakeUp('start'); }).catch(function(){});
+  later(tvAutoOpen,6000);
   if(D) later(tvListen,3000);
   $('hsPsAutoGo').onclick=function(){ psAutoRun(); };
   setInterval(psSteps,1000); psSteps();

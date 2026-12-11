@@ -10545,6 +10545,8 @@ function fsPrompt(list){
     'Translate only text written for the player to read: dialogue, messages and chats, notes, emails, posts, quest and mission text, item descriptions, tutorials, menus and button hints. '+
     (GUARD.kind==='map'?'':'Do NOT translate writing that is part of the game world: street and road signs, shop and business signs, billboards, posters, graffiti, logos and brand names, writing on buildings, vehicles, clothes or products, license plates: for such a block return "vi":"". ')+
     'Character names, nicknames, contact names, usernames and social media account names/handles (with or without @) stay exactly as they are, also inside a translated sentence; a block that is only a name or a handle gets "vi":"".\n'+
+    /* 12/12/2026 (shop: "tên game, logo game không dc dịch") */
+    'The title of a video game (this one\'s or any other), its logo, its edition ("Director\'s Cut", "Remastered", "Game of the Year Edition") and the names of game studios and publishers are never translated: they stay in English, also inside a translated sentence; a block that is only such a title or name gets "vi":"".\n'+
     'Return "items" with one entry per block: "i" is the block number, "vi" is natural, short Vietnamese that fits the same space (exactly the same number of lines as the block, each Vietnamese line saying what the same English line says, joined with \\n). Keep names of characters, places, items and skills as they are; numbers and button names stay the same; button hints ("Back", "Select", "Restore Defaults") are translated short like a game menu, and a block marked "label: at most N letters" fits in N letters (say it shorter rather than longer); common English words Vietnamese gamers use as they are stay in English (Camera, Account, Audio, UI, HUD, HDR, Online, Menu, Radio, Video, Game, Level, Combo, Skin, Replay); a line in CAPITALS stays in CAPITALS, a Title Case label stays Title Case. For a block that is not real text (numbers only, symbols, OCR junk) return "vi":"".\n'+glossHints(list.join('\n'))+context(list.join(' '));
 }
 async function fsRun(){
@@ -10929,15 +10931,59 @@ function fsPhoneKeep(b){
 /* 8/12/2026 22:21 (shop, GTA VI pause menu "Map / Game / Store / Help"): rows of a menu read as one text of several
    lines ("Game / store" -> "Cửa hàng trò chơi", drawn over two rows and their icons). Lines that are each a short label
    (up to 3 words, no sentence mark) with the room of a row between them are separate texts */
+/* 12/12/2026 00:15 (shop: "tên game, logo game không dc dịch"): the name of a game, its logo and its edition stay in
+   English. Kept as they are (not sent to be translated):
+   - the game being played: its whole name (as typed, or its publisher's name), or part of it in large letters (a logo);
+     a letter misread in a stylized logo still counts ("GH0ST OF TSUSHlMA");
+   - any other game's whole name in large letters (a logo on a title, a "next game" banner): the game list, the library,
+     the PlayStation Store's list when loaded;
+   - an edition ("DIRECTOR'S CUT", "REMASTERED", "GAME OF THE YEAR EDITION") with the name, or beside it;
+   - a studio's or publisher's name standing alone (ROCKSTAR GAMES, NAUGHTY DOG, SANTA MONICA STUDIO) */
+var GN_ED=('directors director cut remastered remaster remake definitive edition deluxe ultimate complete gold goty game of the year '+
+  'anniversary collection legacy enhanced special standard premium digital royal golden ps4 ps5 playstation tm').split(' ');
+var GN_PUB=['rockstar games','naughty dog','santa monica studio','insomniac games','sucker punch','sucker punch productions','guerrilla','guerrilla games','bungie',
+  'sony interactive entertainment','playstation studios','ubisoft','electronic arts','ea sports','activision','blizzard','bethesda',
+  'bethesda softworks','capcom','square enix','bandai namco','bandai namco entertainment','konami','sega','atlus','fromsoftware','from software',
+  'cd projekt red','cd projekt','warner bros games','wb games','2k','2k games','take two interactive','kojima productions','remedy',
+  'remedy entertainment','quantic dream','koei tecmo','team ninja','platinumgames','platinum games','annapurna interactive','devolver digital',
+  'focus entertainment','deep silver','thq nordic','505 games','nacon','cygames','hoyoverse','krafton','netease games','tencent games',
+  'mojang studios','xbox game studios','epic games','unreal engine','respawn entertainment','codemasters','bluepoint games',
+  'housemarque','media molecule','firesprite','team asobi','polyphony digital','larian studios','obsidian entertainment','id software','arkane studios'];
+function gnWords(s){ return String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/['’]s\b/g,'').replace(/\{\{\d+\}\}/g,' ')
+  .replace(/[™®©]/g,' ').replace(/[^a-z0-9]+/g,' ').trim().split(' ').filter(function(w){ return w.length>=2||/^\d$/.test(w); }); }
+function gnLike(w,g){ if(w===g) return true; if(g.length>=5&&w.length>=4&&g.indexOf(w)===0) return true;
+  if(g.length<5||Math.abs(w.length-g.length)>1) return false;   /* one letter misread, missing or extra in a long word */
+  var i=0,j=0,e=0; while(i<w.length&&j<g.length){ if(w[i]===g[j]){ i++; j++; continue; } if(++e>1) return false;
+    if(w.length>g.length) i++; else if(w.length<g.length) j++; else { i++; j++; } }
+  return e+(w.length-i)+(g.length-j)<=1; }
+function gnNames(){
+  var cur=String(($('hsGame')||{}).value||'').trim(), c=gnNames.c;
+  if(c&&c.cur===cur&&c.ps===!!S.psNames) return c;
+  var own=[]; if(cur){ own.push(cur); var o=officialName(cur); if(o) own.push(o); var p=presetOf(cur); if(p) titlesOf(p).forEach(function(x){ own.push(x); }); }
+  var ed=function(w){ return GN_ED.indexOf(w)<0; }, other={};
+  function add(n){ var w=gnWords(n).filter(ed); if(w.length) other[w.join(' ')]=w; }
+  PRESETS.forEach(function(p){ titlesOf(p).forEach(add); }); LIB_GAMES.forEach(function(g){ add(g[0]); }); GF_ART.forEach(function(g){ add(g[1]); });
+  if(S.psNames) Object.keys(S.psNames).forEach(function(k){ add(S.psNames[k]); });
+  c=gnNames.c={cur:cur,ps:!!S.psNames,own:own.map(function(n){ return gnWords(n).filter(ed); }).filter(function(w){ return w.length; }),other:other,pub:{}};
+  GN_PUB.forEach(function(n){ c.pub[gnWords(n).join(' ')]=1; });
+  return c; }
+/* 0: translate it; 1: a game's name (or logo) or a studio's; 2: an edition alone (kept only beside a name) */
 function fsGameName(b){
   try{
-    var gn=String(($('hsGame')||{}).value||'').toLowerCase().replace(/['’]s\b/g,'').replace(/[^a-z0-9]+/g,' ').trim(); if(!gn) return false;
-    var GW=gn.split(' ').filter(function(w){ return w.length>=2; }); if(!GW.length) return false;
-    var bw=String(b.en||'').toLowerCase().replace(/['’]s\b/g,'').replace(/\{\{\d+\}\}/g,' ').replace(/[^a-z0-9]+/g,' ').trim().split(' ').filter(function(w){ return w.length>=2; });
-    if(!bw.length||!bw.every(function(w){ return GW.indexOf(w)>=0||GW.some(function(g){ return g.length>=5&&g.indexOf(w)===0&&w.length>=4; }); })) return false;
-    var all=GW.every(function(g){ return bw.indexOf(g)>=0; });
-    return all||(b.lh||b.h)>=0.05;   /* part of the name: only in large letters (a logo), not a small menu word that happens to be in the name */
-  }catch(e){ return false; }
+    var bw=gnWords(b.en); if(!bw.length) return 0;
+    var N=gnNames(), lh=b.lh||b.h, big=lh>=0.05, words=bw.filter(function(w){ return GN_ED.indexOf(w)<0; });
+    if(!words.length) return bw.length<=5&&lh>=0.025&&!/[.!?]$/.test(String(b.en).trim())?2:0;
+    for(var i=0;i<N.own.length;i++){ var GW=N.own[i];
+      if(!words.every(function(w){ return /^\d+$/.test(w)||GW.some(function(g){ return gnLike(w,g); }); })||words.every(function(w){ return /^\d+$/.test(w); })) continue;
+      var all=GW.every(function(g){ return words.some(function(w){ return gnLike(w,g); }); });
+      if(all||big) return 1; }
+    if(big&&words.length<=6){ var key=words.join(' ');
+      /* one word: only a name that is not an everyday word ("CELESTE", "MINECRAFT"; not "CONTROL", "INSIDE", "JOURNEY") */
+      if(N.other[key]&&(words.length>=2||words[0].length>=5&&DICT.common&&!DICT.common[words[0]]&&!(DICT.rare&&DICT.rare[words[0]]))) return 1;
+      if(words.length>=2&&Object.keys(N.other).some(function(k){ var g=N.other[k]; return g.length===words.length&&g.every(function(x,j){ return gnLike(words[j],x); }); })) return 1; }
+    if(bw.length<=5&&N.pub[words.join(' ')]) return 1;
+    return 0;
+  }catch(e){ return 0; }
 }
 function fsSplitList(blocks){
   var out=[];
@@ -11628,7 +11674,10 @@ async function flRead0(my,first){
   /* 10/12/2026 12:48 (shop, "làm 2"; Astro's Playroom: the logo "ASTRO PLAYROOM" on the title screen was translated
      "PHÒNG CHƠI" over the art): the name of the game being played is left as it is. A text made only of the words of
      the game's name: the whole name, or part of it in large letters (a logo) */
-  blocks=blocks.filter(function(b){ if(!fsGameName(b)) return true; if(!S.fl.gnLog||Date.now()-S.fl.gnLog>60000){ S.fl.gnLog=Date.now(); log('chữ trên màn hình: "'+String(b.en).replace(/\s+/g,' ').slice(0,40)+'" là tên game đang chơi, giữ nguyên'); } return false; });
+  var gnK=blocks.map(function(b){ return fsGameName(b); });
+  blocks=blocks.filter(function(b,i){ var k=gnK[i]; if(!k) return true;
+    /* an edition alone stays only with a game's name just above or beside it */
+    if(k===2&&!blocks.some(function(o,j){ return gnK[j]===1&&Math.abs((o.x+o.w/2)-(b.x+b.w/2))<Math.max(o.w,b.w)*0.6+0.05&&b.y-(o.y+o.h)<Math.max(o.h,b.h)*1.5&&b.y+b.h>o.y-0.02; })) return true; if(!S.fl.gnLog||Date.now()-S.fl.gnLog>60000){ S.fl.gnLog=Date.now(); log('chữ trên màn hình: "'+String(b.en).replace(/\s+/g,' ').slice(0,40)+'" là tên game đang chơi, giữ nguyên'); } return false; });
   /* 9/12/2026 18:09 (shop: a bubble's Vietnamese drawn as one long line far past both sides of the phone): the phone
      not found in this one picture (a hand over it, a dark moment) still holds the text where it was a moment ago */
   var phNow=S.fph||(S.fphLast&&Date.now()-S.fphLast.at<4000?S.fphLast:null);
