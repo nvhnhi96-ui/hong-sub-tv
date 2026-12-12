@@ -871,6 +871,7 @@ function draw(m){
   $('meLog').innerHTML=(m.log&&m.log.length)?m.log.map(function(x){ var dt=new Date(x.t);
     return '<li><b class="'+(x.amt<0?'neg':'')+'">'+(x.amt>0?'+':'')+num(x.amt)+'</b><span>'+esc(x.why)+'</span><small>'+('0'+dt.getDate()).slice(-2)+'/'+('0'+(dt.getMonth()+1)).slice(-2)+'</small></li>'; }).join(''):'<li class="me-empty">Chưa có gì, điểm danh để nhận xu đầu tiên.</li>';
   meShopUi(m);
+  meMore(m);
 }
 
 /* ---------- Hóng Xu: đổi xu ra ngày VIP (không có trên iPhone: bản iPhone cắt nguyên đoạn này) ---------- */
@@ -886,8 +887,182 @@ function meShopUi(m){
       var el=$('hsVip'), go=$('hsVipGo'); if(el&&go&&r.code){ el.value=r.code; go.click(); }
     }).catch(function(e){ msg(e.message); bt.disabled=false; bt.textContent='Đổi'; delete bt.dataset.sure; });
   }); });
+  /* phiếu giảm giá ở shop Hóng Game (13/12/2026): xu đổi ra mã giảm giá dùng 1 lần ở honggame.store */
+  var cb=$('meCpBox'), cp=m.cp;
+  if(!cb) return;
+  cb.hidden=!(cp&&cp.opts&&cp.opts.length); if(cb.hidden) return;
+  $('meCp').innerHTML=cp.opts.map(function(o){ var ok=m.xu>=o.xu;
+    return '<div class="me-opt"><div><b>Giảm '+num(o.vnd)+'đ</b><span><i class="me-coin"></i>'+num(o.xu)+' xu'+(o.min?' · đơn từ '+num(o.min)+'đ':'')+'</span></div><button type="button" class="hs-btn'+(ok?' pri':'')+'" data-c="'+esc(o.id)+'"'+(ok?'':' disabled')+'>'+(ok?'Đổi':'Còn thiếu '+num(o.xu-m.xu))+'</button></div>'; }).join('');
+  $('meCp').querySelectorAll('button[data-c]').forEach(function(bt){ bt.addEventListener('click',function(){
+    if(!bt.dataset.sure){ bt.dataset.sure='1'; bt.textContent='Bấm lần nữa để đổi'; setTimeout(function(){ if(bt.isConnected&&!bt.disabled){ delete bt.dataset.sure; bt.textContent='Đổi'; } },4000); return; }
+    bt.disabled=true; bt.textContent='Đang đổi...';
+    call('/coupon',{opt:bt.dataset.c}).then(function(r){ draw(r); toast('Mã giảm '+num(r.vnd)+'đ: '+r.coupon); })
+      .catch(function(e){ msg(e.message); bt.disabled=false; bt.textContent='Đổi'; delete bt.dataset.sure; });
+  }); });
+  var now=Date.now();
+  $('meCpMine').innerHTML=(cp.mine||[]).map(function(x){ var dt=new Date(x.until), old=x.used||x.until<now;
+    return '<li class="'+(old?'used':'')+'"><code>'+esc(x.code)+'</code><span>Giảm '+num(x.vnd)+'đ · '+(x.used?'đã dùng':x.until<now?'hết hạn':'hạn '+('0'+dt.getDate()).slice(-2)+'/'+('0'+(dt.getMonth()+1)).slice(-2))+'</span>'
+      +(old?'':'<button type="button" class="hs-btn" data-cc="'+esc(x.code)+'">Chép mã</button>')+'</li>'; }).join('')
+    +((cp.mine&&cp.mine.length)?'<li><span>Dán mã ở bước thanh toán trên honggame.store.</span><button type="button" class="hs-btn" data-go="1">Mở shop</button></li>':'');
+  $('meCpMine').querySelectorAll('button[data-cc]').forEach(function(b){ b.addEventListener('click',function(){ copy(b.dataset.cc); toast('Đã chép mã '+b.dataset.cc); }); });
+  $('meCpMine').querySelectorAll('button[data-go]').forEach(function(b){ b.addEventListener('click',function(){ openUrl('https://honggame.store/'); }); });
 }
 /* ---------- end of Hóng Xu đổi ---------- */
+
+/* ---------- bước 2 (13/12/2026, shop: "còn mấy cái kia nữa"): bảng xếp hạng, mời bạn, bình chọn game, thẻ khoe thành tích ---------- */
+function openUrl(u){ try{ if(window.HSPhone&&HSPhone.openUrl){ HSPhone.openUrl(u); return; } }catch(e){} try{ if(window.hsDeskApi&&hsDeskApi.openUrl){ hsDeskApi.openUrl(u); return; } }catch(e){} window.open(u,'_blank','noopener'); }
+function copy(t){
+  try{ if(navigator.clipboard&&navigator.clipboard.writeText){ navigator.clipboard.writeText(t).catch(function(){ copy2(t); }); return; } }catch(e){} copy2(t);
+}
+function copy2(t){ var a=document.createElement('textarea'); a.value=t; a.setAttribute('readonly',''); a.style.cssText='position:fixed;left:-9999px;top:0'; document.body.appendChild(a); a.select(); try{ document.execCommand('copy'); }catch(e){} a.remove(); }
+var LINK='https://honggame.store/hong-sub';
+function hm(min){ min=+min||0; if(min<60) return min+' phút'; var h=Math.floor(min/60), r=min%60; return h+' giờ'+(r?' '+r+' phút':''); }
+
+/* ---- bảng xếp hạng ---- */
+var RK={k:'week',game:'',t:0,busy:false};
+function rkVal(v,u){ return u==='xu'?num(v)+' xu':u==='day'?num(v)+' ngày':hm(v); }
+function rkLoad(force){
+  if(RK.busy) return; if(!force&&Date.now()-RK.t<60000) return;
+  RK.busy=true; RK.t=Date.now();
+  call('/top',{kind:RK.k,game:RK.game}).then(function(r){
+    var sel=$('meRkGame'); sel.hidden=r.kind!=='game';
+    if(r.kind==='game'){ RK.game=r.game||''; sel.innerHTML=(r.games||[]).map(function(g){ return '<option'+(g===RK.game?' selected':'')+'>'+esc(g)+'</option>'; }).join(''); }
+    $('meRkList').innerHTML=(r.rows&&r.rows.length)?r.rows.map(function(x){
+      return '<li'+(x.me?' class="me"':'')+'><span class="rk">'+x.rk+'</span><span class="me-av" data-av="'+esc(x.av)+'"></span><span class="who"><b>'+esc(x.name)+(x.me?' (bạn)':'')+'</b><span class="me-tt" data-r="'+x.r+'">'+esc(x.tt)+'</span></span><span class="v">'+rkVal(x.v,r.unit)+'</span></li>'; }).join('')
+      :'<li class="me-empty">'+(r.kind==='week'?'Tuần này chưa ai chơi. Bắt đầu dịch để lên bảng đầu tiên!':r.kind==='streak'?'Chưa ai đang giữ chuỗi điểm danh.':'Chưa có ai trên bảng này.')+'</li>';
+    $('meRkList').querySelectorAll('.me-av').forEach(function(el){ setAv(el,el.dataset.av); });
+    var me=r.me||{};
+    $('meRkMe').innerHTML=me.rk?'Bạn đang hạng <b>'+num(me.rk)+'</b> với <b>'+rkVal(me.v,r.unit)+'</b>.'
+      :(r.kind==='week'||r.kind==='hours'||r.kind==='game'?'Bạn chưa có trên bảng này. Chơi game với Hóng Sub để lên bảng.':r.kind==='streak'?'Điểm danh hôm nay để có mặt trên bảng.':'Kiếm Hóng Xu để lên bảng.');
+    var note='';
+    if(r.kind==='week'&&r.ends){ var d=Math.max(0,Math.ceil((r.ends-Date.now())/86400000)); note='Bảng mới sau '+d+' ngày · top 10 nhận danh hiệu'; }
+    $('meRkNote').textContent=note;
+  }).catch(function(e){ $('meRkList').innerHTML='<li class="me-empty">Chưa tải được bảng xếp hạng: '+esc(e.message)+'</li>'; RK.t=0; }).then(function(){ RK.busy=false; });
+}
+$('meRkTabs').addEventListener('click',function(e){ var b=e.target.closest('button[data-k]'); if(!b||b.dataset.k===RK.k) return;
+  RK.k=b.dataset.k; $('meRkTabs').querySelectorAll('button').forEach(function(x){ x.classList.toggle('on',x===b); }); $('meRkList').innerHTML='<li class="me-empty">Đang tải...</li>'; rkLoad(true); });
+$('meRkGame').addEventListener('change',function(){ RK.game=this.value; rkLoad(true); });
+
+/* ---- mời bạn ---- */
+function inviteText(code){ return 'Mình đang dùng Hóng Sub để chơi game PS4, PS5 có phụ đề tiếng Việt. Tải ở '+LINK+(code?'?ref='+code:'')+(code?' rồi vào Hồ sơ game thủ, nhập mã mời '+code+' để nhận '+((ME&&ME.ref&&ME.ref.give)||50)+' Hóng Xu nhé.':''); }
+try{ var rq=(location.search.match(/[?&]ref=([A-Za-z0-9]{6})/)||[])[1]; if(rq) A.save('meRefIn',rq.toUpperCase()); }catch(e){}
+function meMore(m){
+  var f=m.ref;
+  if(f&&f.code){
+    $('meRefCode').textContent=f.code;
+    $('meRefCnt').textContent=f.n?f.n+' bạn đã chơi':'';
+    $('meRefLead').textContent='Bạn bè nhập mã của bạn trong 7 ngày đầu dùng Hóng Sub thì được +'+f.give+' xu. Khi họ chơi đủ '+hm(f.need)+', bạn được +'+f.get+' xu (tối đa '+f.cap+' bạn).'+(f.pend?' Đang chờ '+f.pend+' bạn chơi đủ giờ.':'');
+    $('meRefIn').hidden=!f.can;
+    var pre=A.load('meRefIn',''); if(f.can&&pre&&!$('meRefInput').value) $('meRefInput').value=pre;
+  }
+  var v=m.vote;
+  if(v){
+    var max=1; (v.games||[]).forEach(function(g){ if(g.n>max) max=g.n; });
+    $('meVoteLead').textContent=(v.note?v.note+' ':'Game nhiều phiếu nhất được shop ưu tiên Việt hóa. ')+(v.free?'Hôm nay bạn có 1 phiếu miễn phí.':v.paidLeft?'Phiếu thêm: '+v.cost+' xu (còn '+v.paidLeft+' phiếu hôm nay).':'Hôm nay bạn bình chọn đủ rồi, mai quay lại nhé.');
+    $('meVote').innerHTML=(v.games&&v.games.length)?v.games.map(function(g){ var can=v.free||(v.paidLeft>0&&m.xu>=v.cost);
+      return '<li'+(g.mine?' class="mine"':'')+'><i style="width:'+Math.round(g.n/max*100)+'%"></i><span>'+esc(g.name)+'</span><small>'+num(g.n)+' phiếu</small><button type="button" class="hs-btn'+(v.free?' pri':'')+'" data-v="'+esc(g.id)+'"'+(can?'':' disabled')+'>'+(v.free?'Bình chọn':v.cost+' xu')+'</button></li>'; }).join('')
+      :'<li class="me-empty">Shop đang chuẩn bị danh sách game, bạn đề xuất game muốn Việt hóa ở dưới nhé.</li>';
+  }
+}
+$('meRefCopy').addEventListener('click',function(){ if(!ME||!ME.ref) return; copy(ME.ref.code); toast('Đã chép mã mời '+ME.ref.code); });
+$('meRefSend').addEventListener('click',function(){
+  if(!ME||!ME.ref) return; var t=inviteText(ME.ref.code);
+  if(navigator.share){ navigator.share({title:'Hóng Sub',text:t}).catch(function(){}); return; }
+  copy(t); toast('Đã chép lời mời, dán vào Messenger, Zalo cho bạn bè nhé');
+});
+$('meRefGo').addEventListener('click',function(){
+  var b=$('meRefGo'), c=($('meRefInput').value||'').trim(); if(!c) return; b.disabled=true;
+  call('/ref',{code:c}).then(function(m){ A.save('meRefIn',''); draw(m); toast('+'+m.got+' Hóng Xu'+(m.refName?', cảm ơn '+m.refName+' đã mời':'')); })
+    .catch(function(e){ msg(e.message); }).then(function(){ b.disabled=false; });
+});
+$('meVote').addEventListener('click',function(e){
+  var b=e.target.closest('button[data-v]'); if(!b||!ME||!ME.vote) return;
+  if(!ME.vote.free&&!b.dataset.sure){ b.dataset.sure='1'; b.textContent='Bấm lần nữa'; setTimeout(function(){ if(b.isConnected){ delete b.dataset.sure; b.textContent=ME.vote.cost+' xu'; } },4000); return; }
+  b.disabled=true;
+  call('/vote',{gid:b.dataset.v}).then(function(m){ draw(m); toast(m.cost?'Đã bình chọn, -'+m.cost+' xu':'Đã bình chọn, cảm ơn bạn!'); }).catch(function(er){ msg(er.message); b.disabled=false; });
+});
+$('meSuggGo').addEventListener('click',function(){
+  var b=$('meSuggGo'), n=($('meSuggIn').value||'').trim(); if(!n) return; b.disabled=true;
+  call('/suggest',{name:n}).then(function(){ $('meSuggIn').value=''; toast('Đã gửi đề xuất cho shop'); }).catch(function(e){ msg(e.message); }).then(function(){ b.disabled=false; });
+});
+
+/* ---- thẻ khoe thành tích: app tự vẽ ảnh 1080x1080 để đăng Facebook ---- */
+function rr(c,x,y,w,h,r){ c.beginPath(); c.moveTo(x+r,y); c.arcTo(x+w,y,x+w,y+h,r); c.arcTo(x+w,y+h,x,y+h,r); c.arcTo(x,y+h,x,y,r); c.arcTo(x,y,x+w,y,r); c.closePath(); }
+var AVC={pad:['#FFC400','#FF8A00'],sword:['#7DD3FC','#2563EB'],skull:['#E5E7EB','#6B7280'],crown:['#FDE68A','#D97706'],bolt:['#FEF08A','#EAB308'],flame:['#FDBA74','#DC2626'],ghost:['#DDD6FE','#7C3AED'],star:['#F9A8D4','#DB2777'],moon:['#A5B4FC','#312E81'],cat:['#BBF7D0','#16A34A'],helm:['#99F6E4','#0F766E'],gem:['#A5F3FC','#0891B2']};
+var RC={1:'#C9D1DB',2:'#5AB8FF',3:'#C08BFF',4:'#FFC400'};
+function cardDraw(m){
+  return new Promise(function(done){
+    var W=1080, cv=document.createElement('canvas'); cv.width=W; cv.height=W; var c=cv.getContext('2d');
+    var F='"Be Vietnam Pro","Segoe UI",system-ui,-apple-system,sans-serif';
+    var g=c.createLinearGradient(0,0,W,W); g.addColorStop(0,'#1B1608'); g.addColorStop(.45,'#0F1216'); g.addColorStop(1,'#0B0D10'); c.fillStyle=g; c.fillRect(0,0,W,W);
+    c.strokeStyle='rgba(255,255,255,.035)'; c.lineWidth=2; for(var i=-W;i<W;i+=18){ c.beginPath(); c.moveTo(i,0); c.lineTo(i+W,W); c.stroke(); }
+    var gl=c.createRadialGradient(270,300,20,270,300,420); gl.addColorStop(0,'rgba(255,196,0,.28)'); gl.addColorStop(1,'rgba(255,196,0,0)'); c.fillStyle=gl; c.fillRect(0,0,W,W);
+    c.strokeStyle='#FFC400'; c.lineWidth=6; rr(c,30,30,W-60,W-60,46); c.stroke();
+    c.fillStyle='#FFC400'; c.font='800 34px '+F; c.textBaseline='alphabetic'; c.fillText('// HỒ SƠ GAME THỦ · HÓNG SUB',86,124);
+    var cx=270, cy=330, R=150, ac=AVC[m.av]||AVC.pad, ag=c.createLinearGradient(cx-R,cy-R,cx+R,cy+R); ag.addColorStop(0,ac[0]); ag.addColorStop(1,ac[1]);
+    c.beginPath(); c.arc(cx,cy,R+16,0,7); c.fillStyle='#FFC400'; c.fill(); c.beginPath(); c.arc(cx,cy,R+8,0,7); c.fillStyle='#12151A'; c.fill();
+    c.beginPath(); c.arc(cx,cy,R,0,7); c.fillStyle=ag; c.fill();
+    /* the avatar's drawing, from the same SVG paths, drawn as canvas paths (a picture would block saving the card on some phones) */
+    c.save(); c.translate(cx-90,cy-90); c.scale(7.5,7.5); c.lineWidth=2; c.lineCap='round'; c.lineJoin='round'; c.strokeStyle=m.av==='moon'?'#EEF0FF':'#101215';
+    var src=AV[m.av]||AV.pad, mm, re=/<(path|circle)\s+([^>]*)\/>/g;
+    while((mm=re.exec(src))){ var at={}; mm[2].replace(/(\w+)="([^"]*)"/g,function(_,k,v){ at[k]=v; });
+      try{ if(mm[1]==='path'&&window.Path2D) c.stroke(new Path2D(at.d)); else if(mm[1]==='circle'){ c.beginPath(); c.arc(+at.cx,+at.cy,+at.r,0,7); c.stroke(); } }catch(e){} }
+    c.restore();
+    var rest=function(){
+      rr(c,cx+70,cy+100,120,64,18); c.fillStyle='#101215'; c.fill(); c.strokeStyle='#FFC400'; c.lineWidth=5; c.stroke();
+      c.fillStyle='#FFC400'; c.font='800 36px '+F; c.textAlign='center'; c.fillText(String(m.lv),cx+130,cy+146); c.textAlign='left';
+      var x0=470, name=m.name||'Game thủ'; c.fillStyle='#FFFFFF'; var fs=72; c.font='800 '+fs+'px '+F; while(c.measureText(name).width>530&&fs>40){ fs-=4; c.font='800 '+fs+'px '+F; }
+      c.fillText(name,x0,300);
+      var t=(m.titles||[]).filter(function(x){ return x.id===m.title; })[0]||{name:'Tân binh',r:1}, col=RC[t.r]||RC[1];
+      c.font='700 34px '+F; var tw=c.measureText(t.name).width; rr(c,x0,330,tw+76,60,14); c.fillStyle='rgba(255,255,255,.06)'; c.fill(); c.strokeStyle=col; c.lineWidth=3; c.stroke();
+      c.save(); c.translate(x0+30,360); c.rotate(Math.PI/4); c.fillStyle=col; c.fillRect(-7,-7,14,14); c.restore();
+      c.fillStyle=col; c.fillText(t.name,x0+54,372);
+      c.fillStyle='#9AA3AF'; c.font='600 30px '+F; c.fillText('Cấp '+m.lv+' · '+num(m.xuAll)+' Hóng Xu đã kiếm',x0,445);
+      var own=(m.titles||[]).filter(function(x){ return x.own; }).length;
+      var st=[[String(m.hours).replace('.',','),'giờ chơi'],[num(m.streakMax||m.streak),'ngày điểm danh liền'],[num(m.games),'game đã chơi'],[own+'/'+(m.titles||[]).length,'danh hiệu']];
+      st.forEach(function(s,i){ var x=86+i*235, y=560; rr(c,x,y,215,190,24); c.fillStyle='rgba(22,26,32,.92)'; c.fill(); c.strokeStyle='#2A313B'; c.lineWidth=2; c.stroke();
+        c.fillStyle='#FFC400'; var f2=64; c.font='800 '+f2+'px '+F; while(c.measureText(s[0]).width>185&&f2>34){ f2-=4; c.font='800 '+f2+'px '+F; } c.fillText(s[0],x+22,y+92);
+        c.fillStyle='#AEB6C1'; c.font='600 25px '+F; var words=s[1].split(' '), line='', ly=y+136; words.forEach(function(w){ var tt=line?line+' '+w:w; if(c.measureText(tt).width>180){ c.fillText(line,x+22,ly); line=w; ly+=31; } else line=tt; }); c.fillText(line,x+22,ly); });
+      var top=(m.top||[])[0]; c.fillStyle='#D5DBE3'; c.font='600 32px '+F;
+      if(top){ var gt='Đang cày: '+top.g; while(c.measureText(gt).width>900&&gt.length>12) gt=gt.slice(0,-2); c.fillText(gt+(gt.length<('Đang cày: '+top.g).length?'…':''),86,820); }
+      c.fillStyle='#FFC400'; c.font='800 40px '+F; c.fillText('Chơi game PS4, PS5 có phụ đề tiếng Việt',86,905);
+      c.fillStyle='#9AA3AF'; c.font='600 30px '+F; c.fillText('honggame.store/hong-sub'+(m.ref&&m.ref.code?'  ·  mã mời '+m.ref.code:''),86,960);
+      done(cv);
+    };
+    rest();
+  });
+}
+var shareDlg=null;
+function shareOpen(){
+  if(!ME) return;
+  if(!shareDlg){
+    shareDlg=document.createElement('div'); shareDlg.className='me-dlg'; shareDlg.id='meShareDlg'; shareDlg.hidden=true;
+    shareDlg.innerHTML='<div class="me-box" role="dialog" aria-modal="true" aria-labelledby="meShH"><h3 id="meShH">Khoe thành tích</h3><img class="me-card-img" id="meShImg" alt="Thẻ thành tích Hóng Sub">'
+      +'<p class="me-later" id="meShTip"></p><div class="me-act"><button type="button" class="hs-btn" id="meShNo">Đóng</button><button type="button" class="hs-btn" id="meShFb">Đăng Facebook</button><button type="button" class="hs-btn pri" id="meShGo">Lưu ảnh</button></div></div>';
+    (document.getElementById('hs')||document.body).appendChild(shareDlg);
+    $('meShNo').addEventListener('click',function(){ shareDlg.hidden=true; });
+    shareDlg.addEventListener('click',function(e){ if(e.target===shareDlg) shareDlg.hidden=true; });
+    $('meShFb').addEventListener('click',function(){ var u=LINK+(ME&&ME.ref&&ME.ref.code?'?ref='+ME.ref.code:''); copy(inviteText(ME&&ME.ref&&ME.ref.code)); openUrl('https://www.facebook.com/sharer/sharer.php?u='+encodeURIComponent(u)); toast('Đã chép lời giới thiệu, dán vào bài đăng nhé'); });
+  }
+  var img=$('meShImg'); img.removeAttribute('src'); shareDlg.hidden=false;
+  var phone=!!(window.HSPhone||window.HSIOS);
+  cardDraw(ME).then(function(cv){
+    var url=cv.toDataURL('image/png'); img.src=url;
+    var go=$('meShGo');
+    cv.toBlob(function(blob){
+      var file=null; try{ file=new File([blob],'hong-sub-thanh-tich.png',{type:'image/png'}); }catch(e){}
+      var canShare=!!(file&&navigator.canShare&&navigator.canShare({files:[file]}));
+      go.textContent=canShare?'Chia sẻ ảnh':'Lưu ảnh'; go.hidden=phone&&!canShare;
+      $('meShTip').textContent=canShare?'Bấm Chia sẻ ảnh rồi chọn Facebook, Messenger hoặc Zalo.':phone?'Chụp màn hình thẻ này rồi đăng lên Facebook. Bấm Đăng Facebook để chia sẻ link kèm mã mời của bạn.':'Lưu ảnh rồi đăng lên Facebook kèm link Hóng Sub (bấm Đăng Facebook).';
+      go.onclick=function(){
+        if(canShare){ navigator.share({files:[file],title:'Hóng Sub',text:inviteText(ME.ref&&ME.ref.code)}).catch(function(){}); return; }
+        var a=document.createElement('a'); a.href=url; a.download='hong-sub-thanh-tich.png'; document.body.appendChild(a); a.click(); setTimeout(function(){ a.remove(); },500); toast('Đã lưu ảnh');
+      };
+    },'image/png');
+  });
+}
+$('meShareBtn').addEventListener('click',shareOpen);
+document.addEventListener('keydown',function(e){ if(e.key==='Escape'&&shareDlg) shareDlg.hidden=true; });
 
 function get(){
   if(busy) return; busy=true; lastGet=Date.now();
@@ -971,7 +1146,7 @@ setInterval(function(){
 window.addEventListener('pagehide',function(){ if(!S.running) flush(true); });
 
 /* mở trang Hồ sơ thì tải lại (tối đa mỗi 20 giây) */
-new MutationObserver(function(){ if($('p-hoso').classList.contains('on')&&Date.now()-lastGet>20000) get(); }).observe($('p-hoso'),{attributes:true,attributeFilter:['class']});
+new MutationObserver(function(){ if(!$('p-hoso').classList.contains('on')) return; if(Date.now()-lastGet>20000) get(); rkLoad(); }).observe($('p-hoso'),{attributes:true,attributeFilter:['class']});
 if(ME) draw(ME);
-setTimeout(function(){ get(); flush(); },1500);
+setTimeout(function(){ get(); flush(); if($('p-hoso').classList.contains('on')) rkLoad(); },1500);
 })();

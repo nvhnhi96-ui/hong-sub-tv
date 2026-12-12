@@ -107,7 +107,7 @@ if (!function_exists('hgs_me_table')) {
 
     // ---- danh hieu. r = do hiem: 1 thuong, 2 hiem, 3 su thi, 4 huyen thoai. k = so lieu, n = muc can dat
     function hgs_me_titles() {
-        return array(
+        return apply_filters('hgs_me_titles', array(
             array('id' => 'tanbinh', 'name' => 'Tân binh', 'r' => 1, 'k' => 'days', 'n' => 0, 'how' => 'Có hồ sơ Hóng Sub'),
             array('id' => 'chamchi', 'name' => 'Chăm chỉ', 'r' => 1, 'k' => 'streak', 'n' => 3, 'how' => 'Điểm danh 3 ngày liền'),
             array('id' => 'kyluat', 'name' => 'Kỷ luật thép', 'r' => 2, 'k' => 'streak', 'n' => 7, 'how' => 'Điểm danh 7 ngày liền'),
@@ -121,16 +121,16 @@ if (!function_exists('hgs_me_table')) {
             array('id' => 'thamtu', 'name' => 'Thám tử ngôn từ', 'r' => 4, 'k' => 'bad', 'n' => 20, 'how' => '20 lần báo câu dịch sai được shop xác nhận'),
             array('id' => 'daigia', 'name' => 'Đại gia Xu', 'r' => 3, 'k' => 'xu', 'n' => 5000, 'how' => 'Kiếm tổng cộng 5.000 Hóng Xu'),
             array('id' => 'laolang', 'name' => 'Lão làng', 'r' => 2, 'k' => 'days', 'n' => 90, 'how' => 'Dùng Hóng Sub 90 ngày'),
-        );
+        ));   // buoc 2 (snippet Nguoi choi 2) them danh hieu moi qua bo loc nay
     }
     function hgs_me_stats($r) {
         $g = json_decode((string) $r->games, true);
-        return array('streak' => (int) $r->streak_max, 'hours' => floor((int) $r->mins / 60), 'games' => is_array($g) ? count($g) : 0, 'bad' => (int) $r->nbad_ok,
-            'xu' => (int) $r->xu_all, 'days' => (int) floor((time() - strtotime($r->created . ' UTC')) / DAY_IN_SECONDS));
+        return apply_filters('hgs_me_stats', array('streak' => (int) $r->streak_max, 'hours' => floor((int) $r->mins / 60), 'games' => is_array($g) ? count($g) : 0, 'bad' => (int) $r->nbad_ok,
+            'xu' => (int) $r->xu_all, 'days' => (int) floor((time() - strtotime($r->created . ' UTC')) / DAY_IN_SECONDS)), $r);
     }
     function hgs_me_owned($r) {
         $s = hgs_me_stats($r); $own = array();
-        foreach (hgs_me_titles() as $x) if ($s[$x['k']] >= $x['n']) $own[] = $x['id'];
+        foreach (hgs_me_titles() as $x) if (isset($s[$x['k']]) && $s[$x['k']] >= $x['n']) $own[] = $x['id'];
         return $own;
     }
 
@@ -189,7 +189,7 @@ if (!function_exists('hgs_me_table')) {
         $st = hgs_me_stats($r);
         $titles = array();
         foreach (hgs_me_titles() as $x) $titles[] = array('id' => $x['id'], 'name' => $x['name'], 'r' => $x['r'], 'how' => $x['how'], 'own' => in_array($x['id'], $own, true) ? 1 : 0,
-            'have' => min((int) $st[$x['k']], (int) $x['n']), 'need' => (int) $x['n']);
+            'have' => min((int) (isset($st[$x['k']]) ? $st[$x['k']] : 0), (int) $x['n']), 'need' => (int) $x['n']);
         $log = $wpdb->get_results($wpdb->prepare("SELECT at, amt, why FROM {$wpdb->prefix}hgs_me_log WHERE dev=%s ORDER BY id DESC LIMIT 12", $r->dev), ARRAY_A);
         foreach ($log as $i => $x) $log[$i] = array('t' => strtotime($x['at'] . ' UTC') * 1000, 'amt' => (int) $x['amt'], 'why' => $x['why']);
         $ckToday = $r->ck_last === $today;
@@ -199,14 +199,14 @@ if (!function_exists('hgs_me_table')) {
         $g = json_decode((string) $r->games, true); if (!is_array($g)) $g = array();
         arsort($g);
         $top = array(); foreach (array_slice($g, 0, 5, true) as $k => $m) $top[] = array('g' => (string) $k, 'h' => round($m / 60, 1));
-        return array_merge(array('ok' => true, 'name' => $r->name, 'av' => $r->av ? $r->av : 'pad', 'title' => in_array($r->title, $own, true) ? $r->title : 'tanbinh',
+        return apply_filters('hgs_me_out', array_merge(array('ok' => true, 'name' => $r->name, 'av' => $r->av ? $r->av : 'pad', 'title' => in_array($r->title, $own, true) ? $r->title : 'tanbinh',
             'xu' => (int) $r->xu, 'xuAll' => (int) $r->xu_all, 'lv' => $lv['lv'], 'lvFrom' => $lv['from'], 'lvTo' => $lv['to'],
             'streak' => $streak, 'streakMax' => (int) $r->streak_max, 'ck' => $ckToday ? 1 : 0, 'nck' => (int) $r->nck,
             'ckXu' => ($next % 7 === 0) ? HGS_ME_CK7 : HGS_ME_CK, 'ck7' => HGS_ME_CK7, 'ckBase' => HGS_ME_CK,
             'hours' => round((int) $r->mins / 60, 1), 'games' => count($g), 'top' => $top, 'bad' => (int) $r->nbad_ok,
             'since' => strtotime($r->created . ' UTC') * 1000, 'titles' => $titles, 'avs' => hgs_me_avs(), 'log' => $log,
             'rules' => array('play' => HGS_ME_PLAY_MIN, 'playCap' => HGS_ME_PLAY_CAP, 'badOk' => HGS_ME_BAD_OK),
-            'shop' => hgs_me_shop()), $extra);
+            'shop' => hgs_me_shop()), $extra), $r);
     }
 
     function hgs_me_rest_get(WP_REST_Request $q) {
@@ -276,13 +276,14 @@ if (!function_exists('hgs_me_table')) {
         if (!$min) return hgs_me_out($r, array('got' => 0));
         $g = json_decode((string) $r->games, true); if (!is_array($g)) $g = array();
         $in = isset($j['games']) && is_array($j['games']) ? $j['games'] : array();
-        $left = $min;
+        $left = $min; $gd = array();
         foreach ($in as $name => $m) {
             $name = mb_substr(trim(preg_replace('/[\x00-\x1F<>"]/u', '', (string) $name)), 0, 80);
             $m = max(0, min((int) $m, $left));
             if ($name === '' || !$m) continue;
             if (!isset($g[$name]) && count($g) >= 300) continue;
             $g[$name] = (isset($g[$name]) ? (int) $g[$name] : 0) + $m;
+            $gd[$name] = (isset($gd[$name]) ? $gd[$name] : 0) + $m;
             $left -= $m;
         }
         $xu = (int) floor(($pmin + $min) / HGS_ME_PLAY_MIN) - (int) floor($pmin / HGS_ME_PLAY_MIN);
@@ -290,6 +291,7 @@ if (!function_exists('hgs_me_table')) {
         $wpdb->query($wpdb->prepare("UPDATE $t SET mins=mins+%d, games=%s, pday=%s, pmin=%d, pxu=%d, seen=%s WHERE dev=%s",
             $min, wp_json_encode($g, JSON_UNESCAPED_UNICODE), $today, $pmin + $min, $pxu + $xu, gmdate('Y-m-d H:i:s'), $dev));
         if ($xu) hgs_me_add($dev, $xu, 'Chơi ' . $min . ' phút');
+        do_action('hgs_me_played', $dev, $min, $gd);   // buoc 2: bang xep hang tuan, theo game, thuong moi ban
         return hgs_me_out(hgs_me_get_row($dev, false), array('got' => $xu));
     }
 
