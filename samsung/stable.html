@@ -2,7 +2,8 @@
 <!-- Hóng Sub 1.0.393 exactly as served to Samsung TVs on 27/11/2026 (tv-live 853c6c3), for one test on the shop's TV 83T5XL: the same Tizen 6 TVs that stop now ran this for hours. Only change: it does not switch itself to a newer version. -->
 <html lang="vi">
 <head>
-<script>window.HS_STABLE={id:'fbe69b8a85',ver:'1.0.669',plat:'samsung'};</script>
+<script>window.HS_STABLE={id:'4c926eb055',ver:'1.0.670',plat:'samsung'};</script>
+<script>window.HS_NET3=(function(){ try{ var l=String(localStorage.getItem('hs.net3off')||'').split(/[\s,]+/), c=''; try{ c=String(JSON.parse(localStorage.getItem('hs.code'))||'').toUpperCase(); }catch(e){} for(var i=0;i<l.length;i++) if(l[i]==='*'||(c&&l[i].toUpperCase()===c)) return false; return true; }catch(e){ return true; } })();</script>
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -258,7 +259,7 @@ function tlEnd(why){ try{ var s0=load('sess',null)||{}; s0.quit=true; save('sess
   }
   TL=TL.slice(-25); tlog('--- mở app, bản '+VERSION);
   var s0={start:now,at:now,quit:false}; save('sess',s0);
-  setInterval(function(){ var c=load('sess',null)||s0; if(c.quit) return; c.at=Date.now(); save('sess',c); },10000);
+  setInterval(function(){ var c=load('sess',null)||s0; if(c.quit) return; c.at=Date.now(); save('sess',c); },window.HS_NET3?30000:10000);
   window.addEventListener('error',function(e){ tlog('lỗi trang: '+(e&&e.message)+' dòng '+(e&&e.lineno)); });
   /* the app cut off with no warning after 30-40 min on some LG TVs: the memory used goes in the diary every 5 min,
      to see whether it grows until the TV stops the app */
@@ -642,16 +643,24 @@ function nrSock(room,listen,onMsg){
 }
 var NR={code:'',rx:null,tx:null,n:0};
 function nrSync(){
-  if(typeof WebSocket==='undefined'||P.code===NR.code) return;
-  NR.code=P.code; if(NR.rx) NR.rx.close(); if(NR.tx) NR.tx.close(); NR.rx=NR.tx=null;
+  if(typeof WebSocket==='undefined') return;
+  var fresh=P.code!==NR.code;
+  if(fresh){ NR.code=P.code; if(NR.rx) NR.rx.close(); if(NR.tx) NR.tx.close(); NR.rx=NR.tx=null; NR.rxOff=false;
+    if(!/^[A-Z0-9]{4,10}$/.test(P.code)) return;
+    NR.tx=nrSock(P.code+'T',false,function(){});
+    NR.tx.onopen=function(){ NR.tx.send({kind:'hello',vi:tvVi()}); }; }
   if(!/^[A-Z0-9]{4,10}$/.test(P.code)) return;
+  /* step 3 (bản cài sẵn): one way in at a time */
+  if(window.HS_NET3&&packaged&&P.pc){ var age=Date.now()-lanAt;
+    if(age<20000){ if(NR.rx){ NR.rx.close(); NR.rx=null; } if(!NR.rxOff){ NR.rxOff=true; tlog('mạng nhà thông: tạm nghỉ đường Cloudflare'); } return; }
+    if(NR.rxOff&&age<=30000) return; }
+  if(NR.rx) return;
+  if(NR.rxOff){ NR.rxOff=false; tlog('mạng nhà không trả lời: mở lại đường Cloudflare'); }
   NR.rx=nrSock(P.code,true,function(j){ if(!j.items) return; if(!okAt||fails) netState(true); okAt=Date.now(); fails=0; lastSeq=-1; j.items.forEach(function(it){ handle(unpack(it)); }); });
   NR.rx.onopen=function(){ if(!okAt||fails) netState(true); okAt=Date.now(); fails=0; };
-  NR.tx=nrSock(P.code+'T',false,function(){});
-  NR.tx.onopen=function(){ NR.tx.send({kind:'hello',vi:tvVi()}); };
 }
 function nrOn(){ return !!(NR.rx&&NR.rx.open); }
-setInterval(nrSync,2000);
+setInterval(nrSync,window.HS_NET3?10000:2000);
 /* hello / alive: through the new relay, and honggame.store for a computer still on an older Hóng Sub */
 /* ---------- 12/2026: Hóng Sub's ready drawing on this 1.0.393 page (shop 11/12: "làm bước 1") ----------
    The newer TV pages and both light pages stop Samsung 2020-2022 and old LG TVs; this page plays on all of them, but it
@@ -826,10 +835,10 @@ if(window.tizen){
 }
 function hello(){ nrSync(); if(NR.tx) NR.tx.send({kind:'hello',vi:tvVi()}); xhr('POST',RELAY+'push',{room:P.code+'T',kind:'hello',vi:tvVi()},function(){}); }
 /* every 20 s: still open, so Hóng Sub on the computer can show that the TV is ready */
-function alive(){ if(document.hidden) return; NR.n++; var tl='tl '+TL.slice(-12).join(' | '); var nr=NR.tx&&NR.tx.send({kind:'alive',vi:tvVi(),en:tl.slice(0,1490)}); if(!nr||NR.n%2===0) xhr('POST',RELAY+'push',{room:P.code+'T',kind:'alive',vi:tvVi(),en:tl.slice(0,590)},function(){}); }
+function alive(){ if(document.hidden) return; NR.n++; var tl='tl '+TL.slice(-12).join(' | '); var nr=NR.tx&&NR.tx.send({kind:'alive',vi:tvVi(),en:tl.slice(0,1490)}); if(!nr||NR.n%(window.HS_NET3?6:2)===0) xhr('POST',RELAY+'push',{room:P.code+'T',kind:'alive',vi:tvVi(),en:tl.slice(0,590)},function(){}); }
 setInterval(alive,20000);
 /* the computer also sees the TV through its home-network questions; this covers the quiet minutes */
-setInterval(function(){ if(packaged&&P.pc&&!document.hidden){ var x=new XMLHttpRequest(); x.open('GET','http://'+P.pc+'/alive?code='+P.code+'&ver='+VERSION,true); x.timeout=5000; x.onerror=x.ontimeout=function(){}; x.send(null); } },8000);
+setInterval(function(){ if(packaged&&P.pc&&!document.hidden&&(!window.HS_NET3||!lanOk()||(NR.la=(NR.la||0)+1)%4===0)){ var x=new XMLHttpRequest(); x.open('GET','http://'+P.pc+'/alive?code='+P.code+'&ver='+VERSION,true); x.timeout=5000; x.onerror=x.ontimeout=function(){}; x.send(null); } },8000);
 /* newer senders list every message after the last one seen; older ones only send the latest */
 /* honggame.store keeps only vi, en, who, size, pos, kind and mid: the computer packs the rest into "en" as HSX1:<base64 JSON> */
 function unpack(j){
@@ -888,7 +897,7 @@ function handle(j){
 }
 function lanOk(){ return Date.now()-lanAt<20000; }
 function poll(){
-  nrSync(); if(nrOn()){ okAt=Date.now(); setTimeout(poll,1500); return; }   /* the WebSocket brings every line: nothing to ask */
+  nrSync(); if(nrOn()||(window.HS_NET3&&NR.rxOff)){ okAt=Date.now(); setTimeout(poll,window.HS_NET3?3000:1500); return; }   /* the WebSocket brings every line: nothing to ask */
   xhr('GET',RELAY+'pull?room='+P.code+(lastSeq>=0?'&since='+lastSeq:'')+'&t='+Date.now(),null,function(j){
     var wait=lanOk()?3000:450;
     if(j){
@@ -1220,6 +1229,7 @@ function get(path,ms,ok,cb){ var k=0, one=function(){ var x=new XMLHttpRequest()
   var next=function(){ if(++k<BASE.length) one(); else cb(null); }; one(); }
 setTimeout(function(){
   get('main/webos/stable-tvs.txt',8000,function(h){ return h.length<20000&&!/</.test(h); },function(h){ if(h!==null) try{ ls.setItem('hs.sttvs',h); }catch(e){} });
+  get('main/webos/net3-off.txt',8000,function(h){ return h.length<20000&&!/</.test(h); },function(h){ if(h!==null) try{ ls.setItem('hs.net3off',h); }catch(e){} });
   get('tv-live/samsung/stable.txt',8000,function(h){ return /^[0-9a-f]{10} \d+\.\d+\.\d+\s*$/.test(h); },function(h){
     if(h===null) return; var p=h.replace(/\s+$/,'').split(' '), nid=p[0], nver=p[1], pkg=g('hs.st.pkg')||{};
     if(nid===id||nid===ls.getItem('hs.st.id')||nid===ls.getItem('hs.st.bad')) return;
