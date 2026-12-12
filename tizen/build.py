@@ -426,7 +426,7 @@ LG_LOADER = (SRC / 'loader.html').read_text(encoding='utf-8')
 g0 = LG_LOADER.index('/* 11/12/2026 lite-2')
 g1 = LG_LOADER.index("(function(){\n  if(HS_LITE&&HS_LITE.go) return;")
 GATE = LG_LOADER[g0:g1]
-GUARD = "(function(){\n  if(HS_LITE&&HS_LITE.go) return;\n  if(HS_LITE&&HS_LITE.wait){ HS_LITE.then=arguments.callee; return; }\n"
+GUARD = "(function(){\n  if(HS_LITE&&HS_LITE.go) return;\n  if(HS_LITE&&HS_LITE.wait){ HS_LITE.then=arguments.callee; return; }\n  if(hsStableGo(arguments.callee)) return;\n"
 assert LOADER.count("(function(){\n  var BUNDLED='%VER%',") == 1
 LOADER = LOADER.replace("(function(){\n  var BUNDLED='%VER%',", GATE + GUARD + "  var BUNDLED='%VER%',", 1)
 assert LOADER.count('<script>\n/* Hóng Sub for Samsung') == 1
@@ -441,6 +441,14 @@ if OUT.exists():
 (OUT / 'app.html').write_text(t, encoding='utf-8')
 (OUT / 'index.html').write_text(LOADER.replace('%VER%', ver), encoding='utf-8')
 (OUT / 'lite.html').write_text(LITE, encoding='utf-8')
+# 12/12/2026 step 0 + 1: the 1.0.393 page in the package (stable.html) and its fingerprint (stable.txt); the loader opens it
+# for the TVs on webos/stable-tvs.txt (see webos/loader.html and tools/build_stable.py)
+sys.path.insert(0, str(SRC.parent / 'tools'))
+import build_stable
+stid = build_stable.build('samsung', ver, OUT)
+LOADER_OUT = (OUT / 'index.html').read_text(encoding='utf-8')
+assert LOADER_OUT.count("'%STID%'") == 1 and LOADER_OUT.count("'%STVER%'") == 1
+(OUT / 'index.html').write_text(LOADER_OUT.replace("'%STID%'", "'%s'" % stid).replace("'%STVER%'", "'%s'" % ver), encoding='utf-8')
 # 10/12/2026: background-support back to "disable" (it was "enable" from 29/11, build 395). From the first days of
 # December TVs on Tizen 6.0/6.5 stop the app (frozen picture, dead remote) within seconds of the HDMI picture, on every
 # page version including the 1.0.400 copy, while a TV still on a package from before 29/11 ran for hours with the same

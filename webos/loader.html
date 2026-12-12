@@ -23,6 +23,55 @@ var HS_LITE=(function(){ try{
     try{ x.open('GET',LIST+'?t='+Date.now(),true); x.send(); }catch(e){ if(!fin){ fin=true; clearTimeout(t); cb(null); } } }};
 }catch(e){ return null; } })();
 function hsLiteGo(){ location.replace('lite.html'); }
+/* 12/12/2026 step 0 + 1 (shop: "làm đi"): the 1.0.393 page is in this package (stable.html, made by tools/build_stable.py).
+   The TVs on webos/stable-tvs.txt (their code, or *) open it straight away: no page from the internet before playing.
+   - A newer copy the page fetched in the background (only when the shop changed it) is used from the next start.
+   - Safety net: a run that ends within a minute without the app being closed counts as an early close. Two early
+     closes in a row of a downloaded copy: that copy is set aside and the one in the package runs. Two of the one in the
+     package: this TV goes back to the old way (the page from the internet) for a day.
+   - The list is kept on the TV; with none kept yet (first start after installing) the start waits for it at most 4 s. */
+var HS_STPKG={id:'%STID%',ver:'%STVER%'}, HS_ST_ASKED=false;
+function hsStableGo(cont){ try{
+  var ls=window.localStorage; if(!ls||HS_STPKG.id.charAt(0)==='%') return false;
+  var vn=function(v){ var p=String(v||'').split('.'); return (+p[0]||0)*1e8+(+p[1]||0)*1e4+(+p[2]||0); };
+  var note=function(m){ try{ var a=JSON.parse(ls.getItem('hs.st.log')||'[]'); if(!(a instanceof Array)) a=[]; var d=new Date(), p=function(x){ return ('0'+x).slice(-2); };
+    a.push(p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds())+' '+m); if(a.length>20) a=a.slice(-20); ls.setItem('hs.st.log',JSON.stringify(a)); }catch(e){} };
+  var code=''; try{ code=String(JSON.parse(ls.getItem('hs.code'))||''); }catch(e){}
+  try{ var s=window.PalmSystem&&window.PalmSystem.launchParams, o=s?(typeof s==='string'?JSON.parse(s):s):null; if(o&&o.code) code=String(o.code); }catch(e){}
+  try{ if(window.HS_PRESET&&HS_PRESET.code) code=String(HS_PRESET.code); }catch(e){}
+  code=code.toUpperCase();
+  var on=function(t){ var l=String(t||'').split(/[\s,]+/); for(var i=0;i<l.length;i++) if(l[i]==='*'||(code&&l[i].toUpperCase()===code)) return true; return false; };
+  try{ ls.setItem('hs.st.pkg',JSON.stringify(HS_STPKG)); }catch(e){}
+  /* the safety net: how the last run of the 1.0.393 page ended */
+  var run=null; try{ run=JSON.parse(ls.getItem('hs.st.run')); }catch(e){}
+  /* the 1.0.393 page marks a close by the person itself (hs.sess.quit) and notes the time every 10 s (hs.sess.at) */
+  var ss=null; try{ ss=JSON.parse(ls.getItem('hs.sess')); }catch(e){}
+  if(run&&ss&&+ss.start>=(+run.t0||0)-5000){ if(ss.quit) run.end=1; if(+ss.at>+run.at) run.at=+ss.at; }
+  if(run&&run.v&&!run.chk){ var sec=Math.round(((+run.at||0)-(+run.t0||0))/1000), early=!run.end&&sec<60, b=null; try{ b=JSON.parse(ls.getItem('hs.st.early')); }catch(e){}
+    if(early){ if(!b||b.v!==run.v) b={v:run.v,n:0}; b.n++; ls.setItem('hs.st.early',JSON.stringify(b)); note('lần trước app tắt sớm (khoảng '+sec+' giây), lần thứ '+b.n);
+      if(b.n>=2){ ls.removeItem('hs.st.early');
+        if(run.v!==HS_STPKG.id){ ls.setItem('hs.st.bad',run.v); note('bản tải về '+run.v+' tắt sớm 2 lần: bỏ, dùng bản cài sẵn'); }
+        else { ls.setItem('hs.st.off',String(Date.now())); note('bản cài sẵn tắt sớm 2 lần: 1 ngày dùng lại cách cũ (tải từ mạng)'); } } }
+    else if(b&&b.v===run.v) ls.removeItem('hs.st.early');
+    run.chk=1; ls.setItem('hs.st.run',JSON.stringify(run)); }
+  var off=+(ls.getItem('hs.st.off')||0); if(off&&Date.now()-off<864e5) return false;
+  var go=function(){ var cid=ls.getItem('hs.st.id'), h=null;
+      if(cid&&cid!==HS_STPKG.id&&cid!==ls.getItem('hs.st.bad')&&vn(ls.getItem('hs.st.ver'))>vn(HS_STPKG.ver)){ h=ls.getItem('hs.st.html'); if(!h||h.indexOf("HS_STABLE={id:'"+cid+"'")<0) h=null; }
+      if(h){ h=h.replace("window.HS_STABLE={id:'","window.HS_STABLE={from:'tải về',id:'"); document.open(); document.write(h); document.close(); }
+      else location.replace('stable.html'); };
+  var LIST=['https://raw.githubusercontent.com/nvhnhi96-ui/hong-sub-tv/main/webos/stable-tvs.txt','https://cdn.jsdelivr.net/gh/nvhnhi96-ui/hong-sub-tv@main/webos/stable-tvs.txt'];
+  var ask=function(ms,cb){ var k=0, t0=Date.now(), one=function(){ var x=new XMLHttpRequest(), fin=false, left=Math.max(500,ms-(Date.now()-t0));
+      var t=setTimeout(function(){ if(fin) return; fin=true; try{ x.abort(); }catch(e){} next(); },left);
+      x.onreadystatechange=function(){ if(x.readyState!==4||fin) return; fin=true; clearTimeout(t); var v=x.status===200?String(x.responseText||''):null;
+        if(v!==null&&v.length<20000&&!/</.test(v)){ try{ ls.setItem('hs.sttvs',v); }catch(e){} cb(v); } else next(); };
+      try{ x.open('GET',LIST[k]+(k===0?'?t='+Date.now():''),true); x.send(); }catch(e){ if(!fin){ fin=true; clearTimeout(t); next(); } } };
+    var next=function(){ if(++k<LIST.length&&Date.now()-t0<ms) one(); else cb(null); }; one(); };
+  var list=ls.getItem('hs.sttvs');
+  if(list!==null){ if(on(list)){ go(); return true; } ask(8000,function(){}); return false; }   /* not on it: refreshed meanwhile */
+  if(HS_ST_ASKED) return false;
+  HS_ST_ASKED=true; ask(4000,function(v){ if(v!==null&&on(v)) go(); else if(cont) cont(); });
+  return true;
+}catch(e){ return false; } }
 (function(){
   if(!HS_LITE) return;
   if(HS_LITE.kept!==null){ if(HS_LITE.on(HS_LITE.kept)){ HS_LITE.go=true; HS_LITE.fetch(function(){}); hsLiteGo(); } else HS_LITE.fetch(function(){}); return; }
@@ -31,6 +80,7 @@ function hsLiteGo(){ location.replace('lite.html'); }
 (function(){
   if(HS_LITE&&HS_LITE.go) return;
   if(HS_LITE&&HS_LITE.wait){ HS_LITE.then=arguments.callee; return; }
+  if(hsStableGo(arguments.callee)) return;
   var BUNDLED='1.0.0', LIVE='https://raw.githubusercontent.com/nvhnhi96-ui/hong-sub-tv/tv-live/lg/', ls=null, done=false;
   try{ ls=window.localStorage; }catch(e){}
   function vn(v){ var p=String(v||'').split('.'); return (+p[0]||0)*1e8+(+p[1]||0)*1e4+(+p[2]||0); }

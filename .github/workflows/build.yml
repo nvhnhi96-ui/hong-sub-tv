@@ -83,6 +83,12 @@ jobs:
           rm -rf /tmp/lgpkg && cp -r webos /tmp/lgpkg
           cp webos/index.html /tmp/lgpkg/app.html && cp webos/index.html lg-app.html
           sed "s/var BUNDLED='[^']*'/var BUNDLED='$V'/" webos/loader.html > /tmp/lgpkg/index.html && rm /tmp/lgpkg/loader.html
+          # 12/12/2026 step 0 + 1: the 1.0.393 page goes into the package (stable.html); the loader opens it for the TVs
+          # on webos/stable-tvs.txt; stable.html / stable.txt also go to tv-live/lg for the background update
+          STID=$(python3 tools/build_stable.py lg "$V" /tmp/lgpkg)
+          grep -q "'%STID%'" /tmp/lgpkg/index.html
+          sed -i "s/'%STID%'/'$STID'/; s/'%STVER%'/'$V'/" /tmp/lgpkg/index.html
+          cp /tmp/lgpkg/stable.html lg-stable.html && cp /tmp/lgpkg/stable.txt lg-stable.txt
           npx --yes -p @webos-tools/cli ares-package /tmp/lgpkg -o out
           cp out/*.ipk hong-sub-lg.ipk
           ls -la hong-sub-lg.ipk
@@ -92,6 +98,7 @@ jobs:
           python3 tizen/build.py "$V"
           (cd tizen/app && zip -0 -X -qr ../../hong-sub-samsung.wgt .)   # stored, so the phone apps read it without unpacking
           cp tizen/app/app.html samsung-app.html
+          cp tizen/app/stable.html samsung-stable.html && cp tizen/app/stable.txt samsung-stable.txt
           ls -la hong-sub-samsung.wgt
       - uses: actions/upload-artifact@v4
         with:
@@ -101,6 +108,10 @@ jobs:
             hong-sub-samsung.wgt
             samsung-app.html
             lg-app.html
+            lg-stable.html
+            lg-stable.txt
+            samsung-stable.html
+            samsung-stable.txt
 
   rp-helper:
     runs-on: windows-latest
@@ -465,6 +476,7 @@ jobs:
           }
           put out/samsung-app.html app.html
           put /tmp/version.txt version.txt
+          if [ -f out/samsung-stable.html ]; then put out/samsung-stable.html stable.html; put out/samsung-stable.txt stable.txt; fi
           # the LG TVs too (installed from 1.0.45x on, the app opens the newest page from tv-live/lg)
           putlg() {
             OLD=$(gh api "repos/$R/contents/lg/$2?ref=$B" -q .sha 2>/dev/null || true)
@@ -472,4 +484,5 @@ jobs:
             gh api -X PUT "repos/$R/contents/lg/$2" --input /tmp/put.json >/dev/null
           }
           if [ -f out/lg-app.html ]; then putlg out/lg-app.html app.html; putlg /tmp/version.txt version.txt; fi
+          if [ -f out/lg-stable.html ]; then putlg out/lg-stable.html stable.html; putlg out/lg-stable.txt stable.txt; fi
           echo "published $V"
