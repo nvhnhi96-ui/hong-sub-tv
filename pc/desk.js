@@ -20,7 +20,7 @@ if(!D||!A) return;
 var S=A.S;
 
 /* ---------- pages ---------- */
-var TITLES={choi:'Màn hình chơi',game:'Thư viện Việt hóa',vung:'Cài đặt › Vùng dịch',ketnoi:'Kết nối PS5/PS4 và TV',dich:'Cài đặt › Mã AI',giong:'Cài đặt › Giọng đọc & nhân vật',phude:'Cài đặt › Phụ đề',loinoi:'Cài đặt › Lời nhân vật nói',nhanvat:'Cài đặt › Nhân vật',phim:'Cài đặt › Phím tắt',khac:'Hỗ trợ',vip:'Gói VIP Hóng Sub'};
+var TITLES={choi:'Màn hình chơi',game:'Thư viện Việt hóa',vung:'Cài đặt › Vùng dịch',ketnoi:'Kết nối PS5/PS4 và TV',dich:'Cài đặt › Mã AI',giong:'Cài đặt › Giọng đọc & nhân vật',phude:'Cài đặt › Phụ đề',loinoi:'Cài đặt › Lời nhân vật nói',nhanvat:'Cài đặt › Nhân vật',phim:'Cài đặt › Phím tắt',khac:'Hỗ trợ',hoso:'Hồ sơ game thủ',vip:'Gói VIP Hóng Sub'};
 var SETP=['dich','phude','loinoi','vung','giong','nhanvat','phim'];
 /* Thư viện Việt hóa is in the main menu (10/12/2026, the shop: "Kho việt hóa đem ra ngoài menu chính"). On a phone, Hỗ trợ is a chip
    under Cài đặt (one tab fewer on the bar) */
@@ -788,3 +788,190 @@ refresh();
   var sn=document.querySelector('#dkSrcSony small'); if(sn&&/Windows/.test(sn.textContent)) sn.textContent=sn.textContent.replace(/Windows/g,'Mac');
 })();
 
+
+/* ---------- Hồ sơ game thủ: tên, ảnh đại diện, danh hiệu, điểm danh, Hóng Xu, báo câu dịch sai
+   (12/12/2026, shop: "tạo hồ sơ cá nhân cho từng người chơi, hệ thống danh hiệu, điểm danh" + "nhớ cái danh hiệu luôn").
+   Hồ sơ theo máy (mã máy ngẫu nhiên của app, chưa đăng nhập Google/Apple). Máy chủ honggame.store giữ xu và tính danh hiệu.
+   Giờ chơi đếm trên máy, chỉ gửi một lần khi dừng dịch: không gửi gì lên máy chủ trong lúc đang dịch. Không hiện số câu đã dịch. ---------- */
+(function(){
+'use strict';
+var $=function(id){return document.getElementById(id);};
+var A=window.hsApi;
+if(!A||!A.me||!$('p-hoso')) return;
+var S=A.S;
+var API=(location.hostname==='honggame.store'?'':'https://honggame.store')+'/wp-json/hgs-sub/v1/me';
+var AV={
+  pad:'<path d="M6 9h12a4 4 0 0 1 3.7 5.5l-1 2.4a2 2 0 0 1-3.4.5L15.5 16h-7l-1.8 1.4a2 2 0 0 1-3.4-.5l-1-2.4A4 4 0 0 1 6 9z"/><path d="M8 11.5v3M6.5 13h3"/><circle cx="16" cy="12" r="1"/><circle cx="17.5" cy="14" r="1"/>',
+  sword:'<path d="M20 4l-9.5 9.5M20 4h-4.5M20 4v4.5"/><path d="M7.5 12.5l4 4M5 15l4 4M3.5 20.5l3-3"/>',
+  skull:'<path d="M12 3a8 8 0 0 0-5 14.2V20h10v-2.8A8 8 0 0 0 12 3z"/><circle cx="9" cy="11" r="1.7"/><circle cx="15" cy="11" r="1.7"/><path d="M10.5 20v-2.5M13.5 20v-2.5"/>',
+  crown:'<path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/><path d="M6 16h12"/>',
+  bolt:'<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
+  flame:'<path d="M12 3c1 4 5 5.5 5 10a5 5 0 0 1-10 0c0-2.5 1.5-3.5 2-5.5 1 1.5 2 2 2.5 2.5C12 7.5 12 5 12 3z"/>',
+  ghost:'<path d="M5 21V11a7 7 0 0 1 14 0v10l-2.4-2-2.3 2-2.3-2-2.3 2-2.3-2z"/><circle cx="9.5" cy="11" r="1"/><circle cx="14.5" cy="11" r="1"/>',
+  star:'<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',
+  moon:'<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/><path d="M16 4v3M14.5 5.5h3"/>',
+  cat:'<path d="M4 20V5l4.5 3.5h7L20 5v15z"/><circle cx="9" cy="14" r="1"/><circle cx="15" cy="14" r="1"/><path d="M11 17h2"/>',
+  helm:'<path d="M4 16a8 8 0 0 1 16 0v4H4z"/><path d="M4 16h7v4M13.5 12.5H20"/>',
+  gem:'<path d="M6 3h12l4 6-10 12L2 9z"/><path d="M2 9h20M9 3l3 18 3-18"/>'
+};
+var AVS=['pad','sword','skull','crown','bolt','flame','ghost','star','moon','cat','helm','gem'];
+function setAv(el,id){ if(!el) return; id=AV[id]?id:'pad'; el.dataset.av=id; el.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+AV[id]+'</svg>'; }
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function num(n){ return (Math.round(+n||0)).toLocaleString('vi-VN'); }
+var ME=A.load('meCache',null), busy=false, lastGet=0;
+
+function call(path,body,keep){
+  body=body||{}; body.dev=A.me.dev(); body.p=A.me.plat();
+  return fetch(API+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),keepalive:!!keep}).then(function(r){
+    return r.json().catch(function(){ return {}; }).then(function(j){ if(!r.ok||!j||(j.code&&j.message&&!j.ok)) throw new Error((j&&j.message)||'Máy chủ của shop chưa trả lời, thử lại sau.'); return j; });
+  });
+}
+function msg(t){ var m=$('meMsg'); if(!m) return; m.hidden=!t; m.textContent=t||''; }
+var toastT=0;
+function toast(t){
+  var el=$('meToast'); if(!el){ el=document.createElement('div'); el.className='me-toast'; el.id='meToast'; el.setAttribute('role','status'); (document.getElementById('hs')||document.body).appendChild(el); }
+  el.innerHTML='<i class="me-coin" aria-hidden="true"></i><span>'+esc(t)+'</span>'; el.hidden=false; clearTimeout(toastT); toastT=setTimeout(function(){ el.hidden=true; },3200);
+}
+
+/* ---- vẽ hồ sơ ---- */
+function draw(m){
+  if(!m) return;
+  ME=m; A.save('meCache',m);
+  var chip=$('dkMeChip'); if(chip){ chip.hidden=false; setAv($('dkMeAv'),m.av); $('dkMeXu').textContent=num(m.xu); $('dkMeDot').hidden=!!m.ck; chip.title=m.ck?'Hồ sơ game thủ':'Hôm nay chưa điểm danh: bấm để nhận Hóng Xu'; }
+  setAv($('meAv'),m.av); $('meName').textContent=m.name||'Game thủ';
+  var t=(m.titles||[]).filter(function(x){ return x.id===m.title; })[0]||{name:'Tân binh',r:1};
+  $('meTitle').textContent=t.name; $('meTitle').dataset.r=t.r;
+  $('meLv').textContent=m.lv; $('meLv2').textContent=m.lv;
+  var span=Math.max(1,m.lvTo-m.lvFrom), done=Math.max(0,Math.min(span,m.xuAll-m.lvFrom));
+  $('meXpBar').style.width=Math.round(done/span*100)+'%';
+  $('meXpTx').textContent='còn '+num(m.lvTo-m.xuAll)+' xu nữa lên cấp '+(m.lv+1);
+  $('meXu').textContent=num(m.xu); $('meXuAll').textContent='Đã kiếm tổng cộng '+num(m.xuAll)+' xu';
+  $('meStreak').innerHTML=num(m.streak)+'<em>ngày</em>'; $('meHours').innerHTML=String(m.hours).replace('.',',')+'<em>giờ</em>';
+  $('meGames').textContent=num(m.games); $('meBad').textContent=num(m.bad);
+  /* điểm danh: 7 ô của vòng 7 ngày hiện tại */
+  var pos=m.ck?((m.streak-1)%7)+1:(m.streak%7)+1, days='';
+  for(var d=1;d<=7;d++){ var cls=(d<pos||(m.ck&&d===pos))?' got':(!m.ck&&d===pos?' now':''); if(d===7) cls+=' big';
+    days+='<div class="me-day'+cls+'"><small>Ngày '+d+'</small><b><i class="me-coin" aria-hidden="true"></i>'+(d===7?m.ck7:m.ckBase)+'</b></div>'; }
+  $('meDays').innerHTML=days;
+  var b=$('meCkBtn'); b.disabled=!!m.ck; b.textContent=m.ck?'Đã điểm danh hôm nay, mai quay lại nhé':'Điểm danh nhận '+m.ckXu+' Hóng Xu';
+  $('meCkNote').textContent=m.streakMax>1?'Kỷ lục '+m.streakMax+' ngày':'';
+  /* danh hiệu */
+  var own=0, h='';
+  (m.titles||[]).forEach(function(x){ if(x.own) own++;
+    h+='<button type="button" class="me-ti '+(x.own?'own':'lock')+(x.id===m.title?' on':'')+'" data-t="'+esc(x.id)+'"'+(x.own?'':' disabled')+'><span class="me-tt" data-r="'+x.r+'">'+esc(x.name)+'</span>'
+      +(x.own?'<span class="me-use">'+(x.id===m.title?'Đang đeo':'Đeo')+'</span>':'')+'<p>'+esc(x.how)+'</p>'
+      +(x.own||!x.need?'':'<div class="me-bar"><i style="width:'+Math.round(x.have/x.need*100)+'%"></i></div>')+'</button>'; });
+  $('meTitles').innerHTML=h; $('meTiCnt').textContent=own+'/'+(m.titles||[]).length+' đã mở';
+  var r=m.rules||{};
+  $('meWays').innerHTML='<li><i>📅</i>Điểm danh mỗi ngày<b>+'+m.ckBase+' <i class="me-coin"></i></b></li>'
+    +'<li><i>🔥</i>Ngày thứ 7 liên tiếp<b>+'+m.ck7+' <i class="me-coin"></i></b></li>'
+    +'<li><i>🎮</i>Chơi game với Hóng Sub '+(r.play||10)+' phút<b>+1 <i class="me-coin"></i></b></li>'
+    +'<li><i>🚩</i>Báo câu dịch sai, shop xác nhận đúng<b>+'+(r.badOk||20)+' <i class="me-coin"></i></b></li>';
+  $('meTop').innerHTML=(m.top&&m.top.length)?m.top.map(function(g){ return '<li><span>'+esc(g.g)+'</span><b>'+String(g.h).replace('.',',')+' giờ</b></li>'; }).join(''):'<li class="me-empty">Chơi game với Hóng Sub, game của bạn sẽ hiện ở đây.</li>';
+  $('meLog').innerHTML=(m.log&&m.log.length)?m.log.map(function(x){ var dt=new Date(x.t);
+    return '<li><b class="'+(x.amt<0?'neg':'')+'">'+(x.amt>0?'+':'')+num(x.amt)+'</b><span>'+esc(x.why)+'</span><small>'+('0'+dt.getDate()).slice(-2)+'/'+('0'+(dt.getMonth()+1)).slice(-2)+'</small></li>'; }).join(''):'<li class="me-empty">Chưa có gì, điểm danh để nhận xu đầu tiên.</li>';
+  meShopUi(m);
+}
+
+/* ---------- Hóng Xu: đổi xu ra ngày VIP (không có trên iPhone: bản iPhone cắt nguyên đoạn này) ---------- */
+function meShopUi(m){
+  var box=$('meShop'); if(!box) return;
+  box.innerHTML=(m.shop||[]).map(function(o){ var ok=m.xu>=o.xu;
+    return '<div class="me-opt"><div><b>'+o.days+' ngày VIP</b><span><i class="me-coin"></i>'+num(o.xu)+' xu</span></div><button type="button" class="hs-btn'+(ok?' pri':'')+'" data-o="'+esc(o.id)+'"'+(ok?'':' disabled')+'>'+(ok?'Đổi':'Còn thiếu '+num(o.xu-m.xu))+'</button></div>'; }).join('');
+  box.querySelectorAll('button[data-o]').forEach(function(bt){ bt.addEventListener('click',function(){
+    if(!bt.dataset.sure){ bt.dataset.sure='1'; bt.textContent='Bấm lần nữa để đổi'; setTimeout(function(){ if(bt.isConnected&&!bt.disabled){ delete bt.dataset.sure; bt.textContent='Đổi'; } },4000); return; }
+    bt.disabled=true; bt.textContent='Đang đổi...';
+    call('/redeem',{opt:bt.dataset.o}).then(function(r){
+      draw(r); toast('Đã cộng '+r.days+' ngày VIP vào máy này');
+      var el=$('hsVip'), go=$('hsVipGo'); if(el&&go&&r.code){ el.value=r.code; go.click(); }
+    }).catch(function(e){ msg(e.message); bt.disabled=false; bt.textContent='Đổi'; delete bt.dataset.sure; });
+  }); });
+}
+/* ---------- end of Hóng Xu đổi ---------- */
+
+function get(){
+  if(busy) return; busy=true; lastGet=Date.now();
+  call('').then(function(m){ msg(''); draw(m); }).catch(function(e){ if(!ME) msg('Chưa tải được hồ sơ: '+e.message); }).then(function(){ busy=false; });
+}
+$('meCkBtn').addEventListener('click',function(){
+  var b=$('meCkBtn'); b.disabled=true; b.textContent='Đang điểm danh...';
+  call('/checkin').then(function(m){ draw(m); if(m.got) toast('+'+m.got+' Hóng Xu, chuỗi '+m.streak+' ngày'); }).catch(function(e){ msg(e.message); b.disabled=false; b.textContent='Điểm danh'; });
+});
+$('meTitles').addEventListener('click',function(e){
+  var b=e.target.closest('.me-ti.own'); if(!b||!ME||b.dataset.t===ME.title) return;
+  call('/save',{title:b.dataset.t}).then(draw).catch(function(er){ msg(er.message); });
+});
+
+/* ---- sửa tên và ảnh đại diện ---- */
+var dlg=null, pickAv='pad';
+function editOpen(){
+  if(!dlg){
+    dlg=document.createElement('div'); dlg.className='me-dlg'; dlg.id='meDlg'; dlg.hidden=true;
+    dlg.innerHTML='<div class="me-box" role="dialog" aria-modal="true" aria-labelledby="meDlgH"><h3 id="meDlgH">Sửa hồ sơ</h3><label for="meDlgName">Tên hiển thị</label><input id="meDlgName" maxlength="24" autocomplete="off" spellcheck="false">'
+      +'<label style="margin-top:14px">Ảnh đại diện</label><div class="me-avs" id="meDlgAvs"></div><p class="me-err" id="meDlgErr" hidden></p>'
+      +'<div class="me-act"><button type="button" class="hs-btn" id="meDlgNo">Hủy</button><button type="button" class="hs-btn pri" id="meDlgOk">Lưu</button></div></div>';
+    (document.getElementById('hs')||document.body).appendChild(dlg);
+    $('meDlgAvs').innerHTML=AVS.map(function(a){ return '<button type="button" data-a="'+a+'" aria-label="Ảnh '+a+'"><span class="me-av"></span></button>'; }).join('');
+    $('meDlgAvs').querySelectorAll('button').forEach(function(b){ setAv(b.firstChild,b.dataset.a); b.addEventListener('click',function(){ pickAv=b.dataset.a; markAv(); }); });
+    $('meDlgNo').addEventListener('click',function(){ dlg.hidden=true; });
+    dlg.addEventListener('click',function(e){ if(e.target===dlg) dlg.hidden=true; });
+    $('meDlgOk').addEventListener('click',function(){
+      var ok=$('meDlgOk'); ok.disabled=true; $('meDlgErr').hidden=true;
+      call('/save',{name:$('meDlgName').value,av:pickAv}).then(function(m){ draw(m); dlg.hidden=true; }).catch(function(e){ $('meDlgErr').textContent=e.message; $('meDlgErr').hidden=false; }).then(function(){ ok.disabled=false; });
+    });
+  }
+  $('meDlgName').value=ME?ME.name:''; pickAv=ME?ME.av:'pad'; markAv(); $('meDlgErr').hidden=true; dlg.hidden=false; setTimeout(function(){ $('meDlgName').focus(); },30);
+}
+function markAv(){ $('meDlgAvs').querySelectorAll('button').forEach(function(b){ b.classList.toggle('on',b.dataset.a===pickAv); }); }
+$('meEditBtn').addEventListener('click',editOpen);
+
+/* ---- báo câu dịch sai (nút nhỏ trên khung phụ đề) ---- */
+var bad=null;
+function badOpen(){
+  var vi=($('hsVi').textContent||'').trim(), en=($('hsEn').textContent||'').trim(); if(!vi) return;
+  if(!bad){
+    bad=document.createElement('div'); bad.className='me-dlg'; bad.id='meBadDlg'; bad.hidden=true;
+    bad.innerHTML='<div class="me-box" role="dialog" aria-modal="true" aria-labelledby="meBadH"><h3 id="meBadH">Báo câu dịch sai</h3><div class="me-line"><small>Câu gốc</small><span id="meBadEn"></span></div><div class="me-line"><small>Hóng Sub đang dịch</small><span id="meBadVi"></span></div>'
+      +'<label for="meBadFix">Câu đúng nên là (không bắt buộc)</label><textarea id="meBadFix" maxlength="600"></textarea><p class="me-err" id="meBadErr" hidden></p>'
+      +'<div class="me-act"><button type="button" class="hs-btn" id="meBadNo">Hủy</button><button type="button" class="hs-btn pri" id="meBadOk">Gửi cho shop</button></div></div>';
+    (document.getElementById('hs')||document.body).appendChild(bad);
+    $('meBadNo').addEventListener('click',function(){ bad.hidden=true; });
+    bad.addEventListener('click',function(e){ if(e.target===bad) bad.hidden=true; });
+    $('meBadOk').addEventListener('click',function(){
+      var ok=$('meBadOk'); ok.disabled=true; $('meBadErr').hidden=true;
+      call('/bad',{en:bad.dataset.en,vi:bad.dataset.vi,fix:$('meBadFix').value,game:($('hsGame')&&$('hsGame').value||'').trim()}).then(function(r){
+        bad.hidden=true; toast(r.dup?'Câu này bạn đã báo rồi':'Đã gửi. Shop xác nhận đúng thì bạn được +'+(r.xu||20)+' xu');
+      }).catch(function(e){ $('meBadErr').textContent=e.message; $('meBadErr').hidden=false; }).then(function(){ ok.disabled=false; });
+    });
+  }
+  bad.dataset.en=en; bad.dataset.vi=vi; $('meBadEn').textContent=en||'(không có)'; $('meBadVi').textContent=vi; $('meBadFix').value=''; $('meBadErr').hidden=true; bad.hidden=false;
+}
+document.addEventListener('keydown',function(e){ if(e.key==='Escape'){ if(dlg) dlg.hidden=true; if(bad) bad.hidden=true; } });
+var bb=$('hsBadBtn');
+if(bb){
+  bb.addEventListener('click',badOpen);
+  var badShow=function(){ var v=$('hsVi'); bb.hidden=!v||v.classList.contains('placeholder')||!(v.textContent||'').trim(); };
+  new MutationObserver(badShow).observe($('hsVi'),{childList:true,characterData:true,subtree:true,attributes:true,attributeFilter:['class']}); badShow();
+}
+
+/* ---- giờ chơi: đếm trên máy, gửi một lần khi dừng dịch (hoặc lần mở app sau) ---- */
+var PT=A.load('mePlay',{min:0,g:{}}), sec=0, wasRun=false, sending=false;
+if(!PT||typeof PT.min!=='number') PT={min:0,g:{}};
+function flush(keep){
+  if(sending||PT.min<1) return;
+  var sent=PT; PT={min:0,g:{}}; A.save('mePlay',PT); sending=true;
+  call('/play',{min:sent.min,games:sent.g},keep).then(function(m){ draw(m); }).catch(function(){
+    PT.min+=sent.min; Object.keys(sent.g).forEach(function(k){ PT.g[k]=(PT.g[k]||0)+sent.g[k]; }); A.save('mePlay',PT);
+  }).then(function(){ sending=false; });
+}
+setInterval(function(){
+  if(S.running){ wasRun=true; sec+=15; if(sec>=60){ sec-=60; PT.min++; var g=($('hsGame')&&$('hsGame').value||'').trim().slice(0,80); if(g) PT.g[g]=(PT.g[g]||0)+1; A.save('mePlay',PT); } }
+  else if(wasRun){ wasRun=false; sec=0; flush(); }
+},15000);
+window.addEventListener('pagehide',function(){ if(!S.running) flush(true); });
+
+/* mở trang Hồ sơ thì tải lại (tối đa mỗi 20 giây) */
+new MutationObserver(function(){ if($('p-hoso').classList.contains('on')&&Date.now()-lastGet>20000) get(); }).observe($('p-hoso'),{attributes:true,attributeFilter:['class']});
+if(ME) draw(ME);
+setTimeout(function(){ get(); flush(); },1500);
+})();
