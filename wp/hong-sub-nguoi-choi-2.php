@@ -18,6 +18,8 @@ if (!defined('HGS_ME_REF_CAP')) define('HGS_ME_REF_CAP', 20);     // so ban toi 
 if (!defined('HGS_ME_VOTE_XU')) define('HGS_ME_VOTE_XU', 20);     // xu moi phieu binh chon them
 if (!defined('HGS_ME_VOTE_PAID')) define('HGS_ME_VOTE_PAID', 5);  // phieu them toi da moi ngay
 
+// WPCode co the chay snippet nay truoc snippet "Nguoi choi", nen cho toi khi snippet kia da nap.
+if (!function_exists('hgs_me2_boot')) { function hgs_me2_boot() {
 if (function_exists('hgs_me_table') && !function_exists('hgs_me2_db')) {
     function hgs_me2_db() {
         global $wpdb;
@@ -451,3 +453,5 @@ if (function_exists('hgs_me_table') && !function_exists('hgs_me2_db')) {
         });
     }, 21);
 }
+} }
+if (function_exists('hgs_me_table')) hgs_me2_boot(); else add_action('after_setup_theme', 'hgs_me2_boot', 1);
