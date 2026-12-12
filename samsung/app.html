@@ -264,7 +264,7 @@ function liteGo(){ try{
     return true; }
   fetchPage(); return true; }catch(e){ return false; } }
 if(liteGo()) return;
-var VERSION='1.0.667';
+var VERSION='1.0.668';
 
 function t393(){ try{
   if(typeof tizen==='undefined') return false;   /* 11/12: the rollback, every Samsung TV (see the note in webos/index.html) */
@@ -305,7 +305,7 @@ if(t393()) return;
    this page runs as usual. Samsung: the same in tizen/build.py. */
 function rb393(){ try{
   if(!window.PalmSystem||window.tizen) return false;
-  var SV="var VERSION='1.0.667'", done=false;
+  var SV="var VERSION="+"'1.0.393'", done=false;   /* 12/12: written so the build's "var VERSION='1.0.668'" stamp cannot reach it (it made this 1.0.667 and every fetch "failed") */
   /* what happened goes into the TV's diary, so the next error report shows why a TV still runs this page */
   var note=function(m){ try{ if(TL&&typeof tlog==='function'){ tlog('bản quay về 1.0.393: '+m); return; } }catch(e){}   /* this page already running: its own diary */
     try{ var a=[]; try{ a=JSON.parse(localStorage.getItem('hs.tlog'))||[]; }catch(e){} if(!(a instanceof Array)) a=[]; var d=new Date(), p=function(x){ return ('0'+x).slice(-2); };
@@ -861,9 +861,20 @@ function ttsLoad(it){
     x.send();
   }catch(e){ fin(null); }
 }
+/* 12/12/2026 (shop: TV LG không đọc thuyết minh, chỉ máy tính đọc): the TV app opened by Hóng Sub on the computer,
+   with no press on the remote yet, may get its sound locked by the TV (AudioContext "suspended"): every line was
+   fetched and silently not heard. Now the diary says so, the TV asks for one press of OK, and that press unlocks it. */
+var auN={ok:0,lock:0,miss:0};
+function auNote(c,it){ try{
+  if(!it.buf){ if(Date.now()-auN.miss>600000){ auN.miss=Date.now(); tlog('giọng đọc: không tải được tiếng của câu ('+String(it.url||'giọng Google').replace(/\?.*$/,'').slice(0,60)+')'); } return; }
+  if(!c) return; var st=c.state||'';
+  if(st==='running'||!st){ if(!auN.ok){ auN.ok=1; tlog('giọng đọc: TV phát được tiếng'); } return; }
+  if(!auN.lock){ auN.lock=1; tlog('giọng đọc: TV khóa tiếng của app ('+st+', chưa bấm remote), chờ một lần bấm OK'); try{ pill('Bấm OK trên remote một lần để TV đọc thuyết minh',false); }catch(e){} }
+}catch(e){} }
+document.addEventListener('keydown',function(){ try{ if(actx&&actx.state&&actx.state!=='running'&&actx.resume){ var p=actx.resume(); var done=function(){ tlog('giọng đọc: bấm remote, tiếng app '+actx.state); }; if(p&&p.then) p.then(done,done); else setTimeout(done,300); } }catch(e){} },true);
 function playNext(){
   if(audio||!aq.length||!aq[0].done) return;
-  var it=aq.shift(), c=ac();
+  var it=aq.shift(), c=ac(); auNote(c,it);
   if(!it.buf||!c){ playNext(); return; }
   var s=c.createBufferSource(), cur={src:s};
   s.buffer=it.buf; if(s.playbackRate){ var pr=Math.min(3,(it.rate||1)*boost(it.at?Date.now()-it.at:0));
