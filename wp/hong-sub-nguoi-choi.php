@@ -439,5 +439,5 @@ if (!function_exists('hgs_me_table')) {
                 . '<p>Cách kiếm xu: điểm danh +' . HGS_ME_CK . ' (ngày thứ 7 liên tiếp +' . HGS_ME_CK7 . '), chơi ' . HGS_ME_PLAY_MIN . ' phút +1 (tối đa ' . HGS_ME_PLAY_CAP . '/ngày), báo lỗi được xác nhận +' . HGS_ME_BAD_OK . '.</p>'
                 . '<button class="button button-primary">Lưu</button></form></div>';
         });
-    });
+    }, 20);
 }
