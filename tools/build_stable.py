@@ -75,6 +75,7 @@ function get(path,ms,ok,cb){ var k=0, one=function(){ var x=new XMLHttpRequest()
   var next=function(){ if(++k<BASE.length) one(); else cb(null); }; one(); }
 setTimeout(function(){
   get('main/webos/stable-tvs.txt',8000,function(h){ return h.length<20000&&!/</.test(h); },function(h){ if(h!==null) try{ ls.setItem('hs.sttvs',h); }catch(e){} });
+  get('main/webos/net3-off.txt',8000,function(h){ return h.length<20000&&!/</.test(h); },function(h){ if(h!==null) try{ ls.setItem('hs.net3off',h); }catch(e){} });
   get('tv-live/%PLAT%/stable.txt',8000,function(h){ return /^[0-9a-f]{10} \d+\.\d+\.\d+\s*$/.test(h); },function(h){
     if(h===null) return; var p=h.replace(/\s+$/,'').split(' '), nid=p[0], nver=p[1], pkg=g('hs.st.pkg')||{};
     if(nid===id||nid===ls.getItem('hs.st.id')||nid===ls.getItem('hs.st.bad')) return;
@@ -90,13 +91,76 @@ setTimeout(function(){
 """
 
 
+# 12/12/2026 step 3 (shop 12:58: "làm luôn bước 3"): less network work, only in this copy (the 1.0.393 files that the
+# other TVs fetch from the internet are not touched). 1.0.393 kept two ways in at once: the home network to Hóng Sub
+# (asking every few seconds) AND a WebSocket to Cloudflare that brings the same lines, plus a pull from honggame.store
+# whenever that socket was down, a "still running" note to honggame.store every 40 s and to Hóng Sub every 8 s.
+# Now, while the home network to Hóng Sub answers (an answer in the last 20 s), the Cloudflare listening socket rests
+# and nothing is pulled from honggame.store; when the home network has not answered for 30 s, the socket opens again
+# (as before, within ~10 s). The sending socket stays (Hóng Sub learns from it that this page takes ready drawings).
+# The notes: honggame.store every 2 min instead of 40 s (only computers still on an old Hóng Sub read it), Hóng Sub
+# on the home network every 32 s while the home network answers (its own questions already show the TV), the run time
+# kept every 30 s instead of 10 s. Off for a TV (or *) listed in webos/net3-off.txt, without a new package.
+NET3_FLAG = ("<script>window.HS_NET3=(function(){ try{ var l=String(localStorage.getItem('hs.net3off')||'').split(/[\\s,]+/), c='';"
+             " try{ c=String(JSON.parse(localStorage.getItem('hs.code'))||'').toUpperCase(); }catch(e){}"
+             " for(var i=0;i<l.length;i++) if(l[i]==='*'||(c&&l[i].toUpperCase()===c)) return false; return true; }catch(e){ return true; } })();</script>\n")
+NR_OLD = """function nrSync(){
+  if(typeof WebSocket==='undefined'||P.code===NR.code) return;
+  NR.code=P.code; if(NR.rx) NR.rx.close(); if(NR.tx) NR.tx.close(); NR.rx=NR.tx=null;
+  if(!/^[A-Z0-9]{4,10}$/.test(P.code)) return;
+  NR.rx=nrSock(P.code,true,function(j){ if(!j.items) return; if(!okAt||fails) netState(true); okAt=Date.now(); fails=0; lastSeq=-1; j.items.forEach(function(it){ handle(unpack(it)); }); });
+  NR.rx.onopen=function(){ if(!okAt||fails) netState(true); okAt=Date.now(); fails=0; };
+  NR.tx=nrSock(P.code+'T',false,function(){});
+  NR.tx.onopen=function(){ NR.tx.send({kind:'hello',vi:tvVi()}); };
+}
+"""
+NR_NEW = """function nrSync(){
+  if(typeof WebSocket==='undefined') return;
+  var fresh=P.code!==NR.code;
+  if(fresh){ NR.code=P.code; if(NR.rx) NR.rx.close(); if(NR.tx) NR.tx.close(); NR.rx=NR.tx=null; NR.rxOff=false;
+    if(!/^[A-Z0-9]{4,10}$/.test(P.code)) return;
+    NR.tx=nrSock(P.code+'T',false,function(){});
+    NR.tx.onopen=function(){ NR.tx.send({kind:'hello',vi:tvVi()}); }; }
+  if(!/^[A-Z0-9]{4,10}$/.test(P.code)) return;
+  /* step 3 (bản cài sẵn): one way in at a time */
+  if(window.HS_NET3&&packaged&&P.pc){ var age=Date.now()-lanAt;
+    if(age<20000){ if(NR.rx){ NR.rx.close(); NR.rx=null; } if(!NR.rxOff){ NR.rxOff=true; tlog('mạng nhà thông: tạm nghỉ đường Cloudflare'); } return; }
+    if(NR.rxOff&&age<=30000) return; }
+  if(NR.rx) return;
+  if(NR.rxOff){ NR.rxOff=false; tlog('mạng nhà không trả lời: mở lại đường Cloudflare'); }
+  NR.rx=nrSock(P.code,true,function(j){ if(!j.items) return; if(!okAt||fails) netState(true); okAt=Date.now(); fails=0; lastSeq=-1; j.items.forEach(function(it){ handle(unpack(it)); }); });
+  NR.rx.onopen=function(){ if(!okAt||fails) netState(true); okAt=Date.now(); fails=0; };
+}
+"""
+PATCHES = [
+    (NR_OLD, NR_NEW),
+    ("  nrSync(); if(nrOn()){ okAt=Date.now(); setTimeout(poll,1500); return; }",
+     "  nrSync(); if(nrOn()||(window.HS_NET3&&NR.rxOff)){ okAt=Date.now(); setTimeout(poll,window.HS_NET3?3000:1500); return; }"),
+    ("setInterval(nrSync,2000);", "setInterval(nrSync,window.HS_NET3?10000:2000);"),
+    ("if(!nr||NR.n%2===0)", "if(!nr||NR.n%(window.HS_NET3?6:2)===0)"),
+    ("setInterval(function(){ if(packaged&&P.pc&&!document.hidden){ var x=new XMLHttpRequest(); x.open('GET','http://'+P.pc+'/alive?code='+P.code+'&ver='+VERSION,true);",
+     "setInterval(function(){ if(packaged&&P.pc&&!document.hidden&&(!window.HS_NET3||!lanOk()||(NR.la=(NR.la||0)+1)%4===0)){ var x=new XMLHttpRequest(); x.open('GET','http://'+P.pc+'/alive?code='+P.code+'&ver='+VERSION,true);"),
+    ("setInterval(function(){ var c=load('sess',null)||s0; if(c.quit) return; c.at=Date.now(); save('sess',c); },10000);",
+     "setInterval(function(){ var c=load('sess',null)||s0; if(c.quit) return; c.at=Date.now(); save('sess',c); },window.HS_NET3?30000:10000);"),
+]
+
+
+def patch(src, name):
+    for a, b in PATCHES:
+        if src.count(a) != 1:
+            sys.exit('build_stable: step 3 anchor found %d times in %s: %r' % (src.count(a), name, a[:70]))
+        src = src.replace(a, b)
+    return src
+
+
 def build(plat, ver, out):
     src = SRC[plat].read_text(encoding='utf-8')
     if "var VERSION='1.0.393'" not in src:
         sys.exit('build_stable: %s is not the 1.0.393 page' % SRC[plat])
+    src = patch(src, SRC[plat].name)
     watch = WATCH.replace('%PLAT%', plat).replace('%LABEL%', LABEL[plat])
-    pid = hashlib.sha1((src + watch).encode('utf-8')).hexdigest()[:10]
-    tag = "<script>window.HS_STABLE={id:'%s',ver:'%s',plat:'%s'};</script>\n" % (pid, ver, plat)
+    pid = hashlib.sha1((src + watch + NET3_FLAG).encode('utf-8')).hexdigest()[:10]
+    tag = "<script>window.HS_STABLE={id:'%s',ver:'%s',plat:'%s'};</script>\n" % (pid, ver, plat) + NET3_FLAG
     if src.count('<head>') != 1 or src.count('</body>') != 1:
         sys.exit('build_stable: <head> / </body> not found once in %s' % SRC[plat])
     page = src.replace('<head>', '<head>\n' + tag, 1)
