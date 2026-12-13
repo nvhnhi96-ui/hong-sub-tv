@@ -6,7 +6,7 @@
 //   - Anh dai dien tu may: app thu nho anh 256x256 roi gui len, may chu ve lai thanh JPEG 256x256 (bo het thong tin trong anh),
 //     luu o wp-content/uploads/hgs-av/. Moi may doi anh toi da 6 lan/ngay. Khach bao anh khong phu hop: 3 nguoi bao thi an anh,
 //     shop xem va go anh o Quan tri > Hong Sub VIP > Anh dai dien.
-//   - Khung avatar: khung theo cap (cap 5, 10, 15) va khung cao cap cho khach da mua goi VIP. Khach VIP chua chon khung thi
+//   - Khung avatar: khung theo cap (cap 5, 10, 15) va khung cao cap cho khach da mua goi VIP (13/12: them cap 1/5/10/15/20). Khach VIP chua chon khung thi
 //     tu co khung Hoang kim va vuong mien.
 //   - Ho so cong khai: moi ho so co ma cong khai (pid, 10 ky tu) thay cho ma may; bam vao nguoi tren bang xep hang de xem.
 //   - Mot lan khi snippet chay: thu vien mien phi giu 10 game dau danh sach (danh sach cu luu lai trong hgs_kho_free_cu),
@@ -84,17 +84,26 @@ if (function_exists('hgs_me_table') && !function_exists('hgs_me3_db')) {
             array('id' => 'dong', 'name' => 'Đồng', 'lv' => 5),
             array('id' => 'bac', 'name' => 'Bạc', 'lv' => 10),
             array('id' => 'vang', 'name' => 'Vàng', 'lv' => 15),
-            array('id' => 'hoangkim', 'name' => 'Hoàng kim', 'vip' => 1),
-            array('id' => 'lua', 'name' => 'Lửa địa ngục', 'vip' => 1),
-            array('id' => 'neon', 'name' => 'Neon', 'vip' => 1),
-            array('id' => 'kimcuong', 'name' => 'Kim cương', 'vip' => 1),
-            array('id' => 'rong', 'name' => 'Rồng thiêng', 'vip' => 1),
+            // 13/12/2026 shop chon "Khach VIP, them cap": khung cao cap can goi VIP da mua VA du cap
+            array('id' => 'hoangkim', 'name' => 'Hoàng kim', 'vip' => 1, 'lv' => 1),
+            array('id' => 'lua', 'name' => 'Lửa địa ngục', 'vip' => 1, 'lv' => 5),
+            array('id' => 'neon', 'name' => 'Neon', 'vip' => 1, 'lv' => 10),
+            array('id' => 'kimcuong', 'name' => 'Kim cương', 'vip' => 1, 'lv' => 15),
+            array('id' => 'rong', 'name' => 'Rồng thiêng', 'vip' => 1, 'lv' => 20),
         );
     }
     function hgs_me3_frame_ok($id, $lv, $vip) {
-        foreach (hgs_me3_frames() as $f) if ($f['id'] === $id) return !empty($f['vip']) ? (bool) $vip : $lv >= $f['lv'];
+        foreach (hgs_me3_frames() as $f) if ($f['id'] === $id) return (empty($f['vip']) || $vip) && $lv >= (isset($f['lv']) ? (int) $f['lv'] : 0);
         return $id === '';
     }
+    // chu ghi duoi khung con khoa
+    function hgs_me3_frame_need($f, $vip) {
+        $lv = isset($f['lv']) ? (int) $f['lv'] : 0;
+        if (empty($f['vip'])) return 'Cấp ' . $lv;
+        if (!$vip) return $lv > 1 ? 'Khách VIP, cấp ' . $lv : 'Khách VIP';
+        return 'Cấp ' . $lv;
+    }
+
     // khung hien ra: khung da chon (neu con du dieu kien), khong thi khach VIP tu co Hoang kim
     function hgs_me3_frame_show($r, $vip) {
         $lv = hgs_me_level($r->xu_all); $f = isset($r->fr) ? (string) $r->fr : '';
@@ -126,7 +135,7 @@ if (function_exists('hgs_me_table') && !function_exists('hgs_me3_db')) {
         $vip = hgs_me3_is_vip($r->dev) ? 1 : 0; $lv = hgs_me_level($r2->xu_all);
         $fr = array();
         foreach (hgs_me3_frames() as $f) $fr[] = array('id' => $f['id'], 'name' => $f['name'], 'gold' => !empty($f['vip']) ? 1 : 0, 'lv' => isset($f['lv']) ? $f['lv'] : 0,
-                'need' => !empty($f['vip']) ? 'Khách VIP' : 'Cấp ' . (isset($f['lv']) ? $f['lv'] : 0),
+                'need' => hgs_me3_frame_need($f, $vip),
             'own' => hgs_me3_frame_ok($f['id'], $lv['lv'], $vip) ? 1 : 0);
         $o['pid'] = hgs_me3_pid($r2->dev, $r2->pid);
         $o['pic'] = hgs_me3_pic_url($r2);
