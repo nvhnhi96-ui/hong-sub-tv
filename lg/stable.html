@@ -2,7 +2,7 @@
 <!-- Hóng Sub 1.0.393 for LG TVs, built from b61bf30 (build 393, 27/11/2026) exactly as the LG package then. Rollback of 11/12/2026: every Samsung and LG TV runs this page until the TV app is rebuilt step by step from it. -->
 <html lang="vi">
 <head>
-<script>window.HS_STABLE={id:'41c90ddabb',ver:'1.0.677',plat:'lg'};</script>
+<script>window.HS_STABLE={id:'097eaad29b',ver:'1.0.678',plat:'lg'};</script>
 <script>window.HS_NET3=(function(){ try{ var l=String(localStorage.getItem('hs.net3off')||'').split(/[\s,]+/), c=''; try{ c=String(JSON.parse(localStorage.getItem('hs.code'))||'').toUpperCase(); }catch(e){} for(var i=0;i<l.length;i++) if(l[i]==='*'||(c&&l[i].toUpperCase()===c)) return false; return true; }catch(e){ return true; } })();</script>
 
 <meta charset="utf-8">
@@ -829,6 +829,34 @@ if(!window.tizen&&window.PalmServiceBridge){
       r.call('luna://com.webos.service.tvpower/power/responseScreenSaverRequest',JSON.stringify({clientName:exCn,ack:!play,timestamp:j.timestamp}));
       if(play) tlog('TV định vào chế độ nghỉ: giữ màn hình sáng vì đang chơi'); }catch(e){} };
     exS.call('luna://com.webos.service.tvpower/power/registerScreenSaverRequest',JSON.stringify({subscribe:true,clientName:exCn})); }catch(e){}
+}
+/* 13/12/2026 (shop "làm"; LG TVs KASJWT, 9ZAR7K, HAMAGU, GKHNGG, S6BBQG had the app hidden 5-13 minutes into a game,
+   Samsung 2K2D3Y 3 times in an hour): on every TV, not only those on tv-extra.txt.
+   - LG: while the game picture shows, the TV is told every 10 s that someone is using it (as the 1.0.393 page
+     installed in the app does on the shop's TV): LG closes an app over the HDMI picture after a few minutes with no
+     press on the remote, and the player plays with the PS controller.
+   - Samsung: the TV put the app behind while the game picture showed and nobody had pressed the remote for 8 s (the
+     TV switching to the PS's HDMI by itself, its idle timer): the app comes back (at most 3 times in 10 minutes; after
+     a press on the remote it is the player's own choice, left alone). */
+var KA={key:Date.now(),pb:[],ok:0,back:[]};
+document.addEventListener('keydown',function(){ KA.key=Date.now(); },true);
+if(!window.tizen&&window.PalmServiceBridge){
+  setInterval(function(){ if(document.hidden||!P.src||!srcOk) return;
+    try{ var b=new PalmServiceBridge(); KA.pb.push(b); if(KA.pb.length>6) KA.pb.splice(0,KA.pb.length-6);
+      b.onservicecallback=function(m){ if(KA.ok) return; KA.ok=1; var j=null; try{ j=JSON.parse(m); }catch(e){}
+        tlog(j&&j.returnValue===false?'TV LG không nhận lệnh "vẫn đang dùng": '+(j.errorText||j.errorCode||''):'báo TV LG "vẫn đang dùng" mỗi 10 giây khi đang chơi'); };
+      b.call('luna://com.webos.surfacemanager.screenSaver/restartUserActivityTimer','{}'); }catch(e){ if(!KA.ok){ KA.ok=1; tlog('lệnh "vẫn đang dùng" lỗi: '+((e&&e.message)||e)); } } },10000);
+}
+if(window.tizen){
+  document.addEventListener('visibilitychange',function(){
+    if(!document.hidden) return; var had=srcOk&&!!P.src, quiet=Date.now()-KA.key;
+    if(!had) return;
+    setTimeout(function(){ if(!document.hidden) return; var n=Date.now(); KA.back=KA.back.filter(function(t){ return n-t<600000; });
+      if(quiet<8000){ tlog('TV ẩn app sau khi bấm remote: để yên'); return; }
+      if(KA.back.length>=3){ tlog('TV ẩn app lần thứ 4 trong 10 phút: không tự quay lại nữa'); return; }
+      KA.back.push(n); tlog('tự quay lại app: TV đưa app ra sau lúc đang chơi (không bấm remote '+Math.round(quiet/1000)+' giây)');
+      try{ tizen.application.launch(tizen.application.getCurrentApplication().appInfo.id,function(){},function(e){ tlog('chưa tự quay lại được: '+((e&&e.message)||e)); }); }catch(e){ tlog('chưa tự quay lại được: '+((e&&e.message)||e)); } },1200);
+  });
 }
 if(window.tizen){
   (function(){ var t=+load('ssTry',0)||0, al=+load('dalive',0)||0;
