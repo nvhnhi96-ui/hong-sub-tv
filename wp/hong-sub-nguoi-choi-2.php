@@ -94,6 +94,9 @@ if (function_exists('hgs_me_table') && !function_exists('hgs_me2_db')) {
     }
     // tuan theo gio Viet Nam, bat dau thu Hai: "2026-W50"
     function hgs_me2_wk($ts = null) { return hgs_me_vn('o-\WW', $ts); }
+    // bang thang, bang nam (13/12/2026, shop: "bang xep hang ngoai tuan ra thi theo thang, theo nam"): cung bang hgs_me_wk, khoa M2026-12 / Y2026
+    function hgs_me2_mo($ts = null) { return 'M' . hgs_me_vn('Y-m', $ts); }
+    function hgs_me2_yr($ts = null) { return 'Y' . hgs_me_vn('Y', $ts); }
     // may an khoi bang xep hang (may thu cua shop, may gian lan)
     function hgs_me2_hidden() {
         $h = get_option('hgs_me_hide', null);
@@ -106,7 +109,8 @@ if (function_exists('hgs_me_table') && !function_exists('hgs_me2_db')) {
     add_action('hgs_me_played', function ($dev, $min, $gd) {
         global $wpdb;
         hgs_me2_db(); $p = $wpdb->prefix;
-        $wpdb->query($wpdb->prepare("INSERT INTO {$p}hgs_me_wk (dev,wk,mins) VALUES (%s,%s,%d) ON DUPLICATE KEY UPDATE mins=mins+VALUES(mins)", $dev, hgs_me2_wk(), (int) $min));
+        foreach (array(hgs_me2_wk(), hgs_me2_mo(), hgs_me2_yr()) as $k)
+            $wpdb->query($wpdb->prepare("INSERT INTO {$p}hgs_me_wk (dev,wk,mins) VALUES (%s,%s,%d) ON DUPLICATE KEY UPDATE mins=mins+VALUES(mins)", $dev, $k, (int) $min));
         foreach ((array) $gd as $name => $m) if ((int) $m > 0)
             $wpdb->query($wpdb->prepare("INSERT INTO {$p}hgs_me_gm (dev,game,mins) VALUES (%s,%s,%d) ON DUPLICATE KEY UPDATE mins=mins+VALUES(mins)", $dev, mb_substr((string) $name, 0, 80), (int) $m));
         // ban moi choi du gio: nguoi moi nhan thuong (1 lan)
@@ -214,13 +218,14 @@ if (function_exists('hgs_me_table') && !function_exists('hgs_me2_db')) {
         $st = hgs_me2_start($q); if (is_wp_error($st)) return $st;
         list($j, $dev, $me) = $st; $p = $wpdb->prefix; $m = "{$p}hgs_me";
         $kind = isset($j['kind']) ? sanitize_key($j['kind']) : 'week';
-        if (!in_array($kind, array('week', 'hours', 'xu', 'streak', 'game'), true)) $kind = 'week';
+        if (!in_array($kind, array('week', 'month', 'year', 'hours', 'xu', 'streak', 'game'), true)) $kind = 'week';
         $game = isset($j['game']) ? mb_substr(trim((string) $j['game']), 0, 80) : '';
         $hid = hgs_me2_hidden(); $hidSql = $hid ? " AND m.dev NOT IN ('" . implode("','", array_map('esc_sql', $hid)) . "')" : '';
         $yest = hgs_me_vn('Y-m-d', time() - DAY_IN_SECONDS);
         $wk = hgs_me2_wk();
         // cot gia tri va bang theo loai
-        if ($kind === 'week') { $from = "{$p}hgs_me_wk w JOIN $m m ON m.dev=w.dev"; $val = 'w.mins'; $where = $wpdb->prepare('w.wk=%s', $wk); }
+        if ($kind === 'week' || $kind === 'month' || $kind === 'year') { $from = "{$p}hgs_me_wk w JOIN $m m ON m.dev=w.dev"; $val = 'w.mins';
+            $where = $wpdb->prepare('w.wk=%s', $kind === 'week' ? $wk : ($kind === 'month' ? hgs_me2_mo() : hgs_me2_yr())); }
         elseif ($kind === 'game') {
             if ($game === '') $game = (string) $wpdb->get_var("SELECT game FROM {$p}hgs_me_gm GROUP BY game ORDER BY COUNT(*) DESC, SUM(mins) DESC LIMIT 1");
             $from = "{$p}hgs_me_gm g JOIN $m m ON m.dev=g.dev"; $val = 'g.mins'; $where = $wpdb->prepare('g.game=%s', $game);
@@ -228,7 +233,7 @@ if (function_exists('hgs_me_table') && !function_exists('hgs_me2_db')) {
         elseif ($kind === 'hours') { $from = "$m m"; $val = 'm.mins'; $where = '1=1'; }
         elseif ($kind === 'xu') { $from = "$m m"; $val = 'm.xu_all'; $where = '1=1'; }
         else { $from = "$m m"; $val = 'm.streak'; $where = $wpdb->prepare('m.ck_last>=%s', $yest); }
-        $ck = 'hgs_me_top_' . md5($kind . '|' . $game . '|' . $wk . '|' . implode(',', $hid));
+        $ck = 'hgs_me_top_' . md5($kind . '|' . $game . '|' . $wk . '|' . hgs_me2_mo() . '|' . implode(',', $hid) . '|3');
         $rows = get_transient($ck);
         if (!is_array($rows)) {
             $rows = $wpdb->get_results("SELECT m.dev, m.name, m.av, m.title, m.xu_all, $val v FROM $from WHERE $where AND $val>0 $hidSql ORDER BY $val DESC, m.created ASC LIMIT 50", ARRAY_A);
@@ -236,11 +241,14 @@ if (function_exists('hgs_me_table') && !function_exists('hgs_me2_db')) {
         }
         $tn = hgs_me2_titles_all();
         $out = array(); $myRank = 0;
+        // snippet Nguoi choi 3: ma cong khai (bam vao xem ho so), anh tai tu may, khung avatar, khach VIP
+        $cards = function_exists('hgs_me3_cards') ? hgs_me3_cards(array_map(function ($x) { return $x['dev']; }, $rows)) : array();
         foreach ($rows as $i => $x) {
             if ($x['dev'] === $dev) $myRank = $i + 1;
             $lv = hgs_me_level($x['xu_all']);
-            $out[] = array('rk' => $i + 1, 'name' => $x['name'], 'av' => $x['av'] ? $x['av'] : 'pad', 'tt' => isset($tn[$x['title']]) ? $tn[$x['title']]['name'] : 'Tân binh',
-                'r' => isset($tn[$x['title']]) ? (int) $tn[$x['title']]['r'] : 1, 'lv' => $lv['lv'], 'v' => (int) $x['v'], 'me' => $x['dev'] === $dev ? 1 : 0);
+            $out[] = array_merge(array('rk' => $i + 1, 'name' => $x['name'], 'av' => $x['av'] ? $x['av'] : 'pad', 'tt' => isset($tn[$x['title']]) ? $tn[$x['title']]['name'] : 'Tân binh',
+                'r' => isset($tn[$x['title']]) ? (int) $tn[$x['title']]['r'] : 1, 'lv' => $lv['lv'], 'v' => (int) $x['v'], 'me' => $x['dev'] === $dev ? 1 : 0),
+                isset($cards[$x['dev']]) ? $cards[$x['dev']] : array());
         }
         // hang cua minh khi ngoai top 50
         $mine = (int) $wpdb->get_var($wpdb->prepare("SELECT $val FROM $from WHERE $where AND m.dev=%s", $dev));
@@ -248,8 +256,10 @@ if (function_exists('hgs_me_table') && !function_exists('hgs_me2_db')) {
         $games = array();
         if ($kind === 'game') foreach ($wpdb->get_results("SELECT game, COUNT(*) n FROM {$p}hgs_me_gm GROUP BY game ORDER BY n DESC, SUM(mins) DESC LIMIT 30") as $x) $games[] = $x->game;
         return array('ok' => true, 'kind' => $kind, 'game' => $game, 'games' => $games, 'rows' => $out, 'me' => array('rk' => $myRank, 'v' => $mine),
-            'unit' => in_array($kind, array('week', 'hours', 'game'), true) ? 'min' : ($kind === 'xu' ? 'xu' : 'day'),
-            'ends' => $kind === 'week' ? (strtotime('next monday', strtotime(hgs_me_vn('Y-m-d') . ' 00:00:00 Asia/Ho_Chi_Minh'))) * 1000 : 0);
+            'unit' => in_array($kind, array('week', 'month', 'year', 'hours', 'game'), true) ? 'min' : ($kind === 'xu' ? 'xu' : 'day'),
+            'ends' => $kind === 'week' ? (strtotime('next monday', strtotime(hgs_me_vn('Y-m-d') . ' 00:00:00 Asia/Ho_Chi_Minh'))) * 1000
+                : ($kind === 'month' ? strtotime(hgs_me_vn('Y-m-01', strtotime(hgs_me_vn('Y-m-15')) + 31 * DAY_IN_SECONDS) . ' 00:00:00 Asia/Ho_Chi_Minh') * 1000
+                : ($kind === 'year' ? strtotime((hgs_me_vn('Y') + 1) . '-01-01 00:00:00 Asia/Ho_Chi_Minh') * 1000 : 0)));
     }
 
     // ---- /me/ref {code}: ban moi nhap ma moi
@@ -354,6 +364,27 @@ if (function_exists('hgs_me_table') && !function_exists('hgs_me2_db')) {
         foreach (array('/top' => 'hgs_me2_rest_top', '/ref' => 'hgs_me2_rest_ref', '/vote' => 'hgs_me2_rest_vote', '/suggest' => 'hgs_me2_rest_suggest', '/coupon' => 'hgs_me2_rest_coupon') as $p => $cb)
             register_rest_route('hgs-sub/v1', '/me' . $p, array('methods' => 'POST', 'permission_callback' => '__return_true', 'callback' => $cb));
     });
+
+    // mot lan (13/12/2026, shop: "len cap nhat hom nay luon di, thay vi cho 24h"): gio choi truoc khi co bang tuan/thang/nam
+    // (ho so co tu 12/12/2026, nen tong gio choi cua moi nguoi deu nam trong tuan 50, thang 12 va nam 2026) dua vao cac bang nay,
+    // va gio choi tung game vao bang theo game. GREATEST: khong cong trung phan da dem.
+    add_action('init', function () {
+        if (get_option('hgs_me2_bf') === '1') return;
+        update_option('hgs_me2_bf', '1', false);
+        global $wpdb;
+        hgs_me2_db(); $p = $wpdb->prefix;
+        $keys = array();
+        if (hgs_me2_wk() === '2026-W50') $keys[] = '2026-W50';
+        if (hgs_me2_mo() === 'M2026-12') $keys[] = 'M2026-12';
+        if (hgs_me2_yr() === 'Y2026') $keys[] = 'Y2026';
+        foreach ($keys as $k)
+            $wpdb->query($wpdb->prepare("INSERT INTO {$p}hgs_me_wk (dev,wk,mins) SELECT dev, %s, mins FROM {$p}hgs_me WHERE mins>0 ON DUPLICATE KEY UPDATE mins=GREATEST({$p}hgs_me_wk.mins, VALUES(mins))", $k));
+        foreach ($wpdb->get_results("SELECT dev, games FROM {$p}hgs_me WHERE mins>0") as $r) {
+            $g = json_decode((string) $r->games, true); if (!is_array($g)) continue;
+            foreach ($g as $name => $m) if ((int) $m > 0)
+                $wpdb->query($wpdb->prepare("INSERT INTO {$p}hgs_me_gm (dev,game,mins) VALUES (%s,%s,%d) ON DUPLICATE KEY UPDATE mins=GREATEST(mins, VALUES(mins))", $r->dev, mb_substr((string) $name, 0, 80), (int) $m));
+        }
+    }, 31);
 
     // top 10 tuan truoc nhan danh hieu "Top 10 tuan" (chay 1 lan moi tuan, khi co nguoi mo app)
     add_action('init', function () {

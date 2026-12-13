@@ -40,7 +40,8 @@ import java.util.Map;
  */
 public class MainActivity extends Activity {
     static final String BASE = "https://honggame.store/hong-sub/";
-    private static final int REQ_CAPTURE = 7, REQ_NOTIF = 3, REQ_CAM = 9;
+    private static final int REQ_CAPTURE = 7, REQ_NOTIF = 3, REQ_CAM = 9, REQ_FILE = 11;
+    private android.webkit.ValueCallback<Uri[]> fileAsk = null;   // 13/12/2026: the page asked for a picture (ảnh đại diện từ máy)
     private PermissionRequest camAsk = null;   // the page asked for the camera; waiting for Android's answer
     private static WeakReference<MainActivity> current = new WeakReference<>(null);
 
@@ -99,6 +100,15 @@ public class MainActivity extends Activity {
                     camAsk = r;
                     requestPermissions(perms.toArray(new String[0]), REQ_CAM);
                 });
+            }
+            /* 13/12/2026: "Tải ảnh từ máy" on Hồ sơ game thủ opens the phone's own picture picker (no storage permission needed) */
+            @Override public boolean onShowFileChooser(WebView v, android.webkit.ValueCallback<Uri[]> cb, FileChooserParams p) {
+                if (fileAsk != null) fileAsk.onReceiveValue(null);
+                fileAsk = cb;
+                Intent i = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
+                try { startActivityForResult(Intent.createChooser(i, "Chọn ảnh"), REQ_FILE); }
+                catch (Exception e) { fileAsk = null; cb.onReceiveValue(null); return false; }
+                return true;
             }
         });
         web.setWebViewClient(new WebViewClient() {
@@ -219,6 +229,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == REQ_FILE) {
+            android.webkit.ValueCallback<Uri[]> cb = fileAsk; fileAsk = null;
+            if (cb != null) cb.onReceiveValue(res == RESULT_OK && data != null && data.getData() != null ? new Uri[]{ data.getData() } : null);
+            return;
+        }
         if (req != REQ_CAPTURE) return;
         if (res != RESULT_OK || data == null) { event("denied", "{}"); return; }
         Intent s = new Intent(this, CaptureService.class).putExtra(CaptureService.EXTRA_CODE, res).putExtra(CaptureService.EXTRA_DATA, data);

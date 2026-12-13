@@ -815,7 +815,18 @@ var AV={
   gem:'<path d="M6 3h12l4 6-10 12L2 9z"/><path d="M2 9h20M9 3l3 18 3-18"/>'
 };
 var AVS=['pad','sword','skull','crown','bolt','flame','ghost','star','moon','cat','helm','gem'];
-function setAv(el,id){ if(!el) return; id=AV[id]?id:'pad'; el.dataset.av=id; el.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+AV[id]+'</svg>'; }
+/* 13/12/2026: ảnh tải từ máy (pic), khung avatar (fr), gold: khung Hoàng kim và vương miện */
+function setAv(el,id,pic,fr,gold){
+  if(!el) return; id=AV[id]?id:'pad'; el.dataset.av=id;
+  if(fr) el.dataset.fr=fr; else delete el.dataset.fr;
+  el.classList.toggle('gold',!!gold);
+  var u=pic&&/^https:\/\/honggame\.store\//.test(pic)?pic:'';
+  el.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+AV[id]+'</svg>'+(u?'<img alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" src="'+esc(u)+'">':'')+(gold?'<i class="me-crown" aria-hidden="true"></i>':'');
+  var im=el.querySelector('img'); if(im){ im.onload=function(){ el.classList.add('has-pic'); }; im.onerror=function(){ im.remove(); el.classList.remove('has-pic'); }; }
+  el.classList.remove('has-pic');
+}
+function avOf(el,m){ setAv(el,m.av,m.pic,m.frShow!=null?m.frShow:m.fr,m.gold); }
+function noSell(){ var c=document.documentElement.classList; return c.contains('hs-ios')||(c.contains('hs-play')&&!c.contains('hs-gplay'))||!!window.HSIOS; }
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
 function num(n){ return (Math.round(+n||0)).toLocaleString('vi-VN'); }
 var ME=A.load('meCache',null), busy=false, lastGet=0;
@@ -837,8 +848,8 @@ function toast(t){
 function draw(m){
   if(!m) return;
   ME=m; A.save('meCache',m);
-  var chip=$('dkMeChip'); if(chip){ chip.hidden=false; setAv($('dkMeAv'),m.av); $('dkMeXu').textContent=num(m.xu); $('dkMeDot').hidden=!!m.ck; chip.title=m.ck?'Hồ sơ game thủ':'Hôm nay chưa điểm danh: bấm để nhận Hóng Xu'; }
-  setAv($('meAv'),m.av); $('meName').textContent=m.name||'Game thủ';
+  var chip=$('dkMeChip'); if(chip){ chip.hidden=false; avOf($('dkMeAv'),m); $('dkMeXu').textContent=num(m.xu); $('dkMeDot').hidden=!!m.ck; chip.title=m.ck?'Hồ sơ game thủ':'Hôm nay chưa điểm danh: bấm để nhận Hóng Xu'; }
+  avOf($('meAv'),m); $('meName').textContent=m.name||'Game thủ'; $('meName').classList.toggle('gold',!!m.gold);
   var t=(m.titles||[]).filter(function(x){ return x.id===m.title; })[0]||{name:'Tân binh',r:1};
   $('meTitle').textContent=t.name; $('meTitle').dataset.r=t.r;
   $('meLv').textContent=m.lv; $('meLv2').textContent=m.lv;
@@ -928,20 +939,57 @@ function rkLoad(force){
     var sel=$('meRkGame'); sel.hidden=r.kind!=='game';
     if(r.kind==='game'){ RK.game=r.game||''; sel.innerHTML=(r.games||[]).map(function(g){ return '<option'+(g===RK.game?' selected':'')+'>'+esc(g)+'</option>'; }).join(''); }
     $('meRkList').innerHTML=(r.rows&&r.rows.length)?r.rows.map(function(x){
-      return '<li'+(x.me?' class="me"':'')+'><span class="rk">'+x.rk+'</span><span class="me-av" data-av="'+esc(x.av)+'"></span><span class="who"><b>'+esc(x.name)+(x.me?' (bạn)':'')+'</b><span class="me-tt" data-r="'+x.r+'">'+esc(x.tt)+'</span></span><span class="v">'+rkVal(x.v,r.unit)+'</span></li>'; }).join('')
-      :'<li class="me-empty">'+(r.kind==='week'?'Tuần này chưa ai chơi. Bắt đầu dịch để lên bảng đầu tiên!':r.kind==='streak'?'Chưa ai đang giữ chuỗi điểm danh.':'Chưa có ai trên bảng này.')+'</li>';
-    $('meRkList').querySelectorAll('.me-av').forEach(function(el){ setAv(el,el.dataset.av); });
+      var cls=(x.me?' me':'')+(x.gold?' gold':'')+(x.pid?' go':'');
+      return '<li'+(cls?' class="'+cls.slice(1)+'"':'')+(x.pid?' data-pid="'+esc(x.pid)+'" tabindex="0" role="button" title="Xem hồ sơ '+esc(x.name)+'"':'')+'><span class="rk">'+x.rk+'</span><span class="me-av" data-i="'+(x.rk-1)+'"></span><span class="who"><b>'+esc(x.name)+(x.me?' (bạn)':'')+'</b><span class="me-tt" data-r="'+x.r+'">'+esc(x.tt)+'</span></span><span class="v">'+rkVal(x.v,r.unit)+'</span></li>'; }).join('')
+      :'<li class="me-empty">'+(r.kind==='week'?'Tuần này chưa ai chơi. Bắt đầu dịch để lên bảng đầu tiên!':r.kind==='month'?'Tháng này chưa ai chơi. Bắt đầu dịch để lên bảng đầu tiên!':r.kind==='year'?'Năm nay chưa ai chơi. Bắt đầu dịch để lên bảng đầu tiên!':r.kind==='streak'?'Chưa ai đang giữ chuỗi điểm danh.':'Chưa có ai trên bảng này.')+'</li>';
+    $('meRkList').querySelectorAll('.me-av[data-i]').forEach(function(el){ var x=r.rows[+el.dataset.i]; if(x) setAv(el,x.av,x.pic,x.fr,x.gold); });
     var me=r.me||{};
     $('meRkMe').innerHTML=me.rk?'Bạn đang hạng <b>'+num(me.rk)+'</b> với <b>'+rkVal(me.v,r.unit)+'</b>.'
-      :(r.kind==='week'||r.kind==='hours'||r.kind==='game'?'Bạn chưa có trên bảng này. Chơi game với Hóng Sub để lên bảng.':r.kind==='streak'?'Điểm danh hôm nay để có mặt trên bảng.':'Kiếm Hóng Xu để lên bảng.');
+      :(r.kind==='week'||r.kind==='month'||r.kind==='year'||r.kind==='hours'||r.kind==='game'?'Bạn chưa có trên bảng này. Chơi game với Hóng Sub để lên bảng.':r.kind==='streak'?'Điểm danh hôm nay để có mặt trên bảng.':'Kiếm Hóng Xu để lên bảng.');
     var note='';
-    if(r.kind==='week'&&r.ends){ var d=Math.max(0,Math.ceil((r.ends-Date.now())/86400000)); note='Bảng mới sau '+d+' ngày · top 10 nhận danh hiệu'; }
+    if(r.ends&&(r.kind==='week'||r.kind==='month'||r.kind==='year')){ var d=Math.max(0,Math.ceil((r.ends-Date.now())/86400000)); note='Bảng mới sau '+num(d)+' ngày'+(r.kind==='week'?' · top 10 nhận danh hiệu':''); }
     $('meRkNote').textContent=note;
   }).catch(function(e){ $('meRkList').innerHTML='<li class="me-empty">Chưa tải được bảng xếp hạng: '+esc(e.message)+'</li>'; RK.t=0; }).then(function(){ RK.busy=false; });
 }
 $('meRkTabs').addEventListener('click',function(e){ var b=e.target.closest('button[data-k]'); if(!b||b.dataset.k===RK.k) return;
   RK.k=b.dataset.k; $('meRkTabs').querySelectorAll('button').forEach(function(x){ x.classList.toggle('on',x===b); }); $('meRkList').innerHTML='<li class="me-empty">Đang tải...</li>'; rkLoad(true); });
 $('meRkGame').addEventListener('change',function(){ RK.game=this.value; rkLoad(true); });
+$('meRkList').addEventListener('click',function(e){ var li=e.target.closest('li[data-pid]'); if(li) pubOpen(li.dataset.pid); });
+$('meRkList').addEventListener('keydown',function(e){ if(e.key!=='Enter'&&e.key!==' ') return; var li=e.target.closest('li[data-pid]'); if(li){ e.preventDefault(); pubOpen(li.dataset.pid); } });
+
+/* ---- hồ sơ của game thủ khác (13/12/2026, shop: "có thể ấn vào hồ sơ từng game thủ") ---- */
+var pub=null, pubPid='';
+function pubOpen(pid){
+  if(!pid) return;
+  if(!pub){
+    pub=document.createElement('div'); pub.className='me-dlg'; pub.id='mePubDlg'; pub.hidden=true;
+    pub.innerHTML='<div class="me-box me-pub" role="dialog" aria-modal="true" aria-labelledby="mePubName"><div id="mePubBody"><p class="me-empty">Đang tải...</p></div>'
+      +'<div class="me-act"><button type="button" class="hs-btn me-rep" id="mePubRep" hidden>Báo ảnh không phù hợp</button><button type="button" class="hs-btn pri" id="mePubNo">Đóng</button></div></div>';
+    (document.getElementById('hs')||document.body).appendChild(pub);
+    $('mePubNo').addEventListener('click',function(){ pub.hidden=true; });
+    pub.addEventListener('click',function(e){ if(e.target===pub) pub.hidden=true; });
+    $('mePubRep').addEventListener('click',function(){
+      var b=$('mePubRep');
+      if(!b.dataset.sure){ b.dataset.sure='1'; b.textContent='Bấm lần nữa để báo'; return; }
+      b.disabled=true; call('/report',{pid:pubPid}).then(function(){ b.hidden=true; toast('Đã báo shop, cảm ơn bạn'); }).catch(function(e){ msg(e.message); b.disabled=false; });
+    });
+  }
+  pubPid=pid; pub.hidden=false; $('mePubBody').innerHTML='<p class="me-empty">Đang tải...</p>';
+  var rb=$('mePubRep'); rb.hidden=true; rb.disabled=false; delete rb.dataset.sure; rb.textContent='Báo ảnh không phù hợp';
+  call('/pub',{pid:pid}).then(function(u){
+    if(pubPid!==pid) return;
+    var dt=new Date(u.since);
+    $('mePubBody').innerHTML='<div class="me-pub-top"><div class="me-big"><span class="me-av" id="mePubAv"></span><span class="me-lv">'+u.lv+'</span></div>'
+      +'<div class="me-who"><h3 id="mePubName" class="'+(u.gold?'gold':'')+'">'+esc(u.name)+(u.me?' (bạn)':'')+'</h3><span class="me-tt" data-r="'+u.r+'">'+esc(u.tt)+'</span>'
+      +'<small>Cấp '+u.lv+' · chơi cùng Hóng Sub từ '+('0'+dt.getDate()).slice(-2)+'/'+('0'+(dt.getMonth()+1)).slice(-2)+'/'+dt.getFullYear()+'</small></div></div>'
+      +'<div class="me-pub-st"><div><b>'+String(u.hours).replace('.',',')+'</b><small>giờ chơi</small></div><div><b>'+hm(u.week)+'</b><small>tuần này</small></div><div><b>'+num(u.streakMax)+'</b><small>ngày điểm danh liền</small></div><div><b>'+num(u.games)+'</b><small>game đã chơi</small></div></div>'
+      +(u.top&&u.top.length?'<h4 class="me-sub">Game chơi nhiều nhất</h4><ul class="me-top">'+u.top.map(function(g){ return '<li><span>'+esc(g.g)+'</span><b>'+String(g.h).replace('.',',')+' giờ</b></li>'; }).join('')+'</ul>':'')
+      +'<h4 class="me-sub">Danh hiệu ('+u.titles.length+'/'+u.nTitles+')</h4><div class="me-pub-ti">'+u.titles.map(function(t){ return '<span class="me-tt" data-r="'+t.r+'">'+esc(t.name)+'</span>'; }).join('')+'</div>';
+    setAv($('mePubAv'),u.av,u.pic,u.fr,u.gold);
+    rb.hidden=!u.canRep;
+  }).catch(function(e){ if(pubPid===pid) $('mePubBody').innerHTML='<p class="me-empty">'+esc(e.message)+'</p>'; });
+}
+document.addEventListener('keydown',function(e){ if(e.key==='Escape'&&pub) pub.hidden=true; });
 
 /* ---- mời bạn ---- */
 function inviteText(code){ return 'Mình đang dùng Hóng Sub để chơi game PS4, PS5 có phụ đề tiếng Việt. Tải ở '+LINK+(code?'?ref='+code:'')+(code?' rồi vào Hồ sơ game thủ, nhập mã mời '+code+' để nhận '+((ME&&ME.ref&&ME.ref.give)||50)+' Hóng Xu nhé.':''); }
@@ -1077,28 +1125,88 @@ $('meTitles').addEventListener('click',function(e){
   call('/save',{title:b.dataset.t}).then(draw).catch(function(er){ msg(er.message); });
 });
 
-/* ---- sửa tên và ảnh đại diện ---- */
-var dlg=null, pickAv='pad';
+/* ---- sửa tên, ảnh đại diện (hình có sẵn hoặc ảnh tải từ máy), khung avatar ---- */
+var dlg=null, pickAv='pad', pickFr='';
+/* ảnh từ máy: thu nhỏ trên máy thành 256x256 (cắt giữa), chỉ gửi ảnh nhỏ đó lên máy chủ */
+function picShrink(file){
+  return new Promise(function(ok,no){
+    if(!file||!/^image\//.test(file.type||'image/')) return no(new Error('Chọn một tấm ảnh nhé.'));
+    if(file.size>25e6) return no(new Error('Ảnh lớn quá, chọn ảnh khác nhé.'));
+    var u=URL.createObjectURL(file), im=new Image();
+    im.onload=function(){
+      try{
+        var s=Math.min(im.naturalWidth,im.naturalHeight), cv=document.createElement('canvas'); cv.width=cv.height=256;
+        var c=cv.getContext('2d'); c.fillStyle='#12151A'; c.fillRect(0,0,256,256);
+        c.drawImage(im,(im.naturalWidth-s)/2,(im.naturalHeight-s)/2,s,s,0,0,256,256);
+        URL.revokeObjectURL(u); ok(cv.toDataURL('image/jpeg',.86));
+      }catch(e){ URL.revokeObjectURL(u); no(new Error('Ảnh không đọc được, chọn ảnh JPG hoặc PNG.')); }
+    };
+    im.onerror=function(){ URL.revokeObjectURL(u); no(new Error('Ảnh không đọc được, chọn ảnh JPG hoặc PNG.')); };
+    im.src=u;
+  });
+}
+function frUi(){
+  var box=$('meDlgFrs'); if(!box||!ME) return;
+  var fr=ME.frames||[], ns=noSell();
+  var list=[{id:'none',name:'Không khung',own:1}].concat(fr.filter(function(f){ return f.own||!(f.gold&&ns); }));
+  box.innerHTML=list.map(function(f){
+    var lock=!f.own, why=lock?(f.need||''):'';
+    return '<button type="button" data-f="'+esc(f.id)+'"'+(lock?' disabled':'')+' title="'+esc(f.name+(why?' · '+why:''))+'"><span class="me-av" data-av="'+esc(ME.av)+'"></span><small>'+esc(f.name)+'</small>'+(lock?'<em>'+esc(why)+'</em>':'')+'</button>'; }).join('');
+  box.querySelectorAll('button').forEach(function(b){ var id=b.dataset.f; setAv(b.querySelector('.me-av'),pickAv,ME.pic,id==='none'?'':id,id==='hoangkim'&&ME.gold);
+    b.addEventListener('click',function(){ pickFr=id; markFr(); }); });
+  markFr();
+}
+function markFr(){ var cur=pickFr||ME&&ME.frShow||'none'; $('meDlgFrs').querySelectorAll('button').forEach(function(b){ b.classList.toggle('on',b.dataset.f===cur); }); }
+function picUi(){
+  var has=!!(ME&&ME.pic);
+  $('meDlgPicDel').hidden=!has; $('meDlgPicGo').textContent=has?'Đổi ảnh khác':'Tải ảnh từ máy';
+  avOf($('meDlgPicAv'),ME||{});
+  $('meDlgPicNote').textContent=ME&&ME.picOff?'Ảnh của bạn đang tạm ẩn vì có người báo không phù hợp, shop sẽ xem lại.':'Ảnh hiện cho mọi người trên bảng xếp hạng. Chọn ảnh lịch sự nhé.';
+}
 function editOpen(){
   if(!dlg){
     dlg=document.createElement('div'); dlg.className='me-dlg'; dlg.id='meDlg'; dlg.hidden=true;
     dlg.innerHTML='<div class="me-box" role="dialog" aria-modal="true" aria-labelledby="meDlgH"><h3 id="meDlgH">Sửa hồ sơ</h3><label for="meDlgName">Tên hiển thị</label><input id="meDlgName" maxlength="24" autocomplete="off" spellcheck="false">'
-      +'<label style="margin-top:14px">Ảnh đại diện</label><div class="me-avs" id="meDlgAvs"></div><p class="me-err" id="meDlgErr" hidden></p>'
+      +'<label style="margin-top:14px">Ảnh của bạn</label><div class="me-pic"><span class="me-av" id="meDlgPicAv"></span><div><div class="me-pic-b"><button type="button" class="hs-btn pri" id="meDlgPicGo">Tải ảnh từ máy</button><button type="button" class="hs-btn" id="meDlgPicDel" hidden>Bỏ ảnh</button></div><p class="me-later" id="meDlgPicNote"></p></div></div>'
+      +'<input type="file" id="meDlgFile" accept="image/*" hidden>'
+      +'<label style="margin-top:14px">Hoặc chọn hình có sẵn</label><div class="me-avs" id="meDlgAvs"></div>'
+      +'<label>Khung ảnh đại diện</label><div class="me-frs" id="meDlgFrs"></div><p class="me-err" id="meDlgErr" hidden></p>'
       +'<div class="me-act"><button type="button" class="hs-btn" id="meDlgNo">Hủy</button><button type="button" class="hs-btn pri" id="meDlgOk">Lưu</button></div></div>';
     (document.getElementById('hs')||document.body).appendChild(dlg);
     $('meDlgAvs').innerHTML=AVS.map(function(a){ return '<button type="button" data-a="'+a+'" aria-label="Ảnh '+a+'"><span class="me-av"></span></button>'; }).join('');
-    $('meDlgAvs').querySelectorAll('button').forEach(function(b){ setAv(b.firstChild,b.dataset.a); b.addEventListener('click',function(){ pickAv=b.dataset.a; markAv(); }); });
+    $('meDlgAvs').querySelectorAll('button').forEach(function(b){ setAv(b.firstChild,b.dataset.a); b.addEventListener('click',function(){
+      pickAv=b.dataset.a; markAv();
+      /* chọn hình có sẵn thì bỏ ảnh tải lên, cho hình có sẵn hiện ra */
+      if(ME&&ME.pic){ call('/avatar',{clear:1}).then(function(m){ draw(m); picUi(); frUi(); }).catch(function(e){ derr(e.message); }); }
+    }); });
     $('meDlgNo').addEventListener('click',function(){ dlg.hidden=true; });
     dlg.addEventListener('click',function(e){ if(e.target===dlg) dlg.hidden=true; });
+    $('meDlgPicGo').addEventListener('click',function(){ $('meDlgFile').value=''; $('meDlgFile').click(); });
+    $('meDlgFile').addEventListener('change',function(){
+      var f=this.files&&this.files[0]; if(!f) return;
+      var b=$('meDlgPicGo'); b.disabled=true; b.textContent='Đang tải ảnh...'; $('meDlgErr').hidden=true;
+      picShrink(f).then(function(img){ return call('/avatar',{img:img}); }).then(function(m){ draw(m); picUi(); frUi(); toast('Đã đổi ảnh đại diện'); })
+        .catch(function(e){ derr(e.message); }).then(function(){ b.disabled=false; picUi(); });
+    });
+    $('meDlgPicDel').addEventListener('click',function(){
+      var b=$('meDlgPicDel'); b.disabled=true;
+      call('/avatar',{clear:1}).then(function(m){ draw(m); picUi(); frUi(); }).catch(function(e){ derr(e.message); }).then(function(){ b.disabled=false; });
+    });
     $('meDlgOk').addEventListener('click',function(){
       var ok=$('meDlgOk'); ok.disabled=true; $('meDlgErr').hidden=true;
-      call('/save',{name:$('meDlgName').value,av:pickAv}).then(function(m){ draw(m); dlg.hidden=true; }).catch(function(e){ $('meDlgErr').textContent=e.message; $('meDlgErr').hidden=false; }).then(function(){ ok.disabled=false; });
+      var cur=ME&&(ME.fr||''), want=pickFr;
+      call('/save',{name:$('meDlgName').value,av:pickAv}).then(function(m){
+        if(want&&want!==(cur||(m.frShow||'none'))) return call('/frame',{fr:want});
+        return m;
+      }).then(function(m){ draw(m); dlg.hidden=true; }).catch(function(e){ derr(e.message); }).then(function(){ ok.disabled=false; });
     });
   }
-  $('meDlgName').value=ME?ME.name:''; pickAv=ME?ME.av:'pad'; markAv(); $('meDlgErr').hidden=true; dlg.hidden=false; setTimeout(function(){ $('meDlgName').focus(); },30);
+  $('meDlgName').value=ME?ME.name:''; pickAv=ME?ME.av:'pad'; pickFr=''; markAv(); $('meDlgErr').hidden=true; picUi(); frUi(); dlg.hidden=false; setTimeout(function(){ $('meDlgName').focus(); },30);
 }
-function markAv(){ $('meDlgAvs').querySelectorAll('button').forEach(function(b){ b.classList.toggle('on',b.dataset.a===pickAv); }); }
+function derr(t){ $('meDlgErr').textContent=t; $('meDlgErr').hidden=false; }
+function markAv(){ $('meDlgAvs').querySelectorAll('button').forEach(function(b){ b.classList.toggle('on',b.dataset.a===pickAv&&!(ME&&ME.pic)); }); }
 $('meEditBtn').addEventListener('click',editOpen);
+$('meAv').addEventListener('click',editOpen);
 
 /* ---- báo câu dịch sai (nút nhỏ trên khung phụ đề) ---- */
 var bad=null;
