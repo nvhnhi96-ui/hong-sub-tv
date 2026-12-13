@@ -837,14 +837,22 @@ if(!window.tizen&&window.PalmServiceBridge){
       b.call('luna://com.webos.surfacemanager.screenSaver/restartUserActivityTimer','{}'); }catch(e){ if(!KA.ok){ KA.ok=1; tlog('lệnh "vẫn đang dùng" lỗi: '+((e&&e.message)||e)); } } },10000);
 }
 if(window.tizen){
+  /* 13/12/2026 08:06 (shop "sửa"): the TV switching to the PS's HDMI by itself ("TV báo cổng HDMI thay đổi", just before
+     or just after the app was put behind) brings the app back even right after a press on the remote */
+  var kaBack=function(why){ var n=Date.now(); KA.back=KA.back.filter(function(t){ return n-t<600000; });
+    if(KA.back.length>=3){ tlog('TV ẩn app lần thứ 4 trong 10 phút: không tự quay lại nữa'); return; }
+    KA.back.push(n); KA.hid=0; tlog('tự quay lại app: '+why);
+    try{ tizen.application.launch(tizen.application.getCurrentApplication().appInfo.id,function(){},function(e){ tlog('chưa tự quay lại được: '+((e&&e.message)||e)); }); }catch(e){ tlog('chưa tự quay lại được: '+((e&&e.message)||e)); } };
+  KA.src=0; KA.hid=0;
+  try{ tizen.systeminfo.addPropertyValueChangeListener('VIDEOSOURCE',function(){ KA.src=Date.now();
+    if(document.hidden&&KA.hid&&Date.now()-KA.hid<15000) setTimeout(function(){ if(document.hidden&&KA.hid) kaBack('TV tự đổi cổng HDMI lúc đang chơi'); },800); }); }catch(e){}
   document.addEventListener('visibilitychange',function(){
-    if(!document.hidden) return; var had=srcOk&&!!P.src, quiet=Date.now()-KA.key;
-    if(!had) return;
-    setTimeout(function(){ if(!document.hidden) return; var n=Date.now(); KA.back=KA.back.filter(function(t){ return n-t<600000; });
-      if(quiet<8000){ tlog('TV ẩn app sau khi bấm remote: để yên'); return; }
-      if(KA.back.length>=3){ tlog('TV ẩn app lần thứ 4 trong 10 phút: không tự quay lại nữa'); return; }
-      KA.back.push(n); tlog('tự quay lại app: TV đưa app ra sau lúc đang chơi (không bấm remote '+Math.round(quiet/1000)+' giây)');
-      try{ tizen.application.launch(tizen.application.getCurrentApplication().appInfo.id,function(){},function(e){ tlog('chưa tự quay lại được: '+((e&&e.message)||e)); }); }catch(e){ tlog('chưa tự quay lại được: '+((e&&e.message)||e)); } },1200);
+    if(!document.hidden){ KA.hid=0; return; } var had=srcOk&&!!P.src, quiet=Date.now()-KA.key;
+    if(!had) return; KA.hid=Date.now();
+    setTimeout(function(){ if(!document.hidden||!KA.hid) return;
+      if(Date.now()-KA.src<6000){ kaBack('TV tự đổi cổng HDMI lúc đang chơi'); return; }
+      if(quiet<8000){ tlog('TV ẩn app sau khi bấm remote: để yên (trừ khi TV tự đổi cổng HDMI ngay sau đó)'); return; }
+      kaBack('TV đưa app ra sau lúc đang chơi (không bấm remote '+Math.round(quiet/1000)+' giây)'); },1200);
   });
 }
 if(window.tizen){
