@@ -16,14 +16,18 @@ import android.os.SystemClock;
 public class Watchdog extends BroadcastReceiver {
     static final String ACTION = "store.honggame.hongsubtv.WATCH";
 
-    static void arm(Context c) {
+    static void arm(Context c) { arm(c, 60 * 1000L); }
+
+    /* 13/12/2026 (TV VBVLX8, Chromecast, Android 14: the subtitle service stopped 13 times in 75 minutes and came back
+       only with the next one-minute check): after such a stop it is checked again after a few seconds */
+    static void arm(Context c, long ms) {
         try {
             AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
             if (am == null) return;
             Intent i = new Intent(c, Watchdog.class).setAction(ACTION);
             int fl = Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT : PendingIntent.FLAG_UPDATE_CURRENT;
             PendingIntent pi = PendingIntent.getBroadcast(c, 7, i, fl);
-            long at = SystemClock.elapsedRealtime() + 60 * 1000L;
+            long at = SystemClock.elapsedRealtime() + ms;
             if (Build.VERSION.SDK_INT >= 23) am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pi);
             else am.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pi);
         } catch (Throwable ignored) { }

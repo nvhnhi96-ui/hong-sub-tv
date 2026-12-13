@@ -176,6 +176,10 @@ public class OverlayService extends Service {
     public IBinder onBind(Intent intent) { return null; }
 
     static volatile boolean alive = false;
+    /* 13/12/2026: when the service last stopped and how often (diary), so a TV that stops it again and again shows how
+       long the subtitles were away */
+    static long stoppedAt = 0;
+    static int stops = 0;
 
     /* a message the TV cannot draw must not stop the subtitles: kept for "Báo lỗi", the service goes on */
     private void safePost(Runnable r) {
@@ -217,6 +221,7 @@ public class OverlayService extends Service {
         sound = new GameSound();   // the game's sound from the computer while the PS plays through Hóng Sub
         sound.start();
         Watchdog.arm(this);
+        if (stoppedAt > 0) Diag.log("dịch vụ phụ đề chạy lại sau " + Math.round((android.os.SystemClock.elapsedRealtime() - stoppedAt) / 1000.0) + " giây");
         String ip = LanServer.ipFast(null);
         showLine("", "Hóng Sub TV đang chờ phụ đề · Mã " + prefs.code() + (ip.isEmpty() ? "" : " · IP " + ip), null, 8000, false);
     }
@@ -245,7 +250,11 @@ public class OverlayService extends Service {
 
     @Override
     public void onDestroy() {
-        Diag.log("dịch vụ phụ đề dừng");
+        stoppedAt = android.os.SystemClock.elapsedRealtime();
+        stops++;
+        boolean want = prefs != null && prefs.running();
+        Diag.log("dịch vụ phụ đề dừng" + (want ? " (không phải khách tắt, lần " + stops + "): bật lại sau 5 giây" : ""));
+        if (want) Watchdog.arm(this, 5000L);
         alive = false;
         polling = false;
         nr.close();
