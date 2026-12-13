@@ -1,0 +1,335 @@
+/* Hóng Sub: kết bạn và chat giữa game thủ (shop 13/12/2026: "có chức năng kết bạn, chat", "Làm chat trên Cloudflare").
+
+   One Durable Object (Hub) keeps every player's friends, messages, blocks and reports in its SQLite, and holds the
+   WebSockets of the players who have Hồ sơ game thủ open. It uses the WebSocket Hibernation API: a quiet hub costs
+   nothing, and "ping" is answered "pong" without waking it.
+
+   Who is who: WordPress (honggame.store, snippet "Hong Sub - Nguoi choi 3", POST /me/chat) signs a pass for the device:
+   base64url(JSON {p: pid, n: name, a: av, i: pic, f: frame, g: gold, e: expires}) + "." + base64url(HMAC-SHA256(KEY, first part)).
+   The hub trusts nothing else a client says about itself.
+
+     GET  /ws?t=PASS                 WebSocket. Client sends JSON:
+            {t:'req', to:PID}         friend request (or accept, when PID already asked me)
+            {t:'acc', pid} / {t:'del', pid}   accept / decline, cancel or unfriend
+            {t:'msg', to:PID, x:TEXT, c:CLIENT_ID}   message to a friend
+            {t:'hist', pid, before?}  older messages with a friend
+            {t:'read', pid}           I have read the chat with pid
+            {t:'block', pid} / {t:'unblock', pid}
+            {t:'rep', pid, mid?, why?}  report a player (and a message)
+          Hub sends {t:'state', ...} on connect and after any change to friends, {t:'msg', m}, {t:'hist', ...},
+          {t:'ack', c, id}, {t:'err', c?, e}.
+     GET  /admin/reports?key=KEY     reports for the shop's admin page in WordPress
+     POST /admin/ban?key=KEY  {pid, on: 1|0}  ban or unban a player from chat; {rep, st} marks a report done
+*/
+import { DurableObject } from 'cloudflare:workers';
+
+const MAX_TEXT = 500;
+const MAX_FRIENDS = 200;
+const MAX_OUT_REQ = 30;
+const PER_MIN = 20;            /* messages one player may send in a minute */
+const KEEP_DAYS = 90;          /* messages older than this are deleted */
+const KEEP_PER_CHAT = 300;     /* at most this many messages kept per pair of friends */
+
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type',
+  'Access-Control-Max-Age': '86400',
+};
+function json(o, status) {
+  return new Response(JSON.stringify(o), { status: status || 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...CORS } });
+}
+const PID = (s) => { s = String(s == null ? '' : s).toLowerCase().replace(/[^a-f0-9]/g, ''); return s.length === 10 ? s : ''; };
+
+function b64u(buf) {
+  let s = ''; const b = new Uint8Array(buf);
+  for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]);
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function unb64u(s) {
+  s = String(s).replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '=';
+  const bin = atob(s); const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+async function hmac(key, data) {
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return b64u(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(data)));
+}
+/* the pass WordPress signed; null when it is not right or too old */
+export async function readPass(t, key) {
+  if (!key || typeof t !== 'string' || t.length > 2000) return null;
+  const i = t.indexOf('.'); if (i < 1) return null;
+  const body = t.slice(0, i), sig = t.slice(i + 1);
+  const want = await hmac(key, body);
+  if (want.length !== sig.length) return null;
+  let d = 0; for (let j = 0; j < want.length; j++) d |= want.charCodeAt(j) ^ sig.charCodeAt(j);
+  if (d) return null;
+  let p; try { p = JSON.parse(new TextDecoder().decode(unb64u(body))); } catch (e) { return null; }
+  if (!p || !PID(p.p) || !(p.e > Date.now() / 1000)) return null;
+  return card(p.p, p);
+}
+function cut(s, n) { return Array.from(String(s == null ? '' : s).replace(/<[^>]*>/g, '').trim()).slice(0, n).join(''); }
+function card(pid, p) {
+  const pic = String(p.i || p.pic || '');
+  return {
+    pid: PID(pid), name: cut(p.n != null ? p.n : p.name, 24) || 'Game thủ', av: String(p.a || p.av || 'pad').replace(/[^a-z]/g, '').slice(0, 12) || 'pad',
+    pic: /^https:\/\/honggame\.store\/[A-Za-z0-9_./-]+$/.test(pic) ? pic : '', fr: String(p.f != null ? p.f : (p.fr || '')).replace(/[^a-z]/g, '').slice(0, 12), gold: (p.g || p.gold) ? 1 : 0,
+  };
+}
+
+/* words nobody should get in a message: masked with *. Kept short on purpose (Apple asks for a filter on what players
+   send each other); the shop can add words here. Matched as whole words, with their Vietnamese marks, so ordinary words
+   that lose their marks the same way ("lớn", "các", "buổi") are never touched. */
+const BAD = ['địt', 'đjt', 'djt', 'dit me', 'đm', 'đmm', 'dm', 'dmm', 'đcm', 'dcm', 'đkm', 'dkm', 'vcl', 'vkl', 'vl', 'clgt', 'lồn', 'l0n', 'buồi', 'cặc', 'cak',
+  'đụ', 'đụ má', 'đụ mẹ', 'đéo', 'đếch', 'fuck', 'fucking', 'shit', 'bitch', 'cunt', 'nigger'];
+const W = 'a-z0-9à-ỹđ';
+const BAD_RE = new RegExp('(^|[^' + W + '])(' + BAD.slice().sort((x, y) => y.length - x.length).map((w) => w.replace(/ /g, '[^' + W + ']+')).join('|') + ')(?=$|[^' + W + '])', 'gu');
+export function cleanText(x) {
+  let s = Array.from(String(x == null ? '' : x).normalize('NFC').replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, '').replace(/\n{3,}/g, '\n\n').trim()).slice(0, MAX_TEXT).join('');
+  if (!s) return '';
+  /* links and phone numbers are not passed on: they are how strangers sell or scam */
+  s = s.replace(/\b(?:https?:\/\/|www\.)\S+/gi, '[link]').replace(/\b[a-z0-9-]+\.(?:com|net|vn|org|io|me|xyz|shop|store|link|top|ly|gg)(?:\/\S*)?(?![a-z0-9])/gi, '[link]');
+  s = s.replace(/(?:\+?84|\b0)(?:[\s.-]?\d){8,10}\b/g, '[số điện thoại]');
+  const low = s.toLowerCase();
+  if (low.length !== s.length) return s;
+  let out = '', last = 0, m;
+  BAD_RE.lastIndex = 0;
+  while ((m = BAD_RE.exec(low))) {
+    const a = m.index + m[1].length, b = a + m[2].length;
+    out += s.slice(last, a) + s.slice(a, b).replace(/[^\s]/g, '*'); last = b;
+    BAD_RE.lastIndex = b;
+  }
+  return out + s.slice(last);
+}
+
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    const path = url.pathname.replace(/\/+$/, '');
+    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+    if (path === '' || path === '/') return json({ ok: true, app: 'hongsub-chat' });
+    const hub = env.HUB.get(env.HUB.idFromName('hub'));
+    if (path === '/ws') {
+      if ((req.headers.get('Upgrade') || '').toLowerCase() !== 'websocket') return json({ ok: false, error: 'websocket' }, 426);
+      const me = await readPass(url.searchParams.get('t'), env.KEY);
+      if (!me) return json({ ok: false, error: 'pass' }, 401);
+      const h = new Headers(req.headers); h.set('X-Me', JSON.stringify(me));
+      return hub.fetch(new Request(req.url, { headers: h }));
+    }
+    if (path.startsWith('/admin/')) {
+      if (!env.KEY || url.searchParams.get('key') !== env.KEY) return json({ ok: false, error: 'key' }, 403);
+      if (path === '/admin/reports') return json(await hub.reports());
+      if (path === '/admin/ban' && req.method === 'POST') {
+        let p = {}; try { p = await req.json(); } catch (e) { p = {}; }
+        return json(await hub.admin(p || {}));
+      }
+    }
+    return json({ ok: false, error: 'not found' }, 404);
+  },
+};
+
+export class Hub extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+    this.rate = new Map();
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+    ctx.blockConcurrencyWhile(async () => {
+      this.sql.exec(`CREATE TABLE IF NOT EXISTS users (pid TEXT PRIMARY KEY, name TEXT, av TEXT, pic TEXT, fr TEXT, gold INTEGER DEFAULT 0, seen INTEGER DEFAULT 0, ban INTEGER DEFAULT 0)`);
+      /* st 1: a asked b to be friends; st 2: friends (one row each way) */
+      this.sql.exec(`CREATE TABLE IF NOT EXISTS fr (a TEXT, b TEXT, st INTEGER, at INTEGER, PRIMARY KEY (a, b))`);
+      this.sql.exec(`CREATE INDEX IF NOT EXISTS fr_b ON fr (b, st)`);
+      this.sql.exec(`CREATE TABLE IF NOT EXISTS blk (a TEXT, b TEXT, at INTEGER, PRIMARY KEY (a, b))`);
+      this.sql.exec(`CREATE TABLE IF NOT EXISTS msg (id INTEGER PRIMARY KEY AUTOINCREMENT, k TEXT, f TEXT, t TEXT, x TEXT, at INTEGER)`);
+      this.sql.exec(`CREATE INDEX IF NOT EXISTS msg_k ON msg (k, id)`);
+      this.sql.exec(`CREATE TABLE IF NOT EXISTS rd (a TEXT, b TEXT, id INTEGER, PRIMARY KEY (a, b))`);
+      this.sql.exec(`CREATE TABLE IF NOT EXISTS rep (id INTEGER PRIMARY KEY AUTOINCREMENT, by TEXT, pid TEXT, mid INTEGER, x TEXT, why TEXT, at INTEGER, st INTEGER DEFAULT 0)`);
+      if (!(await ctx.storage.getAlarm())) await ctx.storage.setAlarm(Date.now() + 6 * 3600e3);
+    });
+  }
+
+  q(s, ...a) { return this.sql.exec(s, ...a).toArray(); }
+  one(s, ...a) { const r = this.q(s, ...a); return r.length ? r[0] : null; }
+  key(a, b) { return a < b ? a + '|' + b : b + '|' + a; }
+  user(pid) { return this.one('SELECT * FROM users WHERE pid=?', pid); }
+  cardOf(pid) { const u = this.user(pid); return u ? { pid, name: u.name, av: u.av, pic: u.pic, fr: u.fr, gold: u.gold, seen: u.seen } : { pid, name: 'Game thủ', av: 'pad', pic: '', fr: '', gold: 0, seen: 0 }; }
+  online(pid) { return this.ctx.getWebSockets(pid).some((w) => w.readyState === 1); }
+  send(pid, o) { const s = JSON.stringify(o); for (const w of this.ctx.getWebSockets(pid)) { try { w.send(s); } catch (e) { /* gone */ } } }
+  blocked(a, b) { return !!this.one('SELECT 1 AS x FROM blk WHERE (a=? AND b=?) OR (a=? AND b=?)', a, b, b, a); }
+  isFriend(a, b) { return !!this.one('SELECT 1 AS x FROM fr WHERE a=? AND b=? AND st=2', a, b); }
+
+  /* a player we have not seen yet: their card from honggame.store */
+  async learn(pid) {
+    if (this.user(pid)) return true;
+    try {
+      const r = await fetch(this.env.WP || 'https://honggame.store/wp-json/hgs-sub/v1/me/pub', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pid }) });
+      if (r.status !== 200) return false;
+      const c = card(pid, await r.json());
+      this.sql.exec('INSERT OR IGNORE INTO users (pid,name,av,pic,fr,gold,seen) VALUES (?,?,?,?,?,?,0)', pid, c.name, c.av, c.pic, c.fr, c.gold);
+      return true;
+    } catch (e) { return false; }
+  }
+
+  state(pid) {
+    const friends = this.q('SELECT b FROM fr WHERE a=? AND st=2', pid).map((r) => {
+      const c = this.cardOf(r.b), k = this.key(pid, r.b);
+      const last = this.one('SELECT id, f, x, at FROM msg WHERE k=? ORDER BY id DESC LIMIT 1', k);
+      const rd = this.one('SELECT id FROM rd WHERE a=? AND b=?', pid, r.b);
+      const un = this.one('SELECT COUNT(*) AS n FROM msg WHERE k=? AND f=? AND id>?', k, r.b, rd ? rd.id : 0);
+      return Object.assign(c, { on: this.online(r.b) ? 1 : 0, last: last ? { id: last.id, mine: last.f === pid ? 1 : 0, x: last.x, at: last.at } : null, un: un ? un.n : 0 });
+    }).sort((a, b) => ((b.last ? b.last.at : 0) - (a.last ? a.last.at : 0)) || (b.on - a.on));
+    const reqIn = this.q('SELECT a, at FROM fr WHERE b=? AND st=1 ORDER BY at DESC', pid).filter((r) => !this.blocked(pid, r.a)).map((r) => Object.assign(this.cardOf(r.a), { at: r.at }));
+    const reqOut = this.q('SELECT b, at FROM fr WHERE a=? AND st=1 ORDER BY at DESC', pid).map((r) => Object.assign(this.cardOf(r.b), { at: r.at }));
+    const blocked = this.q('SELECT b FROM blk WHERE a=?', pid).map((r) => this.cardOf(r.b));
+    return { t: 'state', me: pid, friends, reqIn, reqOut, blocked, max: MAX_TEXT };
+  }
+
+  async fetch(req) {
+    let me; try { me = JSON.parse(req.headers.get('X-Me') || ''); } catch (e) { me = null; }
+    if (!me || !PID(me.pid)) return new Response('no', { status: 400 });
+    const old = this.user(me.pid);
+    if (old && old.ban) return json({ ok: false, error: 'ban' }, 403);
+    this.sql.exec('INSERT INTO users (pid,name,av,pic,fr,gold,seen) VALUES (?,?,?,?,?,?,?) ON CONFLICT(pid) DO UPDATE SET name=excluded.name, av=excluded.av, pic=excluded.pic, fr=excluded.fr, gold=excluded.gold, seen=excluded.seen',
+      me.pid, me.name, me.av, me.pic, me.fr, me.gold, Date.now());
+    const wasOn = this.online(me.pid);
+    const pair = new WebSocketPair();
+    const [client, server] = Object.values(pair);
+    this.ctx.acceptWebSocket(server, [me.pid]);
+    server.serializeAttachment({ pid: me.pid });
+    server.send(JSON.stringify(this.state(me.pid)));
+    if (!wasOn) this.tellFriends(me.pid);
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  /* friends who are connected get a fresh list (someone came online, went offline or changed their picture) */
+  tellFriends(pid) {
+    for (const r of this.q('SELECT b FROM fr WHERE a=? AND st=2', pid)) if (this.online(r.b)) this.send(r.b, this.state(r.b));
+  }
+
+  async webSocketMessage(ws, raw) {
+    if (typeof raw !== 'string' || raw === 'ping' || raw.length > 4000) return;
+    let p; try { p = JSON.parse(raw); } catch (e) { return; }
+    if (!p || typeof p !== 'object') return;
+    const me = (ws.deserializeAttachment() || {}).pid;
+    if (!me) return;
+    const u = this.user(me);
+    if (!u || u.ban) { try { ws.close(4003, 'ban'); } catch (e) { /* gone */ } return; }
+    const err = (e) => { try { ws.send(JSON.stringify({ t: 'err', c: p.c || '', e })); } catch (x) { /* gone */ } };
+    const both = (a, b) => { this.send(a, this.state(a)); if (this.online(b)) this.send(b, this.state(b)); };
+    const now = Date.now();
+
+    if (p.t === 'req') {
+      const to = PID(p.to);
+      if (!to || to === me) return err('Mã game thủ không đúng.');
+      if (this.blocked(me, to)) return err('Không kết bạn được với game thủ này.');
+      if (this.isFriend(me, to)) return both(me, to);
+      if (this.one('SELECT 1 AS x FROM fr WHERE a=? AND b=? AND st=1', to, me)) return this.accept(me, to, err, both);
+      if (this.one('SELECT COUNT(*) AS n FROM fr WHERE a=? AND st=1', me).n >= MAX_OUT_REQ) return err('Bạn đang chờ nhiều lời mời quá, đợi bạn bè đồng ý đã nhé.');
+      if (!(await this.learn(to))) return err('Không tìm thấy game thủ có mã này.');
+      this.sql.exec('INSERT OR REPLACE INTO fr (a,b,st,at) VALUES (?,?,1,?)', me, to, now);
+      return both(me, to);
+    }
+    if (p.t === 'acc') {
+      const b = PID(p.pid);
+      if (!b || !this.one('SELECT 1 AS x FROM fr WHERE a=? AND b=? AND st=1', b, me)) return this.send(me, this.state(me));
+      return this.accept(me, b, err, both);
+    }
+    if (p.t === 'del') {
+      const b = PID(p.pid); if (!b) return;
+      this.sql.exec('DELETE FROM fr WHERE (a=? AND b=?) OR (a=? AND b=?)', me, b, b, me);
+      return both(me, b);
+    }
+    if (p.t === 'block' || p.t === 'unblock') {
+      const b = PID(p.pid); if (!b || b === me) return;
+      if (p.t === 'block') {
+        this.sql.exec('INSERT OR REPLACE INTO blk (a,b,at) VALUES (?,?,?)', me, b, now);
+        this.sql.exec('DELETE FROM fr WHERE (a=? AND b=?) OR (a=? AND b=?)', me, b, b, me);
+        if (!this.user(b)) await this.learn(b);
+      } else this.sql.exec('DELETE FROM blk WHERE a=? AND b=?', me, b);
+      return both(me, b);
+    }
+    if (p.t === 'msg') {
+      const to = PID(p.to), c = String(p.c || '').slice(0, 40);
+      if (!to || !this.isFriend(me, to) || this.blocked(me, to)) return err('Chỉ nhắn được cho bạn bè.');
+      const x = cleanText(p.x); if (!x) return;
+      const m = Math.floor(now / 60000), r = this.rate.get(me);
+      if (r && r.m === m && r.n >= PER_MIN) return err('Bạn nhắn nhanh quá, đợi một chút nhé.');
+      this.rate.set(me, { m, n: r && r.m === m ? r.n + 1 : 1 });
+      const k = this.key(me, to);
+      this.sql.exec('INSERT INTO msg (k,f,t,x,at) VALUES (?,?,?,?,?)', k, me, to, x, now);
+      const id = this.one('SELECT last_insert_rowid() AS id').id;
+      this.sql.exec('INSERT OR REPLACE INTO rd (a,b,id) VALUES (?,?,?)', me, to, id);
+      const out = { t: 'msg', m: { id, f: me, t: to, x, at: now }, c };
+      this.send(me, out); this.send(to, out);
+      return;
+    }
+    if (p.t === 'hist') {
+      const b = PID(p.pid); if (!b || !this.isFriend(me, b)) return;
+      const before = Math.max(0, parseInt(p.before, 10) || 0);
+      const ms = (before ? this.q('SELECT id, f, t, x, at FROM msg WHERE k=? AND id<? ORDER BY id DESC LIMIT 40', this.key(me, b), before)
+        : this.q('SELECT id, f, t, x, at FROM msg WHERE k=? ORDER BY id DESC LIMIT 40', this.key(me, b))).reverse();
+      const rd = this.one('SELECT id FROM rd WHERE a=? AND b=?', b, me);
+      try { ws.send(JSON.stringify({ t: 'hist', pid: b, ms, more: ms.length === 40 ? 1 : 0, seenBy: rd ? rd.id : 0 })); } catch (e) { /* gone */ }
+      return;
+    }
+    if (p.t === 'read') {
+      const b = PID(p.pid); if (!b) return;
+      const last = this.one('SELECT MAX(id) AS id FROM msg WHERE k=?', this.key(me, b));
+      if (last && last.id) { this.sql.exec('INSERT OR REPLACE INTO rd (a,b,id) VALUES (?,?,?)', me, b, last.id); if (this.online(b)) this.send(b, { t: 'seen', pid: me, id: last.id }); }
+      return;
+    }
+    if (p.t === 'rep') {
+      const b = PID(p.pid); if (!b || b === me) return;
+      const mid = Math.max(0, parseInt(p.mid, 10) || 0);
+      const m = mid ? this.one('SELECT x FROM msg WHERE id=? AND f=? AND k=?', mid, b, this.key(me, b)) : null;
+      if (!this.one('SELECT 1 AS x FROM rep WHERE by=? AND pid=? AND mid=? AND st=0', me, b, m ? mid : 0))
+        this.sql.exec('INSERT INTO rep (by,pid,mid,x,why,at) VALUES (?,?,?,?,?,?)', me, b, m ? mid : 0, m ? m.x : '', cut(p.why, 200), now);
+      try { ws.send(JSON.stringify({ t: 'reported', pid: b })); } catch (e) { /* gone */ }
+      return;
+    }
+  }
+
+  accept(me, b, err, both) {
+    const n = this.one('SELECT COUNT(*) AS n FROM fr WHERE a=? AND st=2', me).n;
+    if (n >= MAX_FRIENDS) return err('Bạn đã có ' + MAX_FRIENDS + ' bạn, bỏ bớt rồi kết bạn tiếp nhé.');
+    const now = Date.now();
+    this.sql.exec('INSERT OR REPLACE INTO fr (a,b,st,at) VALUES (?,?,2,?)', me, b, now);
+    this.sql.exec('INSERT OR REPLACE INTO fr (a,b,st,at) VALUES (?,?,2,?)', b, me, now);
+    return both(me, b);
+  }
+
+  async webSocketClose(ws) {
+    const me = (ws.deserializeAttachment() || {}).pid;
+    try { ws.close(); } catch (e) { /* gone */ }
+    if (me && !this.online(me)) { this.sql.exec('UPDATE users SET seen=? WHERE pid=?', Date.now(), me); this.tellFriends(me); }
+  }
+  async webSocketError(ws) { return this.webSocketClose(ws); }
+
+  /* every 6 hours: old messages go */
+  async alarm() {
+    const cut = Date.now() - KEEP_DAYS * 864e5;
+    this.sql.exec('DELETE FROM msg WHERE at<?', cut);
+    for (const r of this.q('SELECT k, COUNT(*) AS n FROM msg GROUP BY k HAVING n>?', KEEP_PER_CHAT)) {
+      const edge = this.one('SELECT id FROM msg WHERE k=? ORDER BY id DESC LIMIT 1 OFFSET ?', r.k, KEEP_PER_CHAT - 1);
+      if (edge) this.sql.exec('DELETE FROM msg WHERE k=? AND id<?', r.k, edge.id);
+    }
+    await this.ctx.storage.setAlarm(Date.now() + 6 * 3600e3);
+  }
+
+  /* the shop's admin page */
+  reports() {
+    const reps = this.q('SELECT * FROM rep ORDER BY st ASC, id DESC LIMIT 200').map((r) => Object.assign(r, { who: this.cardOf(r.pid), byWho: this.cardOf(r.by) }));
+    const bans = this.q('SELECT pid FROM users WHERE ban=1').map((r) => this.cardOf(r.pid));
+    const n = this.one('SELECT (SELECT COUNT(*) FROM users) AS users, (SELECT COUNT(*) FROM fr WHERE st=2)/2 AS pairs, (SELECT COUNT(*) FROM msg) AS msgs');
+    return { ok: true, reports: reps, bans, stats: n };
+  }
+  async admin(p) {
+    if (p.rep) { this.sql.exec('UPDATE rep SET st=? WHERE id=?', p.st ? 1 : 0, parseInt(p.rep, 10) || 0); return { ok: true }; }
+    const pid = PID(p.pid); if (!pid) return { ok: false, error: 'pid' };
+    if (!this.user(pid)) await this.learn(pid);
+    this.sql.exec('UPDATE users SET ban=? WHERE pid=?', p.on ? 1 : 0, pid);
+    if (p.on) for (const w of this.ctx.getWebSockets(pid)) { try { w.close(4003, 'ban'); } catch (e) { /* gone */ } }
+    return { ok: true };
+  }
+}
