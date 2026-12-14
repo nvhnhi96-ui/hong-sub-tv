@@ -672,7 +672,8 @@ setInterval(nrSync,2000);
    webos/draw-tvs.txt this page says so to Hóng Sub ("tv lite-393"), and Hóng Sub sends every box already laid out for a
    1920x1080 screen (place, letters, colours, line breaks), as for the light page. Nothing else of this page changes:
    the picture, the links, the timers are those of 1.0.393. Older Hóng Sub: the usual messages, shown as before.
-   Two stops in a row in the first 90 s while this is on (no Back): off on this TV for 12 hours. */
+   Two stops in a row in the first 90 s while this is on and the app is on the screen (not Back, not left in the back):
+   off on this TV for 12 hours. */
 /* a short list from the repo: GitHub first, jsDelivr if GitHub's answer is not the list (12/12: some LG TVs got "200" with
    something else from GitHub) */
 function drGet(path,cb){ var src=['https://raw.githubusercontent.com/nvhnhi96-ui/hong-sub-tv/main/','https://cdn.jsdelivr.net/gh/nvhnhi96-ui/hong-sub-tv@main/'], k=0;
@@ -682,12 +683,23 @@ function drGet(path,cb){ var src=['https://raw.githubusercontent.com/nvhnhi96-ui
 var DR={on:false,BX:{},said:0,saidSnd:'',needAt:0,t:0,first:true,layer:null};
 function tvVi(){ if(typeof DR!=='undefined'&&DR&&DR.on){ save('dalive',Date.now()); return 'tv lite-393'; } return 'tv'; }
 (function(){
-  var code=String(P.code||'').toUpperCase(), bad=+load('drawbad',0)||0;
+  /* 14/12: a stop counts only if the app was on the screen when it ended. On LG the TV closes an app left in the back
+     (Home, another input) without "pagehide", so two short games in a row turned drawing off for 12 hours (A2ZH8G 13/12
+     15:20, SJERAK all evening). The old mark ("drawbad", set that way) is dropped; the new one is "drawoff". */
+  try{ localStorage.removeItem('hs.drawbad'); }catch(e){}
+  var code=String(P.code||'').toUpperCase(), bad=+load('drawoff',0)||0, just=false;
+  var hm=function(t){ var d=new Date(t); return ('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2); };
   var on=function(t){ var l=String(t||'').split(/[\s,]+/); for(var i=0;i<l.length;i++) if(l[i]==='*'||(code&&l[i].toUpperCase()===code)) return true; return false; };
-  var prev=+load('drun',0)||0;
-  if(prev){ var nf=+load('dfail',0)||0; nf=(!load('dquit',0)&&(+load('dalive',prev)||prev)-prev<90000)?nf+1:0; save('dfail',nf);
-    if(nf>=2){ bad=Date.now(); save('drawbad',bad); save('dfail',0); tlog('bản vẽ: dừng 2 lần liền, tắt 12 tiếng'); } }
-  save('drun',0); save('dquit',0);
+  var prev=+load('drun',0)||0, quit=!!load('dquit',0), hid=!!load('dhid',0), al=+load('dalive',prev)||prev;
+  DR.pq=quit; DR.ph=hid;
+  if(prev){ var nf=+load('dfail',0)||0;
+    if(quit||hid||al-prev>=90000) nf=0;
+    else { nf++; tlog('bản vẽ: lần trước app tắt sau '+Math.round((al-prev)/1000)+' giây lúc đang hiện trên màn hình (lần '+nf+')'); }
+    save('dfail',nf);
+    if(nf>=2){ bad=Date.now(); just=true; save('drawoff',bad); save('dfail',0); tlog('bản vẽ: app tắt 2 lần liền lúc đang hiện, tắt phần vẽ tới '+hm(bad+12*36e5)); } }
+  if(!just&&Date.now()-bad<12*36e5) tlog('bản vẽ: đang tắt tới '+hm(bad+12*36e5)+' (app tắt 2 lần liền lúc '+hm(bad)+')');
+  save('drun',0); save('dquit',0); save('dhid',0);
+  document.addEventListener('visibilitychange',function(){ save('dhid',document.hidden?1:0); });
   var kept=null; try{ kept=localStorage.getItem('hs.drawtvs'); }catch(e){}
   var go=function(){ if(DR.on||Date.now()-bad<12*36e5) return; DR.on=true; save('drun',Date.now()); save('dalive',Date.now()); tlog('nhận bản vẽ từ Hóng Sub: bật'); };
   if(kept!==null&&on(kept)) go();
@@ -864,7 +876,7 @@ if(window.tizen){
 }
 if(window.tizen){
   (function(){ var t=+load('ssTry',0)||0, al=+load('dalive',0)||0;
-    if(t&&!load('ssBad',0)&&!load('dquit',0)&&al-t<30000&&Date.now()-t<6*36e5){ save('ssBad',1); tlog('chế độ nghỉ: TV đóng app ngay sau lệnh tắt, không dùng nữa'); }
+    if(t&&!load('ssBad',0)&&!DR.pq&&!DR.ph&&al-t<30000&&Date.now()-t<6*36e5){ save('ssBad',1); tlog('chế độ nghỉ: TV đóng app ngay sau lệnh tắt, không dùng nữa'); }
     save('ssTry',0); })();
   var exSs=function(off){ try{ var A=window.webapis&&webapis.appcommon; if(!A||!A.setScreenSaver||load('ssBad',0)||off===EX.ss) return; EX.ss=off;
       if(off){ save('ssTry',Date.now()); save('dalive',Date.now()); }
