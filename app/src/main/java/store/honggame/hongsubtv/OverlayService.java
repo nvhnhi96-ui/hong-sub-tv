@@ -702,6 +702,7 @@ public class OverlayService extends Service {
     private double[] abv = null;
     // "đè đúng chỗ từng dòng": over the original text itself, its alignment and its letter size (on a 1080-line screen)
     private boolean covSpot = false; private String covAl = "c"; private int covFs = 0;
+    private double[] covReg = null;   // the translation area on the computer (x, width): the box stays inside it (14/12/2026)
     private double covXb = 0; private boolean covCaps = false;
     private double abvXb = 0; private boolean abvCaps = false;   // above the English: the English letters' own height   // the original letters' own height (part of the screen) and whether they are capitals   // the original subtitle's place (x, y, w, h as parts of the screen), or null
 
@@ -812,8 +813,12 @@ public class OverlayService extends Service {
             float need = 0;
             for (String line : viView.getText().toString().split("\\n")) need = Math.max(need, viView.getPaint().measureText(line));
             int base = (int) (cov[2] * dm.widthPixels), maxW = (int) (prefs.width() / 100f * dm.widthPixels);
+            // like the computer: inside the translation area; a line wider than that makes the letters smaller (fitLines below)
+            int rL = covReg != null ? (int) (covReg[0] * dm.widthPixels) : 0, rW = covReg != null ? Math.max(base, Math.min(dm.widthPixels - rL, (int) (covReg[1] * dm.widthPixels))) : dm.widthPixels;
+            if (covReg != null) maxW = rW;
             int bw = Math.max(base, Math.min(maxW, (int) need + dp(20)));
             int x = "l".equals(covAl) ? (int) (cov[0] * dm.widthPixels) : "r".equals(covAl) ? (int) ((cov[0] + cov[2]) * dm.widthPixels) - bw : (int) ((cov[0] + cov[2] / 2) * dm.widthPixels) - bw / 2;
+            if (covReg != null) x = Math.max(rL, Math.min(rL + rW - bw, x));
             /* the soft patch of "Che chữ gốc": its fading rim lies outside the original text, not over it */
             android.graphics.drawable.Drawable bgp = box.getBackground();
             int rim = bgp instanceof SoftPatch ? ((SoftPatch) bgp).fx : 0, rimY = bgp instanceof SoftPatch ? ((SoftPatch) bgp).fy : 0;
@@ -1035,6 +1040,9 @@ public class OverlayService extends Service {
             boolean sp = nc != null && j.optInt("cspot", 0) == 1; String al = j.optString("cal", "c"); int fs = j.optInt("cfs", 0);
             double xb = j.optDouble("cxb", 0); if (!(xb > 0 && xb < 0.3)) xb = 0; boolean cp = j.optInt("ccap", 0) == 1;
             if (sp != covSpot || !al.equals(covAl) || fs != covFs || xb != covXb || cp != covCaps) { covSpot = sp; covAl = al; covFs = fs; covXb = xb; covCaps = cp; changed = true; }
+            org.json.JSONArray rga = nc != null ? j.optJSONArray("creg") : null;
+            double[] rg = rga != null && rga.length() >= 2 && rga.optDouble(1, 0) > 0.05 ? new double[]{Math.max(0, rga.optDouble(0, 0)), Math.min(1, rga.optDouble(1, 0))} : null;
+            if (!java.util.Arrays.equals(rg, covReg)) { covReg = rg; changed = true; }
             int gb = 0; String cb = j.optString("cbg", ""); if (cb.matches("^#[0-9A-Fa-f]{6}$")) { try { gb = Color.parseColor(cb); } catch (Exception ignored) { } }
             if (gb != covBg) { covBg = gb; changed = true; }
             boolean bn = nc != null && j.optInt("cband", 0) == 1; if (bn != covBand) { covBand = bn; changed = true; }
