@@ -109,6 +109,19 @@ if (function_exists('hgs_me_table') && function_exists('hgs_me2_wk') && !functio
             'ok' => $why === '' ? 1 : 0, 'why' => $why, 'n' => (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$p}hgs_me_gift WHERE fdev=%s", $r->dev)));
     }
 
+    /* may chu chat (Cloudflare) phai co /admin/isfriend thi moi tang xu duoc; ban cu chua co thi an nut tang xu.
+       Ket qua nho 10 phut (chua co: nho 2 phut) de khong goi may chu chat moi lan mo app. */
+    function hgs_me5_gift_ready() {
+        $v = get_transient('hgs_me5_gready');
+        if ($v !== false) return $v === 'y';
+        $ok = false;
+        if (function_exists('hgs_chat_admin_call')) {
+            $d = hgs_chat_admin_call('/admin/isfriend?a=0000000000&b=0000000000');
+            $ok = is_array($d) && (isset($d['f']) || (isset($d['error']) && $d['error'] === 'pid'));
+        }
+        set_transient('hgs_me5_gready', $ok ? 'y' : 'n', $ok ? 600 : 120);
+        return $ok;
+    }
     add_filter('hgs_me_out', function ($o, $r) {
         if (!hgs_me5_ok()) return $o;
         global $wpdb;
@@ -116,7 +129,7 @@ if (function_exists('hgs_me_table') && function_exists('hgs_me2_wk') && !functio
         if (!$r2) return $o;
         $o['questW'] = hgs_me5_quests($r2, 'week');
         $o['questM'] = hgs_me5_quests($r2, 'month');
-        $o['gift'] = hgs_me5_gift_info($r2);
+        if (hgs_me5_gift_ready()) $o['gift'] = hgs_me5_gift_info($r2);   // chi hien nut tang xu khi may chu chat da biet kiem tra ban be
         return $o;
     }, 32, 2);
 
