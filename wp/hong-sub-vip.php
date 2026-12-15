@@ -219,7 +219,7 @@ if (!function_exists('hgs_vip_table')) {
         $pl = hgs_vip_plans();
         $buy = get_option('hgs_vip_autopay', '') === '1' && hgs_vip_bank();
         foreach ($pl as $i => $x) { $pl[$i]['id'] = $i; $pl[$i]['amount'] = hgs_vip_amount($x['price']); $pl[$i]['perks'] = array_values(array_filter(array_map('trim', explode("\n", $x['perks'])), 'strlen')); $pl[$i]['once'] = (mb_stripos($x['name'], 'cài') !== false || !empty($x['hours']) || !empty($x['cau']) || preg_match('/giờ|ngày|tuần|tháng/iu', $x['name'])) ? 1 : 0; }
-        return array('ok' => true, 'plans' => $pl, 'pay' => (string) get_option('hgs_vip_pay', ''), 'buy' => (bool) $buy, 'trial' => get_option('hgs_vip_trial', '1') === '1' ? 1 : 0, 'sw' => hgs_sw_on() ? (function () { $sp = hgs_sw_plan(); return array('name' => $sp['name'], 'days' => $sp['days'], 'price' => $sp['price'], 'amount' => hgs_vip_amount($sp['price']), 'trial' => 1); })() : null);
+        return array('ok' => true, 'plans' => $pl, 'pay' => (string) get_option('hgs_vip_pay', ''), 'buy' => (bool) $buy, 'trial' => get_option('hgs_vip_trial', '1') === '1' ? 1 : 0, 'combo' => hgs_combo_on() ? array_map(function ($x, $i) { return array('id' => 'c' . $i, 'name' => $x['name'], 'vip' => $x['vip'], 'days' => $x['days'], 'price' => $x['price'], 'amount' => hgs_vip_amount($x['price']), 'was' => $x['was']); }, hgs_combo_plans(), array_keys(hgs_combo_plans())) : array(), 'sw' => hgs_sw_on() ? (function () { $sp = hgs_sw_plan(); return array('name' => $sp['name'], 'days' => $sp['days'], 'price' => $sp['price'], 'amount' => hgs_vip_amount($sp['price']), 'trial' => 1); })() : null);
     }
     // 10/12/2026: dung thu VIP 1 ngay mien phi, moi may mot lan (app may tinh va trang web; dien thoai chua ban VIP)
     function hgs_vip_trial($req) {
@@ -290,7 +290,35 @@ if (!function_exists('hgs_vip_table')) {
         $p += array('days' => HGS_SW_FOREVER, 'price' => '200.000đ');
         return array('name' => (int) $p['days'] >= HGS_SW_FOREVER ? HGS_SW_PLAN_NAME : 'Gói phần mềm ' . (int) $p['days'] . ' ngày', 'days' => max(1, (int) $p['days']), 'price' => (string) $p['price'], 'lim' => 0, 'hint' => 0, 'cau' => 0, 'perks' => '');
     }
-    function hgs_sw_is_plan($name) { return mb_stripos((string) $name, 'phần mềm') !== false; }
+    function hgs_sw_is_plan($name) { return mb_stripos((string) $name, 'phần mềm') !== false && !hgs_combo_is($name); }
+    // 15/12/2026 (shop: "tạo Combo gói phần mềm + gói vip"): mua chung Gói phần mềm vĩnh viễn + một gói VIP, rẻ hơn mua lẻ.
+    // Ten don bat dau bang "Combo ". Shop bat/tat va sua gia o trang Hóng Sub VIP > Gói phần mềm (hgs_combo_on, hgs_combo_plans).
+    // Mac dinh TAT: chua ban cho toi khi shop bat.
+    function hgs_combo_is($name) { return mb_stripos((string) $name, 'Combo ') === 0; }
+    function hgs_combo_on() { return get_option('hgs_combo_on', '0') === '1' && hgs_sw_on(); }
+    function hgs_combo_cfg() {
+        $p = get_option('hgs_combo_plans', null);
+        if (!is_array($p) || !$p) $p = array(array('vip' => 'VIP 1 tháng', 'price' => '299.000đ'), array('vip' => 'VIP 1 năm', 'price' => '599.000đ'));
+        return $p;
+    }
+    function hgs_combo_plans() {
+        $out = array(); $sp = hgs_sw_plan(); $vp = hgs_vip_plans();
+        foreach (hgs_combo_cfg() as $x) {
+            if (empty($x['vip']) || hgs_vip_amount($x['price']) <= 0) continue;
+            foreach ($vp as $v) if ($v['name'] === $x['vip'] && empty($v['cau']) && empty($v['hours'])) {
+                $out[] = array('name' => 'Combo ' . $v['name'] . ' + Gói phần mềm', 'vip' => $v['name'], 'days' => (int) $v['days'], 'price' => (string) $x['price'],
+                    'lim' => (int) $v['lim'], 'hint' => (int) $v['hint'], 'cau' => 0, 'perks' => '', 'was' => hgs_vip_amount($v['price']) + hgs_vip_amount($sp['price']));
+                break;
+            }
+        }
+        return $out;
+    }
+    // combo cua mot don da tao (goi da doi ten/gia sau do: van cap theo so ngay da ghi trong don)
+    function hgs_combo_of($row) {
+        foreach (hgs_combo_plans() as $x) if ($x['name'] === (string) $row->plan) return $x;
+        $v = trim(preg_replace('/^Combo\s+|\s*\+\s*Gói phần mềm\s*$/u', '', (string) $row->plan));
+        return array('name' => (string) $row->plan, 'vip' => $v !== '' ? $v : 'VIP', 'days' => (int) $row->days, 'lim' => (int) $row->lim, 'hint' => (int) $row->hint);
+    }
     function hgs_sw_on() { return get_option('hgs_sw_on', '1') === '1'; }
     function hgs_sw_new_code() { return 'HSP-' . substr(hgs_vip_new_code(), 4); }
     function hgs_sw_dev($req) { return substr(preg_replace('/[^a-zA-Z0-9]/', '', (string) $req->get_param('dev')), 0, 40); }
@@ -487,6 +515,10 @@ if (!function_exists('hgs_vip_table')) {
         $pl = hgs_vip_plans();
         $pi = (int) $req->get_param('plan');
         if ((string) $req->get_param('plan') === 'sw' && hgs_sw_on()) { hgs_sw_table(); $pi = count($pl); $pl[$pi] = hgs_sw_plan(); }   // Goi phan mem 1 nam
+        if (preg_match('/^c(\d+)$/', (string) $req->get_param('plan'), $hgs_cm)) {   // Combo Goi phan mem + VIP
+            $hgs_cp = hgs_combo_on() ? hgs_combo_plans() : array(); $pi = -1;
+            if (isset($hgs_cp[(int) $hgs_cm[1]])) { hgs_sw_table(); $pi = count($pl); $pl[$pi] = $hgs_cp[(int) $hgs_cm[1]]; }
+        }
         if (!isset($pl[$pi])) return hgs_vip_err('vip_input', 'Chọn một gói VIP.', 400);
         $amount = hgs_vip_amount($pl[$pi]['price']);
         $bank = hgs_vip_bank();
@@ -526,6 +558,12 @@ if (!function_exists('hgs_vip_table')) {
         $row = $wpdb->get_row($wpdb->prepare("SELECT * FROM $o WHERE id=%d", (int) $req->get_param('id')));
         $dev = substr(preg_replace('/[^a-zA-Z0-9]/', '', (string) $req->get_param('dev')), 0, 40);
         if (!$row || !hash_equals($row->token, (string) $req->get_param('token')) || $row->dev !== $dev) return hgs_vip_err('vip_gone', 'Không tìm thấy đơn.', 404);
+        if ((int) $row->status === 1 && $row->code !== '' && hgs_combo_is($row->plan)) {   // combo: ma VIP + ma Goi phan mem cua may nay
+            $c = $wpdb->get_row($wpdb->prepare("SELECT * FROM $t WHERE code=%s", $row->code));
+            $s = $wpdb->get_row($wpdb->prepare("SELECT * FROM " . hgs_sw_table() . " WHERE dev=%s AND off=0 AND trial=0 ORDER BY id DESC LIMIT 1", $row->dev));
+            return array('ok' => true, 'status' => 'done', 'kind' => 'combo', 'code' => $row->code, 'until' => ($c && $c->expires) ? strtotime($c->expires . ' UTC') : 0,
+                'swcode' => $s ? $s->code : '', 'swuntil' => ($s && $s->expires) ? strtotime($s->expires . ' UTC') : 0);
+        }
         if ((int) $row->status === 1 && $row->code !== '' && hgs_sw_is_plan($row->plan)) {
             $c = $wpdb->get_row($wpdb->prepare("SELECT * FROM " . hgs_sw_table() . " WHERE code=%s", $row->code));
             return array('ok' => true, 'status' => 'done', 'kind' => 'sw', 'code' => $row->code, 'until' => ($c && $c->expires) ? strtotime($c->expires . ' UTC') : 0);
@@ -554,6 +592,13 @@ if (!function_exists('hgs_vip_table')) {
         $o = hgs_vip_order_table();
         $t = hgs_vip_table();
         $now = time();
+        $hgs_combo = null; $hgs_swc = '';
+        if (hgs_combo_is($row->plan)) {   // Combo: bat Goi phan mem vinh vien truoc, roi cap VIP nhu don VIP thuong
+            $hgs_combo = hgs_combo_of($row);
+            $hgs_sr = clone $row; $hgs_sr->days = HGS_SW_FOREVER;
+            list($hgs_swc, ) = hgs_sw_fulfil($hgs_sr, $now);
+            $row = clone $row; $row->plan = $hgs_combo['vip']; $row->lim = isset($hgs_combo['lim']) ? (int) $hgs_combo['lim'] : (int) $row->lim; $row->hint = isset($hgs_combo['hint']) ? (int) $hgs_combo['hint'] : (int) $row->hint; $row->quota = 0;
+        }
         $hgs_gp = hgs_vip_plan_find($row->plan); $hgs_hrs = !empty($hgs_gp['hours']) ? (int) $hgs_gp['hours'] : 0;
         $hgs_secs = $hgs_hrs > 0 ? $hgs_hrs * HOUR_IN_SECONDS : max(1, (int) $row->days) * DAY_IN_SECONDS;
         $hgs_dur = $hgs_hrs > 0 ? $hgs_hrs . ' giờ' : (int) $row->days . ' ngày';
@@ -590,7 +635,8 @@ if ($wpdb->insert($t, array('code' => $c, 'note' => 'Mua tự động ' . $row->
         }
 $wpdb->update($o, array('status' => 1, 'paid' => gmdate('Y-m-d H:i:s', $now), 'got' => (int) $got, 'ref' => substr((string) $ref, 0, 80), 'code' => $code), array('id' => $row->id));
         hgs_vip_zalo("💎 ĐƠN VIP HÓNG SUB – ĐÃ THANH TOÁN\n"
-            . "Gói: " . $row->plan . " (" . $hgs_dur . ")\n"
+            . "Gói: " . ($hgs_combo ? $hgs_combo['name'] . " (VIP " . $hgs_dur . ", Gói phần mềm vĩnh viễn)" : $row->plan . " (" . $hgs_dur . ")") . "\n"
+            . ($hgs_combo ? "Mã Gói phần mềm: " . ($hgs_swc !== '' ? $hgs_swc : '(chưa tạo được, kiểm tra trang Gói phần mềm)') . "\n" : "")
             . "Đã nhận: " . hgs_vip_zalo_tien($got) . "\n"
             . "SĐT khách: " . ($row->phone ? $row->phone : '(không có)') . "\n"
             . "Mã đơn: " . $row->pay . "\n"
@@ -1268,6 +1314,13 @@ add_action('admin_post_hgs_sw', function () {
     if ($do === 'set') {
         update_option('hgs_sw_on', !empty($_POST['on']) ? '1' : '0', false);
         update_option('hgs_sw_plan', array('v2' => 1, 'name' => HGS_SW_PLAN_NAME, 'days' => max(1, (int) $_POST['days']), 'price' => mb_substr(sanitize_text_field(wp_unslash($_POST['price'])), 0, 40)), false);
+        update_option('hgs_combo_on', !empty($_POST['combo_on']) ? '1' : '0', false);
+        $hgs_cc = array();
+        foreach ((array) (isset($_POST['cv']) ? $_POST['cv'] : array()) as $i => $v) {
+            $v = sanitize_text_field(wp_unslash($v)); $pr = isset($_POST['cp'][$i]) ? mb_substr(sanitize_text_field(wp_unslash($_POST['cp'][$i])), 0, 40) : '';
+            if ($v !== '' && hgs_vip_amount($pr) > 0) $hgs_cc[] = array('vip' => $v, 'price' => $pr);
+        }
+        if ($hgs_cc) update_option('hgs_combo_plans', $hgs_cc, false);
         $msg = 'Đã lưu.';
     } elseif ($do === 'new') {
         $n = max(1, min(50, (int) $_POST['n'])); $days = max(1, min(HGS_SW_FOREVER, (int) $_POST['days']));
@@ -1299,7 +1352,18 @@ add_action('admin_menu', function () {
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="background:#fff;border:1px solid #dcdcde;padding:12px 16px;max-width:900px">' . wp_nonce_field('hgs_sw', '_wpnonce', true, false)
             . '<input type="hidden" name="action" value="hgs_sw"><input type="hidden" name="do" value="set">'
             . '<p><label><input type="checkbox" name="on" value="1"' . checked(hgs_sw_on(), true, false) . '> <b>Bật Gói phần mềm</b> (bỏ chọn: ai cũng dịch lên TV miễn phí như trước)</label></p>'
-            . '<p>Giá <input name="price" value="' . esc_attr($sp['price']) . '" style="width:120px"> · Số ngày <input type="number" name="days" value="' . (int) $sp['days'] . '" style="width:80px"> (36500 = vĩnh viễn) <button class="button button-primary">Lưu</button></p></form>';
+            . '<p>Giá <input name="price" value="' . esc_attr($sp['price']) . '" style="width:120px"> · Số ngày <input type="number" name="days" value="' . (int) $sp['days'] . '" style="width:80px"> (36500 = vĩnh viễn)</p>'
+            . (function () {
+                $vp = array_filter(hgs_vip_plans(), function ($v) { return empty($v['cau']) && empty($v['hours']); }); $cc = hgs_combo_cfg(); while (count($cc) < 3) $cc[] = array('vip' => '', 'price' => '');
+                $h = '<h3 style="margin:14px 0 6px">Combo Gói phần mềm + VIP</h3><p><label><input type="checkbox" name="combo_on" value="1"' . checked(get_option('hgs_combo_on', '0') === '1', true, false) . '> <b>Bán combo trong app</b> (khách mua 1 lần được cả Gói phần mềm vĩnh viễn và gói VIP)</label></p><table class="widefat" style="max-width:560px"><thead><tr><th>Gói VIP đi kèm</th><th>Giá combo</th></tr></thead><tbody>';
+                foreach ($cc as $i => $x) {
+                    $h .= '<tr><td><select name="cv[' . $i . ']"><option value="">(không dùng)</option>';
+                    foreach ($vp as $v) $h .= '<option value="' . esc_attr($v['name']) . '"' . selected($x['vip'], $v['name'], false) . '>' . esc_html($v['name'] . ' (' . $v['price'] . ')') . '</option>';
+                    $h .= '</select></td><td><input name="cp[' . $i . ']" value="' . esc_attr($x['price']) . '" placeholder="VD: 299.000đ" style="width:120px"></td></tr>';
+                }
+                return $h . '</tbody></table>';
+            })()
+            . '<p><button class="button button-primary">Lưu</button></p></form>';
         echo '<h2>Tạo mã (tặng khách, bán tay)</h2><form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field('hgs_sw', '_wpnonce', true, false)
             . '<input type="hidden" name="action" value="hgs_sw"><input type="hidden" name="do" value="new">'
             . 'Số mã <input type="number" name="n" value="1" min="1" max="50" style="width:60px"> · Số ngày <input type="number" name="days" value="36500" min="1" style="width:80px"> (tính từ lúc khách nhập mã, 36500 = vĩnh viễn) · Ghi chú <input name="note" placeholder="Tên / SĐT khách" style="width:220px"> <button class="button button-primary">Tạo mã</button></form>';
