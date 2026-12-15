@@ -8674,6 +8674,7 @@ S.ka={at:{},p:{},n:0,fly:0,cap:0,rem:{},tail:{},alt:{},altN:0,lockG:{},gotG:{},m
 function khoHas(){
   var T=S.tm; if(!T||!T.g) return true; if(S.ka.gotG[T.g]) return true;
   var k=akaKey(T.name||T.g); if(LIB_GAMES.some(function(x){ return akaKey(x[0])===k; })) return true;
+  if((S.tmNames||[]).some(function(x){ return akaKey(x.n)===k&&x.c>0; })) return true;
   if(!S.tmAi){ try{ gfAiLoad(); }catch(e){} return true; }
   return S.tmAi.some(function(x){ return akaKey(x.n)===k; });
 }
@@ -9601,17 +9602,17 @@ async function gdVerify(g,items){
 }
 async function tmFlush(){
   var q=S.tm.out; if(!q.length) return;
-  var ok=q.filter(function(x){ return S.gdOk[x.g]; });
+  var ok=q.filter(function(x){ return S.gdOk[x.g]||x.it.fx; });   /* a stored line fixed or done again ("Làm lại kho", the shop's tool, runs without the game being played) is this game's line already: not held */
   if(!ok.length){ var g0=q[q.length-1].g; gdVerify(g0,q.filter(function(x){ return x.g===g0; })); S.tm.outT=setTimeout(tmFlush,20000); return; }
   var g=ok[0].g, name=ok[0].name, batch=ok.filter(function(x){return x.g===g;}).slice(0,25);
   try{
     var r=await fetch(TMADD,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({game:name,dev:vipDev(),items:batch.map(function(x){return x.it;})})});
     if(!r.ok) throw new Error('HTTP '+r.status);
     S.tm.out=S.tm.out.filter(function(x){ return batch.indexOf(x)<0; });
-    if(S.tm.out.length) S.tm.outT=setTimeout(tmFlush,S.tm.out.some(function(x){ return S.gdOk[x.g]; })?1500:20000);
+    if(S.tm.out.length) S.tm.outT=setTimeout(tmFlush,S.tm.out.some(function(x){ return S.gdOk[x.g]||x.it.fx; })?1500:20000);
   }catch(e){ S.tm.outT=setTimeout(tmFlush,60000); }
 }
-window.addEventListener('pagehide',function(){ try{ var q=S.tm.out.filter(function(x){ return S.gdOk[x.g]; }); if(!q.length||!navigator.sendBeacon) return; var g=q[0].g; navigator.sendBeacon(TMADD,new Blob([JSON.stringify({game:q[0].name,dev:vipDev(),items:q.filter(function(x){return x.g===g;}).slice(0,25).map(function(x){return x.it;})})],{type:'application/json'})); }catch(e){} });
+window.addEventListener('pagehide',function(){ try{ var q=S.tm.out.filter(function(x){ return S.gdOk[x.g]||x.it.fx; }); if(!q.length||!navigator.sendBeacon) return; var g=q[0].g; navigator.sendBeacon(TMADD,new Blob([JSON.stringify({game:q[0].name,dev:vipDev(),items:q.filter(function(x){return x.g===g;}).slice(0,25).map(function(x){return x.it;})})],{type:'application/json'})); }catch(e){} });
 /* games played on this device */
 function tmPlayed(){
   var g=tmGame($('hsGame').value); if(g.length<2) return;
@@ -10156,7 +10157,7 @@ function gdName(g){
 function gdSwitch(g,why){
   var name=gdName(g); if(!name) return false;
   GD.tried[g]=(GD.tried[g]||0)+1; GD.miss=[]; GD.sw=Date.now();
-  try{ var og=S.tm&&S.tm.g||''; if(og&&!S.gdOk[og]){ var nd=S.tm.out.filter(function(x){ return x.g===og; }).length; S.tm.out=S.tm.out.filter(function(x){ return x.g!==og; }); if(nd) log('bỏ '+nd+' câu chưa góp vào kho của game chọn nhầm ('+(gdName(og)||og)+')'); } }catch(e){}
+  try{ var og=S.tm&&S.tm.g||''; if(og&&!S.gdOk[og]){ var nd=S.tm.out.filter(function(x){ return x.g===og&&!x.it.fx; }).length; S.tm.out=S.tm.out.filter(function(x){ return x.g!==og||x.it.fx; }); if(nd) log('bỏ '+nd+' câu chưa góp vào kho của game chọn nhầm ('+(gdName(og)||og)+')'); } }catch(e){}
   var cur=($('hsGame').value||'').trim();
   log('tự nhận game: '+why+' -> '+name+(cur?' (đang chọn '+cur+')':' (chưa chọn game)'));
   tmPickGame(name);
@@ -10181,8 +10182,9 @@ function gdSee(text,hit){
   if(GD.busy) return;
   /* 15/12/2026: asked from the first line not found (was: 4 lines, then once in 30 s): GTA VI played with Pragmata chosen
      was found after a minute */
-  if(cur?(last.filter(function(x){ return !x.hit&&!x.g&&!x.amb; }).length<1):(miss.length<1)) return;
-  if(now-(GD.at||0)<(cur?8000:6000)) return; GD.at=now;
+  var sure=cur&&S.gdOk&&S.gdOk[cur];   /* the game is already sure (its lines in its store, or in no other): as before */
+  if(cur?(last.filter(function(x){ return !x.hit&&!x.g&&!x.amb; }).length<(sure?4:1)):(miss.length<1)) return;
+  if(now-(GD.at||0)<(cur?(sure?30000:8000):6000)) return; GD.at=now;
   gdCheck(miss.map(function(x){ return x.k; }));
 }
 /* 08/12/2026: the stores are on the server: it says which game has these lines (how many, never the lines) */
