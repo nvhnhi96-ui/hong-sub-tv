@@ -1042,7 +1042,7 @@ function frIsFriend(pid){ return !!((FR.st&&FR.st.friends)||[]).filter(function(
 function frAgo(t){ var s=Math.max(0,(Date.now()-t)/1000); if(s<60) return 'vừa xong'; if(s<3600) return Math.floor(s/60)+' phút'; if(s<86400) return Math.floor(s/3600)+' giờ'; var d=new Date(t); return ('0'+d.getDate()).slice(-2)+'/'+('0'+(d.getMonth()+1)).slice(-2); }
 function frOn(d){
   if(d.t==='state'){ var was={}; ((FR.st&&FR.st.reqIn)||[]).forEach(function(x){ was[x.pid]=1; });
-    (d.reqIn||[]).forEach(function(x){ if(!was[x.pid]){ FR.newReq[x.pid]=1; toast(x.name+' muốn kết bạn với bạn. Xem ở Bạn bè và tin nhắn.'); } });
+    (d.reqIn||[]).forEach(function(x){ if(!was[x.pid]){ FR.newReq[x.pid]=1; toast(x.name+' muốn kết bạn với bạn. Xem ở mục Bạn bè, tin nhắn.'); } });
     FR.st=d; A.save('meFrState',{friends:d.friends,reqIn:d.reqIn,reqOut:d.reqOut,blocked:d.blocked,me:d.me}); frDraw(); if(FR.open) frHead(); return; }
   if(d.t==='msg'&&d.m){ var m=d.m, other=m.f===FR.st.me?m.t:m.f, l=FR.chats[other];
     if(d.c&&FR.wait[d.c]){ delete FR.wait[d.c]; if(l) for(var i=0;i<l.length;i++) if(l[i].c===d.c){ l.splice(i,1); break; } }
