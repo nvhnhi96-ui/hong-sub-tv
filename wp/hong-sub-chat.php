@@ -39,7 +39,19 @@ function hgs_chat_rest(WP_REST_Request $q) {
 }
 add_action('rest_api_init', function () {
     register_rest_route('hgs-sub/v1', '/me/chat', array('methods' => 'POST', 'permission_callback' => '__return_true', 'callback' => 'hgs_chat_rest'));
+    // the chat server asks whether a key it was given is ours (only the key's hash is sent; answer yes or no)
+    register_rest_route('hgs-sub/v1', '/me/chat-link', array('methods' => 'POST', 'permission_callback' => '__return_true', 'callback' => function (WP_REST_Request $q) {
+        $j = $q->get_json_params(); $h = is_array($j) && isset($j['h']) ? strtolower((string) $j['h']) : '';
+        return array('ok' => strlen($h) === 64 && hash_equals(hash('sha256', hgs_chat_key()), $h));
+    }));
 });
+// give the chat server our key once (it keeps it only after checking with /me/chat-link), so nobody copies the key by hand
+function hgs_chat_link() {
+    $res = wp_remote_post(hgs_chat_base() . '/link', array('timeout' => 20, 'headers' => array('Content-Type' => 'application/json'), 'body' => wp_json_encode(array('key' => hgs_chat_key()))));
+    if (is_wp_error($res)) return array('ok' => false, 'error' => $res->get_error_message());
+    $d = json_decode(wp_remote_retrieve_body($res), true);
+    return is_array($d) ? $d : array('ok' => false, 'error' => 'HTTP ' . wp_remote_retrieve_response_code($res));
+}
 
 function hgs_chat_admin_call($path, $body = null) {
     $u = hgs_chat_base() . $path . (strpos($path, '?') === false ? '?' : '&') . 'key=' . rawurlencode(hgs_chat_key());
@@ -74,6 +86,7 @@ add_action('admin_menu', function () {
         echo '<p>Khách kết bạn bằng mã game thủ và chỉ nhắn được cho bạn bè. Link và số điện thoại trong tin nhắn bị che, từ tục bị thay bằng dấu *. Khách chặn và báo được người khác; báo hiện ở đây.</p>';
         echo '<p>Chat đang ' . ($off ? '<b>tắt</b> ' . $f('on', 'Bật lại') : '<b>bật</b> ' . $f('off', 'Tạm tắt chat')) . '</p>';
         $d = hgs_chat_admin_call('/admin/reports');
+        if (empty($d['ok']) && isset($d['error']) && $d['error'] === 'nokey') { $l = hgs_chat_link(); $d = hgs_chat_admin_call('/admin/reports'); if (!empty($l['ok'])) echo '<div class="notice notice-success"><p>Đã kết nối máy chủ chat.</p></div>'; }
         if (empty($d['ok'])) { echo '<div class="notice notice-error"><p>Chưa kết nối được máy chủ chat: ' . esc_html(isset($d['error']) ? $d['error'] : '') . '</p></div></div>'; return; }
         $s = isset($d['stats']) ? $d['stats'] : array();
         echo '<p>' . (int) $s['users'] . ' game thủ đã mở chat, ' . (int) $s['pairs'] . ' cặp bạn bè, ' . (int) $s['msgs'] . ' tin nhắn đang lưu (tin cũ hơn 90 ngày tự xóa).</p>';

@@ -103,6 +103,21 @@ export function cleanText(x) {
   return out + s.slice(last);
 }
 
+/* The key shared with honggame.store. It is the secret KEY when one is set; otherwise WordPress links it once:
+   POST /link {key}, and the worker keeps it only when honggame.store confirms the key's hash (POST /me/chat-link),
+   so nobody else can set it and the key is never copied by hand (15/12/2026). */
+let KEYC = '';
+async function keyOf(env, hub) {
+  if (env.KEY) return env.KEY;
+  if (KEYC) return KEYC;
+  KEYC = (await hub.getKey()) || '';
+  return KEYC;
+}
+async function sha256hex(s) {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+  return [...new Uint8Array(d)].map((x) => x.toString(16).padStart(2, '0')).join('');
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
@@ -110,15 +125,32 @@ export default {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
     if (path === '' || path === '/') return json({ ok: true, app: 'hongsub-chat' });
     const hub = env.HUB.get(env.HUB.idFromName('hub'));
+    if (path === '/link' && req.method === 'POST') {
+      if (await keyOf(env, hub)) return json({ ok: false, error: 'linked' }, 409);
+      let p = {}; try { p = await req.json(); } catch (e) { p = {}; }
+      const k = String((p && p.key) || '');
+      if (!/^[A-Za-z0-9]{32,80}$/.test(k)) return json({ ok: false, error: 'key' }, 400);
+      const wp = String(env.WP || 'https://honggame.store/wp-json/hgs-sub/v1/me/pub').replace(/\/me\/pub$/, '/me/chat-link');
+      let ok = false;
+      try {
+        const r = await fetch(wp, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ h: await sha256hex(k) }) });
+        const j = await r.json(); ok = r.status === 200 && !!(j && j.ok === true);
+      } catch (e) { ok = false; }
+      if (!ok) return json({ ok: false, error: 'not confirmed' }, 403);
+      await hub.setKey(k); KEYC = k;
+      return json({ ok: true });
+    }
+    const KEY = await keyOf(env, hub);
     if (path === '/ws') {
       if ((req.headers.get('Upgrade') || '').toLowerCase() !== 'websocket') return json({ ok: false, error: 'websocket' }, 426);
-      const me = await readPass(url.searchParams.get('t'), env.KEY);
+      const me = KEY ? await readPass(url.searchParams.get('t'), KEY) : null;
       if (!me) return json({ ok: false, error: 'pass' }, 401);
       const h = new Headers(req.headers); h.set('X-Me', JSON.stringify(me));
       return hub.fetch(new Request(req.url, { headers: h }));
     }
     if (path.startsWith('/admin/')) {
-      if (!env.KEY || url.searchParams.get('key') !== env.KEY) return json({ ok: false, error: 'key' }, 403);
+      if (!KEY) return json({ ok: false, error: 'nokey' }, 403);
+      if (url.searchParams.get('key') !== KEY) return json({ ok: false, error: 'key' }, 403);
       if (path === '/admin/reports') return json(await hub.reports());
       if (path === '/admin/ban' && req.method === 'POST') {
         let p = {}; try { p = await req.json(); } catch (e) { p = {}; }
@@ -149,6 +181,8 @@ export class Hub extends DurableObject {
     });
   }
 
+  getKey() { this.sql.exec('CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT)'); const r = this.one("SELECT v FROM kv WHERE k='key'"); return r ? r.v : ''; }
+  setKey(v) { this.sql.exec('CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT)'); this.sql.exec("INSERT OR IGNORE INTO kv (k, v) VALUES ('key', ?)", v); return true; }
   q(s, ...a) { return this.sql.exec(s, ...a).toArray(); }
   one(s, ...a) { const r = this.q(s, ...a); return r.length ? r[0] : null; }
   key(a, b) { return a < b ? a + '|' + b : b + '|' + a; }
