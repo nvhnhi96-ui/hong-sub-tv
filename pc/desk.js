@@ -1164,7 +1164,7 @@ function chatBox(){
   cd=document.createElement('div'); cd.className='me-dlg'; cd.id='meChatDlg'; cd.hidden=true;
   cd.innerHTML='<div class="me-box me-chat" role="dialog" aria-modal="true" aria-labelledby="meChatName">'
     +'<div class="me-chat-h"><span class="me-av" id="meChatAv"></span><div class="who" id="meChatWho" title="Xem hồ sơ"><b id="meChatName"></b><small id="meChatOn"></small></div>'
-    +'<button type="button" class="hs-btn" id="meChatGift" aria-expanded="false" hidden>Tặng xu</button><button type="button" class="hs-btn" id="meChatMore" aria-expanded="false">Tùy chọn</button><button type="button" class="hs-btn" id="meChatX">Đóng</button></div>'
+    +'<button type="button" class="hs-btn" id="meChatGift" aria-expanded="false" aria-label="Tặng Hóng Xu" title="Tặng Hóng Xu" hidden><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5C10 3 12 8 12 8s2-5 4.5-5a2.5 2.5 0 0 1 0 5"/></svg></button><button type="button" class="hs-btn" id="meChatMore" aria-expanded="false">Tùy chọn</button><button type="button" class="hs-btn" id="meChatX">Đóng</button></div>'
     +'<div class="me-chat-x" id="meChatOpts" hidden><button type="button" class="hs-btn" data-o="rep">Báo game thủ này</button><button type="button" class="hs-btn" data-o="block">Chặn</button><button type="button" class="hs-btn" data-o="del">Xóa bạn</button></div>'
     +'<div class="me-chat-gift" id="meChatGiftBox" hidden></div>'
     +'<div class="me-chat-m" id="meChatM" aria-live="polite"></div>'
