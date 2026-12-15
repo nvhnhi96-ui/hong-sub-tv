@@ -112,17 +112,36 @@ if (function_exists('hgs_me_table') && !function_exists('hgs_me3_db')) {
         return $vip ? 'hoangkim' : '';
     }
 
-    // nhieu ho so mot lan (bang xep hang): pid, anh, khung, vip
+    // danh hieu hien cho nguoi khac xem (15/12, shop: "tren bang xep hang, danh hieu hiem nhat se hien len, chu ko phai chu tan binh"):
+    // danh hieu khach tu chon (khac Tan binh) neu con giu, khong thi danh hieu hiem nhat khach dang co
+    function hgs_me3_show_tt($r) {
+        static $tn = null;
+        if ($tn === null) { $tn = array(); $i = 0; foreach (hgs_me_titles() as $x) { $x['i'] = $i++; $tn[$x['id']] = $x; } }
+        $own = hgs_me_owned($r);
+        if ($r->title !== '' && $r->title !== 'tanbinh' && isset($tn[$r->title]) && in_array($r->title, $own, true)) return $tn[$r->title];
+        $best = $tn['tanbinh'];
+        foreach ($own as $id) if (isset($tn[$id])) { $x = $tn[$id];
+            if ((int) $x['r'] > (int) $best['r'] || ((int) $x['r'] === (int) $best['r'] && $x['i'] > $best['i'])) $best = $x; }
+        return $best;
+    }
+
+    // nhieu ho so mot lan (bang xep hang): pid, anh, khung, vip, danh hieu hien ra
     function hgs_me3_cards($devs) {
         global $wpdb;
         $out = array();
         if (!$devs || !hgs_me3_ok()) return $out;
         $t = hgs_me_table(); $vip = hgs_me3_vip_devs();
-        $in = "'" . implode("','", array_map('esc_sql', array_values($devs))) . "'";
-        foreach ($wpdb->get_results("SELECT dev, pid, pic, pic_off, fr, xu_all FROM $t WHERE dev IN ($in)") as $r) {
+        $devs = array_values(array_unique($devs));
+        $ck = 'hgs_me3_tt_' . md5(implode(',', $devs));
+        $tts = get_transient($ck); $mk = !is_array($tts); if ($mk) $tts = array();
+        $in = "'" . implode("','", array_map('esc_sql', $devs)) . "'";
+        foreach ($wpdb->get_results("SELECT * FROM $t WHERE dev IN ($in)") as $r) {
             $v = isset($vip[$r->dev]) ? 1 : 0;
+            if ($mk) { $x = hgs_me3_show_tt($r); $tts[$r->dev] = array($x['name'], (int) $x['r']); }
             $out[$r->dev] = array('pid' => hgs_me3_pid($r->dev, $r->pid), 'pic' => hgs_me3_pic_url($r), 'fr' => hgs_me3_frame_show($r, $v), 'gold' => $v);
+            if (isset($tts[$r->dev])) { $out[$r->dev]['tt'] = $tts[$r->dev][0]; $out[$r->dev]['r'] = $tts[$r->dev][1]; }
         }
+        if ($mk) set_transient($ck, $tts, 10 * MINUTE_IN_SECONDS);
         return $out;
     }
 
@@ -225,7 +244,7 @@ if (function_exists('hgs_me_table') && !function_exists('hgs_me3_db')) {
         $vip = hgs_me3_is_vip($r->dev) ? 1 : 0;
         $lv = hgs_me_level($r->xu_all); $own = hgs_me_owned($r);
         $tn = array(); foreach (hgs_me_titles() as $x) $tn[$x['id']] = $x;
-        $tt = in_array($r->title, $own, true) && isset($tn[$r->title]) ? $tn[$r->title] : $tn['tanbinh'];
+        $tt = hgs_me3_show_tt($r);
         $titles = array(); foreach ($own as $id) if (isset($tn[$id])) $titles[] = array('name' => $tn[$id]['name'], 'r' => (int) $tn[$id]['r']);
         usort($titles, function ($a, $b) { return $b['r'] - $a['r']; });
         $g = json_decode((string) $r->games, true); if (!is_array($g)) $g = array(); arsort($g);
