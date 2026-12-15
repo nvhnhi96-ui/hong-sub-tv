@@ -462,7 +462,7 @@ if (function_exists('hgs_me_table') && !function_exists('hgs_me4_db')) {
             . '<meta property="og:url" content="' . esc_url(home_url('/') . '?hsthe=' . $id) . '">'
             . '<meta property="og:image" content="' . esc_url($img) . '"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">'
             . '<meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="' . esc_url($img) . '">'
-            . '<meta http-equiv="refresh" content="0;url=' . esc_url($go) . '"></head><body style="background:#0B0D10;color:#fff;font-family:sans-serif">'
+            . '</head><body style="background:#0B0D10;color:#fff;font-family:sans-serif">'
             . '<p><a href="' . esc_url($go) . '" style="color:#FFC400">Mở Hóng Sub</a></p><script>location.replace(' . wp_json_encode($go) . ');</script></body></html>';
         exit;
     }, 0);
