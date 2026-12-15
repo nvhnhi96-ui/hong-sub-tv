@@ -646,7 +646,8 @@ html.hs-phone .kn-arr{display:none}
 .gf-auto{display:flex;align-items:center;gap:12px;margin-top:16px;padding:11px 14px;border-radius:12px;border:1px dashed var(--line2);background:var(--sunk);font-size:13.5px;line-height:1.5;color:var(--muted)}
 .gf-auto b{color:var(--ink)}
 .gf-dot{flex:none;width:10px;height:10px;border-radius:50%;background:#FFC400;box-shadow:0 0 0 4px rgba(255,196,0,.18)}
-/* TOP game chơi nhiều nhất (15/12/2026): một thẻ lớn #1 và bốn game tiếp theo */
+/* TOP game chơi nhiều nhất (15/12/2026): một thẻ lớn #1 và bốn game tiếp theo. 15/12 (shop, iPhone: "ko hiện top 1"): Safari
+   cao thẻ #1 bằng 0 vì mọi thứ trong nó nằm tuyệt đối và nó không theo min-height, nên thẻ có chiều cao cố định */
 .gf-top5{margin-top:18px;padding:16px;border-radius:16px;border:1px solid rgba(255,196,0,.35);background:radial-gradient(120% 140% at 0 0,rgba(255,196,0,.14),transparent 55%),var(--sunk)}
 .gf-top5[hidden]{display:none}
 .gt-h{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:12px}
@@ -654,7 +655,7 @@ html.hs-phone .kn-arr{display:none}
 .gt-h h3 svg{width:20px;height:20px;fill:#FF8A3D}
 .gt-h small{font-size:12.5px;color:var(--muted)}
 .gt-g{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:12px}
-.gt-1{position:relative;display:block;width:100%;min-height:250px;padding:0;border:0;border-radius:14px;overflow:hidden;cursor:pointer;text-align:left;color:#fff;background:#111;box-shadow:0 0 0 2px #FFC400,0 10px 30px rgba(255,196,0,.18)}
+.gt-1{position:relative;display:block;width:100%;height:250px;min-height:250px;padding:0;border:0;border-radius:14px;overflow:hidden;cursor:pointer;text-align:left;color:#fff;background:#111;box-shadow:0 0 0 2px #FFC400,0 10px 30px rgba(255,196,0,.18)}
 .gt-1 .gp-dot{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,var(--a,#3a3f4a),var(--b,#23262d));font-weight:900;font-size:34px;color:rgba(255,255,255,.85)}
 .gt-1 .gf-img,.gt-i .gf-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .25s,transform .4s}
 .gt-1 .gp-dot.has-img .gf-img,.gt-i .gp-dot.has-img .gf-img{opacity:1}.gt-1 .gp-dot.has-img .gp-ini,.gt-i .gp-dot.has-img .gp-ini{display:none}
@@ -678,7 +679,7 @@ html.hs-phone .kn-arr{display:none}
 .gt-i .t small{font-size:12px;color:var(--muted)}
 .gt-lk{flex:none;font-size:11px;font-weight:800;color:#FFC400;border:1px solid rgba(255,196,0,.45);border-radius:999px;padding:2px 8px}
 .gt-lk.on{color:#3DDC84;border-color:rgba(61,220,132,.45)}
-@media (max-width:760px){.gt-g{grid-template-columns:1fr}.gt-1{min-height:200px}.gt-b b{font-size:19px}}
+@media (max-width:760px){.gt-g{grid-template-columns:1fr}.gt-1{height:200px;min-height:200px}.gt-b b{font-size:19px}}
 .gf-recent{margin-top:18px}.gf-recent[hidden]{display:none}
 .gf-recent h3{margin:0 0 10px;font-size:16px;font-weight:800}
 .gf-rl{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}
@@ -7158,8 +7159,12 @@ function show(res,quiet){
 /* the game's own subtitle is gone from the screen: the Vietnamese goes too (computer, floating window, phone, TV).
    A line that only just came up stays a moment (it was late), so it can still be read. Spoken lines (no subtitle) keep their time. */
 function subGone(){
+  try{ spkLost([]); }catch(e){}   /* the whole box went at once */
   if(!S.lastHtml||S.voCur||S.goneT) return;
-  var wait=Math.max(0,1500-(Date.now()-(S.lastShownAt||0)));
+  /* 15/12/2026 ("vẫn đọc được toàn bộ"): the Vietnamese stays long enough to be read once, by its length (about 14
+     letters a second, 1.5 to 4 s from when it came up), when the game takes its line away sooner */
+  var vl0=String(($('hsVi')||{}).textContent||'').replace(/\s+/g,' ').length, need=Math.max(1500,Math.min(4000,vl0*70));
+  var wait=Math.max(0,need-(Date.now()-(S.lastShownAt||0)));
   S.goneT=setTimeout(function(){ S.goneT=null; if(!S.lastHtml||S.voCur) return; if((S.subLive||S.subMiss===0)&&!S.noInkAt&&Date.now()-S.lastShownAt>200) return;   /* text came back meanwhile: keep it */
     clearTimeout(S.holdT); $('hsVi').innerHTML=''; $('hsEn').textContent=''; pipRender('',''); coverHide(); S.lastHtml=''; S.spkBox=null; S.spkPainted=''; if(D) D.sub({html:'',en:''}); phSub({vi:''});
     if(tvIp()||tvCode().length>=4) tvSend({kind:'clr',vi:'',sid:S.tvSid||0}).catch(function(){}); },wait);
@@ -10798,6 +10803,12 @@ function spkSegs(t){
 function spkKey(t){ return norm(String(t||'').replace(SPK_LAB,'')); }
 function spkSeen(t){ var k=spkKey(t), n=Date.now(); S.spkDone=(S.spkDone||[]).filter(function(d){ return n-d.at<40000; });
   return S.spkDone.some(function(d){ return d.k===k||(k.length>=8&&d.k.length>=8&&dice(k,d.k)>=0.8); }); }
+/* 15/12/2026 (shop: "nhiều người cùng thoại mà k bị mất câu"): a line of the box sent to be translated is "taken"; the
+   next reading takes the line after it at once, so the lines of the box are translated side by side (shown in their
+   order, see takeResult), not one after the other while the game may already have taken the box away */
+function spkTaken(t){ var k=spkKey(t), n=Date.now(); S.spkTk=(S.spkTk||[]).filter(function(d){ return n-d.at<9000; });
+  return S.spkTk.some(function(d){ return d.k===k||(k.length>=8&&d.k.length>=8&&dice(k,d.k)>=0.8); }); }
+function spkTake(t){ var k=spkKey(t); if(!k) return; S.spkTk=(S.spkTk||[]); S.spkTk.push({k:k,at:Date.now()}); }
 function spkMark(raw){ var n=Date.now(); S.spkDone=(S.spkDone||[]).filter(function(d){ return n-d.at<40000; });
   spkSegs(raw).forEach(function(x){ var k=spkKey(x.t); if(k&&!S.spkDone.some(function(d){ return d.k===k; })) S.spkDone.push({k:k,at:n}); }); }
 /* ---------- the box as the game shows it (6/12/2026, report 19:06: "câu dịch cần xuất hiện đúng thời điểm và cách thức
@@ -10812,7 +10823,8 @@ function spkFind(t){ var k=spkKey(t); if(!k) return null; var a=S.spkVi||[];
 function spkBoxView(){
   var b=S.spkBox; if(!b||Date.now()-b.at>15000) return null;
   var vis=[], html=[], cols=[], ncs=[], ds=[];
-  b.segs.forEach(function(t){ var d=spkFind(t); if(d) ds.push({t:t,d:d}); });
+  b.segs.forEach(function(t){ var d=spkFind(t); if(d) ds.push({t:t,d:d}); else if(spkTaken(t)&&!spkSeen(t)) ds.push({t:t,d:{vi:'…',who:'',first:0,wait:1}}); });   /* a line still being translated keeps its place */
+  if(!ds.some(function(x){ return !x.d.wait; })) return null;
   /* the line that came up last is bright, the ones shown before it are dimmed (6/12/2026: "câu nào vừa xuất hiện thì
      sáng hơn, câu xuất hiện trước thì tối lại") */
   var newest=ds.reduce(function(a,x){ return Math.max(a,x.d.first||0); },0);
@@ -10832,8 +10844,18 @@ function spkPaint(bx){
   phSub({who:'',c:'',vi:bx.vi,en:en}); tvPush(bx.vi,en,'',false,null,'',bx.cols,{nc:bx.ncs,spk:''});   /* nothing new: shown, not read again */
 }
 /* the stacked box: false = every line in it is translated already; text = the first new line; null = not a stacked box */
+/* a line of the box the game took away before it was read on its own: still translated, shown and read aloud, before
+   the line now on screen (15/12/2026) */
+function spkLost(now){
+  var b=S.spkBox; if(!b||b.segs.length<2||Date.now()-b.at>15000) return;
+  b.segs.forEach(function(t){
+    if(now.some(function(x){ return spkKey(x.t)===spkKey(t); })||spkSeen(t)||spkTaken(t)||gibberish(t)||wordsOf(t)<1) return;
+    if(b.segs.some(function(y){ return y!==t&&dice(t,y)>=0.45; })||(S.lastRaw&&dice(t,S.lastRaw)>=0.5)) return;   /* the line above read again, smeared */
+    spkTake(t); log('câu bị game tắt trước khi kịp dịch, vẫn dịch: '+String(t).replace(/\s+/g,' ').slice(0,70)); enqueue(t,Date.now()); });
+}
 function spkPick(txt){
   var sg=spkSegs(txt), labN=sg.filter(function(x){ return x.lab; }).length;
+  try{ spkLost(sg); }catch(e){}
   if(sg.length===1&&sg[0].lab&&S.spkBox&&Date.now()-S.spkBox.at<15000){   /* one line left of a box shown before */
     S.spkBox={segs:[sg[0].t],at:Date.now()};
     if(spkSeen(sg[0].t)){ spkPaint(spkBoxView()); return false; }
@@ -10845,9 +10867,12 @@ function spkPick(txt){
   var fresh=sg.filter(function(x){ return !spkSeen(x.t); });
   /* 7/12/2026: the line above fading out is read once more, smeared ("Rirch• f oniv l conld..." under "Birch: If only I could..."): not a second speaker */
   fresh=fresh.filter(function(x){ if(gibberish(x.t)&&!(S.tm.n&&tmFind(x.t))) return false; return !sg.some(function(y){ return y!==x&&!fresh.some(function(f){ return f===y; })&&dice(x.t,y.t)>=0.45; })&&!(S.lastRaw&&dice(x.t,S.lastRaw)>=0.5); });
+  if(fresh.length>1&&tmRemote()) tmAsk(fresh.map(function(x){ return x.t; }));   /* the shared store for all of them at once */
+  fresh=fresh.filter(function(x){ return !spkTaken(x.t); });   /* already being translated */
   if(!fresh.length){ spkPaint(spkBoxView()); return false; }
+  spkTake(fresh[0].t);
   if(fresh.length<sg.length||sg.length>=2){ if(fresh[0].t!==S.spkLastPick){ S.spkLastPick=fresh[0].t; log('nhiều người nói cùng lúc ('+sg.length+' dòng): dịch dòng mới "'+fresh[0].t.slice(0,60)+'"'+(fresh.length>1?', còn '+(fresh.length-1)+' dòng chờ':'')); } }
-  if(fresh.length>1){ S.forceOcr=true; clearTimeout(S.spkT); S.spkT=setTimeout(function(){ S.spkT=0; S.forceOcr=true; try{ tick(false); }catch(e){} },350); }   /* 6/12/2026: the next new line is read again at once; before, the picture did not change, so it was never read and lost */
+  if(fresh.length>1){ S.forceOcr=true; clearTimeout(S.spkT); S.spkT=setTimeout(function(){ S.spkT=0; S.forceOcr=true; try{ tick(false); }catch(e){} },250); }   /* 6/12/2026: the next new line is read again at once; before, the picture did not change, so it was never read and lost */
   return fresh[0].t;
 }
 function ocrTake(txt,force,done){
@@ -14735,7 +14760,7 @@ setInterval(function(){
   }catch(e){}
 },15000);   /* left open past midnight counts for the new day too */
 window.hsGuardT=function(){ return GUARD.kind; };
-window.hsFitT={tvb:function(o){ return tvBody(o); },rpk:function(o){ return relayPack(o); },rel:function(o){ return tvRelay(o); },relSt:function(){ return {t:RB.t.length,q:RQ.q.length,hold:RB.hold,again:Object.keys(RB.again).length}; },relSlow:function(m){ relaySlow(m); },fsSame:function(a,b){ return fsTvSame(a,b); },clipOn:function(){ return tvClipOn(); },flWhy:function(b){ return {skip:flSkip(b),still:+flStill(b).toFixed(2),junk:dictJunk(b.en),sign:signLike(b),noti:notiLike(b.en),vi:viPlain(b.en),rp:rpBanner(b),zone:(S.zones||[]).some(function(z){ return z.on!==false&&fsOverlap(z,b)>0.3; })}; },view:function(){ return fsView(S.fl.items).map(function(i){ return i.en.slice(0,20); }); },worth:function(){ return S.fl.items.map(function(i){ return i.en.slice(0,14)+":"+fsWorth(i); }); },vac:vipAskCall,lb:letterBody,lbr:letterBodyRot,fr:fontRatio,vz:viFz,caps:capsText,sub:function(){ return S.subBox; },snap:function(el,it){ return fsSnap(el,it); },fsTv:function(l){ fsTv(l); },relay:function(o){ var b=relayPack(tvBody(o)); return {len:String(b.en||'').length,packed:/^HSX1:/.test(b.en||''),x:/^HSX1:/.test(b.en||'')?relayUnpack({en:b.en}):null}; },fsIc:function(l,i,e){ return fsIcPrep(l,i,e); },fsVi:function(b,v){ return fsVi(b,v); },fsList:function(l){ return fsList(l); },fsWords:function(l,r){ return fsWords(l,r); },fsAlign:function(l){ return fsAlign(l); },guard:function(t){ return guardKind(t); },align:function(v,l){ return alignVi(v,l); },enl:function(t,L){ S.ocrLineTexts=L; return enLinesFor(t,L.length); },refuse:function(c,h){ PS.last=h; return psRefused(c); },cs:caseFix,prep:function(t){ return zPrep(t,[]); },icHtml:function(t,ic){ return zIcHtml(t,ic); },punct:punctFix,noti:notiLike,gone:function(){ subGone(); },ui:uiLike,guard:function(a){ return guardKind(a); },rate:fitRate,spw:spwNow,prefer:speakPrefer,live:function(n){ liveAdd(n); },take:function(r,n,raw){ takeResult(r,n,raw); },subGame:function(){ return subGame(); },enq:function(t){ enqueue(t); },dict:function(t){ dictLoad(); return dictFix(t); }};
+window.hsFitT={spk:function(t){ return spkPick(t); },spkView:function(){ return spkBoxView(); },logs:function(){ return LOG.slice(-12); },tvb:function(o){ return tvBody(o); },rpk:function(o){ return relayPack(o); },rel:function(o){ return tvRelay(o); },relSt:function(){ return {t:RB.t.length,q:RQ.q.length,hold:RB.hold,again:Object.keys(RB.again).length}; },relSlow:function(m){ relaySlow(m); },fsSame:function(a,b){ return fsTvSame(a,b); },clipOn:function(){ return tvClipOn(); },flWhy:function(b){ return {skip:flSkip(b),still:+flStill(b).toFixed(2),junk:dictJunk(b.en),sign:signLike(b),noti:notiLike(b.en),vi:viPlain(b.en),rp:rpBanner(b),zone:(S.zones||[]).some(function(z){ return z.on!==false&&fsOverlap(z,b)>0.3; })}; },view:function(){ return fsView(S.fl.items).map(function(i){ return i.en.slice(0,20); }); },worth:function(){ return S.fl.items.map(function(i){ return i.en.slice(0,14)+":"+fsWorth(i); }); },vac:vipAskCall,lb:letterBody,lbr:letterBodyRot,fr:fontRatio,vz:viFz,caps:capsText,sub:function(){ return S.subBox; },snap:function(el,it){ return fsSnap(el,it); },fsTv:function(l){ fsTv(l); },relay:function(o){ var b=relayPack(tvBody(o)); return {len:String(b.en||'').length,packed:/^HSX1:/.test(b.en||''),x:/^HSX1:/.test(b.en||'')?relayUnpack({en:b.en}):null}; },fsIc:function(l,i,e){ return fsIcPrep(l,i,e); },fsVi:function(b,v){ return fsVi(b,v); },fsList:function(l){ return fsList(l); },fsWords:function(l,r){ return fsWords(l,r); },fsAlign:function(l){ return fsAlign(l); },guard:function(t){ return guardKind(t); },align:function(v,l){ return alignVi(v,l); },enl:function(t,L){ S.ocrLineTexts=L; return enLinesFor(t,L.length); },refuse:function(c,h){ PS.last=h; return psRefused(c); },cs:caseFix,prep:function(t){ return zPrep(t,[]); },icHtml:function(t,ic){ return zIcHtml(t,ic); },punct:punctFix,noti:notiLike,gone:function(){ subGone(); },ui:uiLike,guard:function(a){ return guardKind(a); },rate:fitRate,spw:spwNow,prefer:speakPrefer,live:function(n){ liveAdd(n); },take:function(r,n,raw){ takeResult(r,n,raw); },subGame:function(){ return subGame(); },enq:function(t){ enqueue(t); },dict:function(t){ dictLoad(); return dictFix(t); }};
 /* a small picture with the error report (7/12/2026): the game's picture at that moment with Hóng Sub's own text drawn
    where it stands (the Vietnamese over the subtitle, the screen-text boxes) and the subtitle area outlined. Until now
    a report about "the text is in the wrong place / the wrong size" had only words to go on. Made only when the person
