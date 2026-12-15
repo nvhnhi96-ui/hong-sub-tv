@@ -328,7 +328,8 @@ html,body{height:100%;overflow:hidden}
 .hs-btn:hover{border-color:var(--soft)}
 .hs-btn:disabled{opacity:.45}
 .hs-msg{background:var(--sunk)!important;border-color:var(--line2)!important;color:var(--ink)!important}
-.hs-msg.ok{border-color:rgba(63,208,138,.5)!important}.hs-msg.err{border-color:rgba(255,107,107,.55)!important}.hs-msg.warn{border-color:rgba(255,179,71,.55)!important}
+.hs-msg.ok{border-color:rgba(63,208,138,.5)!important}.vp-code .hs-msg{margin-top:10px}.vp-code .hs-msg[hidden]{display:none}
+.vip-yay{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:rgba(0,0,0,.62);padding:20px}.vip-yay-box{background:#16181c;border:1px solid #FFC400;border-radius:16px;max-width:400px;width:100%;padding:26px 22px 20px;text-align:center;box-shadow:0 18px 50px rgba(0,0,0,.6);animation:vipYay .28s ease-out}.vip-yay-ic svg{width:54px;height:54px;fill:#FFC400}.vip-yay-box h3{margin:10px 0 8px;font-size:20px;color:#FFC400}.vip-yay-box p{margin:0 0 8px;color:var(--ink);font-size:14.5px;line-height:1.5}.vip-yay-box .hs-btn{margin-top:10px;min-width:140px}@keyframes vipYay{from{transform:scale(.9);opacity:0}to{transform:none;opacity:1}}.hs-msg.err{border-color:rgba(255,107,107,.55)!important}.hs-msg.warn{border-color:rgba(255,179,71,.55)!important}
 .hs-sub{background:#08090B!important;border-color:var(--line)!important}
 .hs-stage{border-radius:12px;background:#07080A;box-shadow:0 0 0 1px var(--line)}
 
@@ -1916,6 +1917,7 @@ html:not(.hs-phone) .hs-rd .dk-link{font-size:12.5px}
         </div>
         <div class="dk-card vp-code">
           <div class="hs-row" style="flex-wrap:nowrap"><input class="hs-in" id="hsVip" type="text" spellcheck="false" autocomplete="off" placeholder="Đã có mã? Nhập mã, ví dụ HSV-XXXX-XXXX" aria-label="Mã VIP hoặc mã Gói phần mềm" style="text-transform:uppercase"><button class="hs-btn" id="hsVipGo" type="button">Kích hoạt</button></div>
+          <div class="hs-msg" id="hsCodeMsg" role="status" hidden></div>
           <p class="hs-note">Mã VIP dạng HSV-XXXX-XXXX, mã Gói phần mềm dạng HSP-XXXX-XXXX. <span class="vip-sell">Mua trong app thì mã tự điền vào đây. </span>Mỗi mã dùng trên một máy.</p>
         </div>
         <details class="dk-card vp-more vip-sell" id="hsVipMore">
@@ -3513,12 +3515,12 @@ async function swCheck(code,typed){
   if(!vipShop()) return false;
   try{
     var x=await swCall('check',{code:code||S.sw.code||'',dev:vipDev()});
-    if(x.r.ok&&x.j.ok&&x.j.on){ S.sw={ok:true,code:x.j.code||'',until:(x.j.until||0)*1000,trial:x.j.trial?1:0,old:x.j.old?1:0}; save('sw',S.sw); if(typed){ vipMsg('ok','Đã bật Gói phần mềm: dịch lên TV '+swLeftTx()+'.'); var el=$('hsVip'); if(el) el.value=''; } swUi(); return true; }
+    if(x.r.ok&&x.j.ok&&x.j.on){ S.sw={ok:true,code:x.j.code||'',until:(x.j.until||0)*1000,trial:x.j.trial?1:0,old:x.j.old?1:0}; save('sw',S.sw); if(typed){ codeMsg('ok','Kích hoạt thành công! Gói phần mềm đã bật: dịch lên TV '+swLeftTx()+'.'); status('ok','Đã kích hoạt Gói phần mềm'); var el=$('hsVip'); if(el) el.value=''; vipYay('Chúc mừng! Gói phần mềm đã bật',['Phụ đề tiếng Việt giờ hiện lên TV '+swLeftTx()+'.']); } swUi(); return true; }
     if(x.r.ok&&x.j.ok){ S.sw={ok:false,code:'',until:0,trial:0,old:0}; save('sw',S.sw); if(x.j.trialUsed){ S.swTrialUsed=1; save('swtrialused',1); } swUi(); return false; }
-    if(typed) vipMsg('err',x.j.message||'Mã không dùng được.');
+    if(typed) codeMsg('err','Chưa kích hoạt được: '+(x.j.message||'Mã không dùng được.'));
     else if(x.j.code==='sw_expired'||x.j.code==='sw_off'||x.j.code==='sw_device'||x.j.code==='sw_bad'){ S.sw={ok:false,code:'',until:0,trial:0,old:0}; save('sw',S.sw); swUi(); setTimeout(function(){ swCheck(); },1500); }   /* maybe another plan on this machine */
     return false;
-  }catch(e){ if(typed) vipMsg('err',e.message+'. Thử lại sau.'); return false; }
+  }catch(e){ if(typed) codeMsg('err','Chưa kích hoạt được: '+e.message+'. Thử lại sau.'); return false; }
 }
 async function swTrial(){
   swMsg('','Đang bật dùng thử...');
@@ -3637,16 +3639,33 @@ async function vipCall(path,body,ms){
 }
 /* the code is wrong, used up or on another computer: VIP off until the customer types a good code again */
 function vipStop(j){ S.vip.ok=false; S.vip.err=(j&&j.message)||'Mã VIP không dùng được.'; save('vip',S.vip); vipUi(); steps(); keyNeed(); }
-async function vipCheck(code){
+/* the code box (15/12/2026, shop: "khi copy dán mã vào, nó có hiện chữ chúc mừng thành công gì hết"): the answer shows
+   right under the box, and a good code also gets a congratulation window */
+function codeMsg(cls,t){ var m=$('hsCodeMsg'); if(!m) return vipMsg(cls,t); m.hidden=!t; m.className='hs-msg '+cls; m.textContent=t||''; }
+function vipYay(title,lines){
+  var o=document.querySelector('.vip-yay'); if(o) o.remove();
+  o=document.createElement('div'); o.className='vip-yay'; o.setAttribute('role','dialog'); o.setAttribute('aria-modal','true');
+  o.innerHTML='<div class="vip-yay-box"><div class="vip-yay-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg></div><h3>'+esc(title)+'</h3>'
+    +lines.map(function(l){ return '<p>'+esc(l)+'</p>'; }).join('')+'<button class="hs-btn pri" type="button">Tuyệt vời</button></div>';
+  o.addEventListener('click',function(e){ if(e.target===o||e.target.closest('button')) o.remove(); });
+  document.body.appendChild(o); try{ o.querySelector('button').focus(); }catch(e){}
+}
+function vipDoneTx(){ var v=S.vip, t=v.tier&&v.tier!=='VIP'?'gói '+v.tier:'VIP';
+  return v.q?'Bạn đang dùng '+t+': còn '+vipNum(v.left==null?v.q:v.left)+' câu.':'Bạn đang dùng '+t+(v.until?', còn '+vipLeft()+' ngày (đến '+new Date(v.until).toLocaleDateString('vi-VN')+')':'')+'.'; }
+async function vipCheck(code,typed){
   code=String(code||'').trim().toUpperCase().replace(/\s+/g,'');
   if(/^HSP-/.test(code)) return swCheck(code,true);   /* Gói phần mềm: mã HSP-XXXX-XXXX */
-  if(!code){ S.vip={code:'',ok:false,until:0}; save('vip',S.vip); vipUi(); steps(); keyNeed(); return false; }
-  vipMsg('','Đang kiểm tra mã VIP...');
+  if(!code){ if(typed){ codeMsg('warn','Dán mã vào ô rồi bấm Kích hoạt.'); return false; } S.vip={code:'',ok:false,until:0}; save('vip',S.vip); vipUi(); steps(); keyNeed(); return false; }
+  vipMsg('','Đang kiểm tra mã VIP...'); if(typed) codeMsg('','Đang kiểm tra mã...');
   try{
     var x=await vipCall('check',{code:code,dev:vipDev()},12000);
-    if(x.r.ok&&x.j.ok){ var wasOn=vipOn(); setTimeout(function(){ if(!wasOn&&vipOn()) khoOpen(); },0); S.vip={code:code,ok:true,until:(x.j.until||0)*1000,err:'',tier:x.j.pack||x.j.tier||'',lim:x.j.lim||0,hint:x.j.hint!==0,q:x.j.q||0,left:x.j.left==null?null:x.j.left,trial:x.j.trial?1:0}; save('vip',S.vip); keyStats(); log('VIP: đã bật'); vipUi(); steps(); keyNeed(); khoKtGet(); return true; }
-    S.vip={code:code,ok:false,until:0,err:x.j.message||('Không kiểm tra được mã (lỗi '+x.r.status+').')}; save('vip',S.vip); vipUi(); steps(); keyNeed(); return false;
-  }catch(e){ vipMsg('err',e.message+'. Thử lại sau.'); return false; }
+    if(x.r.ok&&x.j.ok){ var wasOn=vipOn(); setTimeout(function(){ if(!wasOn&&vipOn()) khoOpen(); },0); S.vip={code:code,ok:true,until:(x.j.until||0)*1000,err:'',tier:x.j.pack||x.j.tier||'',lim:x.j.lim||0,hint:x.j.hint!==0,q:x.j.q||0,left:x.j.left==null?null:x.j.left,trial:x.j.trial?1:0}; save('vip',S.vip); keyStats(); log('VIP: đã bật'); vipUi(); steps(); keyNeed(); khoKtGet();
+      if(typed){ codeMsg('ok','Kích hoạt thành công! '+vipDoneTx()); status('ok','Đã kích hoạt VIP'); vipYay('Chúc mừng! Bạn đã là thành viên VIP',[vipDoneTx(),'Hóng Sub giờ dịch bằng máy chủ riêng của shop và mở toàn bộ Thư viện Việt hóa, kể cả game VIP.']); }
+      return true; }
+    S.vip={code:code,ok:false,until:0,err:x.j.message||('Không kiểm tra được mã (lỗi '+x.r.status+').')}; save('vip',S.vip); vipUi(); steps(); keyNeed();
+    if(typed) codeMsg('err','Chưa kích hoạt được: '+S.vip.err);
+    return false;
+  }catch(e){ vipMsg('err',e.message+'. Thử lại sau.'); if(typed) codeMsg('err','Chưa kích hoạt được: '+e.message+'. Thử lại sau.'); return false; }
 }
 /* the light VIP server: the same check and translation as the full one, without starting all of WordPress (about
    half a second less a line). A file the full server writes; while it is missing or not ready, the full one for a while */
@@ -3692,8 +3711,8 @@ async function vipAsk(prompt,b64,schema,mode,ms,onDelta){
 (function(){
   var el=$('hsVip'), go=$('hsVipGo'); if(!el) return;
   vipUi();
-  if(go) go.addEventListener('click',function(){ vipCheck(el.value); });
-  el.addEventListener('keydown',function(e){ if(e.key==='Enter'){ e.preventDefault(); vipCheck(el.value); } });
+  if(go) go.addEventListener('click',function(){ vipCheck(el.value,true); });
+  el.addEventListener('keydown',function(e){ if(e.key==='Enter'){ e.preventDefault(); vipCheck(el.value,true); } });
   if(S.vip.code&&S.vip.ok) setTimeout(function(){ vipCheck(S.vip.code); },4000);   /* still valid? (expired, moved to another computer) */
   var hb=$('hsVipHint'); if(hb) hb.addEventListener('click',function(){ vipHint(); });
   var nx=$('hsVipNudgeX'); if(nx) nx.addEventListener('click',function(){ S.vipNudgeOff=true; vipNudge(); });
