@@ -207,6 +207,8 @@ rep("(IOS?'Cập nhật trong app TestFlight. Mở TestFlight › Hóng Sub, b�
 # ---------------------------------------------------------------- 4. the markup: the VIP page and every way into it
 # Hồ sơ game thủ (12/12/2026): đổi Hóng Xu ra ngày VIP không có trên iPhone; điểm danh, danh hiệu, báo câu dịch sai vẫn giữ
 cut_js("/* ---------- Hóng Xu: đổi xu ra ngày VIP", "/* ---------- end of Hóng Xu đổi ---------- */", "function meShopUi(){}\n")
+# 15/12/2026: chữ "Khách VIP" cạnh tên game thủ: iPhone không hiện
+cut_js("/* ---------- chữ Khách VIP cạnh tên", "/* ---------- end of chữ Khách VIP ---------- */", "function goldTag(){ return ''; }\n")
 for el in ('p-vip', 'dkVipNav', 'dkVipChip', 'hsVipEmpty', 'hsVipNudge', 'hsVipHint', 'hsVipPromo', 'hsTmRedoRow', 'hsSwTv', 'hsPsPlus', 'hsXuShop'):
     cut_el(el)
 
