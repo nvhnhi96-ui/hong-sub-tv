@@ -257,7 +257,7 @@ if (function_exists('hgs_me_table') && !function_exists('hgs_me4_db')) {
             similar_text($want, $have, $pct);
             if ($have === $want) $pct = 100;
             elseif (strpos($have, $want) === 0 || strpos($want, $have) === 0) $pct = max($pct, 85);
-            if (has_term('game-digital', 'product_cat', $id) || stripos($title, 'digital') !== false) $pct += 3;   // anh bia game, khong phai anh chup dia
+            if (has_term('game-digital', 'product_cat', $id) || stripos($title, 'digital') !== false) $pct += 10;   // uu tien anh bia game (ban digital), khong phai anh chup dia
             if ($pct > $bestScore) { $bestScore = $pct; $best = $id; }
         }
         if (!$best || $bestScore < 80) return '';
