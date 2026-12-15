@@ -341,6 +341,132 @@ if (function_exists('hgs_me_table') && !function_exists('hgs_me4_db')) {
         return $res;
     }, 10, 3);
 
+    // ================= danh hieu them (15/12/2026, shop: "them nhieu danh hieu")
+    function hgs_me4_more_titles() {
+        return array(
+            // diem danh
+            array('id' => 'comat', 'name' => 'Có mặt', 'r' => 1, 'k' => 'nck', 'n' => 1, 'how' => 'Điểm danh lần đầu'),
+            array('id' => 'chuyencan', 'name' => 'Chuyên cần', 'r' => 1, 'k' => 'nck', 'n' => 30, 'how' => 'Điểm danh tổng cộng 30 ngày'),
+            array('id' => 'khongnghi', 'name' => 'Không ngày nghỉ', 'r' => 2, 'k' => 'streak', 'n' => 14, 'how' => 'Điểm danh 14 ngày liền'),
+            array('id' => 'satda', 'name' => 'Ý chí sắt đá', 'r' => 3, 'k' => 'streak', 'n' => 60, 'how' => 'Điểm danh 60 ngày liền'),
+            array('id' => 'trungthanh', 'name' => 'Fan trung thành', 'r' => 3, 'k' => 'nck', 'n' => 200, 'how' => 'Điểm danh tổng cộng 200 ngày'),
+            array('id' => 'tramngay', 'name' => 'Trăm ngày như một', 'r' => 4, 'k' => 'streak', 'n' => 100, 'how' => 'Điểm danh 100 ngày liền'),
+            // gio choi
+            array('id' => 'khoidong', 'name' => 'Khởi động', 'r' => 1, 'k' => 'hours', 'n' => 1, 'how' => 'Chơi 1 giờ với Hóng Sub'),
+            array('id' => 'nghiennhe', 'name' => 'Nghiện game nhẹ', 'r' => 2, 'k' => 'hours', 'n' => 50, 'how' => 'Chơi 50 giờ với Hóng Sub'),
+            array('id' => 'thanhcay', 'name' => 'Thánh cày', 'r' => 3, 'k' => 'hours', 'n' => 250, 'how' => 'Chơi 250 giờ với Hóng Sub'),
+            array('id' => 'batu', 'name' => 'Bất tử', 'r' => 4, 'k' => 'hours', 'n' => 1000, 'how' => 'Chơi 1.000 giờ với Hóng Sub'),
+            // game
+            array('id' => 'thamhiem', 'name' => 'Nhà thám hiểm', 'r' => 1, 'k' => 'games', 'n' => 2, 'how' => 'Chơi 2 game khác nhau'),
+            array('id' => 'luhanh', 'name' => 'Lữ khách đa game', 'r' => 2, 'k' => 'games', 'n' => 10, 'how' => 'Chơi 10 game khác nhau'),
+            array('id' => 'thuvien', 'name' => 'Thư viện sống', 'r' => 4, 'k' => 'games', 'n' => 50, 'how' => 'Chơi 50 game khác nhau'),
+            array('id' => 'fancung', 'name' => 'Fan cứng', 'r' => 2, 'k' => 'gmax', 'n' => 20, 'how' => 'Chơi một game 20 giờ'),
+            array('id' => 'motlong', 'name' => 'Một lòng một dạ', 'r' => 3, 'k' => 'gmax', 'n' => 100, 'how' => 'Chơi một game 100 giờ'),
+            // cap va xu
+            array('id' => 'cap5', 'name' => 'Lên đời', 'r' => 1, 'k' => 'lv', 'n' => 5, 'how' => 'Đạt cấp 5'),
+            array('id' => 'cap10', 'name' => 'Cao thủ', 'r' => 2, 'k' => 'lv', 'n' => 10, 'how' => 'Đạt cấp 10'),
+            array('id' => 'cap20', 'name' => 'Đại cao thủ', 'r' => 3, 'k' => 'lv', 'n' => 20, 'how' => 'Đạt cấp 20'),
+            array('id' => 'cap30', 'name' => 'Tông sư', 'r' => 4, 'k' => 'lv', 'n' => 30, 'how' => 'Đạt cấp 30'),
+            array('id' => 'cocua', 'name' => 'Có của ăn của để', 'r' => 1, 'k' => 'xu', 'n' => 1000, 'how' => 'Kiếm tổng cộng 1.000 Hóng Xu'),
+            array('id' => 'typhu', 'name' => 'Tỷ phú Xu', 'r' => 4, 'k' => 'xu', 'n' => 20000, 'how' => 'Kiếm tổng cộng 20.000 Hóng Xu'),
+            // cong dong
+            array('id' => 'cohoi', 'name' => 'Có hội có thuyền', 'r' => 1, 'k' => 'ref', 'n' => 1, 'how' => 'Mời 1 bạn chơi Hóng Sub'),
+            array('id' => 'daisu', 'name' => 'Đại sứ Hóng Sub', 'r' => 4, 'k' => 'ref', 'n' => 20, 'how' => 'Mời 20 bạn chơi Hóng Sub'),
+            array('id' => 'tiengnoi', 'name' => 'Tiếng nói cộng đồng', 'r' => 2, 'k' => 'votes', 'n' => 50, 'how' => 'Bình chọn game Việt hóa 50 lần'),
+            array('id' => 'matinh', 'name' => 'Mắt tinh', 'r' => 1, 'k' => 'bad', 'n' => 1, 'how' => 'Lần đầu báo câu dịch sai được shop xác nhận'),
+            array('id' => 'bientap', 'name' => 'Biên tập viên', 'r' => 3, 'k' => 'bad', 'n' => 8, 'how' => '8 lần báo câu dịch sai được shop xác nhận'),
+            array('id' => 'sieng', 'name' => 'Siêng việc', 'r' => 1, 'k' => 'nq', 'n' => 7, 'how' => 'Xong đủ nhiệm vụ trong 7 ngày'),
+            array('id' => 'chienbinh', 'name' => 'Chiến binh nhiệm vụ', 'r' => 3, 'k' => 'nq', 'n' => 30, 'how' => 'Xong đủ nhiệm vụ trong 30 ngày'),
+            // tham nien va ho so
+            array('id' => 'catinh', 'name' => 'Cá tính', 'r' => 1, 'k' => 'prof', 'n' => 1, 'how' => 'Có ảnh đại diện hoặc ảnh bìa, và một câu giới thiệu'),
+            array('id' => 'bancu', 'name' => 'Bạn cũ', 'r' => 1, 'k' => 'days', 'n' => 30, 'how' => 'Dùng Hóng Sub 30 ngày'),
+            array('id' => 'motnam', 'name' => 'Một năm bên nhau', 'r' => 4, 'k' => 'days', 'n' => 365, 'how' => 'Dùng Hóng Sub 1 năm'),
+        );
+    }
+    add_filter('hgs_me_titles', function ($t) { return array_merge($t, hgs_me4_more_titles()); }, 20, 1);
+    add_filter('hgs_me_stats', function ($s, $r) {
+        static $c = array();
+        global $wpdb;
+        if (!isset($c[$r->dev])) {
+            $g = json_decode((string) $r->games, true); $gm = is_array($g) && $g ? (int) max(array_map('intval', $g)) : 0;
+            $lv = hgs_me_level($r->xu_all);
+            $pic = (isset($r->pic) && $r->pic !== '') || (isset($r->cover) && $r->cover !== '');
+            $c[$r->dev] = array('nck' => (int) $r->nck, 'lv' => (int) $lv['lv'], 'gmax' => (int) floor($gm / 60),
+                'nq' => (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$wpdb->prefix}hgs_me_log WHERE dev=%s AND why=%s", $r->dev, 'Xong nhiệm vụ hôm nay')),
+                'prof' => ($pic && isset($r->bio) && trim((string) $r->bio) !== '') ? 1 : 0);
+        }
+        return array_merge($s, $c[$r->dev]);
+    }, 20, 2);
+    // nhom danh hieu de app moi chia muc (app cu bo qua)
+    function hgs_me4_title_group($k) {
+        $m = array('streak' => 'Điểm danh', 'nck' => 'Điểm danh', 'hours' => 'Giờ chơi', 'games' => 'Game', 'gmax' => 'Game', 'lv' => 'Cấp và Hóng Xu', 'xu' => 'Cấp và Hóng Xu',
+            'ref' => 'Cộng đồng', 'votes' => 'Cộng đồng', 'bad' => 'Cộng đồng', 'nq' => 'Cộng đồng', 'top' => 'Cộng đồng', 'days' => 'Thâm niên và hồ sơ', 'prof' => 'Thâm niên và hồ sơ');
+        return isset($m[$k]) ? $m[$k] : 'Khác';
+    }
+    add_filter('hgs_me_out', function ($o, $r) {
+        if (empty($o['titles']) || !is_array($o['titles'])) return $o;
+        $k = array(); foreach (hgs_me_titles() as $x) $k[$x['id']] = $x['k'];
+        foreach ($o['titles'] as $i => $x) $o['titles'][$i]['g'] = hgs_me4_title_group(isset($k[$x['id']]) ? $k[$x['id']] : '');
+        return $o;
+    }, 31, 2);
+
+    // ================= the khoe thanh tich tren Facebook (15/12/2026, shop: "chia se len fb anh khong dung")
+    // App ve the 1200x630 roi gui len day; server luu anh va tra ve link rieng. Facebook doc link do thay anh the cua nguoi choi;
+    // nguoi bam vao link thi duoc chuyen toi trang Hong Sub kem ma moi.
+    function hgs_me4_card_dir() { $u = wp_upload_dir(); return array(trailingslashit($u['basedir']) . 'hongsub-the', trailingslashit($u['baseurl']) . 'hongsub-the'); }
+    function hgs_me4_rest_card(WP_REST_Request $q) {
+        global $wpdb;
+        $j = $q->get_json_params(); if (!is_array($j)) $j = array();
+        $dev = hgs_me_dev($j); if (!$dev) return hgs_me_err('me_bad', 'Thiếu mã máy.', 400);
+        $r = hgs_me_get_row($dev, false); if (is_wp_error($r)) return $r;
+        $k = 'hgs_me_card_' . md5($dev); $n = (int) get_transient($k);
+        if ($n >= 30) return hgs_me_err('me_busy', 'Hôm nay bạn chia sẻ nhiều quá, mai thử lại nhé.', 429);
+        $img = isset($j['img']) ? (string) $j['img'] : '';
+        if (strpos($img, 'data:image/png;base64,') !== 0 || strlen($img) > 3000000) return hgs_me_err('me_card', 'Ảnh thẻ không hợp lệ.', 400);
+        $bin = base64_decode(substr($img, 22), true);
+        $sz = $bin ? @getimagesizefromstring($bin) : false;
+        if (!$sz || $sz[2] !== IMAGETYPE_PNG || $sz[0] !== 1200 || $sz[1] !== 630) return hgs_me_err('me_card', 'Ảnh thẻ không hợp lệ.', 400);
+        if (function_exists('imagecreatefromstring')) {   // ve lai anh de bo moi thu la gan trong file
+            $im = @imagecreatefromstring($bin); if (!$im) return hgs_me_err('me_card', 'Ảnh thẻ không hợp lệ.', 400);
+            ob_start(); imagejpeg($im, null, 88); $bin = ob_get_clean(); imagedestroy($im); $ext = 'jpg';
+        } else $ext = 'png';
+        $pid = function_exists('hgs_me3_pid') ? hgs_me3_pid($r->dev, isset($r->pid) ? $r->pid : '') : substr(md5($dev . '|' . wp_salt('auth')), 0, 10);
+        list($dir, $url) = hgs_me4_card_dir();
+        if (!wp_mkdir_p($dir)) return hgs_me_err('me_card', 'Chưa lưu được ảnh, thử lại sau.', 500);
+        foreach ((array) glob($dir . '/' . $pid . '-*') as $old) @unlink($old);
+        $v = time(); $file = $pid . '-' . $v . '.' . $ext;
+        if (!file_put_contents($dir . '/' . $file, $bin)) return hgs_me_err('me_card', 'Chưa lưu được ảnh, thử lại sau.', 500);
+        set_transient($k, $n + 1, DAY_IN_SECONDS);
+        $ref = function_exists('hgs_me2_ref_row') ? hgs_me2_ref_row($dev) : null;
+        update_option('hgs_me_card_' . $pid, array('f' => $file, 'name' => (string) $r->name, 'ref' => $ref ? (string) $ref->code : ''), false);
+        return array('ok' => true, 'url' => home_url('/') . '?hsthe=' . $pid . '-' . $v, 'img' => $url . '/' . $file);
+    }
+    add_action('rest_api_init', function () {
+        register_rest_route('hgs-sub/v1', '/me/card', array('methods' => 'POST', 'permission_callback' => '__return_true', 'callback' => 'hgs_me4_rest_card'));
+    });
+    add_action('template_redirect', function () {
+        if (empty($_GET['hsthe'])) return;
+        $id = preg_replace('/[^a-z0-9\-]/', '', strtolower((string) $_GET['hsthe']));
+        $pid = strtok($id, '-');
+        $c = $pid ? get_option('hgs_me_card_' . $pid) : false;
+        $go = 'https://honggame.store/hong-sub' . ($c && $c['ref'] !== '' ? '?ref=' . rawurlencode($c['ref']) : '');
+        if (!$c) { wp_safe_redirect($go); exit; }
+        list($dir, $url) = hgs_me4_card_dir();
+        $img = $url . '/' . $c['f'];
+        $t = $c['name'] . ' trên Hóng Sub: chơi game PS4, PS5 có phụ đề tiếng Việt';
+        $d = 'Xem thành tích của ' . $c['name'] . ' và tải Hóng Sub' . ($c['ref'] !== '' ? ', nhập mã mời ' . $c['ref'] . ' để nhận Hóng Xu.' : '.');
+        nocache_headers(); status_header(200); header('Content-Type: text/html; charset=utf-8');
+        echo '<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>' . esc_html($t) . '</title>'
+            . '<meta property="og:type" content="website"><meta property="og:site_name" content="Hóng Game Store">'
+            . '<meta property="og:title" content="' . esc_attr($t) . '"><meta property="og:description" content="' . esc_attr($d) . '">'
+            . '<meta property="og:url" content="' . esc_url(home_url('/') . '?hsthe=' . $id) . '">'
+            . '<meta property="og:image" content="' . esc_url($img) . '"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">'
+            . '<meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="' . esc_url($img) . '">'
+            . '<meta http-equiv="refresh" content="0;url=' . esc_url($go) . '"></head><body style="background:#0B0D10;color:#fff;font-family:sans-serif">'
+            . '<p><a href="' . esc_url($go) . '" style="color:#FFC400">Mở Hóng Sub</a></p><script>location.replace(' . wp_json_encode($go) . ');</script></body></html>';
+        exit;
+    }, 0);
+
     // ================= trang quan tri: Hong Sub VIP > Anh game
     add_action('admin_post_hgs_me4', function () {
         if (!current_user_can('manage_options')) wp_die('no');
