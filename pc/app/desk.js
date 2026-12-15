@@ -939,7 +939,7 @@ function rkVal(v,u){ return u==='xu'?num(v)+' xu':u==='day'?num(v)+' ngày':hm(v
 function rkLoad(force){
   if(RK.busy) return; if(!force&&Date.now()-RK.t<60000) return;
   RK.busy=true; RK.t=Date.now();
-  call('/top',{kind:RK.k,game:RK.game}).then(function(r){
+  call('/top',{kind:RK.k,game:RK.game,v4:1}).then(function(r){
     var sel=$('meRkGame'); sel.hidden=true;
     if(r.kind==='game'){ RK.game=r.game||''; sel.innerHTML=(r.games||[]).map(function(g){ return '<option'+(g===RK.game?' selected':'')+'>'+esc(g)+'</option>'; }).join(''); }
     $('meRkList').innerHTML=(r.rows&&r.rows.length)?r.rows.map(function(x){
