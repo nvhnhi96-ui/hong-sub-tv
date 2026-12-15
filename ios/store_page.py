@@ -30,6 +30,7 @@ SRC = pathlib.Path(ARGS[0]) if len(ARGS) > 0 else ROOT / 'phone' / 'src' / 'main
 OUT = pathlib.Path(ARGS[1]) if len(ARGS) > 1 else ROOT / 'ios' / 'web' / 'index.html'
 t = SRC.read_text(encoding='utf-8')
 size0 = len(t)
+T0 = t   # the phone page before anything is cut: what was cut is checked against it (step 8)
 
 # "vip" as a word of its own or the start / inside of a name (vipOn, hsVipPay, .vip-sell, VIP), not tvIp, devIp, 'tvip'
 VIP = re.compile(r'VIP|Vip|(?<![A-Za-z])vip')
@@ -144,6 +145,7 @@ function vipMoney(n){ return (n||0).toString().replace(/\\B(?=(\\d{3})+(?!\\d))/
 function aiPlanSub(k){ return k?'Mã AI riêng ('+gKeys().length+' mã)':'Đang dùng máy dịch miễn phí. Thêm mã AI để dịch hay hơn'; }
 function aiPlanGo(){ return 'dich'; }
 function khoLock(){ return false; }
+function khoIsFree(){ return true; }
 function khoBadge(){ return ''; }
 function khoNote(){ return ''; }
 function khoGo(){ return 'game'; }
@@ -415,6 +417,34 @@ if node:
             problems.append('a script no longer reads as JavaScript after the cut: ' + r.stderr.strip().split('\n')[-1][:200])
 else:
     print('ios/store_page.py: node not found, scripts not syntax-checked')
+
+# ---------------------------------------------------------------- 8. nothing still used was cut with the rest
+# 16/12/2026: the cut of "the shop's own tool" (from its heading to "async function tmFlush(){") took along
+# gdConfirm/gdVerify, put just before tmFlush in 1.0.698. The page still called gdConfirm: on every iPhone from build
+# 1196 the shared store's lines stopped showing after the third ("Can't find variable: gdConfirm"), and nothing said so
+# at build time. A function of the phone page that is gone here but still called here stops the build
+def _defs(s):
+    return set(re.findall(r'\bfunction\s+([A-Za-z_$][\w$]*)\s*\(', s)) | set(re.findall(r'\b(?:var|let|const)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s+)?function\b', s))
+def _code_only(s):
+    out, p = [], 0
+    for kind, a, b in parts(s):
+        if kind != 'script':
+            continue
+        seg = s[a:b]; keep, q = [], 0
+        for ca, cb in js_comments(seg):
+            keep.append(seg[q:ca]); q = cb
+        keep.append(seg[q:]); out.append(''.join(keep))
+    return '\n'.join(out)
+# called only behind "typeof gpEvt==='function'&&" (Google Play billing), never reached here
+_GUARDED = {'gPlay', 'gpEvt'}
+_now = _code_only(t)
+for name in sorted(_defs(T0) - _defs(_now) - _GUARDED):
+    calls = [m for m in re.finditer(r'(?<![\w$.])' + re.escape(name) + r'\s*\(', _now)
+             if not re.search(r'(?:function\s+|typeof\s+)$', _now[max(0, m.start() - 12):m.start()])]
+    if calls:
+        k = calls[0].start()
+        problems.append('function %s() was cut with the rest but the page still calls it (%d times): ...%s...'
+                        % (name, len(calls), _now[max(0, k - 80):k + 60].replace('\n', ' ')))
 
 if problems:
     print('ios/store_page.py: the iPhone page is NOT made. Apple refuses (and may close the developer account for) an app with\n'

@@ -6492,6 +6492,22 @@ function khoWait(){
 }
 /* the line in another game's store (15/12/2026: the game chosen was the wrong one; GTA VI lines went to the AI for a
    minute). Asked of every store at once; the line found shows, and says which game is played */
+/* 15/12/2026 (shop: "cách góp câu như thế này thì không được"): GTA VI was played with Pragmata chosen and its lines went
+   into Pragmata's store. A line goes to the shared store only once the game played is sure: 3 lines of the subtitles
+   found in this game's store, or the server says the lines waiting are in no other game's store (a new game). Until
+   then they wait on this machine; when the game turns out to be another one, they are dropped */
+S.gdOk={};   /* 16/12/2026: kept here, away from tmFlush: the iPhone build once cut these out along with the tool before it */
+function gdConfirm(g,why){ if(!g||S.gdOk[g]) return; S.gdOk[g]=1; log('đã chắc game đang chơi ('+(gdName(g)||g)+'): '+why+', câu dịch mới được góp vào kho dịch chung'); clearTimeout(S.tm.outT); S.tm.outT=setTimeout(tmFlush,800); }
+async function gdVerify(g,items){
+  if(S.gdVf&&Date.now()-S.gdVf<20000) return; S.gdVf=Date.now();
+  var t=items.filter(function(x){ return x.it.kind==='s'&&trKey(x.it.en).length>=12; }).slice(-12).map(function(x){ return x.it.en; });
+  if(t.length<2) return;   /* too little to say */
+  try{ var r=await fetch(KHO+'which',{method:'POST',body:JSON.stringify({t:t})}), d=r.ok?await r.json():null; if(!d) return;
+    var oth=(d.games||[]).filter(function(x){ return x.g!==g&&x.hits>=1; });
+    if(!oth.length) gdConfirm(g,'các câu vừa dịch không có trong kho game nào khác');
+    else if(!S.gdHeldLog||Date.now()-S.gdHeldLog>60000){ S.gdHeldLog=Date.now(); log('chưa góp câu vào kho: các câu vừa dịch có trong kho của '+(gdName(oth[0].g)||oth[0].g)+', có thể đang chọn nhầm game'); }
+  }catch(e){}
+}
 /* the first of these answers that found the line (null when none did) */
 function anyHit(ps){ ps=(ps||[]).filter(Boolean); if(!ps.length) return null;
   return new Promise(function(ok){ var n=ps.length; ps.forEach(function(p){ p.then(function(v){ if(v) ok(v); else if(--n===0) ok(null); },function(){ if(--n===0) ok(null); }); }); }); }
@@ -7389,22 +7405,6 @@ async function tmRedoRun(){
   (function(){ var sv=load('tmRedo',null); if(sv&&sv.i>0) setTimeout(reveal,1200); })();
   window.addEventListener('keydown',function(e){ if(e.ctrlKey&&e.shiftKey&&!e.repeat&&(e.key==='F9'||e.code==='F9'||e.code==='KeyK')){ var g=document.querySelector('[data-go="game"]'); if(g) g.click(); reveal(); } },true);
 })();
-/* 15/12/2026 (shop: "cách góp câu như thế này thì không được"): GTA VI was played with Pragmata chosen and its lines went
-   into Pragmata's store. A line goes to the shared store only once the game played is sure: 3 lines of the subtitles
-   found in this game's store, or the server says the lines waiting are in no other game's store (a new game). Until
-   then they wait on this machine; when the game turns out to be another one, they are dropped */
-S.gdOk={};
-function gdConfirm(g,why){ if(!g||S.gdOk[g]) return; S.gdOk[g]=1; log('đã chắc game đang chơi ('+(gdName(g)||g)+'): '+why+', câu dịch mới được góp vào kho dịch chung'); clearTimeout(S.tm.outT); S.tm.outT=setTimeout(tmFlush,800); }
-async function gdVerify(g,items){
-  if(S.gdVf&&Date.now()-S.gdVf<20000) return; S.gdVf=Date.now();
-  var t=items.filter(function(x){ return x.it.kind==='s'&&trKey(x.it.en).length>=12; }).slice(-12).map(function(x){ return x.it.en; });
-  if(t.length<2) return;   /* too little to say */
-  try{ var r=await fetch(KHO+'which',{method:'POST',body:JSON.stringify({t:t})}), d=r.ok?await r.json():null; if(!d) return;
-    var oth=(d.games||[]).filter(function(x){ return x.g!==g&&x.hits>=1; });
-    if(!oth.length) gdConfirm(g,'các câu vừa dịch không có trong kho game nào khác');
-    else if(!S.gdHeldLog||Date.now()-S.gdHeldLog>60000){ S.gdHeldLog=Date.now(); log('chưa góp câu vào kho: các câu vừa dịch có trong kho của '+(gdName(oth[0].g)||oth[0].g)+', có thể đang chọn nhầm game'); }
-  }catch(e){}
-}
 async function tmFlush(){
   var q=S.tm.out; if(!q.length) return;
   var ok=q.filter(function(x){ return S.gdOk[x.g]||x.it.fx; });   /* a stored line fixed or done again ("Làm lại kho", the shop's tool, runs without the game being played) is this game's line already: not held */
