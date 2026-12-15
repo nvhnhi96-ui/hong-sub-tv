@@ -20,7 +20,7 @@ if(!D||!A) return;
 var S=A.S;
 
 /* ---------- pages ---------- */
-var TITLES={choi:'Màn hình chơi',game:'Thư viện Việt hóa',vung:'Cài đặt › Vùng dịch',ketnoi:'Kết nối PS5/PS4 và TV',dich:'Cài đặt › Mã AI',giong:'Cài đặt › Giọng đọc & nhân vật',phude:'Cài đặt › Phụ đề',loinoi:'Cài đặt › Lời nhân vật nói',nhanvat:'Cài đặt › Nhân vật',phim:'Cài đặt › Phím tắt',khac:'Hỗ trợ',hoso:'Hồ sơ game thủ',vip:'Gói VIP Hóng Sub'};
+var TITLES={choi:'Màn hình chơi',game:'Thư viện Việt hóa',vung:'Cài đặt › Vùng dịch',ketnoi:'Kết nối PS5/PS4 và TV',dich:'Cài đặt › Mã AI',giong:'Cài đặt › Giọng đọc & nhân vật',phude:'Cài đặt › Phụ đề',loinoi:'Cài đặt › Lời nhân vật nói',nhanvat:'Cài đặt › Nhân vật',phim:'Cài đặt › Phím tắt',khac:'Hỗ trợ',hoso:'Hồ sơ game thủ',ban:'Bạn bè và tin nhắn',vip:'Gói VIP Hóng Sub'};
 var SETP=['dich','phude','loinoi','vung','giong','nhanvat','phim'];
 /* Thư viện Việt hóa is in the main menu (10/12/2026, the shop: "Kho việt hóa đem ra ngoài menu chính"). On a phone, Hỗ trợ is a chip
    under Cài đặt (one tab fewer on the bar) */
@@ -998,7 +998,7 @@ document.addEventListener('keydown',function(e){ if(e.key==='Escape'&&pub) pub.h
    Máy chủ chat riêng (Cloudflare, worker hongsub-chat). honggame.store ký "vé" cho máy này (POST /me/chat), app mở WebSocket bằng vé đó.
    Chỉ kết nối khi trang Hồ sơ hoặc khung chat đang mở, và một lần ngắn lúc mở app để biết có tin nhắn mới (không kết nối khi đang dịch).
    Chặn và báo game thủ có sẵn trong khung chat và hồ sơ. */
-var FR={ws:null,pass:null,st:null,want:false,live:false,off:false,retry:0,rt:0,ping:0,idle:0,open:'',chats:{},seen:{},more:{},wait:{},n:0};
+var FR={newReq:{},tab:'',ws:null,pass:null,st:null,want:false,live:false,off:false,retry:0,rt:0,ping:0,idle:0,open:'',chats:{},seen:{},more:{},wait:{},n:0};
 FR.st=A.load('meFrState',null);
 function frCard(){ return $('meFrCard'); }
 function frPass(){
@@ -1012,7 +1012,8 @@ function frPass(){
     });
   });
 }
-function frNeed(){ var h=$('p-hoso'); return !!((h&&h.classList.contains('on'))||FR.open); }
+/* 15/12/2026 (shop: "ko có mục tin nhắn với kết bạn để người ta biết có người kết bạn"): giữ kết nối suốt lúc app đang mở để báo lời mời và tin mới; app chạy nền thì ngắt sau 2 phút */
+function frNeed(){ return !document.hidden||!!FR.open; }
 function frGo(why){
   FR.want=true; clearTimeout(FR.idle);
   if(FR.off||FR.ws||FR.connecting) return;
@@ -1040,7 +1041,9 @@ function frWho(pid){ var s=FR.st||{}, all=[].concat(s.friends||[],s.reqIn||[],s.
 function frIsFriend(pid){ return !!((FR.st&&FR.st.friends)||[]).filter(function(x){ return x.pid===pid; }).length; }
 function frAgo(t){ var s=Math.max(0,(Date.now()-t)/1000); if(s<60) return 'vừa xong'; if(s<3600) return Math.floor(s/60)+' phút'; if(s<86400) return Math.floor(s/3600)+' giờ'; var d=new Date(t); return ('0'+d.getDate()).slice(-2)+'/'+('0'+(d.getMonth()+1)).slice(-2); }
 function frOn(d){
-  if(d.t==='state'){ FR.st=d; A.save('meFrState',{friends:d.friends,reqIn:d.reqIn,reqOut:d.reqOut,blocked:d.blocked,me:d.me}); frDraw(); if(FR.open) frHead(); return; }
+  if(d.t==='state'){ var was={}; ((FR.st&&FR.st.reqIn)||[]).forEach(function(x){ was[x.pid]=1; });
+    (d.reqIn||[]).forEach(function(x){ if(!was[x.pid]){ FR.newReq[x.pid]=1; toast(x.name+' muốn kết bạn với bạn. Xem ở Bạn bè và tin nhắn.'); } });
+    FR.st=d; A.save('meFrState',{friends:d.friends,reqIn:d.reqIn,reqOut:d.reqOut,blocked:d.blocked,me:d.me}); frDraw(); if(FR.open) frHead(); return; }
   if(d.t==='msg'&&d.m){ var m=d.m, other=m.f===FR.st.me?m.t:m.f, l=FR.chats[other];
     if(d.c&&FR.wait[d.c]){ delete FR.wait[d.c]; if(l) for(var i=0;i<l.length;i++) if(l[i].c===d.c){ l.splice(i,1); break; } }
     if(l&&!l.some(function(x){ return x.id===m.id; })) l.push(m);
@@ -1078,20 +1081,31 @@ function frDraw(){
   if(!s){ $('meFrList').innerHTML='<li class="me-empty">Đang kết nối...</li>'; }
   else if(fs.length) frFill($('meFrList'),fs,'f');
   else $('meFrList').innerHTML='<li class="me-empty">Chưa có bạn nào. Gửi mã kết bạn của bạn cho bạn bè, hoặc bấm vào một game thủ trên bảng xếp hạng.</li>';
-  $('meFrReqBox').hidden=!ins.length; if(ins.length) frFill($('meFrReq'),ins,'in');
+  if(!s) $('meFrMsgs').innerHTML='<li class="me-empty">Đang kết nối...</li>';
+  else if(fs.length) frFill($('meFrMsgs'),fs,'f');
+  else $('meFrMsgs').innerHTML='<li class="me-empty">Chưa có tin nhắn. Kết bạn ở mục Bạn bè hoặc đồng ý lời mời kết bạn để bắt đầu nhắn tin.</li>';
+  frFill($('meFrReq'),ins,'in'); $('meFrReqNone').hidden=!!ins.length;
+  $('meFrReq').querySelectorAll('li.fr').forEach(function(li){ if(FR.newReq[li.dataset.pid]) li.classList.add('new'); });
   $('meFrOutBox').hidden=!outs.length; if(outs.length) frFill($('meFrOut'),outs,'out');
   $('meFrBlkBox').hidden=!bl.length; if(bl.length) frFill($('meFrBlk'),bl,'b');
   var un=0; fs.forEach(function(x){ un+=x.un||0; }); FR.n=un+ins.length;
-  var dot=$('dkMeDot'); if(dot){ if(FR.n){ dot.hidden=false; dot.classList.add('fr'); $('dkMeChip').title=FR.n+' tin nhắn hoặc lời mời kết bạn mới'; } else { dot.classList.remove('fr'); dot.hidden=!!(ME&&ME.ck); } }
+  frNum('dkBanN',FR.n); frNum('meFrGoN',FR.n); frNum('meFrNMsg',un); frNum('meFrNReq',ins.length);
+  var nav=$('dkBanNav'); if(nav) nav.title=FR.n?(ins.length?ins.length+' lời mời kết bạn':'')+(ins.length&&un?', ':'')+(un?un+' tin nhắn chưa đọc':''):'Bạn bè và tin nhắn';
+  var gc=$('meFrGo'); if(gc) gc.hidden=false;
   if(pub&&!pub.hidden&&pubPid) frPubBtn();
 }
+function frNum(id,n){ var el=$(id); if(!el) return; el.hidden=!n; el.textContent=n>99?'99+':String(n); }
+/* ba mục: Tin nhắn, Lời mời kết bạn, Bạn bè */
+function frTab(k){ FR.tab=k; document.querySelectorAll('#meFrTabs button').forEach(function(b){ var on=b.dataset.k===k; b.classList.toggle('on',on); b.setAttribute('aria-selected',on?'true':'false'); });
+  document.querySelectorAll('#meFrCard .fr-pane').forEach(function(p){ p.hidden=p.dataset.k!==k; }); if(k==='req'){ setTimeout(function(){ FR.newReq={}; },4000); } }
+if($('meFrTabs')) $('meFrTabs').addEventListener('click',function(e){ var b=e.target.closest('button[data-k]'); if(b) frTab(b.dataset.k); });
 function frListClick(e){
   var b=e.target.closest('button[data-a]'), li=e.target.closest('li.fr'); if(!li) return;
   var pid=li.dataset.pid;
   if(b){ e.stopPropagation(); b.disabled=true; frSend({t:b.dataset.a,pid:pid}); return; }
   if(li.classList.contains('go')) chatOpen(pid);
 }
-['meFrList','meFrReq','meFrOut','meFrBlk'].forEach(function(id){ var ul=$(id); if(!ul) return; ul.addEventListener('click',frListClick);
+['meFrMsgs','meFrList','meFrReq','meFrOut','meFrBlk'].forEach(function(id){ var ul=$(id); if(!ul) return; ul.addEventListener('click',frListClick);
   ul.addEventListener('keydown',function(e){ if(e.key!=='Enter'&&e.key!==' ') return; var li=e.target.closest('li.fr.go'); if(li){ e.preventDefault(); chatOpen(li.dataset.pid); } }); });
 if($('meFrCopy')) $('meFrCopy').addEventListener('click',function(){ var t=$('meFrCode').textContent; if(/^[a-f0-9]{10}$/.test(t)){ copy(t); toast('Đã chép mã kết bạn '+t); } });
 function frAdd(pid){ pid=String(pid||'').toLowerCase().replace(/[^a-f0-9]/g,''); if(pid.length!==10){ frStatus('Mã kết bạn gồm 10 ký tự, kiểm tra lại giúp mình nhé.'); return false; }
@@ -1190,9 +1204,13 @@ document.addEventListener('keydown',function(e){ if(e.key==='Escape'&&cd&&!cd.hi
 var frOnState=frOn; frOn=function(d){ frOnState(d); if(d.t==='state'){ if(FR.pendReq){ var p=FR.pendReq; FR.pendReq=''; frSend({t:'req',to:p}); } if(FR.afterOpen){ var q=FR.afterOpen; FR.afterOpen=''; if(FR.open===q){ frSend({t:'hist',pid:q}); frSend({t:'read',pid:q}); } } } };
 document.addEventListener('visibilitychange',function(){ if(!document.hidden&&FR.open) frSend({t:'read',pid:FR.open}); });
 /* mở trang Hồ sơ thì kết nối, rời trang thì ngắt sau 1 phút; lúc mở app kết nối ngắn để biết có tin mới */
-new MutationObserver(function(){ if($('p-hoso').classList.contains('on')){ frDraw(); frGo('page'); } else if(!FR.open) frLater(60000); }).observe($('p-hoso'),{attributes:true,attributeFilter:['class']});
+/* mở mục Bạn bè và tin nhắn: có lời mời mới mà chưa có tin chưa đọc thì mở thẳng tab Lời mời */
+new MutationObserver(function(){ if(!$('p-ban').classList.contains('on')) return; frDraw(); frGo('page');
+  var s=FR.st||{}, un=0; (s.friends||[]).forEach(function(x){ un+=x.un||0; }); frTab((s.reqIn||[]).length&&!un?'req':(FR.tab||'msg')); }).observe($('p-ban'),{attributes:true,attributeFilter:['class']});
+new MutationObserver(function(){ if($('p-hoso').classList.contains('on')) frDraw(); }).observe($('p-hoso'),{attributes:true,attributeFilter:['class']});
+document.addEventListener('visibilitychange',function(){ if(document.hidden){ if(!FR.open) frLater(120000); } else { clearTimeout(FR.idle); frGo('back'); } });
 if(FR.st) frDraw();
-setTimeout(function(){ if(S.running||FR.ws) return; frGo('start'); frLater(25000); },6000);
+setTimeout(function(){ if(!FR.ws) frGo('start'); },4000);
 /* ---------- end of bạn bè và chat ---------- */
 
 /* ---- mời bạn ---- */
