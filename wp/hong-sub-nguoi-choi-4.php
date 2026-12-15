@@ -239,7 +239,7 @@ if (function_exists('hgs_me_table') && !function_exists('hgs_me4_db')) {
         $s = remove_accents(mb_strtolower($s));
         $s = str_replace(array('’', '‘', '™', '®', '©'), array("'", "'", '', '', ''), $s);
         $s = preg_replace('/\((?:[^)]*)\)|\[(?:[^\]]*)\]/u', ' ', $s);
-        $s = preg_replace('/\b(dia game|dia|game|ban tieng viet|tieng viet|tieng anh|like new|ps4|ps5|digital|deluxe|ultimate|standard|gold|complete|edition|remastered|director\'?s cut|goty|game of the year)\b/u', ' ', $s);
+        $s = preg_replace('/\b(dia game|dia|game|ban tieng viet|tieng viet|tieng anh|like new|ps4|ps5|digital|deluxe|ultimate|standard|gold|complete|edition|remastered|enhanced|legacy|definitive|director\'?s cut|goty|game of the year)\b/u', ' ', $s);
         $s = preg_replace("/[^a-z0-9 ]+/", ' ', str_replace("'", '', $s));
         return trim(preg_replace('/\s+/', ' ', $s));
     }
@@ -272,19 +272,42 @@ if (function_exists('hgs_me_table') && !function_exists('hgs_me4_db')) {
         $u = wp_get_attachment_image_url(get_post_thumbnail_id($best), 'medium');
         return $u ? (string) $u : '';
     }
-    function hgs_me4_gimg($names, $budget = 4) {
+    // anh bia ngang cua game tren Steam (dep, deu nhau); game khong co tren Steam thi dung anh san pham cua shop
+    function hgs_me4_steam_img($name) {
+        $want = hgs_me4_norm($name); if ($want === '') return '';
+        $r = wp_remote_get(add_query_arg(array('term' => rawurlencode($name), 'l' => 'english', 'cc' => 'US'), 'https://store.steampowered.com/api/storesearch/'), array('timeout' => 8));
+        if (is_wp_error($r) || wp_remote_retrieve_response_code($r) !== 200) return '';
+        $j = json_decode(wp_remote_retrieve_body($r), true); if (empty($j['items']) || !is_array($j['items'])) return '';
+        $best = 0; $bestScore = 0;
+        foreach (array_slice($j['items'], 0, 10) as $it) {
+            if (empty($it['id']) || (isset($it['type']) && $it['type'] !== 'app')) continue;
+            $t = (string) (isset($it['name']) ? $it['name'] : '');
+            if (preg_match('/soundtrack|season pass|\bdlc\b|\bdemo\b|artbook|upgrade|bundle|\bpack\b/i', $t)) continue;
+            $have = hgs_me4_norm($t); if ($have === '') continue;
+            if (hgs_me4_nums($have) !== hgs_me4_nums($want)) continue;
+            similar_text($want, $have, $pct); if ($have === $want) $pct = 100;
+            if ($pct >= 84 && $pct > $bestScore) { $bestScore = $pct; $best = (int) $it['id']; }
+        }
+        if (!$best) return '';
+        $r = wp_remote_get('https://store.steampowered.com/api/appdetails?filters=basic&appids=' . $best, array('timeout' => 8));
+        if (is_wp_error($r) || wp_remote_retrieve_response_code($r) !== 200) return '';
+        $j = json_decode(wp_remote_retrieve_body($r), true);
+        $u = isset($j[$best]['data']['header_image']) ? (string) $j[$best]['data']['header_image'] : '';
+        return preg_match('#^https://[a-z0-9.\-]+\.(steamstatic|akamaihd)\.(com|net)/#i', $u) ? esc_url_raw($u) : '';
+    }
+    function hgs_me4_gimg($names, $budget = 3) {
         $fix = get_option('hgs_me_gimg_fix', array()); if (!is_array($fix)) $fix = array();
-        $cache = get_option('hgs_me_gimg3', array()); if (!is_array($cache)) $cache = array();
+        $cache = get_option('hgs_me_gimg4', array()); if (!is_array($cache)) $cache = array();
         $out = array(); $wait = array(); $dirty = false;
         foreach ($names as $n) {
             $n = mb_substr(trim((string) $n), 0, 80); if ($n === '' || isset($out[$n])) continue;
             if (isset($fix[$n])) { $out[$n] = (string) $fix[$n]; continue; }
             $c = isset($cache[$n]) ? $cache[$n] : null;
             $fresh = is_array($c) && (time() - (int) $c[1]) < ($c[0] !== '' ? 30 : 3) * DAY_IN_SECONDS;
-            if (!$fresh) { if ($budget > 0) { $budget--; $c = array(hgs_me4_find_img($n), time()); $cache[$n] = $c; $dirty = true; } elseif (!is_array($c)) { $wait[] = $n; continue; } }
+            if (!$fresh) { if ($budget > 0) { $budget--; $u = hgs_me4_steam_img($n); if ($u === '') $u = hgs_me4_find_img($n); $c = array($u, time()); $cache[$n] = $c; $dirty = true; } elseif (!is_array($c)) { $wait[] = $n; continue; } }
             $out[$n] = is_array($c) ? $c[0] : '';   // '' = shop chua co anh game nay
         }
-        if ($dirty) { if (count($cache) > 3000) $cache = array_slice($cache, -2500, null, true); update_option('hgs_me_gimg3', $cache, false); }
+        if ($dirty) { if (count($cache) > 3000) $cache = array_slice($cache, -2500, null, true); update_option('hgs_me_gimg4', $cache, false); }
         return array($out, $wait);
     }
     // ---- /me/gimg {g: [ten game]} => {m: {ten: link anh}}
@@ -329,15 +352,15 @@ if (function_exists('hgs_me_table') && !function_exists('hgs_me4_db')) {
             if ($n !== '') $fix[$n] = $u;   // link trong = khong hien anh cho game nay
         }
         update_option('hgs_me_gimg_fix', $fix, false);
-        if (!empty($_POST['again'])) delete_option('hgs_me_gimg3');
+        if (!empty($_POST['again'])) delete_option('hgs_me_gimg4');
         wp_safe_redirect(admin_url('admin.php?page=hgs-me4&msg=1')); exit;
     });
     add_action('admin_menu', function () {
         add_submenu_page('hgs-vip', 'Ảnh game trong Hóng Sub', 'Ảnh game', 'manage_options', 'hgs-me4', function () {
             if (!current_user_can('manage_options')) return;
             $fix = get_option('hgs_me_gimg_fix', array()); if (!is_array($fix)) $fix = array();
-            $cache = get_option('hgs_me_gimg3', array()); if (!is_array($cache)) $cache = array();
-            echo '<div class="wrap"><h1>Hóng Sub - Ảnh game</h1><p>Hồ sơ game thủ, bảng xếp hạng và bình chọn hiện ảnh game. App tự lấy ảnh sản phẩm của shop có tên giống tên game (bỏ qua combo). Ảnh nào sai thì sửa ở ô dưới.</p>';
+            $cache = get_option('hgs_me_gimg4', array()); if (!is_array($cache)) $cache = array();
+            echo '<div class="wrap"><h1>Hóng Sub - Ảnh game</h1><p>Hồ sơ game thủ, bảng xếp hạng và bình chọn hiện ảnh game. App tự lấy ảnh bìa game trên Steam; game không có trên Steam thì lấy ảnh sản phẩm của shop có tên giống tên game (bỏ qua combo). Ảnh nào sai thì sửa ở ô dưới.</p>';
             if (!empty($_GET['msg'])) echo '<div class="notice notice-success"><p>Đã lưu.</p></div>';
             echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field('hgs_me4', '_wpnonce', true, false) . '<input type="hidden" name="action" value="hgs_me4">'
                 . '<p><b>Sửa ảnh</b>: mỗi dòng <code>Tên game | link ảnh</code>. Để trống link thì game đó không hiện ảnh.</p><textarea name="fix" rows="8" style="width:100%;max-width:900px">';
@@ -349,7 +372,7 @@ if (function_exists('hgs_me_table') && !function_exists('hgs_me4_db')) {
                 if ($shown++ >= 120) break;
                 $u = isset($fix[$n]) ? $fix[$n] : (is_array($c) ? $c[0] : '');
                 echo '<div style="width:150px;background:#fff;border:1px solid #dcdcde;padding:8px;border-radius:8px">'
-                    . ($u ? '<img src="' . esc_url($u) . '" style="width:134px;height:134px;object-fit:cover;display:block;border-radius:6px">' : '<div style="width:134px;height:134px;background:#f0f0f1;display:flex;align-items:center;justify-content:center;border-radius:6px">Chưa có ảnh</div>')
+                    . ($u ? '<img src="' . esc_url($u) . '" style="width:134px;height:63px;object-fit:cover;display:block;border-radius:6px">' : '<div style="width:134px;height:63px;background:#f0f0f1;display:flex;align-items:center;justify-content:center;border-radius:6px">Chưa có ảnh</div>')
                     . '<small style="display:block;margin-top:6px">' . esc_html($n) . '</small></div>';
             }
             if (!$cache) echo '<p>Chưa có game nào.</p>';

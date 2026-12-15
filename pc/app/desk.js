@@ -863,11 +863,19 @@ function draw(m){
   $('meStreak').innerHTML=num(m.streak)+'<em>ngày</em>'; $('meHours').innerHTML=String(m.hours).replace('.',',')+'<em>giờ</em>';
   $('meGames').textContent=num(m.games); $('meBad').textContent=num(m.bad);
   /* điểm danh: 7 ô của vòng 7 ngày hiện tại */
-  var pos=m.ck?((m.streak-1)%7)+1:(m.streak%7)+1, days='';
-  for(var d=1;d<=7;d++){ var cls=(d<pos||(m.ck&&d===pos))?' got':(!m.ck&&d===pos?' now':''); if(d===7) cls+=' big';
-    days+='<div class="me-day'+cls+'"><small>Ngày '+d+'</small><b><i class="me-coin" aria-hidden="true"></i>'+(d===7?m.ck7:m.ckBase)+'</b></div>'; }
-  $('meDays').innerHTML=days;
-  var b=$('meCkBtn'); b.disabled=!!m.ck; b.textContent=m.ck?'Đã điểm danh hôm nay, mai quay lại nhé':'Điểm danh nhận '+m.ckXu+' Hóng Xu';
+  var pos=m.ck?((m.streak-1)%7)+1:(m.streak%7)+1, days='', got=0,
+      OK='<svg viewBox="0 0 24 24"><path d="M5 12.5l4.2 4.2L19 7"/></svg>',
+      GIFT='<svg viewBox="0 0 24 24"><path d="M4 11h16v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM3 7h18v3H3zM11 7h2v14h-2zM12 7c-1.5-3-5-3.6-5-1.4C7 7 9 7 12 7zm0 0c1.5-3 5-3.6 5-1.4C17 7 15 7 12 7z"/></svg>';
+  for(var d=1;d<=7;d++){ var g=(d<pos||(m.ck&&d===pos)), cls=g?' got':(!m.ck&&d===pos?' now':''); if(g) got=d; if(d===7) cls+=' big';
+    days+='<div class="me-day'+cls+'"><i class="dot">'+(d===7?GIFT:(g?OK:d))+'</i><small>'+(cls.indexOf('now')>=0?'Hôm nay':'Ngày '+d)+'</small><em><i class="me-coin" aria-hidden="true"></i>+'+(d===7?m.ck7:m.ckBase)+'</em></div>'; }
+  $('meDays').innerHTML=days; $('meDays').style.setProperty('--p',String(got>=7?1:Math.max(0,(got-1)*0.1603)));   /* 6 ô thường + ô quà rộng hơn: tâm ô cách đều 13,4% */
+  var left=7-got;
+  $('meCkStreak').textContent=m.streak>0?(num(m.streak)+' ngày liên tiếp'):'Bắt đầu chuỗi điểm danh';
+  $('meCkHint').textContent=got>=7?'Bạn vừa mở hộp quà '+m.ck7+' Hóng Xu. Mai bắt đầu vòng mới.'
+    :(!m.ck&&pos===7?'Điểm danh hôm nay là mở hộp quà '+m.ck7+' Hóng Xu.'
+    :(m.ck&&left===1?'Mai điểm danh là mở hộp quà '+m.ck7+' Hóng Xu.':'Còn '+left+' ngày nữa mở hộp quà '+m.ck7+' Hóng Xu.'));
+  $('meCkStreak').parentNode.parentNode.classList.toggle('off',!m.streak);
+  var b=$('meCkBtn'); b.disabled=!!m.ck; b.innerHTML=m.ck?'✓ Đã điểm danh hôm nay, mai quay lại nhé':'<i class="me-coin" aria-hidden="true"></i>Điểm danh nhận '+m.ckXu+' Hóng Xu';
   $('meCkNote').textContent=m.streakMax>1?'Kỷ lục '+m.streakMax+' ngày':'';
   /* danh hiệu */
   var own=0, h='';
@@ -1273,7 +1281,7 @@ var GSVG='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9h12a4 4 0 0 1
 function gOk(u){ return typeof u==='string'&&/^https:\/\/[^\s"'<>]+$/.test(u); }
 function gImg(n){
   n=String(n||'').slice(0,80); var c=GI[n];
-  if(c&&gOk(c.u)) return '<img class="me-gi" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" src="'+esc(c.u)+'" onerror="this.outerHTML=\'<span class=&quot;me-gi no&quot;></span>\'">';
+  if(c&&gOk(c.u)) return '<img class="me-gi'+(/steamstatic|akamaihd/.test(c.u)?'':' shop')+'" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" src="'+esc(c.u)+'" onerror="this.outerHTML=\'<span class=&quot;me-gi no&quot;></span>\'">';
   if(!c||(Date.now()-c.t>(c.u===''?86400000:7*86400000))){ GQ[n]=1; clearTimeout(gqT); gqT=setTimeout(gFetch,60); }
   return '<span class="me-gi no" data-gq="'+esc(n)+'">'+GSVG+'</span>';
 }
