@@ -164,6 +164,7 @@ cut_js("/* ---------- Thư viện Việt hóa: what the shop sells there", "/* -
        """/* iPhone app: the library shows the games only, nothing is sold here (ios/store_page.py) */
 function gfTierChips(){ return []; }
 function readyLockHtml(){ return ''; }
+function lockSkip(){ return false; }
 function gfBuyHtml(){ return ''; }
 function gfBuyWire(){}
 function gfPlusUi(){}
