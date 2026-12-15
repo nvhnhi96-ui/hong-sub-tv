@@ -6467,7 +6467,37 @@ function kvDel(k){ return kvDb().then(function(db){ if(!db) return false; return
    The labels shared by 3 games or more ("Continue", "Back") are still kept here: they are the words of any game. */
 var KHO='https://hongsub-kho.nvhnhi96.workers.dev/';
 function tmRemote(){ return true; }
-S.ka={at:{},p:{},n:0,fly:0,cap:0,rem:{},tail:{},alt:{},altN:0,lockG:{}};
+S.ka={at:{},p:{},n:0,fly:0,cap:0,rem:{},tail:{},alt:{},altN:0,lockG:{},gotG:{},msL:[]};
+/* does the game in play have a shared store? (the library's games, the games other players' AI lines are kept for, or
+   a line already found for it). Not known yet (the list not loaded): it may have one */
+function khoHas(){
+  var T=S.tm; if(!T||!T.g) return true; if(S.ka.gotG[T.g]) return true;
+  var k=akaKey(T.name||T.g); if(LIB_GAMES.some(function(x){ return akaKey(x[0])===k; })) return true;
+  if(!S.tmAi){ try{ gfAiLoad(); }catch(e){} return true; }
+  return S.tmAi.some(function(x){ return akaKey(x.n)===k; });
+}
+/* how long a line not in memory waits for the store's answer: none for a game with no store, 0.9 s, or more on a
+   network whose answers usually take longer (twice its middle time, at most 2.5 s) */
+function khoWait(){
+  if(!khoHas()) return 0;
+  var L=(S.ka.msL||[]).slice().sort(function(a,b){ return a-b; }), md=L.length?L[Math.floor(L.length/2)]:0;
+  return md>500?Math.min(2500,Math.max(900,Math.round(md*2))):900;
+}
+/* the line in another game's store (15/12/2026: the game chosen was the wrong one; GTA VI lines went to the AI for a
+   minute). Asked of every store at once; the line found shows, and says which game is played */
+function tmAskOther(text,ms){
+  var k1=trKey(text), body=String(text).replace(/^\s*[A-Z][A-Za-z0-9' .\-]{1,24}:\s+/,''), k2=trKey(body);
+  var ask=fetch(KHO+'q',{method:'POST',body:JSON.stringify({g:'',dev:vipDev(),kt:khoKt()||undefined,t:[text],w:0})})
+    .then(function(r){ return r.ok?r.json():null; })
+    .then(function(d){
+      var row=(d&&d.r||[]).filter(function(l){ return l[1]==='s'&&l[3]&&(trKey(l[2])===k1||trKey(l[2])===k2)&&!junkPair(l[2],l[3]); })[0];
+      if(!row) return null;
+      var g=typeof row[8]==='string'?row[8]:''; if(g&&g!=='*'){ S.ka.alt[k1]=g; S.ka.alt[gdKey(text)]=g; }
+      var m=/^([A-Z][A-Za-z0-9' .\-]{1,24}):\s+/.exec(String(text).trim());
+      return {en:String(text).trim(),vi:tmLay(text,row[3]),speaker:m?m[1]:(row[4]||''),gender:row[5]||'',_tm:true,_oth:1,_g:g};
+    }).catch(function(){ return null; });
+  return Promise.race([ask,new Promise(function(ok){ setTimeout(function(){ ok(null); },ms); })]);
+}
 function tmAskKey(g,x){ return g+'|'+trKey(x); }
 /* ---------- 9/12/2026: "kho dịch chung trên cloud vẫn có độ trễ ít so với tải về sẵn, có cách nào hiện sẵn luôn" ----------
    The shop chose three things (none puts the whole store on the machine):
@@ -6540,11 +6570,11 @@ function tmAsk(texts,o){
     .then(function(d){
       if(!d||S.tm!==my) return false;
       var n0=my.n; (d.r||[]).forEach(function(l){ tmPutLocal(l[1],l[2],l[3],l[4],l[5],l[6],l[7]); if(l[8]&&l[1]==='s'){ if(S.ka.altN++>4000){ S.ka.alt={}; S.ka.altN=0; } S.ka.alt[trKey(l[2])]=l[8]; } }); (d.lg||[]).forEach(function(x){ if(x&&x[0]&&x[1]) S.ka.lockG[x[0]]=x[1]; }); tmRunTake(d);
-      S.ka.n++; S.ka.ms=Date.now()-t0; if(d.cap&&!S.ka.cap){ log('kho dịch chung: máy này đã dùng nhiều câu của kho hôm nay, ngày mai dùng tiếp đầy đủ'); } if(d.cap){ S.ka.cap=d.cap; S.ka.capAt=Date.now(); }
+      S.ka.n++; S.ka.ms=Date.now()-t0; S.ka.msL=(S.ka.msL||[]).concat([S.ka.ms]).slice(-8); if(g&&(d.r||[]).some(function(l){ return l[1]==='s'; })) S.ka.gotG[g]=1; if(d.cap&&!S.ka.cap){ log('kho dịch chung: máy này đã dùng nhiều câu của kho hôm nay, ngày mai dùng tiếp đầy đủ'); } if(d.cap){ S.ka.cap=d.cap; S.ka.capAt=Date.now(); }
       if(my.n>n0){ try{ FSK.clear(); }catch(e){} if(S.ka.n<=3||S.ka.n%25===0) log('kho dịch chung (máy chủ): '+(my.n-n0)+' câu trong '+S.ka.ms+'ms'); }
       return true; })
     .catch(function(e){ if(!S.ka.errAt||Date.now()-S.ka.errAt>60000){ S.ka.errAt=Date.now(); log('kho dịch chung: chưa hỏi được máy chủ ('+String((e&&e.message)||e).slice(0,50)+'), câu này dịch bằng AI'); } return false; })
-    .then(function(v){ S.ka.fly--; ks.forEach(function(k){ delete S.ka.p[k]; S.ka.at[k]=Date.now(); }); return v; });
+    .then(function(v){ S.ka.fly--; ks.forEach(function(k){ delete S.ka.p[k]; if(v) S.ka.at[k]=Date.now(); else delete S.ka.at[k]; }); return v; });   /* a question that failed may be asked again at once */
   ks.forEach(function(k){ S.ka.p[k]=p; });
   return wait.length?Promise.all(wait.concat([p])).then(function(){ return true; }):p;
 }
@@ -7039,7 +7069,10 @@ async function tmFit(j,res){
      done (no AI key of its own, or the rewrite does not come), the line is translated as a new line, never shown in
      another player's settings */
   var raw=!tmDiffers()&&!!res._std&&!(res._fz&&res._fz<0.95)&&!res._parts;   /* a nearly-same line or lines put together may say something else: never shown (or read aloud) before the rewrite */
-  if(!ai){ if(raw) return res; log('câu trong kho theo cài đặt của máy khác, không có mã AI để chỉnh: dịch như câu mới'); return null; }
+  /* 15/12/2026 (shop: "câu đã có trong kho thì cần hiện ngay, không được tạo độ trễ"): a stored line in another player's
+     settings shows at once as well; with an AI key it is rewritten behind it and swapped, without one it stays as it is
+     (before, it was translated again as a new line: 1-3 s, or nothing at all when the free translator refused) */
+  if(!ai){ if(!raw) log('câu trong kho theo cài đặt của máy khác, không có mã AI để chỉnh: hiện nguyên câu trong kho (0ms)'); return res; }
   /* the store's lines are written with the game's own settings (its notes, its style). A line that follows them shows
      at once (0 ms) and is checked in the background with the next ones; a player who changed the settings, or a line
      that surely needs it (tmNeedFix), gets it rewritten first (at most ~1.2 s, then the line shows and is swapped). */
@@ -7064,20 +7097,12 @@ async function tmFit(j,res){
     'Rewrite the Vietnamese so it translates exactly the original above (drop anything it does not say, e.g. a name or a number that is not in it; fix a wrong meaning or a word-for-word machine wording) and follows the translation style, the character / pronoun notes and the dictionary given below, and the pronoun pairs of the recent lines. '+
     'Keep the same sentences in the same order, the punctuation and the line breaks; if the existing Vietnamese already fits, return it unchanged. Never write the speaker name. Put the original in "en", the result in "vi", "gender" and "age" of the speaker only if known, else "".\n'+
     glossHints(en)+context(en);
-  var share=!differs&&!res._fz&&!res._parts;
+  var share=raw&&!differs&&!res._fz&&!res._parts;
   /* A line that is already in the store shows THE MOMENT the English appears - it is never held back waiting for the
      AI. The rewrite to this player's settings runs behind it and, when it comes and says something different, it
      takes the place of the line on screen (and on the TV) without being read aloud twice. Most lines are already
      rewritten before they are needed, because the next lines of the store are checked ahead while one is showing. */
   var ah=S.tmAh, inAh=!res._fz&&!res._ml&&res._k&&ah.cur&&ah.cur[res._k]&&ah.p;
-  if(!raw){   /* another player's settings: the rewrite comes first (at most 4 s), else a new translation */
-    var vW=null;
-    if(inAh){ log('câu trong kho theo cài đặt của máy khác, chờ bản chỉnh cùng lượt với các câu trước'); await Promise.race([ah.p,new Promise(function(ok){ setTimeout(ok,4000); })]); vW=F.m[res._k]||null; }
-    else { log('câu trong kho theo cài đặt của máy khác, chỉnh theo cài đặt máy này trước khi hiện ('+why+')');
-      vW=await Promise.race([tmFitAsk(prompt).then(function(r){ var v=String(r.vi||'').trim(); if(!v||junkPair(en,v)) return null; S.tmFitLat=S.tmFitLat?Math.round(S.tmFitLat*0.6+(Date.now()-t0)*0.4):Date.now()-t0; tmFitKeep(ck,v); return v; },function(){ return null; }),new Promise(function(ok){ setTimeout(function(){ ok(null); },4000); })]); }
-    if(!vW){ log('chưa chỉnh kịp câu trong kho: dịch như câu mới'); return null; }
-    res.vi=tmLay(j.text,vW); res._fit=1; log('câu trong kho, đã chỉnh theo cài đặt máy này sau '+(Date.now()-t0)+'ms'); return res;
-  }
   if(inAh){   /* this very line is in the check sent a moment ago with the lines before it: its answer, not a second request */
     log('hiện ngay câu trong kho, đang chỉnh cùng lượt với các câu trước, xong thì thay');
     ah.p.then(function(){ var kv2=F.m[res._k]; if(kv2&&kv2!==res.vi) tmSwap(j,tmLay(j.text,kv2),res); });
@@ -7924,12 +7949,14 @@ function gdSee(text,hit){
   var vote={}, own=0, best='', bn=0;
   last.forEach(function(x){ if(x.hit) own++; else if(x.g&&x.g!==cur) vote[x.g]=(vote[x.g]||0)+1; });
   Object.keys(vote).forEach(function(x){ if(vote[x]>bn){ bn=vote[x]; best=x; } });
-  if(best&&!(GD.tried[best]>2)&&bn>own&&bn>=(cur?3:2)&&gdSwitch(best,bn+'/'+last.length+' câu gần đây có trong kho của game này')) return;
+  if(best&&!(GD.tried[best]>2)&&bn>own&&bn>=2&&gdSwitch(best,bn+'/'+last.length+' câu gần đây có trong kho của game này')) return;
   /* lines in no store: ask the server which game has them */
   var miss=GD.miss.filter(function(x){ return !x.hit&&!x.g&&!x.amb; }); GD.missT=miss.map(function(x){ return x.t; });
   if(GD.busy) return;
-  if(cur?(last.filter(function(x){ return !x.hit&&!x.g&&!x.amb; }).length<4):(miss.length<3)) return;
-  if(now-(GD.at||0)<(cur?30000:15000)) return; GD.at=now;
+  /* 15/12/2026: asked from the first line not found (was: 4 lines, then once in 30 s): GTA VI played with Pragmata chosen
+     was found after a minute */
+  if(cur?(last.filter(function(x){ return !x.hit&&!x.g&&!x.amb; }).length<1):(miss.length<1)) return;
+  if(now-(GD.at||0)<(cur?8000:6000)) return; GD.at=now;
   gdCheck(miss.map(function(x){ return x.k; }));
 }
 /* 08/12/2026: the stores are on the server: it says which game has these lines (how many, never the lines) */
@@ -7940,7 +7967,8 @@ async function gdCheck(keys){
     (d&&d.games||[]).forEach(function(x){ if(best||x.g===cur||GD.tried[x.g]>2||!gdName(x.g)) return; best=x.g; bestN=x.hits; });
   }catch(e){ log('kiểm tra game đang chơi lỗi: '+e.message); }
   GD.busy=false;
-  if(best&&bestN>=Math.max(2,Math.ceil(keys.length*0.5))) gdSwitch(best,bestN+'/'+keys.length+' câu phụ đề gần đây có trong kho của game này');
+  var one=best&&bestN>=1&&(d&&d.games||[]).filter(function(x){ return x.g!==cur; }).length===1&&(GD.missT||[]).some(function(t){ return wordsOf(t)>=6; })&&(GD.missT||[]).length<=2;   /* one long line only one other game has */
+  if(best&&(bestN>=Math.max(2,Math.ceil(keys.length*0.5))||one)) gdSwitch(best,bestN+'/'+keys.length+' câu phụ đề gần đây có trong kho của game này');
   else if(keys.length) log('kiểm tra game đang chơi: câu phụ đề không khớp kho game nào khác'+(best?' ('+gdName(best)+' '+bestN+'/'+keys.length+')':''));
 }
 /* ---------- dictionary: words with a fixed Vietnamese ----------
@@ -8042,7 +8070,7 @@ function speedSum(){
   return 'giữa '+st(a)+'; '+Object.keys(by).map(function(k){ return (VIA_N[k]||k)+' '+st(by[k]); }).join('; ');
 }
 function aiUpgrade(j,ck,r2,via2){
-  if(!r2||!String(r2.vi||'').trim()) return;
+  if(!r2||!String(r2.vi||'').trim()||j._oth) return;   /* the line came from a store: the AI's answer does not replace it */
   r2.vi=viTidy(j.text,r2.vi);
   if(j.t0) log('tốc độ: AI ('+(VIA_N[via2]||via2)+') sửa lại câu sau '+((Date.now()-j.t0)/1000).toFixed(1)+' giây từ lúc thấy chữ');
   var cur=S.trCache[ck]; if(cur&&cur.vi&&viShort(j.text,r2.vi)&&!viShort(j.text,cur.vi)){ log('AI dịch thiếu ý hơn bản đang hiện, giữ bản đầy đủ'); return; }   /* never a shorter line over a full one */
@@ -8063,7 +8091,16 @@ async function translateText(j){
   try{
     /* the shared store is on the server (08/12/2026): a line not in memory yet is asked there first (usually already
        asked when it was read, see ocrTake), at most 0.9 s */
-    if(tmRemote()&&!glossExact(j.text)&&!tmNowExact(j.text)&&!tmFind(j.text,true)) await tmAskW([j.text],900,{must:1});
+    /* 15/12/2026 (shop: "câu đã khóa hay đã có trong kho thì hiện ngay"; "game không có kho thì đẩy qua AI liền"): a game
+       with no shared store does not wait for the server at all (asked in the background for next time); a slow network
+       waits longer (up to 2.5 s, its own usual answer time) and a failed question is asked once more, so a line that is
+       in the store is not sent to the AI only because the answer came late */
+    if(tmRemote()&&!glossExact(j.text)&&!tmNowExact(j.text)&&!tmFind(j.text,true)){
+      var kw=khoWait();
+      if(kw>0){ var ka0=Date.now(), okA=await tmAskW([j.text],kw,{must:1});
+        if(!okA&&!tmFind(j.text,true)&&Date.now()-ka0<kw-250) await tmAskW([j.text],kw-(Date.now()-ka0),{must:1}); }
+      else tmAsk([j.text],{must:1});
+    }
     var gx=glossExact(j.text), lkd=!gx&&tmLocked(j.text), res=gx?{en:String(j.text).trim(),vi:gx}:(S.trCache[ck]&&!lkd?JSON.parse(JSON.stringify(S.trCache[ck])):null);   /* lkd: an older translation remembered here never comes before the shop's own line */
     if(gx){ S.via='gloss'; log('có trong từ điển, không cần AI (0ms)'); }
     else if(res){ S.via=S.via||'gemini'; log('dịch lại câu đã có (0ms)'); }
@@ -8078,13 +8115,21 @@ async function translateText(j){
       S.via='';
       log('chưa có trong kho, gửi AI: '+String(j.text).replace(/\s+/g,' ').slice(0,120));
       tmMiss(j.text);
-      res=await specOr(j,ck,function(){ return askText(textPrompt(j.text,j.nl,j.enl),j.text,null,null,false,speakPrefer(),function(r2,via2){ aiUpgrade(j,ck,r2,via2); },function(pv,via){ partShow(j,pv,via); }); });
+      var othP=(S.tm&&S.tm.g&&!khoLock())?tmAskOther(j.text,1500):null;
+      var aiP=specOr(j,ck,function(){ return askText(textPrompt(j.text,j.nl,j.enl),j.text,null,null,false,speakPrefer(),function(r2,via2){ aiUpgrade(j,ck,r2,via2); },function(pv,via){ partShow(j,pv,via); }); });
+      if(othP){ aiP.catch(function(){});
+        var won=await Promise.race([othP.then(function(o){ return o?{o:o}:aiP.then(function(r){ return {r:r}; }); }),
+          aiP.then(function(r){ return {r:r}; },function(e){ return othP.then(function(o){ if(o) return {o:o}; throw e; }); })]);
+        if(won.o){ j._oth=1; res=won.o; S.via='tm'; log('có sẵn trong kho của game khác'+(won.o._g&&won.o._g!=='*'?' ('+(gdName(won.o._g)||won.o._g)+')':'')+', hiện ngay, không chờ AI');
+          if(GD.miss.length&&GD.miss[GD.miss.length-1].t===String(j.text)) GD.miss.pop(); gdSee(j.text,true); }
+        else res=won.r;
+      } else res=await aiP;
       if(res&&j.spoke) res._spoken=j.spoke;
       if(res&&res.vi) res.vi=viTidy(j.text,res.vi);   /* D1: before it is kept, shown and read aloud */
       if(!res||!String(res.vi||'').trim()){ S.emptyTx[ck]=Date.now(); }
       else fullAgain(j,ck,res);
       if(res&&res.vi){ S.trCache[ck]=res; S.trCacheN.push(ck); if(S.trCacheN.length>300) delete S.trCache[S.trCacheN.shift()];
-        tmAdd('s',j.text,res.vi,res.speaker||'',(res.gender||'').toLowerCase(),S.via); }
+        if(!res._oth) tmAdd('s',j.text,res.vi,res.speaker||'',(res.gender||'').toLowerCase(),S.via); }   /* another game's line is not put in this game's store */
     }
     if(res&&res.vi){ usePing('t');   /* 7/12/2026: a line from the shared store, this machine's memory or the word list is a translated line too. Only AI and free-translator calls were counted, so on a day the store answered nearly everything the shop's page showed 13 machines reading text and 1 translating */
       tmPlayed(); S.recent.push({raw:j.text,res:res,at:Date.now()}); if(S.recent.length>40) S.recent.shift(); }
@@ -8103,6 +8148,10 @@ async function translateText(j){
     if(e.cool) status('warn','Mã tạm hết lượt, đang chờ... (thêm mã Gemini ở dự án khác, hoặc mã Groq)');
     else status('err',errVi(e));
     S.lastOcr=''; coverBack();
+    /* 15/12/2026 (GTA VI reports: the free translator said "too many lines", 67 lines never translated): the line is
+       translated once more when the translator rests no more, even if the game took it away meanwhile */
+    try{ var rk=trKey(j.text); S.retryTx=S.retryTx||{}; if(!S.retryTx[rk]||Date.now()-S.retryTx[rk]>120000){ S.retryTx[rk]=Date.now();
+      setTimeout(function(){ if(!S.running||S.trCache[rk]||S.recent.some(function(x){ return x.raw===j.text&&x.res&&x.res.vi; })) return; log('dịch lại câu chưa dịch được: '+String(j.text).replace(/\s+/g,' ').slice(0,60)); enqueue(j.text,j.t0); },e.cool?12000:9000); } }catch(x){}
   }finally{ var bi=S.busyTexts.indexOf(j.text); if(bi>=0) S.busyTexts.splice(bi,1); liveDone(j.seq); }
 }
 /* text lines: every AI with its own quota starts together (Gemini, the smart AI); Groq joins a moment later;
@@ -12286,7 +12335,7 @@ setInterval(function(){
   }catch(e){}
 },15000);   /* left open past midnight counts for the new day too */
 window.hsGuardT=function(){ return GUARD.kind; };
-window.hsFitT={spk:function(t){ return spkPick(t); },spkView:function(){ return spkBoxView(); },logs:function(){ return LOG.slice(-12); },tvb:function(o){ return tvBody(o); },rpk:function(o){ return relayPack(o); },rel:function(o){ return tvRelay(o); },relSt:function(){ return {t:RB.t.length,q:RQ.q.length,hold:RB.hold,again:Object.keys(RB.again).length}; },relSlow:function(m){ relaySlow(m); },fsSame:function(a,b){ return fsTvSame(a,b); },clipOn:function(){ return tvClipOn(); },flWhy:function(b){ return {skip:flSkip(b),still:+flStill(b).toFixed(2),junk:dictJunk(b.en),sign:signLike(b),noti:notiLike(b.en),vi:viPlain(b.en),rp:rpBanner(b),zone:(S.zones||[]).some(function(z){ return z.on!==false&&fsOverlap(z,b)>0.3; })}; },view:function(){ return fsView(S.fl.items).map(function(i){ return i.en.slice(0,20); }); },worth:function(){ return S.fl.items.map(function(i){ return i.en.slice(0,14)+":"+fsWorth(i); }); },vac:vipAskCall,lb:letterBody,lbr:letterBodyRot,fr:fontRatio,vz:viFz,caps:capsText,sub:function(){ return S.subBox; },snap:function(el,it){ return fsSnap(el,it); },fsTv:function(l){ fsTv(l); },relay:function(o){ var b=relayPack(tvBody(o)); return {len:String(b.en||'').length,packed:/^HSX1:/.test(b.en||''),x:/^HSX1:/.test(b.en||'')?relayUnpack({en:b.en}):null}; },fsIc:function(l,i,e){ return fsIcPrep(l,i,e); },fsVi:function(b,v){ return fsVi(b,v); },fsList:function(l){ return fsList(l); },fsWords:function(l,r){ return fsWords(l,r); },fsAlign:function(l){ return fsAlign(l); },guard:function(t){ return guardKind(t); },align:function(v,l){ return alignVi(v,l); },enl:function(t,L){ S.ocrLineTexts=L; return enLinesFor(t,L.length); },refuse:function(c,h){ PS.last=h; return psRefused(c); },cs:caseFix,prep:function(t){ return zPrep(t,[]); },icHtml:function(t,ic){ return zIcHtml(t,ic); },punct:punctFix,noti:notiLike,gone:function(){ subGone(); },ui:uiLike,guard:function(a){ return guardKind(a); },rate:fitRate,spw:spwNow,prefer:speakPrefer,live:function(n){ liveAdd(n); },take:function(r,n,raw){ takeResult(r,n,raw); },subGame:function(){ return subGame(); },enq:function(t){ enqueue(t); },dict:function(t){ dictLoad(); return dictFix(t); }};
+window.hsFitT={kw:function(){ return [khoHas(),khoWait()]; },tt:function(t){ S.running=true; return translateText({seq:++S.seq,text:t,nl:1,t0:Date.now(),tq:Date.now()}); },tput:function(en,vi,std,lk){ tmPutLocal("s",en,vi,"","",std,lk); return S.tm.n; },tmg:function(){ return [S.tm.g,S.tm.name,S.tm.n]; },spk:function(t){ return spkPick(t); },spkView:function(){ return spkBoxView(); },logs:function(){ return LOG.slice(-12); },tvb:function(o){ return tvBody(o); },rpk:function(o){ return relayPack(o); },rel:function(o){ return tvRelay(o); },relSt:function(){ return {t:RB.t.length,q:RQ.q.length,hold:RB.hold,again:Object.keys(RB.again).length}; },relSlow:function(m){ relaySlow(m); },fsSame:function(a,b){ return fsTvSame(a,b); },clipOn:function(){ return tvClipOn(); },flWhy:function(b){ return {skip:flSkip(b),still:+flStill(b).toFixed(2),junk:dictJunk(b.en),sign:signLike(b),noti:notiLike(b.en),vi:viPlain(b.en),rp:rpBanner(b),zone:(S.zones||[]).some(function(z){ return z.on!==false&&fsOverlap(z,b)>0.3; })}; },view:function(){ return fsView(S.fl.items).map(function(i){ return i.en.slice(0,20); }); },worth:function(){ return S.fl.items.map(function(i){ return i.en.slice(0,14)+":"+fsWorth(i); }); },vac:vipAskCall,lb:letterBody,lbr:letterBodyRot,fr:fontRatio,vz:viFz,caps:capsText,sub:function(){ return S.subBox; },snap:function(el,it){ return fsSnap(el,it); },fsTv:function(l){ fsTv(l); },relay:function(o){ var b=relayPack(tvBody(o)); return {len:String(b.en||'').length,packed:/^HSX1:/.test(b.en||''),x:/^HSX1:/.test(b.en||'')?relayUnpack({en:b.en}):null}; },fsIc:function(l,i,e){ return fsIcPrep(l,i,e); },fsVi:function(b,v){ return fsVi(b,v); },fsList:function(l){ return fsList(l); },fsWords:function(l,r){ return fsWords(l,r); },fsAlign:function(l){ return fsAlign(l); },guard:function(t){ return guardKind(t); },align:function(v,l){ return alignVi(v,l); },enl:function(t,L){ S.ocrLineTexts=L; return enLinesFor(t,L.length); },refuse:function(c,h){ PS.last=h; return psRefused(c); },cs:caseFix,prep:function(t){ return zPrep(t,[]); },icHtml:function(t,ic){ return zIcHtml(t,ic); },punct:punctFix,noti:notiLike,gone:function(){ subGone(); },ui:uiLike,guard:function(a){ return guardKind(a); },rate:fitRate,spw:spwNow,prefer:speakPrefer,live:function(n){ liveAdd(n); },take:function(r,n,raw){ takeResult(r,n,raw); },subGame:function(){ return subGame(); },enq:function(t){ enqueue(t); },dict:function(t){ dictLoad(); return dictFix(t); }};
 /* a small picture with the error report (7/12/2026): the game's picture at that moment with Hóng Sub's own text drawn
    where it stands (the Vietnamese over the subtitle, the screen-text boxes) and the subtitle area outlined. Until now
    a report about "the text is in the wrong place / the wrong size" had only words to go on. Made only when the person
