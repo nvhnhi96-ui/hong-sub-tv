@@ -264,6 +264,7 @@ if (function_exists('hgs_me_table') && !function_exists('hgs_me4_db')) {
             if (hgs_me4_nums($have) !== hgs_me4_nums($want)) continue;
             similar_text($want, $have, $pct);
             if ($have === $want) $pct = 100;
+            if ($pct < 84) continue;
             if (has_term('game-digital', 'product_cat', $id) || stripos($title, 'digital') !== false) $pct += 10;   // uu tien anh bia game (ban digital), khong phai anh chup dia
             if ($pct > $bestScore) { $bestScore = $pct; $best = $id; }
         }
