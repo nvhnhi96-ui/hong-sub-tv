@@ -243,10 +243,16 @@ if (function_exists('hgs_me_table') && !function_exists('hgs_me4_db')) {
         $s = preg_replace("/[^a-z0-9 ]+/", ' ', str_replace("'", '', $s));
         return trim(preg_replace('/\s+/', ' ', $s));
     }
+    function hgs_me4_nums($s) {
+        $o = array(); foreach (explode(' ', $s) as $w) if (preg_match('/^(\d+|[ivx]+)$/', $w)) $o[] = $w;
+        sort($o); return implode(',', $o);
+    }
     function hgs_me4_find_img($name) {
         if (!class_exists('WooCommerce')) return '';
         $want = hgs_me4_norm($name); if ($want === '') return '';
-        $q = trim(preg_replace('/[^\p{L}\p{N}\s\-:]+/u', ' ', str_replace(array('’', '™', '®'), array("'", '', ''), $name)));
+        // "Marvel's" khong khop "Marvel’s" trong ten san pham: bo 's va dau nhay truoc khi tim
+        $q = preg_replace("/['’‘]s\\b/u", '', $name);
+        $q = trim(preg_replace('/[^\p{L}\p{N}\s\-:]+/u', ' ', str_replace(array('™', '®'), '', $q)));
         $ids = get_posts(array('post_type' => 'product', 'post_status' => 'publish', 's' => $q, 'posts_per_page' => 30, 'fields' => 'ids', 'no_found_rows' => true, 'suppress_filters' => false));
         $best = 0; $bestScore = 0;
         foreach ($ids as $id) {
@@ -254,13 +260,14 @@ if (function_exists('hgs_me_table') && !function_exists('hgs_me4_db')) {
             if (preg_match('/combo|\+|bundle/i', $title)) continue;
             if (!get_post_thumbnail_id($id)) continue;
             $have = hgs_me4_norm($title); if ($have === '') continue;
+            // so phan/so La Ma phai giong nhau: GTA V khong lay anh GTA VI, Spider-Man 2 khong lay Spider-Man 1
+            if (hgs_me4_nums($have) !== hgs_me4_nums($want)) continue;
             similar_text($want, $have, $pct);
             if ($have === $want) $pct = 100;
-            elseif (strpos($have, $want) === 0 || strpos($want, $have) === 0) $pct = max($pct, 85);
             if (has_term('game-digital', 'product_cat', $id) || stripos($title, 'digital') !== false) $pct += 10;   // uu tien anh bia game (ban digital), khong phai anh chup dia
             if ($pct > $bestScore) { $bestScore = $pct; $best = $id; }
         }
-        if (!$best || $bestScore < 80) return '';
+        if (!$best || $bestScore < 84) return '';
         $u = wp_get_attachment_image_url(get_post_thumbnail_id($best), 'medium');
         return $u ? (string) $u : '';
     }
