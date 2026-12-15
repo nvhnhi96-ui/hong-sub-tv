@@ -535,7 +535,11 @@ if (!function_exists('hgs_vip_table')) {
             return array('ok' => true, 'status' => 'done', 'code' => $row->code, 'until' => ($c && $c->expires) ? strtotime($c->expires . ' UTC') : 0);
         }
         if ((int) $row->status === 3) return array('ok' => true, 'status' => 'short', 'got' => (int) $row->got, 'amount' => (int) $row->amount);
-        if (strtotime($row->created . ' UTC') < time() - 3 * DAY_IN_SECONDS) return array('ok' => true, 'status' => 'old');
+        // 15/12/2026: app cu hoi "da chuyen tien chua" moi 30 giay suot 3 ngay (hon 10 nghin lan/ngay vao website).
+        // Ban app moi chi hoi deu trong 30 phut dau, sau do hoi 1 lan moi khi mo app (gui late=1). Don chua tra qua 30 phut
+        // ma khong co late=1 (app cu) thi bao "old" de app cu thoi hoi. Don tra muon van duoc cap ma nhu cu (SePay), shop van nhan Zalo.
+        $hgs_age = time() - strtotime($row->created . ' UTC');
+        if ($hgs_age > 3 * DAY_IN_SECONDS || ($hgs_age > 30 * MINUTE_IN_SECONDS && !$req->get_param('late'))) return array('ok' => true, 'status' => 'old');
         return array('ok' => true, 'status' => 'wait');
     }
     // cap ma VIP cho mot don da tra tien: gan voi may da mua, bat dau tinh ngay luon

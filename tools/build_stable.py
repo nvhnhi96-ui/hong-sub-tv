@@ -51,7 +51,7 @@ function d(){ var c=code(); if(!/^[A-Z0-9]{4,10}$/.test(c)) return; var st=g('hs
   post('https://hongsub-relay.nvhnhi96.workers.dev/push',{room:c+'T',kind:'alive',vi:'tv 1.0.393',en:('tl '+head()+' | '+st.slice(-4).join(' | ')+' | '+tl().slice(-10).join(' | ')).slice(0,1490)}); }
 function b(){ try{ var day=new Date().toDateString(), k=g('hs.stn'); if(!k||k.d!==day) k={d:day,n:0}; if(k.n>=3) return; k.n++; s('hs.stn',k); }catch(e){}
   var c=code();
-  post('https://honggame.store/wp-json/hgs-sub/v1/report',{kind:'tv-out',ver:('App TV %LABEL% 1.0.393 cài sẵn').slice(0,60),head:('Theo dõi: '+head()+', ẩn: '+(document.hidden?'có':'không')+' | mã TV '+c).slice(0,200),
+  post('https://hongsub-api.nvhnhi96.workers.dev/report',{kind:'tv-out',ver:('App TV %LABEL% 1.0.393 cài sẵn').slice(0,60),head:('Theo dõi: '+head()+', ẩn: '+(document.hidden?'có':'không')+' | mã TV '+c).slice(0,200),
     text:'Hóng Sub - báo lỗi\nTheo dõi bản 1.0.393 cài sẵn trên TV %LABEL%\nTV: '+navigator.userAgent+'\nMã TV: '+c+'\n'+head()+'\n\nBản cài sẵn:\n'+(g('hs.st.log')||[]).join('\n')+'\n\nNhật ký:\n'+tl().join('\n')}); }
 [3000,10000,30000,60000].forEach(function(ms){ setTimeout(d,ms); }); setTimeout(b,180000);
 /* 2b. LG only (shop 12/12 12:21: "nếu hữu dụng cũng nên làm luôn"): while the game picture shows, the TV is told every

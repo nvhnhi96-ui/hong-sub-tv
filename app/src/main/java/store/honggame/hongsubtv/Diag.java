@@ -33,7 +33,7 @@ import java.util.Locale;
 final class Diag {
     private Diag() { }
 
-    private static final String API = "https://honggame.store/wp-json/hgs-sub/v1/report";
+    private static final String API = "https://hongsub-api.nvhnhi96.workers.dev/report";
     private static final ArrayDeque<String> lines = new ArrayDeque<>();
     static volatile int rxLan, rxNr, rxWeb, subs, dup, boxes;
     static volatile String drew = "";

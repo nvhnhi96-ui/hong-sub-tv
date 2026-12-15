@@ -595,6 +595,7 @@ html.hs-ios #dkVipNav,html.hs-ios #dkVipChip,html.hs-ios #p-vip,html.hs-ios #hsV
 .pl-src button{font:inherit;font-size:13px;font-weight:600;padding:7px 12px;border-radius:999px;border:1px solid var(--line2);background:var(--sunk);color:var(--muted);cursor:pointer}
 .pl-src button:hover{color:var(--ink);border-color:rgba(255,196,0,.5)}
 .pl-src button.on{background:#FFC400;border-color:#FFC400;color:#141414;font-weight:800}
+.pl-src button.sel{border-color:#FFC400;color:var(--ink);box-shadow:0 0 0 1px rgba(255,196,0,.35) inset}
 body.desk #dkSrcCard{display:none}
 body:not(.desk) #dkSrcBar{display:none}
 body.desk #hsEmpty .hs-row{display:none}
@@ -3822,19 +3823,26 @@ async function vipRegister(kind){
   finally{ b.disabled=!vipBuyMode(); }
 }
 /* paid yet? every 4 s while the QR is on screen, every 30 s otherwise (a transfer can come late) */
+/* 15/12/2026: only the first 30 minutes of an order are watched like that. After that it is asked ONCE each time the app
+   opens or comes back to the front (late=1; the shop still answers for 3 days). Before, every app with an unpaid order
+   asked every 30 s for 3 days and every 4 s while the app was open (more than 10 000 calls a day to the shop website). */
+function vipOrderLate(){ return !!S.vipOrder&&Date.now()-(S.vipOrder.at||0)>30*60e3; }
 function vipOrderPoll(){
   clearTimeout(S.vipOrderT);
   if(!S.vipOrder) return;
-  vipCall('order',{id:S.vipOrder.id,token:S.vipOrder.token,dev:vipDev()},12000).then(function(x){
+  var late=vipOrderLate(); S.vipOrderAsked=Date.now();
+  vipCall('order',{id:S.vipOrder.id,token:S.vipOrder.token,dev:vipDev(),late:late?1:0},12000).then(function(x){
     var j=x.j||{};
     if(j.status==='done'&&j.code&&(j.kind==='sw'||S.vipOrder.kind==='sw')){ swOn2(j.code,j.until); return; }
     if(j.status==='done'&&j.code){ vipOn2(j.code,j.until,'Đã nhận tiền, VIP đã bật! Cảm ơn bạn đã ủng hộ Hóng Game Store.'); return; }
     if(j.status==='old'||x.r.status===404){ S.vipOrder=null; save('viporder',null); var pay=$('hsVipPay'); if(pay&&!pay.hidden){ pay.hidden=true; $('hsVipForm').hidden=false; } return; }
     if(j.status==='short') vipRegMsg('warn','Shop mới nhận '+vipMoney(j.got)+' trên '+vipMoney(j.amount)+'. Chuyển thêm phần còn thiếu với cùng nội dung chuyển khoản, hoặc nhắn nhóm Telegram Hóng Sub: t.me/honggamesub');
+    if(late) return;   /* past 30 minutes: asked now, and again the next time the app opens */
     var vis=$('hsVipPay')&&!$('hsVipPay').hidden;
     S.vipOrderT=setTimeout(vipOrderPoll,vis?4000:30000);
-  },function(){ S.vipOrderT=setTimeout(vipOrderPoll,15000); });
+  },function(){ if(!late) S.vipOrderT=setTimeout(vipOrderPoll,15000); });
 }
+document.addEventListener('visibilitychange',function(){ if(!document.hidden&&S.vipOrder&&vipOrderLate()&&Date.now()-(S.vipOrderAsked||0)>5*60e3) vipOrderPoll(); });
 function vipRegPoll(){
   clearTimeout(S.vipRegT);
   if(!S.vipReg||vipOn()) return;
@@ -3937,7 +3945,7 @@ async function vipAsk(prompt,b64,schema,mode,ms,onDelta){
   setInterval(vipPlansLoad,10*60e3);
   vipPlansUi(); vipPlansLoad(); khoFreeLoad(); setInterval(khoFreeLoad,30*60e3); khoPlanUi();
   if(S.vipReg&&!vipOn()) setTimeout(vipRegPoll,2500);
-  if(S.vipOrder&&S.vipOrder.o){ if(Date.now()-S.vipOrder.at<20*3600e3&&$('hsVipPay')) vipPayShow(S.vipOrder.o); else setTimeout(vipOrderPoll,3000); }
+  if(S.vipOrder&&S.vipOrder.o){ if(!vipOrderLate()&&$('hsVipPay')) vipPayShow(S.vipOrder.o); else setTimeout(vipOrderPoll,3000); }
   var pb=$('hsVipPayBack'); if(pb) pb.addEventListener('click',function(){ $('hsVipPay').hidden=true; $('hsVipForm').hidden=false; clearTimeout(S.vipOrderT); S.vipOrderT=setTimeout(vipOrderPoll,30000); });
   document.querySelectorAll('[data-copy]').forEach(function(b){ b.addEventListener('click',function(){ var v=($(b.dataset.copy)||{}).textContent||''; try{ navigator.clipboard.writeText(v); b.textContent='Đã chép'; setTimeout(function(){ b.textContent='Sao chép'; },1500); }catch(e){} }); });
   setInterval(vipNudge,4000);
@@ -4392,7 +4400,16 @@ setInterval(function(){ try{ if(!S.stream) readyUi(); }catch(e){} },4000);   /* 
   /* "Hình lấy từ": the sources as one row of chips over the picture (computer app); each chip presses the old source button */
   var bar=$('dkSrcBar');
   if(bar){
-    var mark=function(){ var cur=load('srcbar','')||'', on=!!S.stream; bar.querySelectorAll('button').forEach(function(b){ b.classList.toggle('on',on&&b.dataset.src===cur); b.setAttribute('aria-pressed',on&&b.dataset.src===cur?'true':'false'); }); };
+    /* 14/12/2026 (shop: "chỗ này cần sáng lên trên app pc"): the source in use is lit (yellow) whichever way it was
+       started (these chips, the big buttons on Kết nối, "Chơi & dịch", the PS reconnecting by itself); with no picture
+       the one picked last keeps a yellow outline, so one of them always shows */
+    var mark=function(){ var cur=load('srcbar','')||(document.body.classList.contains('desk')?'dkSrcPs':'dkSrcSony'), on=!!S.stream;
+      if(on){ var isPs=!!(typeof PS!=='undefined'&&PS&&PS.stream&&S.stream===PS.stream);
+        if(isPs) cur='dkSrcPs';
+        else if(cur==='dkSrcPs'||!$(cur)){ var tr=S.stream.getVideoTracks&&S.stream.getVideoTracks()[0], st=tr&&tr.getSettings?tr.getSettings():{}, lb=String(tr&&tr.label||'');
+          cur=/remote ?play/i.test(lb)?'dkSrcSony':st.displaySurface||/^(screen|window)[:\s]/i.test(lb)?'dkSrcWin':'dkSrcCam'; } }
+      bar.querySelectorAll('button').forEach(function(b){ var me=b.dataset.src===cur; b.classList.toggle('on',on&&me); b.classList.toggle('sel',!on&&me); b.setAttribute('aria-pressed',on&&me?'true':'false'); }); };
+    ['dkSrcPs','dkSrcSony','dkSrcCam','dkSrcWin'].forEach(function(id){ var x=$(id); if(x) x.addEventListener('click',function(){ save('srcbar',id); setTimeout(mark,800); }); });
     bar.addEventListener('click',function(e){ var b=e.target.closest('button[data-src]'); if(!b) return; save('srcbar',b.dataset.src); var t=$(b.dataset.src); if(t) t.click(); setTimeout(mark,800); });
     setInterval(mark,1500); mark();
   }
@@ -5824,8 +5841,10 @@ function keyStats(){
   box.innerHTML=rows.join('');
 }
 
-/* ---------- send to TV (relay on honggame.store) ---------- */
-var RELAY=(location.hostname==='honggame.store'?'':'https://honggame.store')+'/wp-json/hgs-sub/v1/push';
+/* ---------- send to TV (relay) ---------- */
+/* 15/12/2026: the backup way to the TV (no WebSocket) goes to the Cloudflare relay too, as plain HTTP (same /push and
+   /pull as honggame.store had): honggame.store is not asked at all any more, so the shop website stays fast. */
+var RELAY='https://hongsub-relay.nvhnhi96.workers.dev/push';
 function tvCode(){return ($('hsTv').value||'').toUpperCase().replace(/[^A-Z0-9]/g,'');}
 /* the new relay (Cloudflare, relay/ in the repo): one WebSocket per room instead of asking honggame.store again and
    again. NR.tx: into the TV code, sends the lines and is told how many TVs listen there (newer TV apps).
@@ -5994,7 +6013,7 @@ function tvIcons(o){
    second device's lines were dropped, and the heartbeat of one took the other's line off. Every message now says
    which run of which app sent it; the TV keeps each sender's order apart */
 var TV_SND=(Date.now().toString(36)+Math.random().toString(36).slice(2,6)).slice(-8);
-function tvBody(o){ o=tvIcons(o); o.snd=TV_SND; o.dw=1;   /* this Hóng Sub can send the TV a ready drawing (the TV does not ask it to update) */ if(lanTv()&&S.lanPc) o.pc=S.lanPc; if(S.appVer) o.appv=S.appVer;   /* the Android TV app updates itself when the computer runs a newer build */ o.vol=tvVol(); var lk=tvLook(); o.size=lk.size; o.col=lk.col; o.bg=lk.bg; o.wid=lk.wid; o.font=lk.font; var sr=coverOn()&&S.region?subRect():null; o.cov=sr?camRect(sr):null; if(o.cov&&sr.spot){ o.cspot=1; o.cal=sr.al; var tk=o.cov.h/sr.h; o.cfs=Math.max(8,Math.round(viFz(sr.lh,sr.xb,sr.caps)*tk*1080)); if(sr.xb>0){ o.cxb=+(sr.xb*tk).toFixed(5); o.ccap=sr.caps?1:0; } o.cn=sr.n; }   /* the letters' own height on the TV's screen: the TV sizes its own font to it (older TV apps: cfs) */
+function tvBody(o){ o=tvIcons(o); o.snd=TV_SND; o.dw=1;   /* this Hóng Sub can send the TV a ready drawing (the TV does not ask it to update) */ if(lanTv()&&S.lanPc) o.pc=S.lanPc; if(S.appVer) o.appv=S.appVer;   /* the Android TV app updates itself when the computer runs a newer build */ o.vol=tvVol(); var lk=tvLook(); o.size=lk.size; o.col=lk.col; o.bg=lk.bg; o.wid=lk.wid; o.font=lk.font; var sr=coverOn()&&S.region?subRect():null; o.cov=sr?camRect(sr):null; if(o.cov&&sr.spot){ o.cspot=1; o.cal=sr.al; var tk=o.cov.h/sr.h; o.cfs=Math.max(8,Math.round(viFz(sr.lh,sr.xb,sr.caps)*tk*1080)); if(sr.xb>0){ o.cxb=+(sr.xb*tk).toFixed(5); o.ccap=sr.caps?1:0; } o.cn=sr.n; var fo=S.fitOut; if(fo&&fo.k>0&&fo.k<0.995&&fo.html===S.coverHtml&&Date.now()-(fo.at||0)<120000){ o.cfs=Math.max(8,Math.round(o.cfs*fo.k)); if(o.cxb) o.cxb=+(o.cxb*fo.k).toFixed(5); } var rg=S.region?camRect(S.region):null; if(rg) o.creg=[rg.x,rg.w]; }   /* 14/12/2026 (shop photo, Silksong on an LG TV): the TV keeps the Vietnamese inside the translation area and as much smaller as this screen made it, so it is drawn and placed as here */   /* the letters' own height on the TV's screen: the TV sizes its own font to it (older TV apps: cfs) */
   /* over the whole subtitle area (no line found yet): letters measured on the picture like on the phone/computer
      (Cỡ chữ 28 = 1.7% of the picture's height... x size/30 on the TV), not the TV's own text size, and a box that
      hides the English like the dark box on the picture */
@@ -6003,7 +6022,7 @@ function tvBody(o){ o=tvIcons(o); o.snd=TV_SND; o.dw=1;   /* this Hóng Sub can 
      TV's fixed place where the two lines ran over each other */
   if(!o.cov){ var ar=S.region&&S.stream?subAbove():null; o.abv=ar?camRect(ar):null; var sb=S.subBox; if(o.abv&&sb&&sb.xb>0&&Date.now()-sb.at<60000){ o.axb=+(sb.xb*S.region.h*(o.abv.h/ar.h)).toFixed(5); o.acap=sb.caps?1:0; } }   /* above the English: as tall as the English letters too */
   if(o.cov){ if(coverBand()){ o.cband=1; } else { o.bg=Math.max(o.bg,88); var gcb=coverBg(); if(gcb) o.cbg=gcb; } } o.pos=$('hsTvPos').value; o.sen=!!($('hsTvEn')&&$('hsTvEn').checked); if(lanTv()&&$('hsTvHdmi')&&+$('hsTvHdmi').value>0) o.hdmi=+$('hsTvHdmi').value;   /* 0: the TV finds the port the PS5 is on itself (every message used to force HDMI 1) */ if(!o.sen&&o.kind!=='notice') o.en=''; var clipV=tvClipOn(); if(o.speak===undefined) o.speak=$('hsSpeak').checked&&speakWhere()!=='pc'&&!clipV&&!(typeof o.spk==='string'&&!o.spk)&&!spDup(typeof o.spk==='string'?o.spk:o.vi,'tv'); if(clipV){ o.speak=false; o.pcv=1; }   /* this computer's voice plays on the TV: the TV's own voice stays quiet */ o.rd=!!$('hsSpeak').checked; if(!o.rd) o.speak=false; if(o.speak){ var rt0=parseFloat($('hsRate').value)||1.1; o.rt=Math.round(Math.max(0.8,Math.min(3,rt0))*100)/100; }   /* the speed set in the app, for the TV's own voice (7/12/2026: the TVs read at a fixed speed whatever "Tốc độ đọc" said; from a phone the TV's voice is the only one, so the speed could not be changed at all) */ o.mid=Date.now().toString(36)+Math.random().toString(36).slice(2,6);
-  if(o.vo){ var v=o.vo; o.size=Math.max(10,Math.min(90,Math.round(v.size*30/28))); o.col=v.color; o.bg=v.bg; o.font=v.font; o.cov=null; delete o.cbg; delete o.cband; delete o.cspot; delete o.cal; delete o.cfs; delete o.cn; o.pos=v.pos==='top'?'top':'bottom'; o.voice=1; }   /* a spoken line: its own look, at the top or bottom of the TV */
+  if(o.vo){ var v=o.vo; o.size=Math.max(10,Math.min(90,Math.round(v.size*30/28))); o.col=v.color; o.bg=v.bg; o.font=v.font; o.cov=null; delete o.cbg; delete o.cband; delete o.cspot; delete o.cal; delete o.cfs; delete o.cn; delete o.creg; o.pos=v.pos==='top'?'top':'bottom'; o.voice=1; }   /* a spoken line: its own look, at the top or bottom of the TV */
   if(o.mcol) o.col=o.mcol; delete o.mcol;   /* a line of the main character: its own colour */
   delete o.vo; return o; }   /* mid: the TV shows a line once even if it arrives both ways */
 /* through honggame.store, one message at a time: several sent at once (an area's paragraphs, a subtitle and an area)
@@ -6070,13 +6089,13 @@ function relayPack(o,lim){
   var s='HSX1:'+b64u(JSON.stringify(x));
   /* an area box (screen text, an area's paragraph): the subtitle's own settings that ride along on every message
      (its cover, colours, size, volume...) go first; the box's place, size and colours stay */
-  var drop=o.kind==='zone'&&o.zid?['cov','cspot','cal','cfs','cn','vol','wid','col','bg','sen','hdmi','font','pc','appv','name','en','zv','zic','zfit','zs']:['name','pc','en','zv','zic','appv','zfit','zs','font'];
-  if(o.kind==='zone'&&o.zid){ ['cov','cspot','cal','cfs','cn','abv','wid','col','bg','sen','name','zfit','zs'].forEach(function(k){ delete x[k]; }); s='HSX1:'+b64u(JSON.stringify(x)); }   /* always: a box needs none of these, and a short message never loses its place */
+  var drop=o.kind==='zone'&&o.zid?['cov','cspot','cal','cfs','cn','creg','vol','wid','col','bg','sen','hdmi','font','pc','appv','name','en','zv','zic','zfit','zs']:['name','pc','en','zv','zic','appv','zfit','zs','font'];
+  if(o.kind==='zone'&&o.zid){ ['cov','cspot','cal','cfs','cn','creg','abv','wid','col','bg','sen','name','zfit','zs'].forEach(function(k){ delete x[k]; }); s='HSX1:'+b64u(JSON.stringify(x)); }   /* always: a box needs none of these, and a short message never loses its place */
   drop.forEach(function(k){ if(s.length>lim&&x[k]!==undefined){ delete x[k]; s='HSX1:'+b64u(JSON.stringify(x)); } });
   if(s.length>lim&&x.zgrow&&x.zmaxw!=null&&x.zx===x.x&&x.zw===x.w){ ['zx','zy','zw','zh'].forEach(function(k){ delete x[k]; }); s='HSX1:'+b64u(JSON.stringify(x)); }   /* the box's own place as its room: the TV gets the same from zmaxw */
   /* still too long (a long line with its look): what decides the reading and the line's number always goes, so the
      TV never falls back to its own voice because the rest of the message did not fit */
-  if(s.length>lim){ var y={}; ['speak','pcv','rd','rt','sid','snd','k','vol','pos','col','bg','size','cov','cspot','cal','cfs','cband','cxb','ccap','abv','axb','acap','lc','nc','wc','spk','lm'].forEach(function(k){ if(x[k]!==undefined){ y[k]=x[k]; var t='HSX1:'+b64u(JSON.stringify(y)); if(t.length>lim) delete y[k]; } }); s='HSX1:'+b64u(JSON.stringify(y)); log('TV qua mã TV: tin dài, chỉ gửi phần chính ('+Object.keys(y).join(',')+')'); }
+  if(s.length>lim){ var y={}; ['speak','pcv','rd','rt','sid','snd','k','vol','pos','col','bg','size','cov','cspot','cal','cfs','creg','cband','cxb','ccap','abv','axb','acap','lc','nc','wc','spk','lm'].forEach(function(k){ if(x[k]!==undefined){ y[k]=x[k]; var t='HSX1:'+b64u(JSON.stringify(y)); if(t.length>lim) delete y[k]; } }); s='HSX1:'+b64u(JSON.stringify(y)); log('TV qua mã TV: tin dài, chỉ gửi phần chính ('+Object.keys(y).join(',')+')'); }
   if(s.length<=lim) b.en=s;
   return b;
 }
@@ -6172,7 +6191,7 @@ function liteFeed(o){
 function liteSoon(){ if(LT.soon) return; LT.soon=true; Promise.resolve().then(function(){ LT.soon=false; try{ liteSnap(); }catch(e){ log('app TV bản nhẹ: lỗi dựng chữ '+e.message); } }); }
 function liteR(v){ return Math.round(v*10)/10; }
 /* the computed look, short: only what differs from the light app's own defaults */
-var LITE_AB=[['background-color','bg'],['background-image','bi'],['border-radius','br'],['box-shadow','bs'],['padding','pd'],['transform','tf'],['transform-origin','to'],['color','c'],['font-family','ff'],['font-size','fz'],['font-weight','fw'],['font-style','fi'],['line-height','lh'],['letter-spacing','ls'],['text-align','ta'],['text-shadow','sh'],['text-transform','tt'],['white-space','ws']];
+var LITE_AB=[['-webkit-mask-image','mk'],['background-color','bg'],['background-image','bi'],['border-radius','br'],['box-shadow','bs'],['padding','pd'],['transform','tf'],['transform-origin','to'],['color','c'],['font-family','ff'],['font-size','fz'],['font-weight','fw'],['font-style','fi'],['line-height','lh'],['letter-spacing','ls'],['text-align','ta'],['text-shadow','sh'],['text-transform','tt'],['white-space','ws']];
 function liteVal(v){
   return String(v).replace(/rgba?\(([^)]*)\)/g,function(m,a){ var p=a.split(',').map(function(x){ return x.trim(); });
       if(p.length===3) return '#'+p.map(function(x){ return ('0'+(+x).toString(16)).slice(-2); }).join('');
@@ -6180,7 +6199,7 @@ function liteVal(v){
     .replace(/(-?\d+\.\d+)px/g,function(m,n){ return liteR(+n)+'px'; }).replace(/,\s+/g,',').replace(/"/g,"'"); }
 function liteCss(cs,box,text){
   var out=[];
-  LITE_AB.forEach(function(p){ var k=p[1], isBox=/^(bg|bi|br|bs|tf|to)$/.test(k);
+  LITE_AB.forEach(function(p){ var k=p[1], isBox=/^(mk|bg|bi|br|bs|tf|to)$/.test(k);
     if(isBox&&!box||!isBox&&k!=='pd'&&!text||k==='pd'&&!(box&&text)) return;
     var v=cs.getPropertyValue(p[0]); if(!v) return;
     if(k==='to'&&cs.transform==='none') return;
@@ -6856,7 +6875,7 @@ function coverShow(html,vl){
   c.style.background='transparent'; c.style.boxShadow=''; c.style.backdropFilter=c.style.webkitBackdropFilter=''; c.style.borderRadius='';
   d.style.textShadow='0 0 .1em rgba(0,0,0,.9),0 0 .16em rgba(0,0,0,.8),.03em .06em .12em rgba(0,0,0,.95)';
   var sk=Math.max(.4,Math.min(2.5,(+$('hsSize').value||28)/28));   /* "Cỡ chữ": 28 = the original letters' size over the original line */
-  var fs=r.spot?Math.max(8,viFz(r.lh,r.xb,r.caps)*b.h*sk):Math.max(8,(+$('hsSize').value||28)*1.7*b.h/1080); d.style.fontSize=fs+'px';   /* the original letters' size, or "Cỡ chữ" (on a 1080-line picture) */ c.style.padding=(w<360||r.spot?'2px 6px':'');
+  var fs=r.spot?Math.max(8,viFz(r.lh,r.xb,r.caps)*b.h*sk):Math.max(8,(+$('hsSize').value||28)*1.7*b.h/1080); d.style.fontSize=fs+'px'; var fs0=fs;   /* the original letters' size, or "Cỡ chữ" (on a 1080-line picture) */ c.style.padding=(w<360||r.spot?'2px 6px':'');
   d.style.whiteSpace=lineMatch()||r.spot?'nowrap':''; d.style.textAlign=r.spot?({l:'left',c:'center',r:'right'}[r.al]||'center'):''; c.style.justifyContent=r.spot?({l:'flex-start',c:'center',r:'flex-end'}[r.al]||'center'):'';
   /* the box may grow to the whole translation area ("vùng dịch") so the line stays on one line at this size; a line
      longer than that goes on two lines cut where the sentence pauses (viFit) */
@@ -6872,6 +6891,7 @@ function coverShow(html,vl){
      when a line is too wide or the box would take almost half the picture */
   c.style.height='auto'; var maxH=Math.max(h,b.h*0.45);
   for(var i=0;i<16&&c.offsetHeight>maxH+1&&fs>8;i++){ fs*=0.9; d.style.fontSize=fs+'px'; }   /* smaller only when it would cover almost half the picture */
+  if(S.fitOut&&S.fitOut.html===html){ S.fitOut.k=fs0>0?fs/fs0:1; S.fitOut.at=Date.now(); }   /* the TV draws the letters as much smaller as here (14/12/2026) */
   var top=up?oy+b.t+r.y*b.h-c.offsetHeight-4:oy+cy-c.offsetHeight/2; if(up&&top<oy+b.t) top=oy+b.t+(r.y+r.h)*b.h+4; c.style.top=top+'px';   /* above the English line (below it when there is no room) */
   var over=top+c.offsetHeight-st.height; if(over>0) c.style.top=Math.max(0,top-over)+'px';   /* keep it inside the picture (small phone screens) */
   /* "Dải nền che chữ gốc": a soft band across the whole picture over the original subtitle, the English blurred under it,
@@ -8341,6 +8361,9 @@ S.busyTexts=[]; S.trCache={}; S.trCacheN=[]; S.emptyTx={};
    When the game is chosen, its lines are fetched from honggame.store. A line that is already there shows at once,
    without asking the AI (and without using the player's quota). New translations are added for the next player. */
 var TMAPI=(location.hostname==='honggame.store'?'':'https://honggame.store')+'/wp-json/hgs-sub/v1/tm/';
+/* new lines for the shared library go to Cloudflare (hongsub-api) since 15/12/2026; honggame.store takes them from there
+   once a minute in one batch instead of one call per 25 lines from every machine */
+var TMADD='https://hongsub-api.nvhnhi96.workers.dev/tm/add';
 /* ---------- the store's lines, packed (7/12/2026) ----------
    GTA VI's store has 580,000 lines. Each line used to be a small object with its strings (English, Vietnamese, key),
    plus an entry in three tables: 157 MB in the page on a computer (measured, 600,000 lines), more on an iPhone, and
@@ -9316,13 +9339,13 @@ async function tmFlush(){
   var q=S.tm.out; if(!q.length) return;
   var g=q[0].g, name=q[0].name, batch=q.filter(function(x){return x.g===g;}).slice(0,25);
   try{
-    var r=await fetch(TMAPI+'add',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({game:name,dev:vipDev(),items:batch.map(function(x){return x.it;})})});
+    var r=await fetch(TMADD,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({game:name,dev:vipDev(),items:batch.map(function(x){return x.it;})})});
     if(!r.ok) throw new Error('HTTP '+r.status);
     S.tm.out=S.tm.out.filter(function(x){ return batch.indexOf(x)<0; });
     if(S.tm.out.length) S.tm.outT=setTimeout(tmFlush,1500);
   }catch(e){ S.tm.outT=setTimeout(tmFlush,60000); }
 }
-window.addEventListener('pagehide',function(){ try{ var q=S.tm.out; if(!q.length||!navigator.sendBeacon) return; var g=q[0].g; navigator.sendBeacon(TMAPI+'add',new Blob([JSON.stringify({game:q[0].name,dev:vipDev(),items:q.filter(function(x){return x.g===g;}).slice(0,25).map(function(x){return x.it;})})],{type:'application/json'})); }catch(e){} });
+window.addEventListener('pagehide',function(){ try{ var q=S.tm.out; if(!q.length||!navigator.sendBeacon) return; var g=q[0].g; navigator.sendBeacon(TMADD,new Blob([JSON.stringify({game:q[0].name,dev:vipDev(),items:q.filter(function(x){return x.g===g;}).slice(0,25).map(function(x){return x.it;})})],{type:'application/json'})); }catch(e){} });
 /* games played on this device */
 function tmPlayed(){
   var g=tmGame($('hsGame').value); if(g.length<2) return;
@@ -14058,7 +14081,9 @@ function reportText(){
   return info.replace(/AIza[\w-]{20,}|AQ\.[\w.-]{20,}|gsk_\w{20,}/g,'[mã]');
 }
 /* a PS connection that fails sends its log to the shop by itself (AI keys hidden), so support can see why without the customer doing anything */
-var REPAPI=(location.hostname==='honggame.store'?'':'https://honggame.store')+'/wp-json/hgs-sub/v1/report';
+/* 15/12/2026: to Cloudflare (hongsub-api), which hands the reports to honggame.store once a minute in one batch */
+var HSAPI='https://hongsub-api.nvhnhi96.workers.dev/';
+var REPAPI=HSAPI+'report';
 function tvInstallRep(k,err){ autoReport(k==='lg'?'tv-lg':'tv-samsung','Cài app TV '+(k==='lg'?'LG':'Samsung')+' lỗi: '+String(err||'').slice(0,170));  if(!/^cập nhật:/.test(String(err||''))) tvBackup(k,true); }
 /* the app could not be put on the TV LG / Samsung: right under the error, the way that needs no install, the TV's own
    web browser on honggame.store/hstv (it opens the HDMI picture on some TVs only, so it stays the backup) */
@@ -14146,7 +14171,7 @@ window.hsMemWarn=function(mb){ S.memWarnN=(S.memWarnN||0)+1; if(S.memWarnN<=5||S
 /* how many people use Hóng Sub each day (free and VIP): once a day each machine tells the shop it opened Hóng Sub ('o'),
    and once more when it first translates a line that day ('t'). Only the random machine id, the platform, the version and
    whether VIP is on: no AI keys, no game, nothing about the person. Counted on the admin page Hóng Sub VIP › Khách dùng app. */
-var PINGAPI=(location.hostname==='honggame.store'?'':'https://honggame.store')+'/wp-json/hgs-sub/v1/ping';
+var PINGAPI=HSAPI+'ping';   /* Cloudflare (hongsub-api) since 15/12/2026, passed on to honggame.store once a minute */
 function pingPlat(){ return (D&&!IOS&&!PH)?(MAC?'mac':'win'):IOS?'ios':PH?'android':'web'; }
 function usePing(k){
   try{

@@ -1765,19 +1765,26 @@ async function vipRegister(kind){
   finally{ b.disabled=!vipBuyMode(); }
 }
 /* paid yet? every 4 s while the QR is on screen, every 30 s otherwise (a transfer can come late) */
+/* 15/12/2026: only the first 30 minutes of an order are watched like that. After that it is asked ONCE each time the app
+   opens or comes back to the front (late=1; the shop still answers for 3 days). Before, every app with an unpaid order
+   asked every 30 s for 3 days and every 4 s while the app was open (more than 10 000 calls a day to the shop website). */
+function vipOrderLate(){ return !!S.vipOrder&&Date.now()-(S.vipOrder.at||0)>30*60e3; }
 function vipOrderPoll(){
   clearTimeout(S.vipOrderT);
   if(!S.vipOrder) return;
-  vipCall('order',{id:S.vipOrder.id,token:S.vipOrder.token,dev:vipDev()},12000).then(function(x){
+  var late=vipOrderLate(); S.vipOrderAsked=Date.now();
+  vipCall('order',{id:S.vipOrder.id,token:S.vipOrder.token,dev:vipDev(),late:late?1:0},12000).then(function(x){
     var j=x.j||{};
     if(j.status==='done'&&j.code&&(j.kind==='sw'||S.vipOrder.kind==='sw')){ swOn2(j.code,j.until); return; }
     if(j.status==='done'&&j.code){ vipOn2(j.code,j.until,'Đã nhận tiền, VIP đã bật! Cảm ơn bạn đã ủng hộ Hóng Game Store.'); return; }
     if(j.status==='old'||x.r.status===404){ S.vipOrder=null; save('viporder',null); var pay=$('hsVipPay'); if(pay&&!pay.hidden){ pay.hidden=true; $('hsVipForm').hidden=false; } return; }
     if(j.status==='short') vipRegMsg('warn','Shop mới nhận '+vipMoney(j.got)+' trên '+vipMoney(j.amount)+'. Chuyển thêm phần còn thiếu với cùng nội dung chuyển khoản, hoặc nhắn nhóm Telegram Hóng Sub: t.me/honggamesub');
+    if(late) return;   /* past 30 minutes: asked now, and again the next time the app opens */
     var vis=$('hsVipPay')&&!$('hsVipPay').hidden;
     S.vipOrderT=setTimeout(vipOrderPoll,vis?4000:30000);
-  },function(){ S.vipOrderT=setTimeout(vipOrderPoll,15000); });
+  },function(){ if(!late) S.vipOrderT=setTimeout(vipOrderPoll,15000); });
 }
+document.addEventListener('visibilitychange',function(){ if(!document.hidden&&S.vipOrder&&vipOrderLate()&&Date.now()-(S.vipOrderAsked||0)>5*60e3) vipOrderPoll(); });
 function vipRegPoll(){
   clearTimeout(S.vipRegT);
   if(!S.vipReg||vipOn()) return;
@@ -1880,7 +1887,7 @@ async function vipAsk(prompt,b64,schema,mode,ms,onDelta){
   setInterval(vipPlansLoad,10*60e3);
   vipPlansUi(); vipPlansLoad(); khoFreeLoad(); setInterval(khoFreeLoad,30*60e3); khoPlanUi();
   if(S.vipReg&&!vipOn()) setTimeout(vipRegPoll,2500);
-  if(S.vipOrder&&S.vipOrder.o){ if(Date.now()-S.vipOrder.at<20*3600e3&&$('hsVipPay')) vipPayShow(S.vipOrder.o); else setTimeout(vipOrderPoll,3000); }
+  if(S.vipOrder&&S.vipOrder.o){ if(!vipOrderLate()&&$('hsVipPay')) vipPayShow(S.vipOrder.o); else setTimeout(vipOrderPoll,3000); }
   var pb=$('hsVipPayBack'); if(pb) pb.addEventListener('click',function(){ $('hsVipPay').hidden=true; $('hsVipForm').hidden=false; clearTimeout(S.vipOrderT); S.vipOrderT=setTimeout(vipOrderPoll,30000); });
   document.querySelectorAll('[data-copy]').forEach(function(b){ b.addEventListener('click',function(){ var v=($(b.dataset.copy)||{}).textContent||''; try{ navigator.clipboard.writeText(v); b.textContent='Đã chép'; setTimeout(function(){ b.textContent='Sao chép'; },1500); }catch(e){} }); });
   setInterval(vipNudge,4000);
@@ -3776,8 +3783,10 @@ function keyStats(){
   box.innerHTML=rows.join('');
 }
 
-/* ---------- send to TV (relay on honggame.store) ---------- */
-var RELAY=(location.hostname==='honggame.store'?'':'https://honggame.store')+'/wp-json/hgs-sub/v1/push';
+/* ---------- send to TV (relay) ---------- */
+/* 15/12/2026: the backup way to the TV (no WebSocket) goes to the Cloudflare relay too, as plain HTTP (same /push and
+   /pull as honggame.store had): honggame.store is not asked at all any more, so the shop website stays fast. */
+var RELAY='https://hongsub-relay.nvhnhi96.workers.dev/push';
 function tvCode(){return ($('hsTv').value||'').toUpperCase().replace(/[^A-Z0-9]/g,'');}
 /* the new relay (Cloudflare, relay/ in the repo): one WebSocket per room instead of asking honggame.store again and
    again. NR.tx: into the TV code, sends the lines and is told how many TVs listen there (newer TV apps).
@@ -6294,6 +6303,9 @@ S.busyTexts=[]; S.trCache={}; S.trCacheN=[]; S.emptyTx={};
    When the game is chosen, its lines are fetched from honggame.store. A line that is already there shows at once,
    without asking the AI (and without using the player's quota). New translations are added for the next player. */
 var TMAPI=(location.hostname==='honggame.store'?'':'https://honggame.store')+'/wp-json/hgs-sub/v1/tm/';
+/* new lines for the shared library go to Cloudflare (hongsub-api) since 15/12/2026; honggame.store takes them from there
+   once a minute in one batch instead of one call per 25 lines from every machine */
+var TMADD='https://hongsub-api.nvhnhi96.workers.dev/tm/add';
 /* ---------- the store's lines, packed (7/12/2026) ----------
    GTA VI's store has 580,000 lines. Each line used to be a small object with its strings (English, Vietnamese, key),
    plus an entry in three tables: 157 MB in the page on a computer (measured, 600,000 lines), more on an iPhone, and
@@ -7269,13 +7281,13 @@ async function tmFlush(){
   var q=S.tm.out; if(!q.length) return;
   var g=q[0].g, name=q[0].name, batch=q.filter(function(x){return x.g===g;}).slice(0,25);
   try{
-    var r=await fetch(TMAPI+'add',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({game:name,dev:vipDev(),items:batch.map(function(x){return x.it;})})});
+    var r=await fetch(TMADD,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({game:name,dev:vipDev(),items:batch.map(function(x){return x.it;})})});
     if(!r.ok) throw new Error('HTTP '+r.status);
     S.tm.out=S.tm.out.filter(function(x){ return batch.indexOf(x)<0; });
     if(S.tm.out.length) S.tm.outT=setTimeout(tmFlush,1500);
   }catch(e){ S.tm.outT=setTimeout(tmFlush,60000); }
 }
-window.addEventListener('pagehide',function(){ try{ var q=S.tm.out; if(!q.length||!navigator.sendBeacon) return; var g=q[0].g; navigator.sendBeacon(TMAPI+'add',new Blob([JSON.stringify({game:q[0].name,dev:vipDev(),items:q.filter(function(x){return x.g===g;}).slice(0,25).map(function(x){return x.it;})})],{type:'application/json'})); }catch(e){} });
+window.addEventListener('pagehide',function(){ try{ var q=S.tm.out; if(!q.length||!navigator.sendBeacon) return; var g=q[0].g; navigator.sendBeacon(TMADD,new Blob([JSON.stringify({game:q[0].name,dev:vipDev(),items:q.filter(function(x){return x.g===g;}).slice(0,25).map(function(x){return x.it;})})],{type:'application/json'})); }catch(e){} });
 /* games played on this device */
 function tmPlayed(){
   var g=tmGame($('hsGame').value); if(g.length<2) return;
@@ -12011,7 +12023,9 @@ function reportText(){
   return info.replace(/AIza[\w-]{20,}|AQ\.[\w.-]{20,}|gsk_\w{20,}/g,'[mã]');
 }
 /* a PS connection that fails sends its log to the shop by itself (AI keys hidden), so support can see why without the customer doing anything */
-var REPAPI=(location.hostname==='honggame.store'?'':'https://honggame.store')+'/wp-json/hgs-sub/v1/report';
+/* 15/12/2026: to Cloudflare (hongsub-api), which hands the reports to honggame.store once a minute in one batch */
+var HSAPI='https://hongsub-api.nvhnhi96.workers.dev/';
+var REPAPI=HSAPI+'report';
 function tvInstallRep(k,err){ autoReport(k==='lg'?'tv-lg':'tv-samsung','Cài app TV '+(k==='lg'?'LG':'Samsung')+' lỗi: '+String(err||'').slice(0,170));  if(!/^cập nhật:/.test(String(err||''))) tvBackup(k,true); }
 /* the app could not be put on the TV LG / Samsung: right under the error, the way that needs no install, the TV's own
    web browser on honggame.store/hstv (it opens the HDMI picture on some TVs only, so it stays the backup) */
@@ -12099,7 +12113,7 @@ window.hsMemWarn=function(mb){ S.memWarnN=(S.memWarnN||0)+1; if(S.memWarnN<=5||S
 /* how many people use Hóng Sub each day (free and VIP): once a day each machine tells the shop it opened Hóng Sub ('o'),
    and once more when it first translates a line that day ('t'). Only the random machine id, the platform, the version and
    whether VIP is on: no AI keys, no game, nothing about the person. Counted on the admin page Hóng Sub VIP › Khách dùng app. */
-var PINGAPI=(location.hostname==='honggame.store'?'':'https://honggame.store')+'/wp-json/hgs-sub/v1/ping';
+var PINGAPI=HSAPI+'ping';   /* Cloudflare (hongsub-api) since 15/12/2026, passed on to honggame.store once a minute */
 function pingPlat(){ return (D&&!IOS&&!PH)?(MAC?'mac':'win'):IOS?'ios':PH?'android':'web'; }
 function usePing(k){
   try{

@@ -1076,10 +1076,10 @@ function setupIpc() {
       audSock.send(Buffer.from(bytes), 8769, ip, () => {});
     } catch (x) { /* ignore */ }
   });
-  /* the TV code way, through honggame.store: sent from here so the page's app:// address never meets CORS */
+  /* the TV code way, through the Cloudflare relay (honggame.store until 15/12/2026): sent from here so the page's app:// address never meets CORS */
   ipcMain.handle('tv-relay', async (e, msg) => {
     try {
-      const r = await net.fetch('https://honggame.store/wp-json/hgs-sub/v1/push', { method: 'POST', headers: { 'Content-Type': 'application/json', 'User-Agent': 'HongSub/' + app.getVersion() }, body: JSON.stringify(msg) });
+      const r = await net.fetch('https://hongsub-relay.nvhnhi96.workers.dev/push', { method: 'POST', headers: { 'Content-Type': 'application/json', 'User-Agent': 'HongSub/' + app.getVersion() }, body: JSON.stringify(msg) });
       const body = (await r.text()).slice(0, 200);
       return { ok: r.ok, status: r.status, body };
     } catch (err) { return { ok: false, status: 0, err: String(err && err.message || err) }; }
@@ -1458,7 +1458,7 @@ async function runSelftest() {
   } catch (e) { log('picture test failed', String(e)); }
   try {
     const rt = await win.webContents.executeJavaScript(`(async function(){ var o={}; var body=JSON.stringify({room:'CITEST',vi:'selftest',kind:'notice'});
-      try{ var r=await fetch('https://honggame.store/wp-json/hgs-sub/v1/push',{method:'POST',headers:{'Content-Type':'application/json'},body:body}); o.page=r.status; }catch(e){ o.page='ERR '+e.message; }
+      try{ var r=await fetch('https://hongsub-relay.nvhnhi96.workers.dev/push',{method:'POST',headers:{'Content-Type':'application/json'},body:body}); o.page=r.status; }catch(e){ o.page='ERR '+e.message; }
       try{ var m=await window.hsDesktop.tv.relay({room:'CITEST',vi:'selftest main',kind:'notice'}); o.main=m.status||m.err; }catch(e){ o.main='ERR '+e.message; }
       return JSON.stringify(o); })()`);
     log('relay test', rt);

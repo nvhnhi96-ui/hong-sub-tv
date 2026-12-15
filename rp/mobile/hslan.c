@@ -134,7 +134,7 @@ static void *conn(void *arg)
 	{
 		/* the TV plays the voice it gets from honggame.store, as when there is no home-network link */
 		char v[1600]; qget(q, "q", v, sizeof(v));
-		char loc[1800]; snprintf(loc, sizeof(loc), "Location: https://honggame.store/wp-json/hgs-sub/v1/tts?q=%s\r\n", v);
+		char loc[1800]; snprintf(loc, sizeof(loc), "Location: https://hongsub-relay.nvhnhi96.workers.dev/tts?q=%s\r\n", v);
 		reply(fd, "302 Found", loc, NULL); goto out;
 	}
 	char raw[16], code[12]; qget(q, "code", raw, sizeof(raw));

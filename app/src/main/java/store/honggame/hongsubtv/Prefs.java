@@ -7,7 +7,7 @@ import java.security.SecureRandom;
 
 /** Small wrapper around SharedPreferences for the pairing code and display settings. */
 final class Prefs {
-    static final String RELAY = "https://honggame.store/wp-json/hgs-sub/v1/pull?room=";
+    static final String RELAY = "https://hongsub-relay.nvhnhi96.workers.dev/pull?room=";   // Cloudflare relay (honggame.store until 15/12/2026)
     private static final String ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
     private final SharedPreferences sp;
