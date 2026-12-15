@@ -22,6 +22,18 @@
      POST /admin/ban?key=KEY  {pid, on: 1|0}  ban or unban a player from chat; {rep, st} marks a report done
      GET  /admin/isfriend?key=KEY&a=PID&b=PID  {f: 1|0}  used by honggame.store before one friend gifts Hóng Xu to another
    WebSocket {t:'online'} -> {t:'online', n, pids, list}: players with the app open now
+
+   Chat chung (15/12/2026, shop: "tạo thêm chỗ chat chung"): one room for every player.
+     {t:'rinfo'}               -> {t:'rinfo', n, off}   (an old hub does not answer, so the app keeps the tab hidden)
+     {t:'rjoin'} / {t:'rleave'} join or leave the room; join answers {t:'room', ms, us, more, n, pin, off}
+     {t:'rmsg', x, c}          send to the room; everyone in the room gets {t:'rmsg', m, u, c}
+     {t:'rhist', before}       older room messages -> {t:'rhist', ms, us, more}
+     {t:'rrep', id, why}       report a room message; 3 players reporting the same message hide it at once ({t:'rdel', id})
+   A player never sees room messages of someone they blocked or who blocked them. Links, phone numbers and bad words are
+   cleaned the same way as in private chats. At most one message every 4 seconds and 8 a minute.
+     GET  /admin/room?key=KEY  the last 150 room messages (hidden ones too), muted players, pin, off
+     POST /admin/ban?key=KEY  {rdel: id, on: 1|0} hide or show a room message; {mute: pid, mins} keep a player out of
+          the room for mins minutes (0 lets them back); {roomoff: 1|0}; {pin: text} the shop's note above the room
 */
 import { DurableObject } from 'cloudflare:workers';
 
@@ -31,6 +43,11 @@ const MAX_OUT_REQ = 30;
 const PER_MIN = 20;            /* messages one player may send in a minute */
 const KEEP_DAYS = 90;          /* messages older than this are deleted */
 const KEEP_PER_CHAT = 300;     /* at most this many messages kept per pair of friends */
+const ROOM_GAP = 4000;         /* chat chung: ms between two messages of one player */
+const ROOM_PER_MIN = 8;
+const ROOM_KEEP_DAYS = 30;
+const ROOM_KEEP = 3000;
+const ROOM_HIDE_AT = 3;        /* reports from this many players hide a room message */
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -155,6 +172,7 @@ export default {
       if (url.searchParams.get('key') !== KEY) return json({ ok: false, error: 'key' }, 403);
       if (path === '/admin/reports') return json(await hub.reports());
       /* 15/12/2026 (shop: "kết bạn tặng xu cho nhau"): honggame.store hỏi hai game thủ có là bạn bè không trước khi chuyển xu */
+      if (path === '/admin/room') return json(await hub.roomAdmin());
       if (path === '/admin/isfriend') return json(await hub.friendCheck(url.searchParams.get('a'), url.searchParams.get('b')));
       if (path === '/admin/ban' && req.method === 'POST') {
         let p = {}; try { p = await req.json(); } catch (e) { p = {}; }
@@ -181,6 +199,11 @@ export class Hub extends DurableObject {
       this.sql.exec(`CREATE INDEX IF NOT EXISTS msg_k ON msg (k, id)`);
       this.sql.exec(`CREATE TABLE IF NOT EXISTS rd (a TEXT, b TEXT, id INTEGER, PRIMARY KEY (a, b))`);
       this.sql.exec(`CREATE TABLE IF NOT EXISTS rep (id INTEGER PRIMARY KEY AUTOINCREMENT, by TEXT, pid TEXT, mid INTEGER, x TEXT, why TEXT, at INTEGER, st INTEGER DEFAULT 0)`);
+      /* chat chung */
+      this.sql.exec(`CREATE TABLE IF NOT EXISTS room (id INTEGER PRIMARY KEY AUTOINCREMENT, f TEXT, x TEXT, at INTEGER, del INTEGER DEFAULT 0)`);
+      this.sql.exec(`CREATE TABLE IF NOT EXISTS rrep (id INTEGER, by TEXT, PRIMARY KEY (id, by))`);
+      this.sql.exec('CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT)');
+      for (const c of ['ALTER TABLE users ADD COLUMN mute INTEGER DEFAULT 0', 'ALTER TABLE rep ADD COLUMN room INTEGER DEFAULT 0']) { try { this.sql.exec(c); } catch (e) { /* already there */ } }
       if (!(await ctx.storage.getAlarm())) await ctx.storage.setAlarm(Date.now() + 6 * 3600e3);
     });
   }
@@ -194,6 +217,28 @@ export class Hub extends DurableObject {
   cardOf(pid) { const u = this.user(pid); return u ? { pid, name: u.name, av: u.av, pic: u.pic, fr: u.fr, gold: u.gold, seen: u.seen } : { pid, name: 'Game thủ', av: 'pad', pic: '', fr: '', gold: 0, seen: 0 }; }
   online(pid) { return this.ctx.getWebSockets(pid).some((w) => w.readyState === 1); }
   send(pid, o) { const s = JSON.stringify(o); for (const w of this.ctx.getWebSockets(pid)) { try { w.send(s); } catch (e) { /* gone */ } } }
+  kvGet(k) { const r = this.one('SELECT v FROM kv WHERE k=?', k); return r ? r.v : ''; }
+  kvSet(k, v) { this.sql.exec('INSERT OR REPLACE INTO kv (k, v) VALUES (?, ?)', k, String(v)); }
+  roomOff() { return this.kvGet('roomoff') === '1'; }
+  /* the sockets of players who have chat chung open */
+  roomWs() { return this.ctx.getWebSockets().filter((w) => { if (w.readyState !== 1) return false; const a = w.deserializeAttachment() || {}; return !!a.room; }); }
+  roomN() { const s = new Set(); for (const w of this.roomWs()) s.add((w.deserializeAttachment() || {}).pid); return s.size; }
+  blocksOf(pid) { const s = new Set(); for (const r of this.q('SELECT a, b FROM blk WHERE a=? OR b=?', pid, pid)) s.add(r.a === pid ? r.b : r.a); return s; }
+  roomPage(me, before) {
+    const bl = this.blocksOf(me), out = [];
+    let at = before || Number.MAX_SAFE_INTEGER, more = 0;
+    for (let n = 0; n < 6 && out.length < 50; n++) {
+      const rows = this.q('SELECT id, f, x, at FROM room WHERE del=0 AND id<? ORDER BY id DESC LIMIT 80', at);
+      if (!rows.length) break;
+      let all = true;
+      for (const r of rows) { at = r.id; if (!bl.has(r.f)) out.push(r); if (out.length >= 50) { all = r === rows[rows.length - 1]; break; } }
+      if (rows.length < 80 && all) { at = 0; break; }
+    }
+    if (out.length >= 50 && at && this.one('SELECT 1 AS x FROM room WHERE del=0 AND id<? LIMIT 1', at)) more = 1;
+    out.reverse();
+    const us = {}; for (const r of out) if (!us[r.f]) { const c = this.cardOf(r.f); us[r.f] = { name: c.name, av: c.av, pic: c.pic, fr: c.fr, gold: c.gold }; }
+    return { ms: out, us, more };
+  }
   blocked(a, b) { return !!this.one('SELECT 1 AS x FROM blk WHERE (a=? AND b=?) OR (a=? AND b=?)', a, b, b, a); }
   isFriend(a, b) { return !!this.one('SELECT 1 AS x FROM fr WHERE a=? AND b=? AND st=2', a, b); }
 
@@ -324,6 +369,45 @@ export class Hub extends DurableObject {
       try { ws.send(JSON.stringify(this.onlineNow(me))); } catch (e) { /* gone */ }
       return;
     }
+    if (p.t === 'rinfo') { try { ws.send(JSON.stringify({ t: 'rinfo', n: this.roomN(), off: this.roomOff() ? 1 : 0 })); } catch (e) { /* gone */ } return; }
+    if (p.t === 'rjoin' || p.t === 'rleave') {
+      const a = ws.deserializeAttachment() || {}; a.room = p.t === 'rjoin' ? 1 : 0; ws.serializeAttachment(a);
+      if (p.t === 'rjoin') { const pg = this.roomPage(me, 0); try { ws.send(JSON.stringify(Object.assign({ t: 'room', n: this.roomN(), pin: this.kvGet('pin'), off: this.roomOff() ? 1 : 0, mute: (u.mute || 0) > now ? u.mute : 0 }, pg))); } catch (e) { /* gone */ } }
+      return;
+    }
+    if (p.t === 'rhist') {
+      const pg = this.roomPage(me, Math.max(0, parseInt(p.before, 10) || 0));
+      try { ws.send(JSON.stringify(Object.assign({ t: 'rhist' }, pg))); } catch (e) { /* gone */ }
+      return;
+    }
+    if (p.t === 'rmsg') {
+      const c = String(p.c || '').slice(0, 40);
+      if (this.roomOff()) return err('Chat chung đang tạm nghỉ, quay lại sau nhé.');
+      if ((u.mute || 0) > now) { const d = new Date(u.mute + 7 * 3600e3); return err('Bạn đang bị tạm khóa chat chung tới ' + String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0') + ' ngày ' + d.getUTCDate() + '/' + (d.getUTCMonth() + 1) + '.'); }
+      const x = cleanText(p.x); if (!x) return;
+      const k = 'room|' + me, r = this.rate.get(k), m = Math.floor(now / 60000);
+      if (r && now - r.last < ROOM_GAP) return err('Bạn gửi nhanh quá, đợi vài giây nhé.');
+      if (r && r.m === m && r.n >= ROOM_PER_MIN) return err('Bạn gửi nhiều quá, đợi một phút nhé.');
+      this.rate.set(k, { last: now, m, n: r && r.m === m ? r.n + 1 : 1 });
+      this.sql.exec('INSERT INTO room (f,x,at) VALUES (?,?,?)', me, x, now);
+      const id = this.one('SELECT last_insert_rowid() AS id').id;
+      const cd = this.cardOf(me), out = JSON.stringify({ t: 'rmsg', m: { id, f: me, x, at: now }, u: { name: cd.name, av: cd.av, pic: cd.pic, fr: cd.fr, gold: cd.gold }, c });
+      const bl = this.blocksOf(me);
+      for (const w of this.roomWs()) { const a = w.deserializeAttachment() || {}; if (a.pid !== me && bl.has(a.pid)) continue; try { w.send(out); } catch (e) { /* gone */ } }
+      if (!(ws.deserializeAttachment() || {}).room) { try { ws.send(out); } catch (e) { /* gone */ } }
+      return;
+    }
+    if (p.t === 'rrep') {
+      const id = Math.max(0, parseInt(p.id, 10) || 0);
+      const m = id ? this.one('SELECT f, x, del FROM room WHERE id=?', id) : null;
+      if (!m || m.f === me) return;
+      this.sql.exec('INSERT OR IGNORE INTO rrep (id, by) VALUES (?, ?)', id, me);
+      if (!this.one('SELECT 1 AS x FROM rep WHERE by=? AND pid=? AND mid=? AND room=1', me, m.f, id))
+        this.sql.exec('INSERT INTO rep (by,pid,mid,x,why,at,room) VALUES (?,?,?,?,?,?,1)', me, m.f, id, m.x, cut(p.why, 200) || 'Báo từ chat chung', now);
+      if (!m.del && this.one('SELECT COUNT(*) AS n FROM rrep WHERE id=?', id).n >= ROOM_HIDE_AT) this.roomDel(id, 2);
+      try { ws.send(JSON.stringify({ t: 'reported', pid: m.f })); } catch (e) { /* gone */ }
+      return;
+    }
     if (p.t === 'rep') {
       const b = PID(p.pid); if (!b || b === me) return;
       const mid = Math.max(0, parseInt(p.mid, 10) || 0);
@@ -334,6 +418,14 @@ export class Hub extends DurableObject {
       return;
     }
   }
+
+  /* hide (2 by reports, 1 by the shop) or show again (0) a room message */
+  roomDel(id, v) {
+    this.sql.exec('UPDATE room SET del=? WHERE id=?', v, id);
+    const s = JSON.stringify(v ? { t: 'rdel', id } : { t: 'rback', id });
+    for (const w of this.roomWs()) { try { w.send(s); } catch (e) { /* gone */ } }
+  }
+  roomTell(o) { const s = JSON.stringify(o); for (const w of this.roomWs()) { try { w.send(s); } catch (e) { /* gone */ } } }
 
   accept(me, b, err, both) {
     const n = this.one('SELECT COUNT(*) AS n FROM fr WHERE a=? AND st=2', me).n;
@@ -359,6 +451,10 @@ export class Hub extends DurableObject {
       const edge = this.one('SELECT id FROM msg WHERE k=? ORDER BY id DESC LIMIT 1 OFFSET ?', r.k, KEEP_PER_CHAT - 1);
       if (edge) this.sql.exec('DELETE FROM msg WHERE k=? AND id<?', r.k, edge.id);
     }
+    this.sql.exec('DELETE FROM room WHERE at<?', Date.now() - ROOM_KEEP_DAYS * 864e5);
+    const re = this.one('SELECT id FROM room ORDER BY id DESC LIMIT 1 OFFSET ?', ROOM_KEEP - 1);
+    if (re) this.sql.exec('DELETE FROM room WHERE id<?', re.id);
+    this.sql.exec('DELETE FROM rrep WHERE id NOT IN (SELECT id FROM room)');
     await this.ctx.storage.setAlarm(Date.now() + 6 * 3600e3);
   }
 
@@ -384,7 +480,23 @@ export class Hub extends DurableObject {
     const n = this.one('SELECT (SELECT COUNT(*) FROM users) AS users, (SELECT COUNT(*) FROM fr WHERE st=2)/2 AS pairs, (SELECT COUNT(*) FROM msg) AS msgs');
     return { ok: true, reports: reps, bans, stats: n };
   }
+  roomAdmin() {
+    const ms = this.q('SELECT id, f, x, at, del FROM room ORDER BY id DESC LIMIT 150').map((r) => Object.assign(r, { who: this.cardOf(r.f), reps: this.one('SELECT COUNT(*) AS n FROM rrep WHERE id=?', r.id).n }));
+    const now = Date.now();
+    const muted = this.q('SELECT pid, mute FROM users WHERE mute>?', now).map((r) => Object.assign(this.cardOf(r.pid), { until: r.mute }));
+    return { ok: true, ms, muted, pin: this.kvGet('pin'), off: this.roomOff() ? 1 : 0, n: this.roomN(), total: this.one('SELECT COUNT(*) AS n FROM room').n };
+  }
   async admin(p) {
+    if (p.rdel) { const id = parseInt(p.rdel, 10) || 0; if (id) this.roomDel(id, p.on ? 1 : 0); return { ok: true }; }
+    if (p.roomoff != null) { this.kvSet('roomoff', p.roomoff ? '1' : '0'); this.roomTell({ t: 'roff', off: p.roomoff ? 1 : 0 }); return { ok: true }; }
+    if (p.pin != null) { const t = cut(p.pin, 300); this.kvSet('pin', t); this.roomTell({ t: 'rpin', pin: t }); return { ok: true }; }
+    if (p.mute != null) {
+      const pid = PID(p.mute); if (!pid) return { ok: false, error: 'pid' };
+      if (!this.user(pid)) await this.learn(pid);
+      const mins = Math.max(0, Math.min(60 * 24 * 30, parseInt(p.mins, 10) || 0));
+      this.sql.exec('UPDATE users SET mute=? WHERE pid=?', mins ? Date.now() + mins * 60000 : 0, pid);
+      return { ok: true };
+    }
     if (p.rep) { this.sql.exec('UPDATE rep SET st=? WHERE id=?', p.st ? 1 : 0, parseInt(p.rep, 10) || 0); return { ok: true }; }
     const pid = PID(p.pid); if (!pid) return { ok: false, error: 'pid' };
     if (!this.user(pid)) await this.learn(pid);

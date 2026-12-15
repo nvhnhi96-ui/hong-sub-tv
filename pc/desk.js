@@ -1293,6 +1293,93 @@ new MutationObserver(function(){ if($('p-hoso').classList.contains('on')) frDraw
 document.addEventListener('visibilitychange',function(){ if(document.hidden){ if(!FR.open) frLater(120000); } else { clearTimeout(FR.idle); frGo('back'); } });
 if(FR.st) frDraw();
 setTimeout(function(){ if(!FR.ws) frGo('start'); },4000);
+/* ---------- chat chung (15/12/2026, shop: "tạo thêm chỗ chat chung") ----------
+   Một phòng cho mọi game thủ trên máy chủ chat. Lúc kết nối, app hỏi {t:'rinfo'}; máy chủ chưa có phòng thì không trả lời và mục
+   Chat chung vẫn ẩn. Vào mục thì {t:'rjoin'} (50 tin gần nhất), rời mục thì {t:'rleave'}. Tin của người đã chặn (hai chiều) không hiện.
+   Báo tin: 3 người báo thì tin tự ẩn; shop ẩn tin, khóa chat chung của một người, tắt phòng, ghim lời nhắn ở trang admin. */
+var RM={ok:false,in:false,ms:[],us:{},more:false,pin:'',off:0,mute:0,n:0,wait:{},menu:0,got:false};
+function rmMe(){ return (FR.st&&FR.st.me)||(FR.pass&&FR.pass.pid)||''; }
+function rmTabUi(){ var b=$('meFrRoomTab'); if(!b) return; b.hidden=!RM.ok; var n=$('meFrNRoom'); if(n) n.textContent=RM.ok&&RM.n?num(RM.n):''; if(!RM.ok&&FR.tab==='room') frTab('msg'); }
+function rmJoin(){ if(!RM.ok) return; RM.in=true; if(!RM.got) $('rmList').innerHTML='<p class="me-empty">Đang vào phòng...</p>'; frSend({t:'rjoin'}); }
+function rmLeave(){ if(!RM.in) return; RM.in=false; RM.menu=0; frSend({t:'rleave'}); }
+function rmNote(t){ var n=$('rmNote'); if(!n) return; n.hidden=!t; n.textContent=t||''; }
+function rmMuteTx(){ if(!(RM.mute>Date.now())) return ''; var d=new Date(RM.mute); return 'Bạn đang bị tạm khóa chat chung tới '+('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2)+' ngày '+d.getDate()+'/'+(d.getMonth()+1)+'.'; }
+function rmHead(){
+  var pin=$('rmPin'); if(pin){ pin.hidden=!RM.pin; pin.innerHTML=RM.pin?'<b>Shop:</b><span>'+esc(RM.pin)+'</span>':''; }
+  var off=!!RM.off, mt=rmMuteTx(), ta=$('rmIn'), go=$('rmGo');
+  if(ta){ ta.disabled=off||!!mt; go.disabled=off||!!mt; ta.placeholder=off?'Chat chung đang tạm nghỉ':mt?'Bạn đang bị tạm khóa chat chung':'Nhắn cho mọi game thủ...'; }
+  rmNote(off?'Chat chung đang tạm nghỉ, quay lại sau nhé.':mt);
+}
+function rmDraw(down){
+  var box=$('rmList'); if(!box) return; var me=rmMe();
+  var atEnd=box.scrollHeight-box.scrollTop-box.clientHeight<80, oldH=box.scrollHeight, oldT=box.scrollTop;
+  var h=RM.more?'<button type="button" class="hs-btn more" data-rmore="1">Xem tin cũ hơn</button>':'', prev=null;
+  if(!RM.ms.length) h+='<p class="me-empty" style="align-self:center;text-align:center;margin:auto">Chưa có ai nhắn. Chào mọi người một câu đi!</p>';
+  RM.ms.forEach(function(m){
+    if(!prev||m.at-prev.at>15*60000) h+='<div class="t">'+frTime(m.at)+'</div>';
+    var u=RM.us[m.f]||{name:'Game thủ'}, mine=m.f===me, cont=prev&&prev.f===m.f&&m.at-prev.at<3*60000;
+    h+='<div class="rm-m'+(mine?' mine':'')+(cont?' cont':'')+(m.id?'':' wait')+(m.bad?' bad':'')+'" data-id="'+(m.id||'')+'" data-f="'+esc(m.f)+'"><span class="me-av" title="Xem hồ sơ"></span><div class="rm-c"><div class="rm-h"><b class="'+(u.gold?'gold':'')+'">'+esc(u.name)+'</b>'+goldTag(u.gold)+'<small>'+frTime(m.at)+'</small></div><div class="rm-x">'+esc(m.x)+'</div></div>'
+      +(m.id&&!mine?'<button type="button" class="rm-o" data-ro="1" aria-label="Tùy chọn cho tin này" aria-expanded="'+(RM.menu===m.id)+'">⋯</button>':'')+'</div>';
+    if(RM.menu&&RM.menu===m.id) h+='<div class="rm-menu" data-mid="'+m.id+'"><button type="button" class="hs-btn" data-rm="see">Xem hồ sơ</button><button type="button" class="hs-btn" data-rm="rep">Báo tin này</button><button type="button" class="hs-btn" data-rm="block">Chặn '+esc(u.name)+'</button></div>';
+    prev=m;
+  });
+  box.innerHTML=h;
+  box.querySelectorAll('.rm-m').forEach(function(el){ var u=RM.us[el.dataset.f]||{}; setAv(el.querySelector('.me-av'),u.av,u.pic,u.fr,u.gold); });
+  if(down||atEnd) box.scrollTop=box.scrollHeight; else box.scrollTop=oldT+(box.scrollHeight-oldH);
+}
+function rmSend(){
+  var ta=$('rmIn'), x=ta.value.replace(/\s+$/,''); if(!x.trim()||ta.disabled) return;
+  if(Array.from(x).length>500){ rmNote('Tin nhắn dài quá, tối đa 500 chữ.'); return; }
+  var c='r'+Date.now().toString(36)+Math.random().toString(36).slice(2,6), me=rmMe();
+  RM.wait[c]=1; RM.ms.push({c:c,f:me,x:x,at:Date.now()}); if(me&&!RM.us[me]&&ME) RM.us[me]={name:ME.name,av:ME.av,pic:ME.pic,fr:ME.fr,gold:ME.gold};
+  if(!frSend({t:'rmsg',x:x,c:c})){ RM.ms.forEach(function(m){ if(m.c===c) m.bad=1; }); delete RM.wait[c]; rmNote('Đang kết nối lại, gửi lại sau giây lát nhé.'); }
+  else rmNote(rmMuteTx());
+  ta.value=''; ta.style.height='42px'; rmDraw(true);
+}
+function rmOn(d){
+  if(d.t==='rinfo'){ RM.ok=true; RM.n=+d.n||0; RM.off=d.off?1:0; rmTabUi(); if(FR.tab==='room'&&$('p-ban').classList.contains('on')&&!document.hidden) rmJoin(); return true; }
+  if(d.t==='room'){ RM.ok=true; RM.got=true; RM.ms=d.ms||[]; RM.us=d.us||{}; RM.more=!!d.more; RM.pin=d.pin||''; RM.off=d.off?1:0; RM.mute=+d.mute||0; RM.n=+d.n||0; RM.menu=0;
+    rmTabUi(); rmHead(); rmDraw(true); return true; }
+  if(d.t==='rhist'){ var ids={}; RM.ms.forEach(function(m){ if(m.id) ids[m.id]=1; }); RM.ms=(d.ms||[]).filter(function(m){ return !ids[m.id]; }).concat(RM.ms); Object.assign(RM.us,d.us||{}); RM.more=!!d.more; rmDraw(false); return true; }
+  if(d.t==='rmsg'&&d.m){ var m=d.m; if(d.u) RM.us[m.f]=d.u;
+    if(d.c&&RM.wait[d.c]){ delete RM.wait[d.c]; RM.ms=RM.ms.filter(function(x){ return x.c!==d.c; }); }
+    if(!RM.ms.some(function(x){ return x.id===m.id; })) RM.ms.push(m);
+    if(RM.ms.length>300) RM.ms=RM.ms.slice(-200), RM.more=true;
+    if(RM.in) rmDraw(m.f===rmMe()); return true; }
+  if(d.t==='rdel'){ var had=RM.ms.length; RM.ms=RM.ms.filter(function(x){ return x.id!==d.id; }); if(RM.ms.length!==had&&RM.in) rmDraw(false); return true; }
+  if(d.t==='rback'){ if(RM.in) frSend({t:'rjoin'}); return true; }
+  if(d.t==='rpin'){ RM.pin=d.pin||''; rmHead(); return true; }
+  if(d.t==='roff'){ RM.off=d.off?1:0; rmHead(); return true; }
+  if(d.t==='err'&&d.c&&RM.wait[d.c]){ delete RM.wait[d.c]; RM.ms.forEach(function(x){ if(x.c===d.c) x.bad=1; }); if(/khóa chat chung/.test(d.e||'')){ var mm=/(\d\d):(\d\d) ngày (\d+)\/(\d+)/.exec(d.e); if(mm){ var dt=new Date(); dt.setMonth(+mm[4]-1,+mm[3]); dt.setHours(+mm[1],+mm[2],0,0); RM.mute=dt.getTime(); rmHead(); } }
+    if(/tạm nghỉ/.test(d.e||'')){ RM.off=1; rmHead(); } rmNote(d.e); rmDraw(false); return true; }
+  return false;
+}
+/* the friends' list code answers first; the room's messages go here */
+(function(){ var prev=frOn; frOn=function(d){ if(d&&d.t&&rmOn(d)) return; prev(d); }; })();
+(function(){ var oldStop=frStop; frStop=function(){ RM.in=false; oldStop(); }; })();
+/* a new connection asks again (FR.ws changes): rinfo, and rjoin when the room is open */
+setInterval(function(){ if(FR.ws&&FR.ws.readyState===1&&FR.ws!==RM.ws){ RM.ws=FR.ws; frSend({t:'rinfo'}); } },1500);
+(function(){ var old=frTab; frTab=function(k){ if(k!=='room') rmLeave(); old(k); if(k==='room'){ rmJoin(); setTimeout(function(){ try{ $('rmIn').focus({preventScroll:true}); }catch(e){} },60); } }; })();
+if($('rmGo')){
+  $('rmGo').addEventListener('click',rmSend);
+  var rta=$('rmIn');
+  rta.addEventListener('keydown',function(e){ if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){ e.preventDefault(); rmSend(); } });
+  rta.addEventListener('input',function(){ rta.style.height='42px'; rta.style.height=Math.min(110,rta.scrollHeight)+'px'; });
+  $('rmList').addEventListener('click',function(e){
+    if(e.target.closest('[data-rmore]')){ var first=RM.ms.filter(function(x){ return x.id; })[0]; if(first) frSend({t:'rhist',before:first.id}); e.target.disabled=true; return; }
+    var row=e.target.closest('.rm-m'), mb=e.target.closest('[data-rm]');
+    if(mb){ var mid=+mb.closest('.rm-menu').dataset.mid, msg=RM.ms.filter(function(x){ return x.id===mid; })[0]; if(!msg) return; var who=(RM.us[msg.f]||{}).name||'game thủ này';
+      if(mb.dataset.rm==='see'){ RM.menu=0; rmDraw(false); pubOpen(msg.f); return; }
+      if(!mb.dataset.sure){ mb.dataset.sure='1'; mb.dataset.tx=mb.textContent; mb.textContent=mb.dataset.rm==='rep'?'Bấm lần nữa để báo shop':'Bấm lần nữa để chặn'; setTimeout(function(){ if(mb.isConnected&&mb.dataset.sure){ delete mb.dataset.sure; mb.textContent=mb.dataset.tx; } },4000); return; }
+      if(mb.dataset.rm==='rep'){ frSend({t:'rrep',id:mid,why:'Báo từ chat chung'}); RM.menu=0; rmDraw(false); return; }
+      if(mb.dataset.rm==='block'){ frSend({t:'block',pid:msg.f}); RM.ms=RM.ms.filter(function(x){ return x.f!==msg.f; }); RM.menu=0; rmDraw(false); toast('Đã chặn '+who+'. Bạn sẽ không thấy tin của người này nữa.'); return; }
+      return; }
+    if(e.target.closest('[data-ro]')&&row){ var id=+row.dataset.id; RM.menu=RM.menu===id?0:id; rmDraw(false); return; }
+    if(row&&(e.target.closest('.me-av')||e.target.closest('.rm-h b'))&&row.dataset.f!==rmMe()) pubOpen(row.dataset.f);
+  });
+}
+new MutationObserver(function(){ if(!$('p-ban').classList.contains('on')) rmLeave(); }).observe($('p-ban'),{attributes:true,attributeFilter:['class']});
+document.addEventListener('visibilitychange',function(){ if(document.hidden) rmLeave(); else if(FR.tab==='room'&&$('p-ban').classList.contains('on')) rmJoin(); });
 /* ---------- end of bạn bè và chat ---------- */
 
 /* ---- mời bạn ---- */

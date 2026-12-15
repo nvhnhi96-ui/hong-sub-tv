@@ -7,6 +7,8 @@
  *  - POST /wp-json/hgs-sub/v1/me/chat {dev}: signs a pass for the device's player (pid, name, picture, frame, gold),
  *    valid 12 hours, with the key in option hgs_chat_key (the same key is the worker's secret KEY);
  *  - the admin page Hóng Sub VIP > Chat game thủ: reports from players, ban or unban a player from chat.
+ * 15/12/2026 (shop: "tạo thêm chỗ chat chung"): the same page runs Chat chung, one room for every player: the shop's note
+ * on top, turn the room off, hide a message (3 reports from players hide it by themselves), keep a player out of the room.
  * Needs snippets "Nguoi choi" and "Nguoi choi 3".
  */
 function hgs_chat_boot() {
@@ -69,15 +71,19 @@ add_action('admin_post_hgs_chat', function () {
     $msg = '';
     if ($do === 'ban' || $do === 'unban') { $r = hgs_chat_admin_call('/admin/ban', array('pid' => $pid, 'on' => $do === 'ban' ? 1 : 0)); $msg = !empty($r['ok']) ? ($do === 'ban' ? 'Đã cấm chat.' : 'Đã bỏ cấm.') : 'Lỗi: ' . (isset($r['error']) ? $r['error'] : ''); }
     if ($do === 'done' || $do === 'open') { hgs_chat_admin_call('/admin/ban', array('rep' => (int) $_POST['rep'], 'st' => $do === 'done' ? 1 : 0)); $msg = 'Đã lưu.'; }
+    if ($do === 'rdel' || $do === 'rback') { hgs_chat_admin_call('/admin/ban', array('rdel' => (int) $_POST['rep'], 'on' => $do === 'rdel' ? 1 : 0)); $msg = $do === 'rdel' ? 'Đã ẩn tin nhắn.' : 'Đã hiện lại tin nhắn.'; }
+    if ($do === 'mute' || $do === 'unmute') { $mins = $do === 'mute' ? max(10, min(43200, (int) (isset($_POST['mins']) ? $_POST['mins'] : 1440))) : 0; hgs_chat_admin_call('/admin/ban', array('mute' => $pid, 'mins' => $mins)); $msg = $do === 'mute' ? 'Đã khóa chat chung của game thủ này.' : 'Đã mở lại chat chung cho game thủ này.'; }
+    if ($do === 'roomoff' || $do === 'roomon') { hgs_chat_admin_call('/admin/ban', array('roomoff' => $do === 'roomoff' ? 1 : 0)); $msg = $do === 'roomoff' ? 'Đã tắt chat chung.' : 'Đã bật chat chung.'; }
+    if ($do === 'pin') { hgs_chat_admin_call('/admin/ban', array('pin' => sanitize_textarea_field(wp_unslash(isset($_POST['pin']) ? $_POST['pin'] : '')))); $msg = 'Đã lưu lời nhắn của shop.'; }
     if ($do === 'off' || $do === 'on') { update_option('hgs_chat_off', $do === 'off' ? '1' : '0', false); $msg = $do === 'off' ? 'Đã tắt chat.' : 'Đã bật chat.'; }
     wp_safe_redirect(admin_url('admin.php?page=hgs-chat&msg=' . rawurlencode($msg))); exit;
 });
 add_action('admin_menu', function () {
     add_submenu_page('hgs-vip', 'Chat game thủ', 'Chat game thủ', 'manage_options', 'hgs-chat', function () {
         if (!current_user_can('manage_options')) return;
-        $f = function ($do, $label, $pid = '', $rep = 0) {
+        $f = function ($do, $label, $pid = '', $rep = 0, $extra = '') {
             return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline">' . wp_nonce_field('hgs_chat', '_wpnonce', true, false)
-                . '<input type="hidden" name="action" value="hgs_chat"><input type="hidden" name="do" value="' . esc_attr($do) . '"><input type="hidden" name="pid" value="' . esc_attr($pid) . '"><input type="hidden" name="rep" value="' . (int) $rep . '">'
+                . '<input type="hidden" name="action" value="hgs_chat"><input type="hidden" name="do" value="' . esc_attr($do) . '"><input type="hidden" name="pid" value="' . esc_attr($pid) . '"><input type="hidden" name="rep" value="' . (int) $rep . '">' . $extra
                 . '<button class="button button-small">' . esc_html($label) . '</button></form> ';
         };
         echo '<div class="wrap"><h1>Hóng Sub - Chat game thủ</h1>';
@@ -94,14 +100,33 @@ add_action('admin_menu', function () {
         $bans = array(); foreach ((array) $d['bans'] as $b) $bans[$b['pid']] = 1;
         foreach ((array) $d['reports'] as $r) {
             $who = $r['who'];
-            echo '<tr' . ($r['st'] ? ' style="opacity:.55"' : '') . '><td>' . esc_html(wp_date('d/m H:i', (int) ($r['at'] / 1000))) . '</td><td><b>' . esc_html($who['name']) . '</b><br><small>' . esc_html($r['pid']) . '</small></td><td>' . esc_html($r['x']) . '</td><td>' . esc_html($r['why']) . '</td><td>' . esc_html($r['byWho']['name']) . '</td><td>'
+            echo '<tr' . ($r['st'] ? ' style="opacity:.55"' : '') . '><td>' . esc_html(wp_date('d/m H:i', (int) ($r['at'] / 1000))) . '</td><td><b>' . esc_html($who['name']) . '</b><br><small>' . esc_html($r['pid']) . '</small></td><td>' . (!empty($r['room']) ? '<small style="color:#b26200">Chat chung</small><br>' : '') . esc_html($r['x']) . '</td><td>' . esc_html($r['why']) . '</td><td>' . esc_html($r['byWho']['name']) . '</td><td>'
                 . (isset($bans[$r['pid']]) ? $f('unban', 'Bỏ cấm', $r['pid']) : $f('ban', 'Cấm chat', $r['pid'])) . ($r['st'] ? $f('open', 'Mở lại', '', $r['id']) : $f('done', 'Đã xem', '', $r['id'])) . '</td></tr>';
         }
         if (empty($d['reports'])) echo '<tr><td colspan="6">Chưa có báo cáo.</td></tr>';
         echo '</tbody></table><h2>Đang bị cấm chat</h2><p>';
         foreach ((array) $d['bans'] as $b) echo esc_html($b['name']) . ' (' . esc_html($b['pid']) . ') ' . $f('unban', 'Bỏ cấm', $b['pid']) . '<br>';
         if (empty($d['bans'])) echo 'Không có ai.';
-        echo '</p></div>';
+        echo '</p>';
+        // ---- Chat chung
+        $rm = hgs_chat_admin_call('/admin/room');
+        echo '<h2 id="chat-chung">Chat chung</h2>';
+        if (empty($rm['ok'])) { echo '<p>Chat chung sẽ có ở đây sau khi máy chủ chat được cập nhật bản mới.</p></div>'; return; }
+        echo '<p>Phòng chat cho mọi game thủ. Link, số điện thoại và từ tục bị che như chat riêng. Mỗi người gửi tối đa 1 tin mỗi 4 giây. Tin bị 3 người báo sẽ tự ẩn. Khách chặn ai thì không thấy tin của người đó nữa.</p>';
+        echo '<p>Chat chung đang ' . (!empty($rm['off']) ? '<b>tắt</b> ' . $f('roomon', 'Bật lại') : '<b>bật</b> (' . (int) $rm['n'] . ' người đang ở trong phòng) ' . $f('roomoff', 'Tạm tắt chat chung')) . '</p>';
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field('hgs_chat', '_wpnonce', true, false) . '<input type="hidden" name="action" value="hgs_chat"><input type="hidden" name="do" value="pin">'
+            . '<p><b>Lời nhắn của shop</b> (hiện trên đầu phòng, để trống là không hiện):<br><textarea name="pin" rows="2" maxlength="300" style="width:100%;max-width:640px">' . esc_textarea((string) $rm['pin']) . '</textarea><br><button class="button">Lưu lời nhắn</button></p></form>';
+        if (!empty($rm['muted'])) { echo '<p><b>Đang bị khóa chat chung:</b><br>'; foreach ($rm['muted'] as $u) echo esc_html($u['name']) . ' (' . esc_html($u['pid']) . '), tới ' . esc_html(wp_date('d/m H:i', (int) ($u['until'] / 1000))) . ' ' . $f('unmute', 'Mở lại', $u['pid']) . '<br>'; echo '</p>'; }
+        echo '<table class="widefat striped"><thead><tr><th>Lúc</th><th>Game thủ</th><th>Tin nhắn</th><th>Báo</th><th></th></tr></thead><tbody>';
+        $mute = function ($pid) use ($f) { return $f('mute', 'Khóa chat chung 1 ngày', $pid, 0, '<input type="hidden" name="mins" value="1440">') . $f('mute', 'Khóa 7 ngày', $pid, 0, '<input type="hidden" name="mins" value="10080">'); };
+        foreach ((array) $rm['ms'] as $m) {
+            $hid = (int) $m['del'];
+            echo '<tr' . ($hid ? ' style="opacity:.55"' : '') . '><td>' . esc_html(wp_date('d/m H:i', (int) ($m['at'] / 1000))) . '</td><td><b>' . esc_html($m['who']['name']) . '</b><br><small>' . esc_html($m['f']) . '</small></td><td>' . esc_html($m['x'])
+                . ($hid ? '<br><small>' . ($hid === 2 ? 'Tự ẩn vì bị báo nhiều' : 'Đã ẩn') . '</small>' : '') . '</td><td>' . ((int) $m['reps'] ? (int) $m['reps'] : '') . '</td><td>'
+                . ($hid ? $f('rback', 'Hiện lại', '', $m['id']) : $f('rdel', 'Ẩn tin này', '', $m['id'])) . $mute($m['f']) . (isset($bans[$m['f']]) ? '' : $f('ban', 'Cấm chat', $m['f'])) . '</td></tr>';
+        }
+        if (empty($rm['ms'])) echo '<tr><td colspan="5">Chưa có tin nhắn nào trong chat chung.</td></tr>';
+        echo '</tbody></table></div>';
     }, 23);
 }, 23);
 }
