@@ -25,6 +25,21 @@ if (!function_exists('hgs_kho_ve')) {
         $r->header('Cache-Control', 'no-store, max-age=0');
         return $r;
     }
+    // 15/12/2026 (shop chon "cach 2": app cu chua gui ve van phai nhanh): may chu kho hoi danh sach may dang co VIP con han
+    // (moi phut, kem khoa hgs_kcf_key) va cho cac may nay lay cau cua moi game, khong can ve. [ma may, het han (0 = goi theo cau)]
+    function hgs_kho_vdev($req) {
+        global $wpdb;
+        $key = (string) get_option('hgs_kcf_key', '');
+        if ($key === '' || !hash_equals($key, (string) $req->get_header('x-hgs-key'))) return new WP_REST_Response(array('ok' => false), 403);
+        if (!function_exists('hgs_vip_table')) return new WP_REST_Response(array('ok' => false), 503);
+        $t = hgs_vip_table();
+        $rows = $wpdb->get_results("SELECT dev, expires, quota FROM $t WHERE dev<>'' AND off=0 AND (quota>0 OR expires IS NULL OR expires > UTC_TIMESTAMP())");
+        $d = array();
+        foreach ((array) $rows as $r) $d[] = array((string) $r->dev, ((int) $r->quota > 0 || !$r->expires) ? 0 : strtotime($r->expires . ' UTC'));
+        $o = new WP_REST_Response(array('ok' => true, 'd' => $d));
+        $o->header('Cache-Control', 'no-store, max-age=0');
+        return $o;
+    }
     // chi quan tri vien: ve 10 phut cho mot ma may bat ky, de thu may chu kho (khong dung ma VIP cua khach)
     function hgs_kho_ve_test($req) {
         $dev = substr(preg_replace('/[^a-zA-Z0-9]/', '', (string) $req->get_param('dev')), 0, 40);
@@ -36,5 +51,6 @@ if (!function_exists('hgs_kho_ve')) {
 
 add_action('rest_api_init', function () {
     register_rest_route('hgs-sub/v1', '/vip/kt', array('methods' => 'POST', 'permission_callback' => '__return_true', 'callback' => 'hgs_kho_ve'));
+    register_rest_route('hgs-sub/v1', '/vip/kdev', array('methods' => 'GET', 'permission_callback' => '__return_true', 'callback' => 'hgs_kho_vdev'));
     register_rest_route('hgs-sub/v1', '/vip/kt-test', array('methods' => 'GET', 'permission_callback' => function () { return current_user_can('manage_options'); }, 'callback' => 'hgs_kho_ve_test'));
 });

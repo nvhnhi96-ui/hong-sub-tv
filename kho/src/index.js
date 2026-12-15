@@ -101,7 +101,15 @@ const MEM_MS = 120000, MEM_N = 4000;
 function memGet(k) { const e = MEM.get(k); if (!e) return null; if (Date.now() - e.t > MEM_MS) { MEM.delete(k); return null; } return e; }
 function memPut(k, v) { MEM.set(k, { t: Date.now(), v }); if (MEM.size > MEM_N) { for (const x of MEM.keys()) { MEM.delete(x); if (MEM.size <= MEM_N * 0.9) break; } } }
 /* 15/12/2026: the free games (gameOf names); null while not known yet: then nothing is held back */
-let FREE = null, FREE_AT = 0;
+let FREE = null, FREE_AT = 0, VDEV = null, VDEV_AT = 0;
+/* 15/12/2026 (shop chose "cách 2"): the devices with a VIP code still valid, copied from honggame.store every minute,
+   so an older app that sends no ticket still gets every game's lines. {dev: until (s, 0 = no end)} */
+async function vdevMap(env) {
+  if (Date.now() - VDEV_AT < 60000) return VDEV;
+  VDEV_AT = Date.now();
+  try { const v = await env.DB.prepare("SELECT v FROM meta WHERE k='vdev'").first('v'); VDEV = v ? JSON.parse(v) : null; } catch (e) {}
+  return VDEV;
+}
 async function freeSet(env) {
   if (Date.now() - FREE_AT < 60000) return FREE;
   FREE_AT = Date.now();
@@ -117,10 +125,12 @@ async function ktSig(env, s) {
 /* may this device have every game's lines? (a VIP ticket for this device, still valid; or the iPhone app) */
 async function vipOk(env, req, b) {
   if (IOS.test(req.headers.get('origin') || '')) return true;
-  const m = /^(\d{9,11})\.([A-Za-z0-9_-]{32})$/.exec(String(b.kt || ''));
-  if (!m || !env.KEY || +m[1] * 1000 < Date.now()) return false;
   const dev = String(b.dev || '').slice(0, 64);
-  return dev.length >= 8 && (await ktSig(env, 'kt|' + dev + '|' + m[1])) === m[2];
+  if (dev.length < 8) return false;
+  const m = /^(\d{9,11})\.([A-Za-z0-9_-]{32})$/.exec(String(b.kt || ''));
+  if (m && env.KEY && +m[1] * 1000 >= Date.now() && (await ktSig(env, 'kt|' + dev + '|' + m[1])) === m[2]) return true;
+  const vd = await vdevMap(env), u = vd && Object.prototype.hasOwnProperty.call(vd, dev) ? +vd[dev] : -1;
+  return u === 0 || u * 1000 > Date.now();
 }
 async function gate(env, req, b) {
   const [vip, free] = await Promise.all([vipOk(env, req, b), freeSet(env)]);
@@ -297,6 +307,11 @@ export async function sync(env, budgetMs = 45000) {
         else await setMeta(env, 'freeAt', Date.now() - FREE_MS + 60000).run();
       } catch (e) { await setMeta(env, 'freeAt', Date.now() - FREE_MS + 60000).run().catch(() => {}); }
     }
+    try {   // 15/12/2026: the devices with VIP, every minute
+      const r = await fetch((env.VDEVURL || 'https://honggame.store/wp-json/hgs-sub/v1/vip/kdev') + '?_=' + Date.now(), { headers: { 'x-hgs-key': env.KEY, 'User-Agent': 'hongsub-kho' }, cf: { cacheTtl: 0 } });
+      const j = r.ok ? await r.json() : null;
+      if (j && j.ok && Array.isArray(j.d)) { const o = {}; for (const x of j.d) if (x && String(x[0]).length >= 8) o[String(x[0]).slice(0, 64)] = +x[1] || 0; await setMeta(env, 'vdev', JSON.stringify(o)).run(); log.vdev = j.d.length; }
+    } catch (e) {}
     let pages = 0;
     if (!m.phase) {
       const h = await wp(env, 'head');
