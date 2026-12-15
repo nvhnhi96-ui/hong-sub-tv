@@ -400,7 +400,7 @@ if (function_exists('hgs_me_table') && !function_exists('hgs_me4_db')) {
     // nhom danh hieu de app moi chia muc (app cu bo qua)
     function hgs_me4_title_group($k) {
         $m = array('streak' => 'Điểm danh', 'nck' => 'Điểm danh', 'hours' => 'Giờ chơi', 'games' => 'Game', 'gmax' => 'Game', 'lv' => 'Cấp và Hóng Xu', 'xu' => 'Cấp và Hóng Xu',
-            'ref' => 'Cộng đồng', 'votes' => 'Cộng đồng', 'bad' => 'Cộng đồng', 'nq' => 'Cộng đồng', 'top' => 'Cộng đồng', 'days' => 'Thâm niên và hồ sơ', 'prof' => 'Thâm niên và hồ sơ');
+            'ref' => 'Cộng đồng', 'gift' => 'Cộng đồng', 'nqw' => 'Cộng đồng', 'votes' => 'Cộng đồng', 'bad' => 'Cộng đồng', 'nq' => 'Cộng đồng', 'top' => 'Cộng đồng', 'days' => 'Thâm niên và hồ sơ', 'prof' => 'Thâm niên và hồ sơ');
         return isset($m[$k]) ? $m[$k] : 'Khác';
     }
     add_filter('hgs_me_out', function ($o, $r) {
@@ -467,6 +467,25 @@ if (function_exists('hgs_me_table') && !function_exists('hgs_me4_db')) {
         exit;
     }, 0);
 
+    // anh game shop dan link tu trang khac (vd GTA VI chua co tren Steam): tai ve, cat ngang 920x430 giong anh Steam, luu vao uploads/hongsub-game
+    function hgs_me4_local_img($name, $url) {
+        $up = wp_upload_dir();
+        if (strpos($url, $up['baseurl']) === 0 || !preg_match('#^https://#i', $url)) return $url;
+        if (!function_exists('download_url')) require_once ABSPATH . 'wp-admin/includes/file.php';
+        $tmp = download_url($url, 20);
+        if (is_wp_error($tmp)) return $url;
+        $sz = @getimagesize($tmp);
+        if (!$sz || !in_array($sz[2], array(IMAGETYPE_JPEG, IMAGETYPE_PNG, IMAGETYPE_WEBP), true)) { @unlink($tmp); return $url; }
+        $dir = trailingslashit($up['basedir']) . 'hongsub-game'; wp_mkdir_p($dir);
+        $file = sanitize_file_name(remove_accents($name)) . '-' . substr(md5($url), 0, 6) . '.jpg';
+        $ed = wp_get_image_editor($tmp);
+        if (is_wp_error($ed)) { @unlink($tmp); return $url; }
+        $ed->resize(920, 430, true); $ed->set_quality(86);
+        $res = $ed->save($dir . '/' . $file, 'image/jpeg');
+        @unlink($tmp);
+        return is_wp_error($res) ? $url : trailingslashit($up['baseurl']) . 'hongsub-game/' . $file;
+    }
+
     // ================= trang quan tri: Hong Sub VIP > Anh game
     add_action('admin_post_hgs_me4', function () {
         if (!current_user_can('manage_options')) wp_die('no');
@@ -475,6 +494,7 @@ if (function_exists('hgs_me_table') && !function_exists('hgs_me4_db')) {
         foreach (explode("\n", isset($_POST['fix']) ? wp_unslash($_POST['fix']) : '') as $line) {
             $p = explode('|', $line, 2); if (count($p) < 2) continue;
             $n = mb_substr(trim($p[0]), 0, 80); $u = esc_url_raw(trim($p[1]));
+            if ($n !== '' && $u !== '') $u = hgs_me4_local_img($n, $u);   // anh o trang khac: chep ve website cua shop (khong phu thuoc trang kia)
             if ($n !== '') $fix[$n] = $u;   // link trong = khong hien anh cho game nay
         }
         update_option('hgs_me_gimg_fix', $fix, false);

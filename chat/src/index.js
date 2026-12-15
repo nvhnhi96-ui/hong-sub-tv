@@ -20,6 +20,8 @@
           {t:'ack', c, id}, {t:'err', c?, e}.
      GET  /admin/reports?key=KEY     reports for the shop's admin page in WordPress
      POST /admin/ban?key=KEY  {pid, on: 1|0}  ban or unban a player from chat; {rep, st} marks a report done
+     GET  /admin/isfriend?key=KEY&a=PID&b=PID  {f: 1|0}  used by honggame.store before one friend gifts Hóng Xu to another
+   WebSocket {t:'online'} -> {t:'online', n, pids, list}: players with the app open now
 */
 import { DurableObject } from 'cloudflare:workers';
 
@@ -152,6 +154,8 @@ export default {
       if (!KEY) return json({ ok: false, error: 'nokey' }, 403);
       if (url.searchParams.get('key') !== KEY) return json({ ok: false, error: 'key' }, 403);
       if (path === '/admin/reports') return json(await hub.reports());
+      /* 15/12/2026 (shop: "kết bạn tặng xu cho nhau"): honggame.store hỏi hai game thủ có là bạn bè không trước khi chuyển xu */
+      if (path === '/admin/isfriend') return json(await hub.friendCheck(url.searchParams.get('a'), url.searchParams.get('b')));
       if (path === '/admin/ban' && req.method === 'POST') {
         let p = {}; try { p = await req.json(); } catch (e) { p = {}; }
         return json(await hub.admin(p || {}));
@@ -313,6 +317,13 @@ export class Hub extends DurableObject {
       if (last && last.id) { this.sql.exec('INSERT OR REPLACE INTO rd (a,b,id) VALUES (?,?,?)', me, b, last.id); if (this.online(b)) this.send(b, { t: 'seen', pid: me, id: last.id }); }
       return;
     }
+    if (p.t === 'online') {
+      const r = this.rate.get('on|' + me);
+      if (r && now - r < 5000) return;
+      this.rate.set('on|' + me, now);
+      try { ws.send(JSON.stringify(this.onlineNow(me))); } catch (e) { /* gone */ }
+      return;
+    }
     if (p.t === 'rep') {
       const b = PID(p.pid); if (!b || b === me) return;
       const mid = Math.max(0, parseInt(p.mid, 10) || 0);
@@ -349,6 +360,21 @@ export class Hub extends DurableObject {
       if (edge) this.sql.exec('DELETE FROM msg WHERE k=? AND id<?', r.k, edge.id);
     }
     await this.ctx.storage.setAlarm(Date.now() + 6 * 3600e3);
+  }
+
+  friendCheck(a, b) { a = PID(a); b = PID(b); if (!a || !b || a === b) return { ok: false, error: 'pid' }; const ua = this.user(a), ub = this.user(b); return { ok: true, f: this.isFriend(a, b) && this.isFriend(b, a) && !this.blocked(a, b) && !(ua && ua.ban) && !(ub && ub.ban) ? 1 : 0 }; }
+
+  /* 15/12/2026 (shop: "Hiện thị game thủ đang online"): who has the app open right now */
+  onlineNow(me) {
+    const seen = new Set();
+    for (const w of this.ctx.getWebSockets()) {
+      if (w.readyState !== 1) continue;
+      const t = this.ctx.getTags(w); if (t && t[0]) seen.add(t[0]);
+    }
+    const pids = [...seen].filter((p) => { const u = this.user(p); return u && !u.ban; });
+    const list = pids.filter((p) => p !== me && !this.blocked(me, p)).slice(0, 400).map((p) => this.cardOf(p))
+      .sort((a, b) => (b.gold - a.gold) || ((b.seen || 0) - (a.seen || 0))).slice(0, 30);
+    return { t: 'online', n: pids.length, pids: pids.slice(0, 500), list };
   }
 
   /* the shop's admin page */
