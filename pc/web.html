@@ -6485,6 +6485,9 @@ function khoWait(){
 }
 /* the line in another game's store (15/12/2026: the game chosen was the wrong one; GTA VI lines went to the AI for a
    minute). Asked of every store at once; the line found shows, and says which game is played */
+/* the first of these answers that found the line (null when none did) */
+function anyHit(ps){ ps=(ps||[]).filter(Boolean); if(!ps.length) return null;
+  return new Promise(function(ok){ var n=ps.length; ps.forEach(function(p){ p.then(function(v){ if(v) ok(v); else if(--n===0) ok(null); },function(){ if(--n===0) ok(null); }); }); }); }
 function tmAskOther(text,ms){
   var k1=trKey(text), body=String(text).replace(/^\s*[A-Z][A-Za-z0-9' .\-]{1,24}:\s+/,''), k2=trKey(body);
   var ask=fetch(KHO+'q',{method:'POST',body:JSON.stringify({g:'',dev:vipDev(),kt:khoKt()||undefined,t:[text],w:0})})
@@ -8117,10 +8120,15 @@ async function translateText(j){
        with no shared store does not wait for the server at all (asked in the background for next time); a slow network
        waits longer (up to 2.5 s, its own usual answer time) and a failed question is asked once more, so a line that is
        in the store is not sent to the AI only because the answer came late */
+    var khoLate=null;
     if(tmRemote()&&!glossExact(j.text)&&!tmNowExact(j.text)&&!tmFind(j.text,true)){
       var kw=khoWait();
-      if(kw>0){ var ka0=Date.now(), okA=await tmAskW([j.text],kw,{must:1});
-        if(!okA&&!tmFind(j.text,true)&&Date.now()-ka0<kw-250) await tmAskW([j.text],kw-(Date.now()-ka0),{must:1}); }
+      if(kw>0){ var ka0=Date.now(), w1=Math.min(kw,900), okA=await tmAskW([j.text],w1,{must:1});
+        if(!okA&&!tmFind(j.text,true)&&Date.now()-ka0<w1-250) okA=await tmAskW([j.text],w1-(Date.now()-ka0),{must:1});   /* failed at once: asked again */
+        /* 15/12/2026 (shop: "nếu bị vấn đề này thì dịch AI nó sẽ khá chậm"): no line waits more than 0.9 s before it is
+           translated. On a slow network the AI starts then, and the store's answer is still taken when it comes: first
+           there, it shows; after the AI, it takes the AI line's place */
+        if(!okA&&!tmFind(j.text,true)&&kw-(Date.now()-ka0)>150) khoLate=tmAskW([j.text],kw-(Date.now()-ka0),{must:1}); }
       else tmAsk([j.text],{must:1});
     }
     var gx=glossExact(j.text), lkd=!gx&&tmLocked(j.text), res=gx?{en:String(j.text).trim(),vi:gx}:(S.trCache[ck]&&!lkd?JSON.parse(JSON.stringify(S.trCache[ck])):null);   /* lkd: an older translation remembered here never comes before the shop's own line */
@@ -8138,13 +8146,19 @@ async function translateText(j){
       log('chưa có trong kho, gửi AI: '+String(j.text).replace(/\s+/g,' ').slice(0,120));
       tmMiss(j.text);
       var othP=(S.tm&&S.tm.g&&!khoLock())?tmAskOther(j.text,1500):null;
+      var lateP=khoLate?khoLate.then(function(){ var r0=tmFind(j.text); return r0?tmFit(j,r0):null; }).catch(function(){ return null; }):null;
+      if(lateP) log('máy chủ kho trả lời chậm: gửi AI dịch luôn, kho trả lời sau vẫn dùng');
+      othP=anyHit([lateP,othP]);
       var aiP=specOr(j,ck,function(){ return askText(textPrompt(j.text,j.nl,j.enl),j.text,null,null,false,speakPrefer(),function(r2,via2){ aiUpgrade(j,ck,r2,via2); },function(pv,via){ partShow(j,pv,via); }); });
       if(othP){ aiP.catch(function(){});
         var won=await Promise.race([othP.then(function(o){ return o?{o:o}:aiP.then(function(r){ return {r:r}; }); }),
           aiP.then(function(r){ return {r:r}; },function(e){ return othP.then(function(o){ if(o) return {o:o}; throw e; }); })]);
-        if(won.o){ j._oth=1; res=won.o; S.via='tm'; log('có sẵn trong kho của game khác'+(won.o._g&&won.o._g!=='*'?' ('+(gdName(won.o._g)||won.o._g)+')':'')+', hiện ngay, không chờ AI');
-          if(GD.miss.length&&GD.miss[GD.miss.length-1].t===String(j.text)) GD.miss.pop(); gdSee(j.text,true); }
-        else res=won.r;
+        if(won.o){ j._oth=1; res=won.o; S.via='tm';
+          if(won.o._oth){ log('có sẵn trong kho của game khác'+(won.o._g&&won.o._g!=='*'?' ('+(gdName(won.o._g)||won.o._g)+')':'')+', hiện ngay, không chờ AI');
+            if(GD.miss.length&&GD.miss[GD.miss.length-1].t===String(j.text)) GD.miss.pop(); gdSee(j.text,true); }
+          else log('có trong kho dịch chung (máy chủ trả lời chậm), hiện ngay, không chờ AI'); }
+        else{ res=won.r;
+          if(lateP) lateP.then(function(r1){ if(r1&&r1.vi&&res&&res.vi&&r1.vi!==res.vi){ j._oth=1; log('kho dịch chung trả lời sau AI: thay bằng câu trong kho'); tmSwap(j,r1.vi,res); } }); }
       } else res=await aiP;
       if(res&&j.spoke) res._spoken=j.spoke;
       if(res&&res.vi) res.vi=viTidy(j.text,res.vi);   /* D1: before it is kept, shown and read aloud */
@@ -12357,7 +12371,7 @@ setInterval(function(){
   }catch(e){}
 },15000);   /* left open past midnight counts for the new day too */
 window.hsGuardT=function(){ return GUARD.kind; };
-window.hsFitT={kw:function(){ return [khoHas(),khoWait()]; },tmadd:function(en,vi){ tmAdd("s",en,vi,"","","gemini"); return S.tm.out.length; },setg:function(n){ S.tm.g=tmGame(n); S.tm.name=n; },flush:function(){ return tmFlush(); },see:function(t,h){ gdSee(t,h); return !!S.gdOk[S.tm.g]; },alt:function(k,g){ S.ka.alt[gdKey(k)]=g; },tt:function(t){ S.running=true; return translateText({seq:++S.seq,text:t,nl:1,t0:Date.now(),tq:Date.now()}); },tput:function(en,vi,std,lk){ tmPutLocal("s",en,vi,"","",std,lk); return S.tm.n; },tmg:function(){ return [S.tm.g,S.tm.name,S.tm.n]; },spk:function(t){ return spkPick(t); },spkView:function(){ return spkBoxView(); },logs:function(){ return LOG.slice(-12); },tvb:function(o){ return tvBody(o); },rpk:function(o){ return relayPack(o); },rel:function(o){ return tvRelay(o); },relSt:function(){ return {t:RB.t.length,q:RQ.q.length,hold:RB.hold,again:Object.keys(RB.again).length}; },relSlow:function(m){ relaySlow(m); },fsSame:function(a,b){ return fsTvSame(a,b); },clipOn:function(){ return tvClipOn(); },flWhy:function(b){ return {skip:flSkip(b),still:+flStill(b).toFixed(2),junk:dictJunk(b.en),sign:signLike(b),noti:notiLike(b.en),vi:viPlain(b.en),rp:rpBanner(b),zone:(S.zones||[]).some(function(z){ return z.on!==false&&fsOverlap(z,b)>0.3; })}; },view:function(){ return fsView(S.fl.items).map(function(i){ return i.en.slice(0,20); }); },worth:function(){ return S.fl.items.map(function(i){ return i.en.slice(0,14)+":"+fsWorth(i); }); },vac:vipAskCall,lb:letterBody,lbr:letterBodyRot,fr:fontRatio,vz:viFz,caps:capsText,sub:function(){ return S.subBox; },snap:function(el,it){ return fsSnap(el,it); },fsTv:function(l){ fsTv(l); },relay:function(o){ var b=relayPack(tvBody(o)); return {len:String(b.en||'').length,packed:/^HSX1:/.test(b.en||''),x:/^HSX1:/.test(b.en||'')?relayUnpack({en:b.en}):null}; },fsIc:function(l,i,e){ return fsIcPrep(l,i,e); },fsVi:function(b,v){ return fsVi(b,v); },fsList:function(l){ return fsList(l); },fsWords:function(l,r){ return fsWords(l,r); },fsAlign:function(l){ return fsAlign(l); },guard:function(t){ return guardKind(t); },align:function(v,l){ return alignVi(v,l); },enl:function(t,L){ S.ocrLineTexts=L; return enLinesFor(t,L.length); },refuse:function(c,h){ PS.last=h; return psRefused(c); },cs:caseFix,prep:function(t){ return zPrep(t,[]); },icHtml:function(t,ic){ return zIcHtml(t,ic); },punct:punctFix,noti:notiLike,gone:function(){ subGone(); },ui:uiLike,guard:function(a){ return guardKind(a); },rate:fitRate,spw:spwNow,prefer:speakPrefer,live:function(n){ liveAdd(n); },take:function(r,n,raw){ takeResult(r,n,raw); },subGame:function(){ return subGame(); },enq:function(t){ enqueue(t); },dict:function(t){ dictLoad(); return dictFix(t); }};
+window.hsFitT={kw:function(){ return [khoHas(),khoWait()]; },slow:function(){ S.ka.msL=[1500,1500,1500]; S.allowFree=true; },tmadd:function(en,vi){ tmAdd("s",en,vi,"","","gemini"); return S.tm.out.length; },setg:function(n){ S.tm.g=tmGame(n); S.tm.name=n; },flush:function(){ return tmFlush(); },see:function(t,h){ gdSee(t,h); return !!S.gdOk[S.tm.g]; },alt:function(k,g){ S.ka.alt[gdKey(k)]=g; },tt:function(t){ S.running=true; return translateText({seq:++S.seq,text:t,nl:1,t0:Date.now(),tq:Date.now()}); },tput:function(en,vi,std,lk){ tmPutLocal("s",en,vi,"","",std,lk); return S.tm.n; },tmg:function(){ return [S.tm.g,S.tm.name,S.tm.n]; },spk:function(t){ return spkPick(t); },spkView:function(){ return spkBoxView(); },logs:function(){ return LOG.slice(-12); },tvb:function(o){ return tvBody(o); },rpk:function(o){ return relayPack(o); },rel:function(o){ return tvRelay(o); },relSt:function(){ return {t:RB.t.length,q:RQ.q.length,hold:RB.hold,again:Object.keys(RB.again).length}; },relSlow:function(m){ relaySlow(m); },fsSame:function(a,b){ return fsTvSame(a,b); },clipOn:function(){ return tvClipOn(); },flWhy:function(b){ return {skip:flSkip(b),still:+flStill(b).toFixed(2),junk:dictJunk(b.en),sign:signLike(b),noti:notiLike(b.en),vi:viPlain(b.en),rp:rpBanner(b),zone:(S.zones||[]).some(function(z){ return z.on!==false&&fsOverlap(z,b)>0.3; })}; },view:function(){ return fsView(S.fl.items).map(function(i){ return i.en.slice(0,20); }); },worth:function(){ return S.fl.items.map(function(i){ return i.en.slice(0,14)+":"+fsWorth(i); }); },vac:vipAskCall,lb:letterBody,lbr:letterBodyRot,fr:fontRatio,vz:viFz,caps:capsText,sub:function(){ return S.subBox; },snap:function(el,it){ return fsSnap(el,it); },fsTv:function(l){ fsTv(l); },relay:function(o){ var b=relayPack(tvBody(o)); return {len:String(b.en||'').length,packed:/^HSX1:/.test(b.en||''),x:/^HSX1:/.test(b.en||'')?relayUnpack({en:b.en}):null}; },fsIc:function(l,i,e){ return fsIcPrep(l,i,e); },fsVi:function(b,v){ return fsVi(b,v); },fsList:function(l){ return fsList(l); },fsWords:function(l,r){ return fsWords(l,r); },fsAlign:function(l){ return fsAlign(l); },guard:function(t){ return guardKind(t); },align:function(v,l){ return alignVi(v,l); },enl:function(t,L){ S.ocrLineTexts=L; return enLinesFor(t,L.length); },refuse:function(c,h){ PS.last=h; return psRefused(c); },cs:caseFix,prep:function(t){ return zPrep(t,[]); },icHtml:function(t,ic){ return zIcHtml(t,ic); },punct:punctFix,noti:notiLike,gone:function(){ subGone(); },ui:uiLike,guard:function(a){ return guardKind(a); },rate:fitRate,spw:spwNow,prefer:speakPrefer,live:function(n){ liveAdd(n); },take:function(r,n,raw){ takeResult(r,n,raw); },subGame:function(){ return subGame(); },enq:function(t){ enqueue(t); },dict:function(t){ dictLoad(); return dictFix(t); }};
 /* a small picture with the error report (7/12/2026): the game's picture at that moment with Hóng Sub's own text drawn
    where it stands (the Vietnamese over the subtitle, the screen-text boxes) and the subtitle area outlined. Until now
    a report about "the text is in the wrong place / the wrong size" had only words to go on. Made only when the person
