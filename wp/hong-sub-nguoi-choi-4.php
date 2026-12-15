@@ -266,7 +266,7 @@ if (function_exists('hgs_me_table') && !function_exists('hgs_me4_db')) {
     }
     function hgs_me4_gimg($names, $budget = 4) {
         $fix = get_option('hgs_me_gimg_fix', array()); if (!is_array($fix)) $fix = array();
-        $cache = get_option('hgs_me_gimg', array()); if (!is_array($cache)) $cache = array();
+        $cache = get_option('hgs_me_gimg2', array()); if (!is_array($cache)) $cache = array();
         $out = array(); $wait = array(); $dirty = false;
         foreach ($names as $n) {
             $n = mb_substr(trim((string) $n), 0, 80); if ($n === '' || isset($out[$n])) continue;
@@ -276,7 +276,7 @@ if (function_exists('hgs_me_table') && !function_exists('hgs_me4_db')) {
             if (!$fresh) { if ($budget > 0) { $budget--; $c = array(hgs_me4_find_img($n), time()); $cache[$n] = $c; $dirty = true; } elseif (!is_array($c)) { $wait[] = $n; continue; } }
             $out[$n] = is_array($c) ? $c[0] : '';   // '' = shop chua co anh game nay
         }
-        if ($dirty) { if (count($cache) > 3000) $cache = array_slice($cache, -2500, null, true); update_option('hgs_me_gimg', $cache, false); }
+        if ($dirty) { if (count($cache) > 3000) $cache = array_slice($cache, -2500, null, true); update_option('hgs_me_gimg2', $cache, false); }
         return array($out, $wait);
     }
     // ---- /me/gimg {g: [ten game]} => {m: {ten: link anh}}
@@ -321,14 +321,14 @@ if (function_exists('hgs_me_table') && !function_exists('hgs_me4_db')) {
             if ($n !== '') $fix[$n] = $u;   // link trong = khong hien anh cho game nay
         }
         update_option('hgs_me_gimg_fix', $fix, false);
-        if (!empty($_POST['again'])) delete_option('hgs_me_gimg');
+        if (!empty($_POST['again'])) delete_option('hgs_me_gimg2');
         wp_safe_redirect(admin_url('admin.php?page=hgs-me4&msg=1')); exit;
     });
     add_action('admin_menu', function () {
         add_submenu_page('hgs-vip', 'Ảnh game trong Hóng Sub', 'Ảnh game', 'manage_options', 'hgs-me4', function () {
             if (!current_user_can('manage_options')) return;
             $fix = get_option('hgs_me_gimg_fix', array()); if (!is_array($fix)) $fix = array();
-            $cache = get_option('hgs_me_gimg', array()); if (!is_array($cache)) $cache = array();
+            $cache = get_option('hgs_me_gimg2', array()); if (!is_array($cache)) $cache = array();
             echo '<div class="wrap"><h1>Hóng Sub - Ảnh game</h1><p>Hồ sơ game thủ, bảng xếp hạng và bình chọn hiện ảnh game. App tự lấy ảnh sản phẩm của shop có tên giống tên game (bỏ qua combo). Ảnh nào sai thì sửa ở ô dưới.</p>';
             if (!empty($_GET['msg'])) echo '<div class="notice notice-success"><p>Đã lưu.</p></div>';
             echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field('hgs_me4', '_wpnonce', true, false) . '<input type="hidden" name="action" value="hgs_me4">'
