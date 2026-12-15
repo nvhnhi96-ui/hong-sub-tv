@@ -2142,7 +2142,7 @@ img.me-gi.shop{object-view-box:inset(15% 7% 13% 7%);object-position:center 40%}
         <div class="dk-card vq-cb vip-sell" id="hsComboCard" hidden>
           <div class="vq-cb-head"><em class="vq-cb-badge">Tiết kiệm nhất</em><h2>Combo Gói phần mềm + VIP</h2><p class="hs-note">Mua chung một lần được cả hai: phụ đề tiếng Việt hiện lên TV mãi mãi, và dịch bằng máy chủ của shop, mở toàn bộ thư viện Việt hóa. Rẻ hơn mua riêng từng gói.</p></div>
           <div class="vq-cb-opts" id="hsComboOpts" role="radiogroup" aria-label="Chọn combo"></div>
-          <div class="vq-cb-buy"><button class="hs-btn pri vip-go" id="hsComboBuy" type="button">Mua combo</button><span class="hs-note">Quét mã QR bằng app ngân hàng, combo tự bật ngay khi shop nhận tiền.</span></div>
+          <div class="vq-cb-buy"><button class="hs-btn pri vip-go" id="hsComboBuy" type="button">Mua combo</button><span class="hs-note" id="hsComboHow">Quét mã QR bằng app ngân hàng, combo tự bật ngay khi shop nhận tiền.</span></div>
         </div>
         <div class="vh-now" id="hsVipNow" hidden>
           <div id="hsVipNowIn"></div>
@@ -3730,10 +3730,13 @@ function khoPlanUi(){
 /* "Cách dịch" on the play screen (readyUi): what translates, and where its button goes. iPhone: ios/store_page.py answers these */
 function aiPlanSub(k){ return vipOn()?'Gói VIP: máy chủ của shop dịch':k?'Mã AI riêng ('+gKeys().length+' mã)':'Đang dùng máy dịch miễn phí. Thêm mã AI'+(vipShop()?' hoặc gói VIP':'')+' để dịch hay hơn'; }
 function aiPlanGo(){ return !keys().length&&vipShop()?'vip':'dich'; }
-var GP_IDS={sw:'hongsub_phanmem_1nam',7:'hongsub_vip_1tuan',30:'hongsub_vip_1thang',90:'hongsub_vip_3thang',365:'hongsub_vip_1nam'};   /* product ids can't be renamed: hongsub_phanmem_1nam is now the lifetime plan */
-function gpBuy(kind){
+var GP_IDS={sw:'hongsub_phanmem_1nam',7:'hongsub_vip_1tuan',30:'hongsub_vip_1thang',90:'hongsub_vip_3thang',365:'hongsub_vip_1nam'};
+/* 15/12/2026, the shop: "ok tạo combo trên ch play": the combos (Gói phần mềm + VIP) on Google Play, by the VIP days */
+var GP_COMBO={30:'hongsub_combo_1thang',365:'hongsub_combo_1nam'};   /* product ids can't be renamed: hongsub_phanmem_1nam is now the lifetime plan */
+function gpBuy(kind,cb){
   var id=null;
-  if(kind==='sw') id=GP_IDS.sw;
+  if(kind==='combo') id=cb&&GP_COMBO[cb.days]||null;
+  else if(kind==='sw') id=GP_IDS.sw;
   else { var p=vipPlanList()[S.vipPlan]; if(p&&!p.cau&&!p.hours) id=GP_IDS[p.days]||null; }
   if(!id){ vipRegMsg('warn','Gói này chưa bán trên CH Play. Chọn gói khác, hoặc nhắn nhóm Telegram Hóng Sub: t.me/honggamesub'); return; }
   vipRegMsg('','Đang mở thanh toán Google Play...');
@@ -3751,6 +3754,7 @@ async function gpClaim(d,tries){
     if(x.r.ok&&j.ok&&j.status==='done'&&j.code){
       try{ HSPhone.gconsume(d.token); }catch(e){}
       log('Google Play: đã bật '+(j.kind==='sw'?'Gói phần mềm':'VIP')+' '+(d.order||''));
+      if(j.kind==='combo'){ delete gpBusy[d.token]; comboOn2(j); return; }
       if(j.kind==='sw') swOn2(j.code,j.until);
       else vipOn2(j.code,j.until,'Đã thanh toán qua Google Play, VIP đã bật! Cảm ơn bạn đã ủng hộ Hóng Game Store.');
       delete gpBusy[d.token]; return;
@@ -3929,9 +3933,10 @@ function swBuy(){
 }
 /* Combo Gói phần mềm + VIP (15/12/2026, the shop: "tạo Combo gói phần mềm + gói vip"): one payment, both plans.
    The shop turns it on and sets the prices on the website (Hóng Sub VIP > Gói phần mềm); /vip/plans then lists them in
-   "combo". Not in the Google Play build (no Play product for it) and not where this machine already has the Gói phần mềm. */
+   "combo". Not where this machine already has the Gói phần mềm. Google Play build (15/12/2026): only the combos that have a
+   Play product (GP_COMBO), paid through Google Play. */
 S.combo=load('combo',[]); S.comboSel=load('combosel',0);
-function comboList(){ return GPLAY||!vipShop()||!S.vipCanBuy||!S.swPlan?[]:(S.combo||[]).filter(function(x){ return x&&x.amount>0; }); }
+function comboList(){ return !vipShop()||!S.vipCanBuy||!S.swPlan?[]:(S.combo||[]).filter(function(x){ return x&&x.amount>0&&(!GPLAY||!!GP_COMBO[x.days]); }); }
 function comboUi(){
   var card=$('hsComboCard'); if(!card) return;
   var cl=comboList(), owned=swOn()&&!S.sw.trial;
@@ -3945,6 +3950,7 @@ function comboUi(){
       +'<span class="vq-cb-pr">'+(sv?'<s>'+vipMoney(x.was)+'</s>':'')+'<strong>'+vipMoney(x.amount)+'</strong>'+(sv?'<em>Tiết kiệm '+vipMoney(sv)+'</em>':'')+'</span></button>';
   }).join('');
   var b=$('hsComboBuy'); if(b){ b.textContent='Mua combo · '+vipMoney(cl[S.comboSel].amount); b.disabled=false; }
+  var hw=$('hsComboHow'); if(hw&&GPLAY) hw.textContent='Thanh toán qua Google Play, combo tự bật ngay.';
 }
 function comboBuy(){
   var cl=comboList(), x=cl[S.comboSel]; if(!x) return;
@@ -4001,7 +4007,7 @@ function vipPayShow(o){
 async function vipRegister(kind){
   var sw=kind==='sw', cb=kind==='combo'?comboList()[S.comboSel]:null;
   if(kind==='combo'?!cb:sw?!(S.vipCanBuy&&S.swPlan&&S.swPlan.amount>0):!vipBuyMode()){ vipPlansLoad(); vipRegMsg('warn','Tạm thời chưa mua được, thử lại sau ít phút.'); return; }
-  if(GPLAY&&!cb) return gpBuy(sw?'sw':'');
+  if(GPLAY) return cb?gpBuy('combo',cb):gpBuy(sw?'sw':'');
   var phone=($('hsVipPhone').value||'').replace(/[^\d+]/g,''); if(phone) save('vipme',{phone:phone});
   var b=$('hsVipReg'); b.disabled=true; vipRegMsg('','Đang tạo mã QR...');
   try{

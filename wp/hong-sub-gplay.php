@@ -17,7 +17,9 @@ if (!defined('HGS_GPLAY_PUSH_SA')) define('HGS_GPLAY_PUSH_SA', 'hongsub-gplay@ap
 if (!function_exists('hgs_gplay_products')) {
     // ma san pham tren Play Console -> goi cua shop (VIP tim theo so ngay trong danh sach goi VIP)
     function hgs_gplay_products() {
-        return array('hongsub_phanmem_1nam' => 'sw', 'hongsub_vip_1tuan' => 7, 'hongsub_vip_1thang' => 30, 'hongsub_vip_3thang' => 90, 'hongsub_vip_1nam' => 365, 'hongsub_vip_6thang' => 180);
+        // 15/12/2026, shop: "ok tao combo tren ch play": combo Goi phan mem + VIP (c + so ngay VIP), gia/bat-tat o trang Goi phan mem
+        return array('hongsub_phanmem_1nam' => 'sw', 'hongsub_vip_1tuan' => 7, 'hongsub_vip_1thang' => 30, 'hongsub_vip_3thang' => 90, 'hongsub_vip_1nam' => 365, 'hongsub_vip_6thang' => 180,
+            'hongsub_combo_1thang' => 'c30', 'hongsub_combo_1nam' => 'c365');
     }
     function hgs_gplay_b64u($s) { return rtrim(strtr(base64_encode($s), '+/', '-_'), '='); }
     // the truy cap Google (1 gio), tu tai khoan dich vu
@@ -116,6 +118,12 @@ if (!function_exists('hgs_gplay_products')) {
     // ket qua cua mot don da cap ma (giong /vip/order)
     function hgs_gplay_done($row) {
         global $wpdb;
+        if (function_exists('hgs_combo_is') && hgs_combo_is($row->plan)) {   // combo: ma VIP + ma Goi phan mem cua may nay
+            $c = $wpdb->get_row($wpdb->prepare("SELECT * FROM " . hgs_vip_table() . " WHERE code=%s", $row->code));
+            $s = $wpdb->get_row($wpdb->prepare("SELECT * FROM " . hgs_sw_table() . " WHERE dev=%s AND off=0 AND trial=0 ORDER BY id DESC LIMIT 1", $row->dev));
+            return array('ok' => true, 'status' => 'done', 'kind' => 'combo', 'code' => $row->code, 'until' => ($c && $c->expires) ? strtotime($c->expires . ' UTC') : 0,
+                'swcode' => $s ? $s->code : '', 'swuntil' => ($s && $s->expires) ? strtotime($s->expires . ' UTC') : 0);
+        }
         if (hgs_sw_is_plan($row->plan)) {
             $c = $wpdb->get_row($wpdb->prepare("SELECT * FROM " . hgs_sw_table() . " WHERE code=%s", $row->code));
             return array('ok' => true, 'status' => 'done', 'kind' => 'sw', 'code' => $row->code, 'until' => ($c && $c->expires) ? strtotime($c->expires . ' UTC') : 0);
@@ -168,6 +176,11 @@ if (!function_exists('hgs_gplay_products')) {
         $test = isset($p['purchaseType']) && (int) $p['purchaseType'] === 0;   // tai khoan thu cua Play Console
         // goi tuong ung
         if ($map[$pid] === 'sw') { hgs_sw_table(); $pl = hgs_sw_plan(); }
+        elseif (is_string($map[$pid]) && $map[$pid][0] === 'c') {   // combo: tim combo dang ban co so ngay VIP nay
+            $pl = null; hgs_sw_table();
+            if (function_exists('hgs_combo_plans')) foreach (hgs_combo_plans() as $x) if ((int) $x['days'] === (int) substr($map[$pid], 1)) { $pl = $x; break; }
+            if (!$pl) return hgs_vip_err('vip_input', 'Combo này đã đổi, nhắn nhóm Telegram Hóng Sub (t.me/honggamesub) để được bật.', 409);
+        }
         else {
             $pl = null;
             foreach (hgs_vip_plans() as $x) if ((int) $x['days'] === (int) $map[$pid] && empty($x['cau']) && empty($x['hours'])) { $pl = $x; break; }
