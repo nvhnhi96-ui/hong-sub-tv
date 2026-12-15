@@ -17,6 +17,12 @@
    POST /labels {g, dev}                                                     -> {r:[...]}  the game's menu labels the shop locked (kind z), once
                 when the game is chosen; the app keeps them in memory only (9/12/2026, shop proposal D)
    POST /which  {t:[lines]}                                                  -> {games:[{g,hits,lk}]}   (no text)
+   15/12/2026 (shop: "không có vip có sử dụng được kho thuộc vip không" ... "Sửa đi"): a VIP game's lines go only to a
+   VIP member. The app sends kt, a ticket honggame.store gives a device whose VIP code is valid (wp/hong-sub-kho-ve.php,
+   signed with KEY, about a day). Without it: the free games' lines (the list the shop sets, /vip/khofree, copied here
+   every 10 minutes) and the shared labels only. A VIP game's line found while no game is chosen, or while a free game
+   is chosen, comes back as lg [[key, game]] (no Vietnamese): the app still knows the game and shows its lock.
+   The iPhone app (page served at http://127.0.0.1) has the whole library, as before.
    GET  /admin/stat|/admin/sync  with header x-hgs-key                        (shop only)
    Bodies are sent as text/plain so the browser sends them without an extra CORS round trip. */
 
@@ -27,6 +33,8 @@ const CAP_IP = 150000;          // lines a network address may receive a day
 const SHARED = 'zz nhan chung'; // labels shared by 3 games or more
 const XMIN = 12;                // a sentence of this many letters (key) or more is also looked for in the other games (9/12/2026)
 const XWIN = 45;                // ...and of this many, found in another game, brings that game's next lines
+const FREE_MS = 10 * 60e3;       // the free games' list is copied from honggame.store this often
+const IOS = /^http:\/\/127\.0\.0\.1(:\d+)?$/;   // the iPhone app's page: the whole library (15/12/2026)
 
 /* ---------- the same keys as the app (pc/web.html: norm, trKey, seqHash, tmGame) ---------- */
 export function norm(s) { return String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim(); }
@@ -92,6 +100,32 @@ const MEM = new Map(), USE = new Map();
 const MEM_MS = 120000, MEM_N = 4000;
 function memGet(k) { const e = MEM.get(k); if (!e) return null; if (Date.now() - e.t > MEM_MS) { MEM.delete(k); return null; } return e; }
 function memPut(k, v) { MEM.set(k, { t: Date.now(), v }); if (MEM.size > MEM_N) { for (const x of MEM.keys()) { MEM.delete(x); if (MEM.size <= MEM_N * 0.9) break; } } }
+/* 15/12/2026: the free games (gameOf names); null while not known yet: then nothing is held back */
+let FREE = null, FREE_AT = 0;
+async function freeSet(env) {
+  if (Date.now() - FREE_AT < 60000) return FREE;
+  FREE_AT = Date.now();
+  try { const v = await env.DB.prepare("SELECT v FROM meta WHERE k='free'").first('v'); const a = v ? JSON.parse(v) : null; FREE = Array.isArray(a) && a.length ? new Set(a) : null; } catch (e) {}
+  return FREE;
+}
+let HK = null;
+const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+async function ktSig(env, s) {
+  if (!HK || HK.k !== env.KEY) HK = { k: env.KEY, c: await crypto.subtle.importKey('raw', new TextEncoder().encode(env.KEY), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']) };
+  return b64u(await crypto.subtle.sign('HMAC', HK.c, new TextEncoder().encode(s))).slice(0, 32);
+}
+/* may this device have every game's lines? (a VIP ticket for this device, still valid; or the iPhone app) */
+async function vipOk(env, req, b) {
+  if (IOS.test(req.headers.get('origin') || '')) return true;
+  const m = /^(\d{9,11})\.([A-Za-z0-9_-]{32})$/.exec(String(b.kt || ''));
+  if (!m || !env.KEY || +m[1] * 1000 < Date.now()) return false;
+  const dev = String(b.dev || '').slice(0, 64);
+  return dev.length >= 8 && (await ktSig(env, 'kt|' + dev + '|' + m[1])) === m[2];
+}
+async function gate(env, req, b) {
+  const [vip, free] = await Promise.all([vipOk(env, req, b), freeSet(env)]);
+  return { vip, open: g => vip || !free || g === SHARED || free.has(g) };
+}
 function useOf(k) { const e = USE.get(k); return e && Date.now() - e.t < 600000 ? e : null; }
 function useAdd(k, n, base) { const e = useOf(k); USE.set(k, { t: base != null || !e ? Date.now() : e.t, n: (base != null ? base : e ? e.n : 0) + n }); if (USE.size > 20000) USE.clear(); }
 const count = (env, ctx, kd, ki, n) => { if (n) ctx.waitUntil(env.DB.batch([kd, ki].map(d => env.DB.prepare('INSERT INTO u(d,n) VALUES(?1,?2) ON CONFLICT(d) DO UPDATE SET n=n+excluded.n').bind(d, n))).catch(() => {})); };
@@ -101,6 +135,7 @@ const count = (env, ctx, kd, ki, n) => { if (n) ctx.waitUntil(env.DB.batch([kd, 
    label. Only those labels (GTA VI: about 500, a few tens of KB), never the story's lines; counted like other lines. */
 async function labels(env, ctx, req, b) {
   const g = gameOf(b.g); if (g.length < 2) return json({ r: [] });
+  if (!(await gate(env, req, b)).open(g)) return json({ r: [], lock: 1 });
   const ip = req.headers.get('cf-connecting-ip') || '';
   const dev = String(b.dev || '').slice(0, 64) || ip, day = today(), kd = day + '|d|' + dev, ki = day + '|i|' + ip;
   const [uu, rr] = await env.DB.batch([
@@ -117,13 +152,15 @@ async function lookup(env, ctx, req, b) {
   /* 9/12/2026 ("khỏi chọn game lúc đầu"): no game chosen yet (g ''): the lines are looked for in the whole store, and
      each line found says its game (the 9th column), so the app chooses the game by itself after 2 lines */
   const g = gameOf(b.g); if (g.length === 1) return json({ r: [] });
+  const G = await gate(env, req, b);
+  if (g && !G.open(g)) return json({ r: [], win: [], lock: 1 });   // a VIP game chosen, no VIP: none of its lines
   const texts = (Array.isArray(b.t) ? b.t : []).slice(0, 12).map(x => String(x || '').slice(0, 1500));
   const keys = (Array.isArray(b.k) ? b.k : []).slice(0, 8).map(x => trKey(x)).filter(k => k.length >= 2);
   const hs = (Array.isArray(b.hs) ? b.hs : []).slice(0, 16).map(x => String(x).slice(0, 30));
   const wantWin = b.w !== 0, wn = Math.max(WIN, Math.min(WIN_MAX, Math.floor(+b.wn) || WIN));
   const ip = req.headers.get('cf-connecting-ip') || '';
   const dev = String(b.dev || '').slice(0, 64) || ip, day = today(), kd = day + '|d|' + dev, ki = day + '|i|' + ip;
-  const mk = JSON.stringify([g, texts, keys, hs, wantWin ? wn : 0]);
+  const mk = JSON.stringify([g, texts, keys, hs, wantWin ? wn : 0, G.vip ? 1 : 0]);
   if (texts.length || keys.length || hs.length) {
     const m = memGet(mk), ud = useOf(kd), ui = useOf(ki);
     if (m && ud && ui && ud.n <= CAP_DEV && ui.n <= CAP_IP) {
@@ -162,8 +199,13 @@ async function lookup(env, ctx, req, b) {
   const got = new Map(); const take = r => { if (!got.has(r.id)) got.set(r.id, r); };
   for (const r of byHk.values()) take(r);
   /* the other games' line, only where the chosen game (and the shared labels) has none; the shop's own line first */
-  const alt = new Map(), altGs = new Map();
-  if (iX >= 0) (r1[iX].results || []).forEach(r => { if (byHk.has(r.hk)) return; if (!alt.has(r.hk)) alt.set(r.hk, r); (altGs.get(r.hk) || altGs.set(r.hk, new Set()).get(r.hk)).add(r.g); });
+  const alt = new Map(), altGs = new Map(), shut = new Map();
+  if (iX >= 0) (r1[iX].results || []).forEach(r => {
+    if (byHk.has(r.hk)) return;
+    (altGs.get(r.hk) || altGs.set(r.hk, new Set()).get(r.hk)).add(r.g);
+    if (!G.open(r.g)) { if (!shut.has(r.hk)) shut.set(r.hk, r); return; }   // a VIP game's line, no VIP: only its game is said
+    if (!alt.has(r.hk)) alt.set(r.hk, r);
+  });
   /* a line several games have ("What are you doing here?") says '*', not a game: it tells nothing of the game being played */
   const many = new Set(); for (const [h, r] of alt) if (altGs.get(h).size > 1) many.add(r.id);
   for (const r of alt.values()) take(r);
@@ -201,6 +243,8 @@ async function lookup(env, ctx, req, b) {
   }
   /* a line of another game than the one chosen carries that game's name: the app learns which game is being played */
   const res = [...got.values()], body = { r: res.map(r => r.g && r.g !== g && r.g !== SHARED ? [...out(r), many.has(r.id) ? '*' : r.g] : out(r)), win };
+  const lg = []; for (const [h, r] of shut) if (!alt.has(h) && lg.length < 12) lg.push([trKey(r.en), altGs.get(h).size > 1 ? '*' : r.g]);
+  if (lg.length) body.lg = lg;
   useAdd(kd, res.length); useAdd(ki, res.length); count(env, ctx, kd, ki, res.length);
   if (!over) memPut(mk, body);
   return json({ ...body, cap: over ? 1 : 0 }, 200, { 'Server-Timing': `d1a;dur=${T1}` + (T2 ? `, d1b;dur=${T2}` : '') + (alt.size ? `, alt;desc="${alt.size}"` : '') });
@@ -245,6 +289,14 @@ export async function sync(env, budgetMs = 45000) {
     /* the shop's web host refuses (429) an address that asks many times in a row, for some minutes (7/12/2026): a few
        big pages a run, a pause between them, and after a refusal nothing for 5 minutes */
     if (+m.pause > Date.now()) return { pause: true };
+    if (!(+m.freeAt > Date.now() - FREE_MS)) {   // 15/12/2026: the free games' list, every 10 minutes
+      try {
+        const r = await fetch(env.FREEURL || 'https://honggame.store/wp-json/hgs-sub/v1/vip/khofree?_=' + Date.now(), { headers: { 'User-Agent': 'hongsub-kho' }, cf: { cacheTtl: 0 } });
+        const j = r.ok ? await r.json() : null;
+        if (j && j.ok && Array.isArray(j.games)) { await env.DB.batch([setMeta(env, 'free', JSON.stringify(j.games.map(gameOf).filter(x => x.length >= 2))), setMeta(env, 'freeAt', Date.now())]); log.free = j.games.length; }
+        else await setMeta(env, 'freeAt', Date.now() - FREE_MS + 60000).run();
+      } catch (e) { await setMeta(env, 'freeAt', Date.now() - FREE_MS + 60000).run().catch(() => {}); }
+    }
     let pages = 0;
     if (!m.phase) {
       const h = await wp(env, 'head');

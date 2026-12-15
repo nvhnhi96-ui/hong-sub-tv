@@ -670,6 +670,7 @@ html.hs-phone .kn-arr{display:none}
 .gf-go{position:absolute;left:10px;right:10px;bottom:10px;z-index:3;padding:9px 0;border-radius:9px;background:#FFC400;color:#141414;font-size:13.5px;font-weight:800;text-align:center;opacity:0;transform:translateY(4px);transition:opacity .15s,transform .15s}
 .gf-card:hover .gf-go,.gf-card:focus-visible .gf-go{opacity:1;transform:none}
 .gf-card.on .gf-go{opacity:1;transform:none;background:#3ddc84}
+.gf-card .gf-go.lock,.gf-card.on .gf-go.lock{background:#2a2d33;color:#FFC400;box-shadow:inset 0 0 0 1px #FFC400}
 #p-game .gf-body{padding:10px 12px 12px;gap:3px}#p-game .gf-body b{font-size:14.5px}
 #p-game .gf-buy{display:inline-flex;align-items:center;gap:6px;margin:6px 0 0;padding:4px 2px;min-height:0;height:auto;border:0;border-radius:0;background:none;box-shadow:none;font-family:inherit;font-size:12.5px;line-height:1.3;font-weight:600;color:#FFC400;cursor:pointer;text-align:left}
 #p-game .gf-buy:hover{text-decoration:underline}#p-game .gf-buy svg{flex:none;width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -3549,6 +3550,24 @@ S.khoFree=load('khofree',null);
 function khoFreeList(){ return Array.isArray(S.khoFree)?S.khoFree:['007 First Light','Mortal Shell II']; }
 function khoIsFree(n){ var k=tmGame(n||''); if(!k||k.length<2) return true; return khoFreeList().some(function(f){ return tmGame(f)===k; }); }
 function khoLock(g){ if(!vipShop()||vipOn()) return false; if(g==null) g=S.tm&&S.tm.name||($('hsGame')||{}).value||''; return !!String(g).trim()&&!khoIsFree(g); }
+/* 15/12/2026 (shop: "không có vip có sử dụng được kho thuộc vip không" ... "Sửa đi"): the library's server gives a VIP game's
+   lines only with this ticket of a valid VIP code on this device (wp/hong-sub-kho-ve.php, kho/src/index.js), about a day,
+   asked again when it ends */
+S.kt=load('kt',null); var KTB=0;
+function khoKt(){ var k=S.kt; return vipOn()&&k&&k.d===vipDev()&&k.e*1000>Date.now()+60e3?k.t:''; }
+async function khoKtGet(force){
+  if(!vipShop()||!vipOn()||KTB) return; var k=S.kt; if(!force&&k&&k.d===vipDev()&&k.e*1000>Date.now()+3*3600e3) return; KTB=1;
+  try{ var had=!!khoKt(), x=await vipCall('kt',{code:S.vip.code,dev:vipDev()},12000);
+    if(x.r.ok&&x.j.ok&&x.j.kt){ S.kt={d:vipDev(),t:String(x.j.kt),e:+x.j.e||0}; save('kt',S.kt); if(!had) khoOpen(); } }catch(e){}
+  KTB=0; }
+/* 15/12/2026 (shop: "kho game việt hóa khi ấn vào thì nó đang chơi game này luôn mà không hiện cần vip"): a VIP game's card
+   pressed without VIP opens the VIP page, the game is not chosen */
+function khoGoTx(n){ return khoLock(n)?'Cần VIP':''; }
+function khoAsk(n){
+  if(!khoLock(n)) return false;
+  status('warn',n+': thư viện Việt hóa của game này dành cho VIP. Lên VIP để dùng.'); log('thư viện Việt hóa: '+n+' cần VIP');
+  if(window.hsGo) hsGo('vip'); else { var t=document.querySelector('[data-p=vip],[data-go=vip]'); if(t) t.click(); }
+  return true; }
 function khoBadge(n){ if(!vipShop()) return ''; return khoIsFree(n)?'<em class="gf-lock free">Miễn phí</em>':'<em class="gf-lock vip" title="Game cần gói VIP"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M7 10V8a5 5 0 0 1 10 0v2h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zm2.2 0h5.6V8a2.8 2.8 0 0 0-5.6 0z"/></svg>VIP</em>'; }
 function khoNote(n){ return khoLock(n)?'Thư viện game này dành cho VIP':''; }
 /* VIP just turned on: the game in play gets its library lines from now on (asked again, its labels and seen lines too) */
@@ -3882,7 +3901,7 @@ async function vipCheck(code){
   vipMsg('','Đang kiểm tra mã VIP...');
   try{
     var x=await vipCall('check',{code:code,dev:vipDev()},12000);
-    if(x.r.ok&&x.j.ok){ var wasOn=vipOn(); setTimeout(function(){ if(!wasOn&&vipOn()) khoOpen(); },0); S.vip={code:code,ok:true,until:(x.j.until||0)*1000,err:'',tier:x.j.pack||x.j.tier||'',lim:x.j.lim||0,hint:x.j.hint!==0,q:x.j.q||0,left:x.j.left==null?null:x.j.left,trial:x.j.trial?1:0}; save('vip',S.vip); keyStats(); log('VIP: đã bật'); vipUi(); steps(); keyNeed(); return true; }
+    if(x.r.ok&&x.j.ok){ var wasOn=vipOn(); setTimeout(function(){ if(!wasOn&&vipOn()) khoOpen(); },0); S.vip={code:code,ok:true,until:(x.j.until||0)*1000,err:'',tier:x.j.pack||x.j.tier||'',lim:x.j.lim||0,hint:x.j.hint!==0,q:x.j.q||0,left:x.j.left==null?null:x.j.left,trial:x.j.trial?1:0}; save('vip',S.vip); keyStats(); log('VIP: đã bật'); vipUi(); steps(); keyNeed(); khoKtGet(); return true; }
     S.vip={code:code,ok:false,until:0,err:x.j.message||('Không kiểm tra được mã (lỗi '+x.r.status+').')}; save('vip',S.vip); vipUi(); steps(); keyNeed(); return false;
   }catch(e){ vipMsg('err',e.message+'. Thử lại sau.'); return false; }
 }
@@ -3943,7 +3962,7 @@ async function vipAsk(prompt,b64,schema,mode,ms,onDelta){
   /* prices and the on/off switch fresh every time the VIP page opens, and every 10 minutes */
   document.querySelectorAll('[data-p=vip],[data-go=vip]').forEach(function(b){ b.addEventListener('click',function(){ vipPlansLoad(); }); });
   setInterval(vipPlansLoad,10*60e3);
-  vipPlansUi(); vipPlansLoad(); khoFreeLoad(); setInterval(khoFreeLoad,30*60e3); khoPlanUi();
+  vipPlansUi(); vipPlansLoad(); khoFreeLoad(); setInterval(khoFreeLoad,30*60e3); khoPlanUi(); setInterval(function(){ khoKtGet(); },20*60e3);
   if(S.vipReg&&!vipOn()) setTimeout(vipRegPoll,2500);
   if(S.vipOrder&&S.vipOrder.o){ if(!vipOrderLate()&&$('hsVipPay')) vipPayShow(S.vipOrder.o); else setTimeout(vipOrderPoll,3000); }
   var pb=$('hsVipPayBack'); if(pb) pb.addEventListener('click',function(){ $('hsVipPay').hidden=true; $('hsVipForm').hidden=false; clearTimeout(S.vipOrderT); S.vipOrderT=setTimeout(vipOrderPoll,30000); });
@@ -8450,7 +8469,7 @@ function kvDel(k){ return kvDb().then(function(db){ if(!db) return false; return
    The labels shared by 3 games or more ("Continue", "Back") are still kept here: they are the words of any game. */
 var KHO='https://hongsub-kho.nvhnhi96.workers.dev/';
 function tmRemote(){ return true; }
-S.ka={at:{},p:{},n:0,fly:0,cap:0,rem:{},tail:{},alt:{},altN:0};
+S.ka={at:{},p:{},n:0,fly:0,cap:0,rem:{},tail:{},alt:{},altN:0,lockG:{}};
 function tmAskKey(g,x){ return g+'|'+trKey(x); }
 /* ---------- 9/12/2026: "kho dịch chung trên cloud vẫn có độ trễ ít so với tải về sẵn, có cách nào hiện sẵn luôn" ----------
    The shop chose three things (none puts the whole store on the machine):
@@ -8518,11 +8537,11 @@ function tmAsk(texts,o){
   if(!t.length&&!kk.length&&!hs.length) return wait.length?Promise.all(wait).then(function(){ return true; }):Promise.resolve(false);
   if(S.ka.fly>=4&&!o.must) return wait.length?Promise.all(wait).then(function(){ return true; }):Promise.resolve(false);   /* many questions in flight: the line asks again when it is translated */
   S.ka.fly++; var t0=Date.now(); S.ka.last=t0;
-  var p=fetch(KHO+'q',{method:'POST',body:JSON.stringify({g:g,dev:vipDev(),t:t,k:kk,hs:hs,w:o.w===0?0:1,wn:o.wn||undefined})})   /* text/plain: no extra round trip for CORS */
+  var p=fetch(KHO+'q',{method:'POST',body:JSON.stringify({g:g,dev:vipDev(),kt:khoKt()||undefined,t:t,k:kk,hs:hs,w:o.w===0?0:1,wn:o.wn||undefined})})   /* text/plain: no extra round trip for CORS */
     .then(function(r){ return r.ok?r.json():null; })
     .then(function(d){
       if(!d||S.tm!==my) return false;
-      var n0=my.n; (d.r||[]).forEach(function(l){ tmPutLocal(l[1],l[2],l[3],l[4],l[5],l[6],l[7]); if(l[8]&&l[1]==='s'){ if(S.ka.altN++>4000){ S.ka.alt={}; S.ka.altN=0; } S.ka.alt[trKey(l[2])]=l[8]; } }); tmRunTake(d);
+      var n0=my.n; (d.r||[]).forEach(function(l){ tmPutLocal(l[1],l[2],l[3],l[4],l[5],l[6],l[7]); if(l[8]&&l[1]==='s'){ if(S.ka.altN++>4000){ S.ka.alt={}; S.ka.altN=0; } S.ka.alt[trKey(l[2])]=l[8]; } }); (d.lg||[]).forEach(function(x){ if(x&&x[0]&&x[1]) S.ka.lockG[x[0]]=x[1]; }); tmRunTake(d);
       S.ka.n++; S.ka.ms=Date.now()-t0; if(d.cap&&!S.ka.cap){ log('kho dịch chung: máy này đã dùng nhiều câu của kho hôm nay, ngày mai dùng tiếp đầy đủ'); } if(d.cap){ S.ka.cap=d.cap; S.ka.capAt=Date.now(); }
       if(my.n>n0){ try{ FSK.clear(); }catch(e){} if(S.ka.n<=3||S.ka.n%25===0) log('kho dịch chung (máy chủ): '+(my.n-n0)+' câu trong '+S.ka.ms+'ms'); }
       return true; })
@@ -8544,7 +8563,7 @@ async function tmLoad(name){
   tmcLoad(); tmForget();
   var g=tmGame(name); seqLoad(g); if(g===S.tm.g&&S.tm.remote) return;
   S.tm={g:g,name:String(name||'').trim(),P:tpNew(),zmap:{},bk:{},bg:{},n:0,total:-1,loading:false,hits:0,out:S.tm.out,outT:S.tm.outT,err:'',remote:1};
-  S.ka.at={}; S.ka.rem={}; S.ka.tail={}; S.ka.alt={}; S.ka.altN=0; try{ GD.miss=[]; }catch(e){} if(SEEN.t){ clearTimeout(SEEN.t); seenFlush(); } tmUi(); if(g.length<2) return;
+  S.ka.at={}; S.ka.rem={}; S.ka.tail={}; S.ka.alt={}; S.ka.altN=0; S.ka.lockG={}; try{ GD.miss=[]; }catch(e){} if(SEEN.t){ clearTimeout(SEEN.t); seenFlush(); } tmUi(); if(g.length<2) return;
   seenLoad(g);
   /* where the player stopped last time: that line and the next ones, so the first lines show at once */
   var p=load('tmpos',null); if(p&&p.g===g&&p.k) tmAsk([],{k:[p.k],wn:120});
@@ -8556,7 +8575,7 @@ async function tmLoad(name){
    with no question per label. A few hundred labels, a few tens of KB. */
 function tmLabels(g){
   try{ var my=S.tm; if(!g||g.length<2||!my||my.lbl||khoLock(my.name||g)) return; my.lbl=1; var t0=Date.now();
-    fetch(KHO+'labels',{method:'POST',body:JSON.stringify({g:g,dev:vipDev()})}).then(function(r){ return r.ok?r.json():null; }).then(function(d){
+    fetch(KHO+'labels',{method:'POST',body:JSON.stringify({g:g,dev:vipDev(),kt:khoKt()||undefined})}).then(function(r){ return r.ok?r.json():null; }).then(function(d){
       if(!d||S.tm!==my||!d.r) return; var n=0; d.r.forEach(function(l){ if(l[1]==='z'){ tmPutLocal(l[1],l[2],l[3],l[4],l[5],l[6],l[7]); n++; } });
       if(n){ try{ FSK.clear(); }catch(e){} log('kho dịch chung: '+n+' nhãn menu của game có sẵn từ đầu ('+(Date.now()-t0)+'ms)'); } })
     .catch(function(){ my.lbl=0; });
@@ -9753,7 +9772,7 @@ function fullGamesDraw(box,now,cur){
       return '<div class="gf-cw"><button type="button" class="gf-card'+(on?' on':'')+'" data-n="'+esc(e.n)+'" aria-pressed="'+on+'">'
         +'<span class="gf-art" style="--a:'+col[0]+';--b:'+col[1]+'">'+(art?'<img class="gf-img" src="'+esc(art)+'" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">':'')+'<span class="gf-mono'+(m.length>8?' sm':'')+'">'+esc(m)+'</span><em class="gf-badge'+(e.f?'':' part')+'">'+ck+(e.f?'Việt hóa hoàn chỉnh':'Có kho dịch')+'</em>'+khoBadge(e.n)
         +(hot[e.n]?'<em class="gf-hot">'+fire+'Top '+hot[e.n]+'</em>':'')
-        +'<span class="gf-go">'+(on?'Đang chơi game này':'Chơi game này')+'</span></span>'
+        +'<span class="gf-go'+(khoGoTx(e.n)?' lock':'')+'">'+(khoGoTx(e.n)||(on?'Đang chơi game này':'Chơi game này'))+'</span></span>'
         +'<span class="gf-body"><b>'+esc(e.n)+'</b><small>'+esc(e.f&&e.f.t||e.p&&!/^Kiểu chung/i.test(e.p.name)&&e.p.group||'Thư viện Việt hóa')+'</small></span></button>'
         +gfBuyHtml(e.n)+'</div>';
     }).join('');
@@ -9778,6 +9797,7 @@ function fullGamesDraw(box,now,cur){
     box.querySelectorAll('.gf-card').forEach(function(b){ b.addEventListener('click',function(){
       /* 12/12/2026 (shop: "khi ấn vào 1 game đừng cho nó chạy xuống chỗ này nữa"): the page stays on the library, on the
          same page of cards, and the card picked is not moved to the front (it shows "Đang chơi game này" where it is) */
+      if(khoAsk(b.dataset.n)) return;
       if(S.gfQ){ S.gfPage=1; S.gfQ=''; } else S.gfNoLift=1;
       tmPickGame(b.dataset.n); setTimeout(fullGamesUi,50); }); });
     gfBuyWire(box);
@@ -9840,12 +9860,12 @@ function gdSwitch(g,why){
   var cur=($('hsGame').value||'').trim();
   log('tự nhận game: '+why+' -> '+name+(cur?' (đang chọn '+cur+')':' (chưa chọn game)'));
   tmPickGame(name);
-  status('ok',cur?'Phụ đề là của game '+name+' nên Hóng Sub đã tự đổi sang '+name+' (đổi lại ở ô Game nếu sai).':'Hóng Sub đã tự nhận game: '+name+'.');
+  var kn=khoNote(name); status('ok',(cur?'Phụ đề là của game '+name+' nên Hóng Sub đã tự đổi sang '+name+' (đổi lại ở ô Game nếu sai).':'Hóng Sub đã tự nhận game: '+name+'.')+(kn?' '+kn+'.':''));
   return true;
 }
 function gdSee(text,hit){
   if(!text||String(text).length<8) return;
-  var k=gdKey(text), ag=hit?(S.ka.alt[k]||S.ka.alt[trKey(text)]||''):'';
+  var k=gdKey(text), ag=hit?(S.ka.alt[k]||S.ka.alt[trKey(text)]||''):(S.ka.lockG[k]||S.ka.lockG[trKey(text)]||'');   /* lockG: a VIP game's line, no VIP (15/12/2026) */
   /* ag '*': a line several games have ("What are you doing here?"): found, but it says nothing of the game */
   GD.miss.push({k:k,t:String(text),hit:!!hit&&!ag,g:ag==='*'?'':ag,amb:ag==='*'}); if(GD.miss.length>8) GD.miss.shift();
   var cur=S.tm&&S.tm.g||'', last=GD.miss.slice(-6), now=Date.now();

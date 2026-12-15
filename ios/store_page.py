@@ -149,6 +149,10 @@ function khoNote(){ return ''; }
 function khoGo(){ return 'game'; }
 function khoPlanUi(){}
 function khoOpen(){}
+function khoKt(){ return ''; }
+function khoKtGet(){}
+function khoGoTx(){ return ''; }
+function khoAsk(){ return false; }
 """
 a = t.index("(function(){ var k=load('keys',[]); $('hsKeys').value=")
 t = t[:a] + STUB + t[a:]
