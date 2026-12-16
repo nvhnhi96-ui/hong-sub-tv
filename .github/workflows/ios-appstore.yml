@@ -16,7 +16,15 @@ on:
         default: '1.0.1'
 
 jobs:
+  # 16/12/2026: the tests (.github/workflows/test.yml: the four pages in a browser, the iPhone one in WebKit, the
+  # workers, the WordPress snippets) pass before anything is built for Apple
+  tests:
+    uses: ./.github/workflows/test.yml
+    permissions:
+      contents: read
+
   appstore:
+    needs: [ tests ]
     # 7/12/2026: Xcode 27 / iOS 27 SDK (Apple ITMS-90725: required for uploads from April 2027)
     runs-on: xcode-27
     env:
@@ -39,11 +47,15 @@ jobs:
       - name: The page (the phone page without what the App Store does not allow)
         run: python3 pc/sync_web.py && python3 phone/build_app.py && python3 ios/store_page.py
       # 16/12/2026: builds 1196-1200 reached customers with gdConfirm cut out of the page (the shared store's lines
-      # stopped showing after the third). The page is opened in WebKit and lines are translated before Apple gets it
-      - name: Try the page in WebKit (lines of the shared store, a new line), no script error
+      # stopped showing after the third). The page is opened in WebKit and lines are translated before Apple gets it.
+      # If Playwright or WebKit cannot be installed the build stops: a page that was not opened is not checked
+      - name: Try the page in WebKit (lines of the shared store, a new line, the screens), no script error
         run: |
-          python3 -m venv "$RUNNER_TEMP/pw" && "$RUNNER_TEMP/pw/bin/pip" install -q playwright && "$RUNNER_TEMP/pw/bin/python" -m playwright install webkit >/dev/null || echo "playwright could not be installed"
-          if [ -x "$RUNNER_TEMP/pw/bin/python" ]; then "$RUNNER_TEMP/pw/bin/python" ios/test/page_smoke.py ios/web/index.html; else echo "page_smoke: NOT CHECKED"; fi
+          set -e
+          python3 -m venv "$RUNNER_TEMP/pw"
+          "$RUNNER_TEMP/pw/bin/pip" install -q playwright
+          "$RUNNER_TEMP/pw/bin/python" -m playwright install webkit
+          "$RUNNER_TEMP/pw/bin/python" ios/test/page_smoke.py --kind iphone ios/web/index.html
       - name: Remote Play core for iPhone
         working-directory: ios
         run: ./build-rp.sh iphoneos
@@ -57,6 +69,14 @@ jobs:
           [ -n "$ASC_KEY_P8" ] && [ -n "$ASC_KEY_ID" ] && [ -n "$ASC_ISSUER_ID" ] || { echo "Thiếu secret ASC_KEY_P8 / ASC_KEY_ID / ASC_ISSUER_ID"; exit 1; }
           printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/asc.p8"
           echo "ASC_AUTH=-allowProvisioningUpdates -authenticationKeyPath $RUNNER_TEMP/asc.p8 -authenticationKeyID $ASC_KEY_ID -authenticationKeyIssuerID $ASC_ISSUER_ID" >> "$GITHUB_ENV"
+      # 16/12/2026 (audit): the key of the iPhone app's ticket for the shared library's server (kho/src/index.js IOSKEY),
+      # never in the repository. Without it the build stops: the app would get only the free games' lines.
+      - name: Library ticket key
+        env:
+          HSIOS_KHO_KEY: ${{ secrets.HSIOS_KHO_KEY }}
+        run: |
+          [ ${#HSIOS_KHO_KEY} -ge 32 ] || { echo "Thiếu secret HSIOS_KHO_KEY (khóa vé iPhone của máy chủ kho, ít nhất 32 ký tự)"; exit 1; }
+          python3 -c "import os,json; open('ios/HongSub/KhoKey.swift','w').write('enum KhoKey {\n    static let secret = %s\n}\n' % json.dumps(os.environ['HSIOS_KHO_KEY']))"
       - name: Archive
         working-directory: ios
         run: |

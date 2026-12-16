@@ -19,6 +19,12 @@ if (!defined('HGS_ME_PLAY_CAP')) define('HGS_ME_PLAY_CAP', 30);  // xu choi toi 
 if (!defined('HGS_ME_BAD_OK')) define('HGS_ME_BAD_OK', 20);  // xu khi bao loi dich duoc xac nhan
 if (!defined('HGS_ME_BAD_DAY')) define('HGS_ME_BAD_DAY', 20); // so lan bao loi toi da moi ngay moi may
 if (!defined('HGS_ME_TIER')) define('HGS_ME_TIER', 'VIP đổi Hóng Xu');
+// 16/12/2026 (shop owner: "ok sua di"): xu farming. A script could make 30 fresh profiles per network a day, report 16 hours
+// of play on each and turn the xu into VIP days or shop coupons. Now:
+if (!defined('HGS_ME_NEW_IP')) define('HGS_ME_NEW_IP', 3);       // new profiles per network (IP) per day (was 30)
+if (!defined('HGS_ME_PLAY_DAY')) define('HGS_ME_PLAY_DAY', 480); // play minutes credited per device per day (was 960 = 16 hours)
+if (!defined('HGS_ME_X_DAYS')) define('HGS_ME_X_DAYS', 7);       // a profile exchanges xu (VIP days, coupons) only from this age
+if (!defined('HGS_ME_REAL_DAYS')) define('HGS_ME_REAL_DAYS', 3); // ... and only after real use on this many different days
 
 if (!function_exists('hgs_me_table')) {
     function hgs_me_table() {
@@ -170,7 +176,7 @@ if (!function_exists('hgs_me_table')) {
         $r = $wpdb->get_row($wpdb->prepare("SELECT * FROM $t WHERE dev=%s", $dev));
         if (!$r && $make) {
             $ipk = 'hgs_me_new_' . md5(isset($_SERVER['REMOTE_ADDR']) ? (string) $_SERVER['REMOTE_ADDR'] : '');
-            if ((int) get_transient($ipk) >= 30) return hgs_me_err('me_busy', 'Mạng này tạo nhiều hồ sơ quá, thử lại ngày mai.', 429);
+            if ((int) get_transient($ipk) >= HGS_ME_NEW_IP) return hgs_me_err('me_busy', 'Mạng này tạo nhiều hồ sơ quá, thử lại ngày mai.', 429);
             $now = gmdate('Y-m-d H:i:s');
             $wpdb->query($wpdb->prepare("INSERT IGNORE INTO $t (dev,name,av,title,games,plat,created,seen) VALUES (%s,%s,%s,%s,%s,%s,%s,%s)",
                 $dev, hgs_me_defname($dev), 'pad', 'tanbinh', '{}', $plat, $now, $now));
@@ -178,6 +184,37 @@ if (!function_exists('hgs_me_table')) {
             $r = $wpdb->get_row($wpdb->prepare("SELECT * FROM $t WHERE dev=%s", $dev));
         }
         return $r ? $r : hgs_me_err('me_none', 'Chưa có hồ sơ.', 404);
+    }
+
+    // 16/12/2026: "real use" = days on which the SERVER filed that this device translated a line (snippet "dem khach",
+    // table hgs_use, tr=1; the day is stamped by the server, not sent by the app). The app reports play minutes itself, so
+    // minutes cannot be the proof. A script can still ping, but each day of use costs a real calendar day.
+    // Without the "dem khach" snippet nobody passes (closed rather than open).
+    function hgs_me_real_days($dev) {
+        global $wpdb;
+        if (!function_exists('hgs_use_table')) return 0;
+        return (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM " . hgs_use_table() . " WHERE d=%s AND tr=1", $dev));
+    }
+    // why this profile may not exchange xu yet ('' = it may)
+    function hgs_me_xu_why($r) {
+        if (time() - strtotime($r->created . ' UTC') < HGS_ME_X_DAYS * DAY_IN_SECONDS) return 'Hồ sơ cần dùng app ít nhất ' . HGS_ME_X_DAYS . ' ngày mới đổi được xu.';
+        if (hgs_me_real_days($r->dev) < HGS_ME_REAL_DAYS) return 'Cần dịch game bằng Hóng Sub ít nhất ' . HGS_ME_REAL_DAYS . ' ngày khác nhau mới đổi được xu.';
+        return '';
+    }
+    // 16/12/2026: most play minutes still creditable today: never more than the time since the server first saw this device
+    // today (hgs_use.seen, Vietnam time, +5 minutes for the app's batching); a session that began yesterday: since midnight.
+    // No record of the device at all: only the daily cap HGS_ME_PLAY_DAY.
+    function hgs_me_play_room($dev, $pmin) {
+        global $wpdb;
+        $room = HGS_ME_PLAY_DAY - $pmin;
+        if (!function_exists('hgs_use_table')) return $room;
+        $tz = new DateTimeZone('Asia/Ho_Chi_Minh');
+        $u = hgs_use_table();
+        $seen = $wpdb->get_var($wpdb->prepare("SELECT seen FROM $u WHERE day=%s AND d=%s", hgs_me_vn('Y-m-d'), $dev));
+        if (!$seen && $wpdb->get_var($wpdb->prepare("SELECT 1 FROM $u WHERE day=%s AND d=%s", hgs_me_vn('Y-m-d', time() - DAY_IN_SECONDS), $dev)))
+            $seen = hgs_me_vn('Y-m-d') . ' 00:00:00';
+        if ($seen) $room = min($room, (int) floor((time() - (new DateTime($seen, $tz))->getTimestamp()) / 60) + 5 - $pmin);
+        return $room;
     }
 
     // ho so gui ve app
@@ -261,7 +298,7 @@ if (!function_exists('hgs_me_table')) {
         return hgs_me_out(hgs_me_get_row($dev, false), array('got' => $got));
     }
 
-    // app gui khi dung choi: {min: phut, games: {"Ten game": phut}}. Moi lan toi da 6 gio, moi ngay tinh toi da 16 gio.
+    // app gui khi dung choi: {min: phut, games: {"Ten game": phut}}. Moi lan toi da 6 gio, moi ngay tinh toi da 8 gio (16/12/2026, truoc la 16 gio).
     function hgs_me_rest_play(WP_REST_Request $q) {
         global $wpdb;
         $t = hgs_me_table();
@@ -272,7 +309,7 @@ if (!function_exists('hgs_me_table')) {
         $today = hgs_me_vn('Y-m-d');
         $pmin = $r->pday === $today ? (int) $r->pmin : 0;
         $pxu = $r->pday === $today ? (int) $r->pxu : 0;
-        $min = max(0, min($min, 960 - $pmin));
+        $min = max(0, min($min, hgs_me_play_room($dev, $pmin)));   // 16/12/2026: was 960 - $pmin
         if (!$min) return hgs_me_out($r, array('got' => 0));
         $g = json_decode((string) $r->games, true); if (!is_array($g)) $g = array();
         $in = isset($j['games']) && is_array($j['games']) ? $j['games'] : array();
@@ -327,6 +364,7 @@ if (!function_exists('hgs_me_table')) {
         $opt = null; foreach (hgs_me_shop() as $x) if ($x['id'] === (isset($j['opt']) ? (string) $j['opt'] : '')) $opt = $x;
         if (!$opt) return hgs_me_err('me_bad', 'Không có gói đổi này.', 400);
         $r = hgs_me_get_row($dev, false); if (is_wp_error($r)) return $r;
+        $why = hgs_me_xu_why($r); if ($why !== '') return hgs_me_err('me_young', $why, 409);   // 16/12/2026
         // tru xu truoc (chi tru khi con du), roi moi cap ngay
         $n = $wpdb->query($wpdb->prepare("UPDATE $t SET xu=xu-%d WHERE dev=%s AND xu>=%d", (int) $opt['xu'], $dev, (int) $opt['xu']));
         if (!$n) return hgs_me_err('me_poor', 'Chưa đủ xu. Cần ' . number_format((int) $opt['xu'], 0, ',', '.') . ' xu.', 409);

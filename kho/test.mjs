@@ -8,7 +8,8 @@ const db = new DatabaseSync(':memory:');
 // the worker makes its tables itself
 class St { constructor(sql) { this.sql = sql; this.p = []; } bind(...a) { this.p = a; return this; }
   _run() { const s = db.prepare(this.sql); const ro = /^\s*(SELECT|WITH)/i.test(this.sql); if (ro) return { results: s.all(...this.p), meta: {} }; const r = s.run(...this.p); return { results: [], meta: { changes: Number(r.changes) } }; }
-  async all() { return this._run(); } async run() { return this._run(); } }
+  async all() { return this._run(); } async run() { return this._run(); }
+  async first(c) { const r = this._run().results[0]; return r == null ? null : c ? r[c] : r; } }
 const DB = { prepare: s => new St(s), batch: async a => a.map(s => s._run()), exec: async q => { db.exec(q); } };
 const waits = [];
 const env = { DB, KEY: 'k'.repeat(30), WP: 'https://wp.test/tm/cf/' };
@@ -29,8 +30,12 @@ rows.push([207, 'other game', 'z', 'Map Legend', 'Chú giải bản đồ', '', 
 rows.push([208, 'game three', 's', 'We need to get out of here right now.', 'Phải ra khỏi đây ngay.', '', '', 0, 0]);
 rows.push([209, 'other game', 's', 'We need to get out of here right now.', 'Ra khỏi đây ngay thôi.', '', '', 0, 0]);
 let chgs = [];
+let FREE_LIST = ['Grand Theft Auto VI', 'other game', 'game three', 'Wrong Game'];
 globalThis.fetch = async (url, o) => {
+  // 16/12/2026: the free games' list and the VIP devices are asked too (15/12/2026); the list has no key
+  if (String(url).includes('/vip/khofree')) return new Response(JSON.stringify({ ok: true, games: FREE_LIST }), { status: 200 });
   assert(o.headers['x-hgs-key'] === env.KEY, 'WordPress asked with the key');
+  if (String(url).includes('/vip/kdev')) return new Response(JSON.stringify({ ok: true, d: [['vipdev01', 0]] }), { status: 200 });
   const u = new URL(url), p = u.pathname.split('/').pop(), after = +u.searchParams.get('after');
   const body = p === 'head' ? { db: true, maxid: 209, maxchg: 0 }
     : p === 'rows' ? (() => { const r = rows.filter(x => x[0] > after).slice(0, 150); return { rows: r, last: r.length ? r[r.length - 1][0] : after, more: rows.filter(x => x[0] > after).length > 150 }; })()
@@ -110,4 +115,45 @@ assert(r.r.length === 1 && r.r[0][0] === 901 && r.r[0][1] === 'z', 'labels: only
 r = await call('/labels', { g: 'other game', dev: 'd6' }, '9.9.9.4');
 assert(r.r.length === 0, 'labels: another game has none locked');
 const res = await W.fetch(new Request('https://x/admin/stat'), env, ctx); assert(res.status === 403, 'admin needs the key');
+
+/* 16/12/2026 (audit): who gets a VIP game's lines */
+import { createHmac } from 'node:crypto';
+const b64u = b => b.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const sign = (key, s) => b64u(createHmac('sha256', key).update(s).digest()).slice(0, 32);
+const setFree = a => { db.prepare("INSERT INTO meta(k,v) VALUES('free',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").run(JSON.stringify(a)); };
+const ask = async (b, h = {}) => (await W.fetch(new Request('https://x/q', { method: 'POST', body: JSON.stringify({ g: 'Grand Theft Auto VI', t: [line(60)], w: 0, ...b }), headers: { 'cf-connecting-ip': '7.7.7.' + Math.floor(Math.random() * 200), ...h } }), env, ctx)).json();
+const opened = r => r.r.some(x => x[0] === 60) && !r.lock;
+const waitFree = () => new Promise(r => setTimeout(r, 61000));
+setFree(['other game']);
+await waitFree();   // the worker reads the free list again after a minute
+let q = await ask({ dev: 'plainuser1' });
+assert(q.lock === 1 && !q.r.length, 'a VIP game without VIP: locked');
+q = await ask({ dev: 'plainuser2' }, { origin: 'http://127.0.0.1:8080' });
+assert(q.lock === 1, 'fake iPhone (Origin http://127.0.0.1 only): locked');
+env.IOSKEY = 'i'.repeat(32);
+const e = Math.floor(Date.now() / 1000) + 86400;
+q = await ask({ dev: 'iphone0001', kt: 'i.' + e + '.' + sign(env.IOSKEY, 'ios|' + e) }, { origin: 'http://127.0.0.1:8080' });
+assert(opened(q), 'iPhone app with its ticket: whole library');
+q = await ask({ dev: 'iphone0002', kt: 'i.' + e + '.' + sign('wrong key 0000000000000000000000', 'ios|' + e) }, { origin: 'http://127.0.0.1:8080' });
+assert(q.lock === 1, 'iPhone ticket signed with another key: locked');
+const old = Math.floor(Date.now() / 1000) - 10;
+q = await ask({ dev: 'iphone0003', kt: 'i.' + old + '.' + sign(env.IOSKEY, 'ios|' + old) }, { origin: 'http://127.0.0.1:8080' });
+assert(q.lock === 1, 'iPhone ticket out of date: locked');
+q = await ask({ dev: 'iphone0004', kt: 'i.' + e + '.' + sign(env.IOSKEY, 'ios|' + e) });
+assert(q.lock === 1, 'iPhone ticket from a page that is not the iPhone app: locked');
+env.IOS_OLD = '1';
+q = await ask({ dev: 'iphone0005' }, { origin: 'http://127.0.0.1:8080' });
+assert(opened(q), 'IOS_OLD=1 (older iPhone builds, for some days): Origin is enough');
+delete env.IOS_OLD;
+const ke = Math.floor(Date.now() / 1000) + 3600;
+q = await ask({ dev: 'vipdevice1', kt: ke + '.' + sign(env.KEY, 'kt|vipdevice1|' + ke) });
+assert(opened(q), 'VIP ticket: whole library');
+q = await ask({ dev: 'other game player', g: 'other game', t: ['The storm is coming over the old harbour tonight, stay inside.'] });
+assert(q.r.some(x => x[0] === 206), 'a free game: open to everyone');
+setFree([]);
+await waitFree();
+q = await ask({ dev: 'plainuser3', g: 'other game', t: ['The storm is coming over the old harbour tonight, stay inside.'] });
+assert(q.lock === 1, 'the shop saved no free game: no game is free (before: every game opened)');
+q = await ask({ dev: 'plainuser3', t: ['Continue'], g: 'zz nhan chung' });
+assert(!q.lock, 'the shared labels stay open');
 console.log('all passed');

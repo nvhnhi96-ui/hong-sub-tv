@@ -115,7 +115,10 @@ if (function_exists('hgs_me_table') && !function_exists('hgs_me2_db')) {
             $wpdb->query($wpdb->prepare("INSERT INTO {$p}hgs_me_gm (dev,game,mins) VALUES (%s,%s,%d) ON DUPLICATE KEY UPDATE mins=mins+VALUES(mins)", $dev, mb_substr((string) $name, 0, 80), (int) $m));
         // ban moi choi du gio: nguoi moi nhan thuong (1 lan)
         $ref = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$p}hgs_me_ref WHERE dev=%s AND ref_by<>'' AND paid=0", $dev));
-        if ($ref) {
+        // 16/12/2026 (shop owner: "ok sua di"): the play minutes come from the app alone, so a script could earn +100 per
+        // fresh profile. The friend must also show real use as for exchanging xu (hgs_me_real_days: days on which the server
+        // filed a translation, HGS_ME_REAL_DAYS of them).
+        if ($ref && hgs_me_real_days($dev) >= HGS_ME_REAL_DAYS) {
             $mins = (int) $wpdb->get_var($wpdb->prepare("SELECT mins FROM {$p}hgs_me WHERE dev=%s", $dev));
             if ($mins >= HGS_ME_REF_MIN && $wpdb->query($wpdb->prepare("UPDATE {$p}hgs_me_ref SET paid=1 WHERE dev=%s AND paid=0", $dev))) {
                 $n = $wpdb->query($wpdb->prepare("UPDATE {$p}hgs_me_ref SET n_ok=n_ok+1 WHERE dev=%s AND n_ok<%d", $ref->ref_by, HGS_ME_REF_CAP));
@@ -190,7 +193,8 @@ if (function_exists('hgs_me_table') && !function_exists('hgs_me2_db')) {
         $pend = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$p}hgs_me_ref WHERE ref_by=%s AND paid=0", $r->dev));
         $young = (time() - strtotime($r->created . ' UTC')) < 7 * DAY_IN_SECONDS;
         $o['ref'] = array('code' => $ref ? $ref->code : '', 'n' => $ref ? (int) $ref->n_ok : 0, 'pend' => $pend, 'by' => ($ref && $ref->ref_by !== '') ? 1 : 0,
-            'can' => ($young && $ref && $ref->ref_by === '') ? 1 : 0, 'give' => HGS_ME_REF_NEW, 'get' => HGS_ME_REF_GET, 'need' => HGS_ME_REF_MIN, 'cap' => HGS_ME_REF_CAP);
+            'can' => ($young && $ref && $ref->ref_by === '') ? 1 : 0, 'give' => HGS_ME_REF_NEW, 'get' => HGS_ME_REF_GET, 'need' => HGS_ME_REF_MIN, 'cap' => HGS_ME_REF_CAP,
+            'needDays' => HGS_ME_REAL_DAYS);   // 16/12/2026: and that many days with a translation
         $o['vote'] = hgs_me2_vote_out($r->dev);
         if ($r->plat !== 'ios' && hgs_me2_cp_on()) {
             $mine = array();
@@ -322,7 +326,28 @@ if (function_exists('hgs_me_table') && !function_exists('hgs_me2_db')) {
         return array('ok' => true);
     }
 
-    // ---- /me/coupon {opt}: doi xu ra phieu giam gia (khong co tren iPhone)
+    // 16/12/2026: phone numbers as the shop writes them (0xxxxxxxxx), '' when it is not one
+    function hgs_me2_phone($s) {
+        $d = preg_replace('/\D/', '', (string) $s);
+        if (strlen($d) >= 11 && strpos($d, '84') === 0) $d = '0' . substr($d, 2);
+        return preg_match('/^0\d{9,10}$/', $d) ? $d : '';
+    }
+    // 16/12/2026: a coupon made for a phone number is accepted only with that billing phone (WooCommerce itself checks the email)
+    add_action('woocommerce_after_checkout_validation', function ($data, $errors) {
+        if (!function_exists('WC') || !WC() || empty(WC()->cart) || !class_exists('WC_Coupon')) return;
+        $ph = hgs_me2_phone(is_array($data) && isset($data['billing_phone']) ? $data['billing_phone'] : '');
+        foreach ((array) WC()->cart->get_applied_coupons() as $code) {
+            $c = new WC_Coupon($code);
+            $want = (string) $c->get_meta('_hgs_phone', true);
+            if ($want !== '' && $want !== $ph) $errors->add('hgs_cp_phone', 'Phiếu giảm giá ' . strtoupper($code) . ' chỉ dùng được với số điện thoại đã nhập khi đổi xu.');
+        }
+    }, 10, 2);
+
+    // ---- /me/coupon {opt, email?, phone?}: doi xu ra phieu giam gia (khong co tren iPhone)
+    // 16/12/2026 (shop owner: "ok sua di"): a coupon was a bearer code anyone could use (only usage_limit 1), so farmed xu
+    // became coupons that could be sold. Now: only profiles that may exchange xu (hgs_me_xu_why), one use, one per customer,
+    // 30 days, and bound to the email (WooCommerce email_restrictions) or phone given here. Both are optional for now
+    // because the app does not send them yet; without them the coupon still has usage_limit 1, per-user 1 and 30 days.
     function hgs_me2_rest_coupon(WP_REST_Request $q) {
         global $wpdb;
         $st = hgs_me2_start($q); if (is_wp_error($st)) return $st;
@@ -330,6 +355,12 @@ if (function_exists('hgs_me_table') && !function_exists('hgs_me2_db')) {
         if ((isset($j['p']) && $j['p'] === 'ios') || $me->plat === 'ios' || !hgs_me2_cp_on()) return hgs_me_err('me_shop_off', 'Chưa mở đổi phiếu giảm giá trên bản này.', 409);
         $opt = null; foreach (hgs_me2_cp_opts() as $x) if ($x['id'] === (isset($j['opt']) ? (string) $j['opt'] : '')) $opt = $x;
         if (!$opt) return hgs_me_err('me_bad', 'Không có phiếu này.', 400);
+        $why = hgs_me_xu_why($me); if ($why !== '') return hgs_me_err('me_young', $why, 409);
+        $em = isset($j['email']) ? strtolower(trim(sanitize_email((string) $j['email']))) : '';
+        $ph = isset($j['phone']) ? trim((string) $j['phone']) : '';
+        if ((isset($j['email']) && trim((string) $j['email']) !== '' && !is_email($em)) || ($ph !== '' && hgs_me2_phone($ph) === ''))
+            return hgs_me_err('me_bad', 'Email hoặc số điện thoại chưa đúng, kiểm tra lại giúp shop nhé.', 400);
+        $ph = $ph !== '' ? hgs_me2_phone($ph) : '';
         if ((int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$p}hgs_me_cp WHERE dev=%s AND at>%s", $dev, gmdate('Y-m-d H:i:s', time() - DAY_IN_SECONDS))) >= 2)
             return hgs_me_err('me_much', 'Mỗi ngày đổi tối đa 2 phiếu, mai đổi tiếp nhé.', 429);
         if (!$wpdb->query($wpdb->prepare("UPDATE {$p}hgs_me SET xu=xu-%d WHERE dev=%s AND xu>=%d", (int) $opt['xu'], $dev, (int) $opt['xu'])))
@@ -344,6 +375,9 @@ if (function_exists('hgs_me_table') && !function_exists('hgs_me2_db')) {
                 $wc->set_discount_type('fixed_cart');
                 $wc->set_amount((int) $opt['vnd']);
                 $wc->set_usage_limit(1);
+                $wc->set_usage_limit_per_user(1);
+                if ($em !== '') $wc->set_email_restrictions(array($em));
+                if ($ph !== '') $wc->update_meta_data('_hgs_phone', $ph);
                 $wc->set_individual_use(true);
                 $wc->set_minimum_amount((int) $opt['min']);
                 $wc->set_date_expires($until);

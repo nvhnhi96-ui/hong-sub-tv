@@ -27,6 +27,10 @@ const TRIAL_TIER = 'VIP dùng thử', TRIAL_DAY = 400;
 /* the hidden cost cap (USD, at the prices the admin page uses: 0.10 / 0.50 per million tokens in / out, 0.01 cached).
    A normal line costs about 0.0001: 0.6 a day is several times what a real player uses. */
 const COST = { plan: [0.6, 8], trial: [0.1, 0.1], pack: [1.0, 15] };
+/* 16/12/2026 (audit; shop: "ok sửa đi"): as wp/hong-sub-vip.php, a hard cap on every call of a code a day (HGS_VIP_PER_DAY),
+   and the questions the phrase makes free are free only up to FREE_DAY a day per code (never more than the code's own
+   daily allowance); after that they count like any line */
+const PER_DAY_ALL = 6000, FREE_DAY = 1500;
 const EXEMPT = /Existing Vietnamese:\s*<<<|Each already has a Vietnamese translation written by other players|kept in a shared store, each with the Vietnamese translation|You tell who says a subtitle line/;
 const SEP = '\n\n----------\n';
 const SYNC_MS = 2 * 60e3;
@@ -220,8 +224,10 @@ async function ask(req, env, ctx) {
   const img = String(b.img || '');
   if (!prompt || prompt.length > 40000) throw E('vip_input', 'Câu gửi lên không hợp lệ.', 400);
   if (shape.length > 2000) shape = '';
-  const cnt = EXEMPT.test(prompt) ? 0 : 1;   // the app's shared-library checks and "who says it": not taken off a line pack
   const [sd, sm] = soft(row);
+  if (nday >= PER_DAY_ALL) throw E('vip_limit', row.lim > 0 ? 'Gói ' + (row.tier || 'VIP') + ' dịch tối đa ' + num(Math.min(row.lim, PER_DAY_ALL)) + ' câu mỗi ngày, hôm nay đã dùng hết. Mai dùng tiếp, hoặc nâng cấp gói VIP để dịch nhiều hơn.' : 'Máy chủ VIP đang cao điểm, bản dịch có thể chậm hơn một chút.', 429);
+  let cnt = EXEMPT.test(prompt) ? 0 : 1;   // the app's shared-library checks and "who says it": not taken off a line pack
+  if (!cnt && nday - nd >= (sd > 0 ? Math.min(FREE_DAY, sd) : FREE_DAY)) cnt = 1;   // 16/12/2026: past the free cap
   const peak = () => E('vip_limit', 'Máy chủ VIP đang cao điểm, bản dịch có thể chậm hơn một chút.', 429);
   if (cnt && sd > 0 && (nd >= sd || nmon >= sm)) throw peak();
   if (row.quota > 0 && u.nq >= row.quota) throw E('vip_limit', 'Gói VIP đã dùng hết ' + num(row.quota) + ' câu. Mua thêm gói câu trong mục Gói VIP, số câu được cộng dồn.', 429);

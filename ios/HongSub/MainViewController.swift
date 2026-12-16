@@ -1,6 +1,7 @@
 import UIKit
 import WebKit
 import os
+import CryptoKit
 
 final class MainViewController: UIViewController, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
     private var web: WKWebView!
@@ -27,9 +28,19 @@ final class MainViewController: UIViewController, WKScriptMessageHandler, WKNavi
     private func memLeft() -> Int {
         return Int(os_proc_available_memory() / 1_048_576)
     }
+    /* 16/12/2026 (audit; shop: "iphone vẫn miễn phí"): the shared library's server (kho/src/index.js) gives the iPhone app
+       every game's lines only with this ticket, i.<until>.<sig>: HMAC-SHA256 of "ios|<until>" with KhoKey.secret, in
+       base64url, first 32 letters; valid 2.5 days (the server takes 3 at most). The page sends it as kt. */
+    static func khoTicket() -> String {
+        guard !KhoKey.secret.isEmpty, let key = KhoKey.secret.data(using: .utf8) else { return "" }
+        let until = Int(Date().timeIntervalSince1970) + 216_000
+        let mac = HMAC<SHA256>.authenticationCode(for: Data("ios|\(until)".utf8), using: SymmetricKey(data: key))
+        let b = Data(mac).base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        return "i.\(until).\(b.prefix(32))"
+    }
     private func pageInfo() -> String {
         let closed = Self.closedAt > 0 ? Int(Date().timeIntervalSince1970 - Self.closedAt) : -1
-        return "window.HSIOS={port:\(port),token:'\(token)',ver:'\(appVer)',ocr:1,run:{n:\(Self.loads),again:\(Self.afterKill ? 1 : 0),webKills:\(Self.webKills),closed:\(closed),mem:\(memLeft()),memWarns:\(Self.memWarns)}};"
+        return "window.HSIOS={port:\(port),token:'\(token)',ver:'\(appVer)',ocr:1,kk:'\(Self.khoTicket())',run:{n:\(Self.loads),again:\(Self.afterKill ? 1 : 0),webKills:\(Self.webKills),closed:\(closed),mem:\(memLeft()),memWarns:\(Self.memWarns)}};"
     }
     override func didReceiveMemoryWarning() {
         super.didReceiveMemoryWarning()

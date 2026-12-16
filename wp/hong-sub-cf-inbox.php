@@ -3,7 +3,10 @@
 // O day tung goi duoc chay lai qua dung duong cu (/ping, /report, /tm/add) nen trang quan tri giu nguyen.
 // Khoa (x-hgs-key) giong secret KEY cua worker hongsub-api.
 if (!function_exists('hgs_cfin_take')) {
-    function hgs_cfin_key() { return 'KHOA_BI_MAT';   // khoa that chi nam trong snippet tren website va secret KEY cua worker, khong dua len GitHub }
+    // khoa that chi nam trong snippet tren website va secret KEY cua worker, khong dua len GitHub
+    // (16/12/2026: this comment used to sit after the code on the same line and swallowed the closing }, so the snippet
+    // did not parse; moved onto its own line. The placeholder stays: the real key is only on the website.)
+    function hgs_cfin_key() { return 'KHOA_BI_MAT'; }
     function hgs_cfin_take(WP_REST_Request $r) {
         if (!hash_equals(hgs_cfin_key(), (string) $r->get_header('x-hgs-key'))) return new WP_Error('no', 'no', array('status' => 403));
         $j = $r->get_json_params();

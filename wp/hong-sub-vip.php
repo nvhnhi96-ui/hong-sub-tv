@@ -5,6 +5,11 @@
 if (!defined('HGS_VIP_MODEL')) define('HGS_VIP_MODEL', 'claude-haiku-5-5');
 if (!defined('HGS_VIP_PER_MIN')) define('HGS_VIP_PER_MIN', 40);    // so cau toi da moi phut cho 1 ma (chong lam dung)
 if (!defined('HGS_VIP_PER_DAY')) define('HGS_VIP_PER_DAY', 6000);  // so cau toi da moi ngay cho 1 ma
+// 16/12/2026 (shop owner: "ok sua di"): HGS_VIP_PER_DAY was defined but never checked, and a prompt carrying one of the
+// shared-store phrases was free with no limit at all (the app writes the prompt, so anyone could add the phrase).
+// Now every call counts toward HGS_VIP_PER_DAY, and calls that the phrase makes free are free only up to
+// HGS_VIP_FREE_DAY a day per code (never more than the code's own daily AI allowance); after that they count normally.
+if (!defined('HGS_VIP_FREE_DAY')) define('HGS_VIP_FREE_DAY', 1500);
 // 10/12/2026: goi VIP theo thang (1/3/6 thang) co han muc ngam, KHONG hien cho khach ("su dung hop ly"):
 // chi tinh cau phai dich qua AI (cau kho dich chung / Thu vien Viet hoa khong tinh). Cham han muc: app dung ma Gemini rieng
 // cua khach (neu co) hoac bao nhe "may chu VIP dang cao diem", khong bao "het luot".
@@ -699,6 +704,8 @@ return array('ok' => true, 'q' => $hgs_q, 'left' => $hgs_q > 0 ? max(0, $hgs_q -
         set_transient($mk, $nm + 1, 120);
         $today = hgs_vip_date('Y-m-d');
         if ((int) $row->lim > 0 && $row->day === $today && (int) $row->nday >= (int) $row->lim) return hgs_vip_err('vip_limit', hgs_vip_lim_msg($row), 429);
+        // 16/12/2026: hard cap on every call of a code, counted or not (same message as the plans' soft limit)
+        if ($row->day === $today && (int) $row->nday >= HGS_VIP_PER_DAY) return hgs_vip_err('vip_limit', (int) $row->lim > 0 ? hgs_vip_lim_msg($row) : 'Máy chủ VIP đang cao điểm, bản dịch có thể chậm hơn một chút.', 429);
         if ($req->get_param('mode') === 'hint' && !(int) $row->hint) return array('ok' => true, 'data' => array('hint' => 'Gợi ý nhiệm vụ (trợ lý chơi game) không có trong gói VIP của mã này. Mua gói VIP mới trong mục Gói VIP để dùng.'), 'until' => $row->until);
 
         $prompt = trim(wp_check_invalid_utf8((string) $req->get_param('prompt')));
@@ -710,6 +717,8 @@ $hgs_cnt = preg_match('/Existing Vietnamese:\s*<<<|Each already has a Vietnamese
 $hgs_q = isset($row->quota) ? (int) $row->quota : 0; // goi theo cau (khong han ngay): so cau da mua
 $hgs_mon = hgs_vip_date('Y-m');
 list($hgs_sd, $hgs_sm) = hgs_vip_soft($row);
+// 16/12/2026: free (uncounted) calls today = nday - nd; past the code's free cap a re-check counts like any line
+if (!$hgs_cnt && $row->day === $today && (int) $row->nday - (int) $row->nd >= ($hgs_sd > 0 ? min(HGS_VIP_FREE_DAY, $hgs_sd) : HGS_VIP_FREE_DAY)) $hgs_cnt = 1;
 if ($hgs_cnt && $hgs_sd > 0 && (($row->day === $today && (int) $row->nd >= $hgs_sd) || ($row->mon === $hgs_mon && (int) $row->nmon >= $hgs_sm))) return hgs_vip_err('vip_limit', 'Máy chủ VIP đang cao điểm, bản dịch có thể chậm hơn một chút.', 429);
 if ($hgs_q > 0 && (int) $row->nq >= $hgs_q) return hgs_vip_err('vip_limit', 'Gói VIP đã dùng hết ' . number_format($hgs_q, 0, ',', '.') . ' câu. Mua thêm gói câu trong mục Gói VIP, số câu được cộng dồn.', 429);
         $content = array();
@@ -1148,6 +1157,8 @@ set_transient($mk, $nm + 1, 120);
 $today = hgsv_vn('Y-m-d', $now);
 $lim = isset($row->lim) ? (int) $row->lim : $per_day;
 if ($lim > 0 && $row->day === $today && (int) $row->nday >= $lim) hgsv_err('vip_limit', 'Gói ' . (isset($row->tier) && $row->tier !== '' ? $row->tier : 'VIP') . ' dịch tối đa ' . number_format($lim, 0, ',', '.') . ' câu mỗi ngày, hôm nay đã dùng hết. Mai dùng tiếp, hoặc nâng cấp gói VIP để dịch nhiều hơn.', 429);
+// 16/12/2026: $per_day is now a hard cap on every call of a code, counted or not (as HGS_VIP_PER_DAY in the snippet)
+if ($row->day === $today && (int) $row->nday >= $per_day) hgsv_err('vip_limit', $lim > 0 ? 'Gói ' . (isset($row->tier) && $row->tier !== '' ? $row->tier : 'VIP') . ' dịch tối đa ' . number_format(min($lim, $per_day), 0, ',', '.') . ' câu mỗi ngày, hôm nay đã dùng hết. Mai dùng tiếp, hoặc nâng cấp gói VIP để dịch nhiều hơn.' : 'Máy chủ VIP đang cao điểm, bản dịch có thể chậm hơn một chút.', 429);
 
 $prompt = trim(hgsv_utf8(isset($in['prompt']) ? $in['prompt'] : ''));
 $shape = trim(hgsv_utf8(isset($in['shape']) ? $in['shape'] : ''));
@@ -1164,6 +1175,8 @@ $hgs_mon = gmdate('Y-m', $now + 7 * 3600);
 // han muc ngam cua goi theo thang (nhu hgs_vip_soft cua snippet): 1.500 cau AI / ngay, 30.000 / thang; ma dung thu 400 / ngay
 $hgs_sd = 0; $hgs_sm = 0;
 if ((int) $row->quota === 0 && (int) $row->lim === 0) { if ((string) $row->tier === 'VIP dùng thử') { $hgs_sd = 400; $hgs_sm = 400; } else { $hgs_sd = 1500; $hgs_sm = 30000; } }
+// 16/12/2026: re-check calls are free only up to 1.500 a day per code (as HGS_VIP_FREE_DAY in the snippet), then they count
+if (!$hgs_cnt && $row->day === $today && (int) $row->nday - (int) $row->nd >= ($hgs_sd > 0 ? min(1500, $hgs_sd) : 1500)) $hgs_cnt = 1;
 if ($hgs_cnt && $hgs_sd > 0 && (($row->day === $today && (int) $row->nd >= $hgs_sd) || ($row->mon === $hgs_mon && (int) $row->nmon >= $hgs_sm))) hgsv_err('vip_limit', 'Máy chủ VIP đang cao điểm, bản dịch có thể chậm hơn một chút.', 429);
 if ($hgs_q > 0 && (int) $row->nq >= $hgs_q) hgsv_err('vip_limit', 'Gói VIP đã dùng hết ' . number_format($hgs_q, 0, ',', '.') . ' câu. Mua thêm gói câu trong mục Gói VIP, số câu được cộng dồn.', 429);
 $content = array();

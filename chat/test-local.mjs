@@ -39,8 +39,8 @@ b.close(); await hub.webSocketClose(b); ok(last(a,'state').friends[0].on===0,'A 
 await say(a,{t:'msg',to:B,x:'còn đó không'});
 const b2=await conn(B,'Bình'); ok(last(b2,'state').friends[0].un===2,'B has 2 unread');
 await say(b2,{t:'read',pid:A}); ok(last(a,'seen'),'A told seen');
-// unknown pid request learns via WP
-await say(a,{t:'req',to:C}); ok(last(a,'state').reqOut.some(x=>x.pid===C&&x.name==='Người Lạ'),'unknown player learned');
+// a code the hub never saw: "not found", honggame.store not asked (audit 16/12/2026; more in test-limits.mjs)
+await say(a,{t:'req',to:C}); ok(/Không tìm thấy/.test(last(a,'err').e)&&!last(a,'state').reqOut.some(x=>x.pid===C),'unknown player: not found, website not asked');
 // report + block
 await say(b2,{t:'rep',pid:A,mid:m.m.id,why:'chửi'}); ok(last(b2,'reported'),'reported');
 await say(b2,{t:'block',pid:A}); ok(last(b2,'state').friends.length===0&&last(b2,'state').blocked[0].pid===A,'block removes friend');

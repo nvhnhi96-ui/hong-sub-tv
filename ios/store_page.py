@@ -151,7 +151,7 @@ function khoNote(){ return ''; }
 function khoGo(){ return 'game'; }
 function khoPlanUi(){}
 function khoOpen(){}
-function khoKt(){ return ''; }
+function khoKt(){ return (window.HSIOS&&HSIOS.kk)||''; }   /* 16/12/2026: the iPhone app's ticket for the library's server */
 function khoKtGet(){}
 function khoGoTx(){ return ''; }
 function khoAsk(){ return false; }
@@ -446,9 +446,23 @@ for name in sorted(_defs(T0) - _defs(_now) - _GUARDED):
         problems.append('function %s() was cut with the rest but the page still calls it (%d times): ...%s...'
                         % (name, len(calls), _now[max(0, k - 80):k + 60].replace('\n', ' ')))
 
+# ---------------------------------------------------------------- 9. the same, for every name and element id
+# step 8 sees only function declarations and their calls. tools/check_cut.py also sees var/let/const/class names (used
+# in any way, not only called) and element ids looked up without a check ($('x').y): anything the phone page declares
+# or has that the cut took away while the iPhone page still uses it. The phone page is the Windows app's page with
+# pc/desk.js inlined, so this compares against everything the desktop page has. Names given an answer in STUB are
+# declared again there and so are not reported; _GUARDED are only reached behind a typeof check
+sys.dont_write_bytecode = True   # nothing left behind in tools/
+sys.path.insert(0, str(ROOT / 'tools'))
+import check_cut
+for p in check_cut.check(T0, t, allow=_GUARDED):
+    problems.append('cut too much (tools/check_cut.py): ' + p)
+
 if problems:
     print('ios/store_page.py: the iPhone page is NOT made. Apple refuses (and may close the developer account for) an app with\n'
-          'payment or VIP parts hidden inside it. Cut these out in ios/store_page.py, do not loosen the check:', file=sys.stderr)
+          'payment or VIP parts hidden inside it. Cut these out in ios/store_page.py, do not loosen the check\n'
+          '(a line about something cut "with the rest" or "cut too much": the page still needs it, so keep it out of the cut or\n'
+          'give it an answer in STUB; customers got "Can\'t find variable: gdConfirm" from builds 1196-1200):', file=sys.stderr)
     for p in problems[:60]:
         print('  - ' + p, file=sys.stderr)
     if len(problems) > 60:

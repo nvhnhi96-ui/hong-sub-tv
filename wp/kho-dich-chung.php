@@ -5,7 +5,7 @@ if (!function_exists('hgs_tm_table')) {
     function hgs_tm_table() {
         global $wpdb;
         $t = $wpdb->prefix . 'hgs_tm';
-        if (get_option('hgs_tm_db') !== '4') {
+        if (get_option('hgs_tm_db') !== '5') {
             require_once ABSPATH . 'wp-admin/includes/upgrade.php';
             $c = $wpdb->get_charset_collate();
             dbDelta("CREATE TABLE $t (
@@ -44,7 +44,35 @@ if (!function_exists('hgs_tm_table')) {
   UNIQUE KEY kh (k,h),
   KEY g (g,id)
 ) $c;");
-            update_option('hgs_tm_db', '4', false);
+            // 16/12/2026 (shop owner: "ok sua di"): a line other players already use is no longer changed by one device.
+            // Votes: one row per line, new translation and device; 3 devices on 3 networks within 7 days change the line.
+            $v = $wpdb->prefix . 'hgs_tm_vote';
+            dbDelta("CREATE TABLE $v (
+  k char(40) NOT NULL,
+  h char(12) NOT NULL,
+  dev char(8) NOT NULL,
+  net varchar(48) NOT NULL DEFAULT '',
+  t datetime NOT NULL,
+  PRIMARY KEY  (k,h,dev),
+  KEY t (t)
+) $c;");
+            // every change of the Vietnamese of a line (VIP, votes, q1->q2, labels, restore), so the shop can put it back
+            $hh = $wpdb->prefix . 'hgs_tm_hist';
+            dbDelta("CREATE TABLE $hh (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  k char(40) NOT NULL,
+  g varchar(80) NOT NULL,
+  en text NOT NULL,
+  vi_old text NOT NULL,
+  vi_new text NOT NULL,
+  who varchar(40) NOT NULL DEFAULT '',
+  net varchar(48) NOT NULL DEFAULT '',
+  why varchar(12) NOT NULL DEFAULT '',
+  t datetime NOT NULL,
+  PRIMARY KEY  (id),
+  KEY k (k,id)
+) $c;");
+            update_option('hgs_tm_db', '5', false);
         }
         return $t;
     }
@@ -69,10 +97,57 @@ if (!function_exists('hgs_tm_table')) {
             ON DUPLICATE KEY UPDATE n=n+1, vi_old=VALUES(vi_old), t=VALUES(t)",
             $k, substr(md5(hgs_tm_norm($vnew)), 0, 12), $g, $en, $vold, $vnew, $now));
     }
+    // ---- 16/12/2026 (shop owner: "ok sua di"): who may change the Vietnamese of a line other players already use.
+    // Until now anyone could POST /tm/add with q=2 and fx=1 and overwrite an unlocked line (q<=2) for everyone. A NEW line
+    // still goes in at once. An existing line gets another Vietnamese only when the sending device is a VIP device, or when
+    // 3 devices on 3 different networks sent the same new text for it within 7 days. A line still machine-translated (q=1)
+    // is upgraded by q=2 as before. Every replacement is kept in hgs_tm_hist (admin page "Cau bi thay" puts it back).
+    // the network of an address: IPv4 /24, IPv6 /48 (several devices of one home, office or farm count once)
+    function hgs_tm_net($ip) {
+        $ip = trim((string) $ip);
+        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) { $p = explode('.', $ip); return $p[0] . '.' . $p[1] . '.' . $p[2] . '.0/24'; }
+        if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) return '';
+        $b = inet_pton($ip);
+        if (substr($b, 0, 12) === str_repeat("\0", 10) . "\xff\xff") return hgs_tm_net(inet_ntop(substr($b, 12)));   // ::ffff:a.b.c.d
+        $g = array(); foreach (str_split(bin2hex(substr($b, 0, 6)), 4) as $x) $g[] = ltrim($x, '0') === '' ? '0' : ltrim($x, '0');
+        return implode(':', $g) . '::/48';
+    }
+    // a VIP device: same condition as hgs_kho_vdev (wp/hong-sub-kho-ve.php). Without the VIP snippet no device is VIP.
+    function hgs_tm_vip_dev($dv0) {
+        global $wpdb;
+        if (!function_exists('hgs_vip_table')) return false;
+        $d = substr(preg_replace('/[^a-zA-Z0-9]/', '', (string) $dv0), 0, 40);   // as hgs_vip_auth keeps it
+        if (strlen($d) < 8) return false;
+        $vt = hgs_vip_table();
+        return (bool) $wpdb->get_var($wpdb->prepare("SELECT 1 FROM $vt WHERE dev=%s AND dev<>'' AND off=0 AND (quota>0 OR expires IS NULL OR expires > UTC_TIMESTAMP()) LIMIT 1", $d));
+    }
+    function hgs_tm_hist_add($k, $g, $en, $old, $new, $who, $why, $now, $net = null) {
+        global $wpdb;
+        if ($net === null) $net = hgs_tm_net(isset($_SERVER['REMOTE_ADDR']) ? $_SERVER['REMOTE_ADDR'] : '');
+        $wpdb->insert($wpdb->prefix . 'hgs_tm_hist', array('k' => $k, 'g' => $g, 'en' => $en, 'vi_old' => (string) $old, 'vi_new' => (string) $new,
+            'who' => substr((string) $who, 0, 40), 'net' => $net, 'why' => $why, 't' => $now));
+    }
+    // may device $dev replace the Vietnamese of existing line $k with $vi? 'vip', 'votes', or '' (not yet: the vote is kept)
+    function hgs_tm_gate($k, $vi, $dev, $dv0, $now) {
+        global $wpdb;
+        if (hgs_tm_vip_dev($dv0)) return 'vip';
+        $net = hgs_tm_net(isset($_SERVER['REMOTE_ADDR']) ? $_SERVER['REMOTE_ADDR'] : '');
+        if ($net === '') return '';
+        $v = $wpdb->prefix . 'hgs_tm_vote';
+        $h = substr(md5(hgs_tm_norm($vi)), 0, 12);
+        // one row per device: a device that moves to another network still counts once
+        $wpdb->query($wpdb->prepare("INSERT INTO $v (k,h,dev,net,t) VALUES (%s,%s,%s,%s,%s) ON DUPLICATE KEY UPDATE net=VALUES(net), t=VALUES(t)", $k, $h, $dev, $net, $now));
+        $since = gmdate('Y-m-d H:i:s', strtotime($now . ' UTC') - 7 * DAY_IN_SECONDS);
+        if (mt_rand(1, 200) === 1) $wpdb->query($wpdb->prepare("DELETE FROM $v WHERE t<%s", $since));
+        // distinct devices (the key) on at least 3 distinct networks
+        if ((int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(DISTINCT net) FROM $v WHERE k=%s AND h=%s AND t>%s", $k, $h, $since)) < 3) return '';
+        $wpdb->query($wpdb->prepare("DELETE FROM $v WHERE k=%s", $k));
+        return 'votes';
+    }
     // a short label of the screen (menu, button, HUD: "Give Up", "Multiplier", "Age NUM"): shared with everyone
     // once 2 machines have translated it the same way. Until then only the machine that translated it uses it (a
     // misreading or a bad translation from one machine stays with that machine). 27/11/2026
-    function hgs_tm_label($t, $g, $gn, $k, $en, $vi, $q, $std, $now, $fx, $dev) {
+    function hgs_tm_label($t, $g, $gn, $k, $en, $vi, $q, $std, $now, $fx, $dev, $dv0 = '') {
         global $wpdb;
         $vh = substr(md5(hgs_tm_norm($vi)), 0, 6);
         $row = $wpdb->get_row($wpdb->prepare("SELECT id,ok,dv,q,vi FROM $t WHERE k=%s", $k), ARRAY_A);
@@ -86,7 +161,14 @@ if (!function_exists('hgs_tm_table')) {
             return;
         }
         if ((int) $row['ok'] === 1) {
+            // 16/12/2026: a label everyone uses changes only as hgs_tm_gate allows (a q=1 one is upgraded as before); recorded
+            $why = '';
+            if ($fx && (int) $row['q'] <= 2 && hgs_tm_norm($vi) !== hgs_tm_norm($row['vi'])) {
+                $why = (int) $row['q'] < 2 ? 'q1' : hgs_tm_gate($k, $vi, $dev, $dv0, $now);
+                if ($why === '') $fx = 0; else $why = 'label-' . $why;
+            }
             $wpdb->query($wpdb->prepare("UPDATE $t SET n=n+1, vi=IF(%d=1 AND q<=2,%s,vi) WHERE id=%d", $fx, $vi, $row['id']));
+            if ($why !== '') hgs_tm_hist_add($k, $g, $en, $row['vi'], $vi, $dev, $why, $now);
             return;
         }
         $votes = array();
@@ -144,7 +226,7 @@ if (!function_exists('hgs_tm_table')) {
             $std  = ($q === 2 && !empty($it['std'])) ? 1 : 0;
             $k    = sha1($g . '|' . $kind . '|' . $nm);
             if ($kind === 'z' && $q === 2 && strpos($en, "\n") === false && count(preg_split('/\s+/u', trim($en))) <= 6 && !preg_match('/[.!?…]["”’)]*$/u', $en)) {
-                hgs_tm_label($t, $g, $gn, $k, $en, $vi, $q, $std, $now, $fx, $dev); $ok++; continue;
+                hgs_tm_label($t, $g, $gn, $k, $en, $vi, $q, $std, $now, $fx, $dev, $dv0); $ok++; continue;
             }
             $lk = $wpdb->get_row($wpdb->prepare("SELECT id,q,vi FROM $t WHERE k=%s", $k), ARRAY_A);
             if ($lk && (int) $lk['q'] >= 3) {
@@ -152,10 +234,18 @@ if (!function_exists('hgs_tm_table')) {
                 $wpdb->query($wpdb->prepare("UPDATE $t SET n=n+1 WHERE id=%d", $lk['id']));
                 $ok++; continue;
             }
+            // 16/12/2026: another Vietnamese for a line already in the store only as hgs_tm_gate allows; q1 -> q2 as before.
+            // Not allowed (yet): the line is counted (n+1) exactly as when nothing is replaced.
+            $why = '';
+            if ($lk && hgs_tm_norm($vi) !== hgs_tm_norm($lk['vi']) && ($q > (int) $lk['q'] || ($fx && (int) $lk['q'] <= 2))) {
+                $why = $q > (int) $lk['q'] ? 'q1q2' : hgs_tm_gate($k, $vi, $dev, $dv0, $now);
+                if ($why === '') $fx = 0;
+            }
             $wpdb->query($wpdb->prepare(
                 "INSERT INTO $t (g,gn,k,kind,en,vi,who,gd,q,std,n,t) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%d,%d,1,%s)
                  ON DUPLICATE KEY UPDATE n=n+1, std=IF(VALUES(q)>q OR (%d=1 AND q<=2),VALUES(std),std), vi=IF(VALUES(q)>q OR (%d=1 AND q<=2),VALUES(vi),vi), who=IF(VALUES(q)>q,VALUES(who),who), gd=IF(VALUES(q)>q AND VALUES(gd)<>'',VALUES(gd),gd), q=GREATEST(q,VALUES(q))",
                 $g, $gn, $k, $kind, $en, $vi, $who, $gd, $q, $std, $now, $fx, $fx));
+            if ($why !== '') hgs_tm_hist_add($k, $g, $en, $lk['vi'], $vi, $dev, $why, $now);
             $ok++;
         }
         set_transient($rk, $used + max(1, $ok), 600);
@@ -352,6 +442,54 @@ function hgs_tm_prop_page() {
         echo '<tr><td>' . esc_html($r['g']) . '</td><td>' . esc_html($r['en']) . '</td><td>' . esc_html($r['vi_old']) . '</td><td>' . $f
            . '<textarea name="vi" rows="2" style="width:100%">' . esc_textarea($r['vi_new']) . '</textarea></td><td>' . (int) $r['n'] . '</td><td style="white-space:nowrap">'
            . '<button class="button button-primary" name="act" value="ok">Duyệt</button> <button class="button" name="act" value="no">Bỏ</button></form></td></tr>';
+    }
+    echo '</tbody></table></div>';
+}
+}
+
+// Hong Sub: cau bi thay trong kho dich chung (Hong Sub VIP > Cau bi thay). 16/12/2026, shop owner: "ok sua di".
+// Each time the Vietnamese of a line already in the store was replaced (VIP device, 3 devices on 3 networks, q1 -> q2,
+// screen labels), the old one is kept in hgs_tm_hist; "Khoi phuc" puts it back (and is recorded too). Only admins.
+add_action('admin_menu', function () {
+    add_submenu_page('hgs-vip', 'Câu bị thay', 'Câu bị thay', 'manage_options', 'hgs-tm-hist', 'hgs_tm_hist_page');
+}, 21);
+add_action('admin_post_hgs_tm_hist', function () {
+    if (!current_user_can('manage_options')) wp_die('no');
+    check_admin_referer('hgs_tm_hist');
+    global $wpdb; $t = hgs_tm_table(); $hh = $wpdb->prefix . 'hgs_tm_hist';
+    $id = (int) (isset($_POST['id']) ? $_POST['id'] : 0);
+    $h = $wpdb->get_row($wpdb->prepare("SELECT * FROM $hh WHERE id=%d", $id), ARRAY_A);
+    $cur = $h ? $wpdb->get_row($wpdb->prepare("SELECT id,q,vi FROM $t WHERE k=%s", $h['k']), ARRAY_A) : null;
+    if (!$h) $msg = 'Không tìm thấy lần thay này.';
+    elseif (!$cur) $msg = 'Câu này không còn trong kho.';
+    elseif ((int) $cur['q'] >= 3) $msg = 'Câu này shop đã khóa, không khôi phục bản cũ.';
+    elseif ($cur['vi'] === $h['vi_old']) $msg = 'Câu đang dùng đúng bản cũ rồi.';
+    else {
+        $wpdb->query($wpdb->prepare("UPDATE $t SET vi=%s WHERE id=%d", $h['vi_old'], $cur['id']));
+        hgs_tm_hist_add($h['k'], $h['g'], $h['en'], $cur['vi'], $h['vi_old'], 'shop', 'restore', current_time('mysql', 1), '');
+        $msg = 'Đã khôi phục câu cũ.';
+    }
+    wp_safe_redirect(add_query_arg(array('page' => 'hgs-tm-hist', 'msg' => rawurlencode($msg)), admin_url('admin.php'))); exit;
+});
+if (!function_exists('hgs_tm_hist_page')) {
+function hgs_tm_hist_page() {
+    if (!current_user_can('manage_options')) return;
+    global $wpdb; hgs_tm_table();
+    $hh = $wpdb->prefix . 'hgs_tm_hist';
+    $rows = (array) $wpdb->get_results("SELECT * FROM $hh ORDER BY id DESC LIMIT 200", ARRAY_A);
+    $how = array('vip' => 'Máy VIP sửa', 'votes' => '3 máy, 3 mạng cùng sửa', 'q1q2' => 'Câu máy dịch, AI dịch lại',
+        'label-vip' => 'Chữ trên màn hình: máy VIP sửa', 'label-votes' => 'Chữ trên màn hình: 3 máy, 3 mạng cùng sửa', 'label-q1' => 'Chữ trên màn hình: câu máy dịch, AI dịch lại',
+        'restore' => 'Shop khôi phục');
+    echo '<div class="wrap"><h1>Kho dịch chung – câu bị thay</h1>';
+    if (!empty($_GET['msg'])) echo '<div class="notice notice-info"><p>' . esc_html(wp_unslash(rawurldecode($_GET['msg']))) . '</p></div>';
+    echo '<p>Câu đã có trong kho chỉ bị thay khi máy gửi là máy VIP, khi 3 máy ở 3 mạng khác nhau cùng gửi một bản sửa trong 7 ngày, hoặc khi câu máy dịch được AI dịch lại. Mỗi lần thay, bản cũ được giữ ở đây; bấm <b>Khôi phục</b> để đưa bản cũ trở lại. Hiện 200 lần thay gần nhất.</p>';
+    if (!$rows) { echo '<p><i>Chưa có câu nào bị thay.</i></p></div>'; return; }
+    echo '<table class="widefat striped"><thead><tr><th>Lúc</th><th>Game</th><th>Tiếng Anh</th><th>Câu cũ</th><th>Câu mới</th><th>Cách thay</th><th>Máy / mạng</th><th></th></tr></thead><tbody>';
+    foreach ($rows as $r) {
+        echo '<tr><td>' . esc_html(wp_date('H:i d/m/Y', strtotime($r['t'] . ' UTC'), new DateTimeZone('Asia/Ho_Chi_Minh'))) . '</td><td>' . esc_html($r['g']) . '</td><td>' . esc_html($r['en']) . '</td><td>' . esc_html($r['vi_old']) . '</td><td>' . esc_html($r['vi_new'])
+           . '</td><td>' . esc_html(isset($how[$r['why']]) ? $how[$r['why']] : $r['why']) . '</td><td><code>' . esc_html($r['who']) . '</code><br>' . esc_html($r['net']) . '</td><td>'
+           . '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field('hgs_tm_hist', '_wpnonce', true, false)
+           . '<input type="hidden" name="action" value="hgs_tm_hist"><input type="hidden" name="id" value="' . (int) $r['id'] . '"><button class="button">Khôi phục</button></form></td></tr>';
     }
     echo '</tbody></table></div>';
 }

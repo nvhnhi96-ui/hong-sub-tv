@@ -42,6 +42,11 @@ const XMIN = 12;                // a sentence of this many letters (key) or more
 const XWIN = 45;                // ...and of this many, found in another game, brings that game's next lines
 const FREE_MS = 10 * 60e3;       // the free games' list is copied from honggame.store this often
 const IOS = /^http:\/\/127\.0\.0\.1(:\d+)?$/;   // the iPhone app's page: the whole library (15/12/2026)
+/* 16/12/2026 (audit; shop: "iphone vẫn miễn phí"): the Origin header alone can be written by anyone, so it no longer opens
+   the whole library. The iPhone app (ios/HongSub/MainViewController.swift) puts a ticket i.<until>.<sig> in the page
+   (window.HSIOS.kk), signed with IOSKEY (a secret of this worker and of the iPhone build, never in the repository), and the
+   page sends it as kt. IOS_OLD=1 (a var, for the days the older iPhone builds are still in use) keeps the old rule. */
+const IOS_TTL = 3 * 86400;      // an iPhone ticket is valid at most this long (s)
 
 /* ---------- the same keys as the app (pc/web.html: norm, trKey, seqHash, tmGame) ---------- */
 export function norm(s) { return String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim(); }
@@ -107,7 +112,8 @@ const MEM = new Map(), USE = new Map();
 const MEM_MS = 120000, MEM_N = 4000;
 function memGet(k) { const e = MEM.get(k); if (!e) return null; if (Date.now() - e.t > MEM_MS) { MEM.delete(k); return null; } return e; }
 function memPut(k, v) { MEM.set(k, { t: Date.now(), v }); if (MEM.size > MEM_N) { for (const x of MEM.keys()) { MEM.delete(x); if (MEM.size <= MEM_N * 0.9) break; } } }
-/* 15/12/2026: the free games (gameOf names); null while not known yet: then nothing is held back */
+/* 15/12/2026: the free games (gameOf names). 16/12/2026 (audit): an empty list (the shop saved "no game free") or no list
+   yet means no game is free; before, both opened every game */
 let FREE = null, FREE_AT = 0, VDEV = null, VDEV_AT = 0;
 /* 15/12/2026 (shop chose "cách 2"): the devices with a VIP code still valid, copied from honggame.store every minute,
    so an older app that sends no ticket still gets every game's lines. {dev: until (s, 0 = no end)} */
@@ -120,18 +126,31 @@ async function vdevMap(env) {
 async function freeSet(env) {
   if (Date.now() - FREE_AT < 60000) return FREE;
   FREE_AT = Date.now();
-  try { const v = await env.DB.prepare("SELECT v FROM meta WHERE k='free'").first('v'); const a = v ? JSON.parse(v) : null; FREE = Array.isArray(a) && a.length ? new Set(a) : null; } catch (e) {}
+  try { const v = await env.DB.prepare("SELECT v FROM meta WHERE k='free'").first('v'); const a = v ? JSON.parse(v) : null; FREE = new Set(Array.isArray(a) ? a : []); } catch (e) {}
   return FREE;
 }
-let HK = null;
+let HK = null; const HKS = new Map();
+async function hmac32(key, s) {
+  let c = HKS.get(key); if (!c) { c = await crypto.subtle.importKey('raw', new TextEncoder().encode(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']); HKS.set(key, c); }
+  return b64u(await crypto.subtle.sign('HMAC', c, new TextEncoder().encode(s))).slice(0, 32);
+}
 const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 async function ktSig(env, s) {
   if (!HK || HK.k !== env.KEY) HK = { k: env.KEY, c: await crypto.subtle.importKey('raw', new TextEncoder().encode(env.KEY), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']) };
   return b64u(await crypto.subtle.sign('HMAC', HK.c, new TextEncoder().encode(s))).slice(0, 32);
 }
 /* may this device have every game's lines? (a VIP ticket for this device, still valid; or the iPhone app) */
+async function iosOk(env, req, kt) {
+  if (!IOS.test(req.headers.get('origin') || '')) return false;
+  if (env.IOS_OLD === '1') return true;
+  const m = /^i\.(\d{9,11})\.([A-Za-z0-9_-]{32})$/.exec(kt);
+  if (!m || !env.IOSKEY) return false;
+  const e = +m[1], now = Date.now() / 1000;
+  if (e < now || e > now + IOS_TTL + 600) return false;
+  return (await hmac32(env.IOSKEY, 'ios|' + m[1])) === m[2];
+}
 async function vipOk(env, req, b) {
-  if (IOS.test(req.headers.get('origin') || '')) return true;
+  if (await iosOk(env, req, String(b.kt || ''))) return true;
   const dev = String(b.dev || '').slice(0, 64);
   if (dev.length < 8) return false;
   const m = /^(\d{9,11})\.([A-Za-z0-9_-]{32})$/.exec(String(b.kt || ''));
@@ -141,7 +160,7 @@ async function vipOk(env, req, b) {
 }
 async function gate(env, req, b) {
   const [vip, free] = await Promise.all([vipOk(env, req, b), freeSet(env)]);
-  return { vip, open: g => vip || !free || g === SHARED || free.has(g) };
+  return { vip, open: g => vip || g === SHARED || !!(free && free.has(g)) };
 }
 function useOf(k) { const e = USE.get(k); return e && Date.now() - e.t < 600000 ? e : null; }
 function useAdd(k, n, base) { const e = useOf(k); USE.set(k, { t: base != null || !e ? Date.now() : e.t, n: (base != null ? base : e ? e.n : 0) + n }); if (USE.size > 20000) USE.clear(); }

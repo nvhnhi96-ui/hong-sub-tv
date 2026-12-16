@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """honggame.store/hong-sub: the content of the WordPress page that carries the Hóng Sub web app.
 
+Paste only the artifact webpage-<commit> of a green run of .github/workflows/test.yml (Actions › Tests) for that commit.
 GitHub Actions does NOT publish this page. After a change to pc/shell.html, pc/web.html or pc/desk.js is on main,
 build the content here and save it as the content of page 13959 (template page-blank.php), for example from a browser
 signed in to WP admin:  POST /wp-json/wp/v2/pages/13959  {"content": <this file>}  with the X-WP-Nonce header.

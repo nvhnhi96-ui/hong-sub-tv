@@ -1,0 +1,164 @@
+# Tests of Hóng Sub, on every push (any branch), pull request, by hand, and before a release: build.yml and
+# ios-appstore.yml call this file (workflow_call) and release / upload only when every job here passed.
+# 16/12/2026: iPhone builds 1196-1200 reached customers with a function (gdConfirm) cut out of the iPhone page
+# ("Can't find variable: gdConfirm"), and commit 8d50040 fixed another of the same kind; nothing caught them at build
+# time. Here each of the four pages (Windows/Mac app, web page, Android, iPhone) is built and opened in a real browser
+# engine, the workers and the WordPress snippets run their own tests.
+# This workflow deploys nothing, releases nothing, uses no repository secret. The one thing it keeps is the web page
+# content it tested (artifact webpage-<commit>, only when every job passed): the content to paste into WordPress.
+name: Tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # the Windows/Mac app page, the web page (the WordPress block, in a small HTML document) and the Android page,
+  # in Chromium: lines of the shared store, a new line, sharing, speaker lines, then every screen of the menu
+  pages:
+    runs-on: ubuntu-latest
+    outputs:
+      webpage_sha: ${{ steps.web.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      # ios/store_page.py checks its cut too (steps 8 and 9, tools/check_cut.py): nothing still used may be cut out
+      - name: The pages (desktop app, Android, iPhone)
+        run: python3 pc/sync_web.py && python3 phone/build_app.py && python3 ios/store_page.py
+      - name: The web page content (WordPress block)
+        id: web
+        run: |
+          mkdir -p "$RUNNER_TEMP/webpage"
+          python3 tools/build_webpage.py "$RUNNER_TEMP/webpage/hong-sub-page.txt"
+          echo "sha=$(sha256sum "$RUNNER_TEMP/webpage/hong-sub-page.txt" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      # a failure to install is a failed check: a page that was not opened is not a page that works
+      - name: Playwright and Chromium
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pw"
+          "$RUNNER_TEMP/pw/bin/pip" install -q playwright
+          "$RUNNER_TEMP/pw/bin/python" -m playwright install --with-deps chromium
+      - name: Desktop app, web page and Android pages in Chromium
+        run: |
+          mkdir -p "$RUNNER_TEMP/shots"
+          PY="$RUNNER_TEMP/pw/bin/python"; rc=0
+          "$PY" ios/test/page_smoke.py --kind desktop pc/app/index.html --shot "$RUNNER_TEMP/shots/desktop.png" || rc=1
+          "$PY" ios/test/page_smoke.py --kind web "$RUNNER_TEMP/webpage/hong-sub-page.txt" --shot "$RUNNER_TEMP/shots/web.png" || rc=1
+          "$PY" ios/test/page_smoke.py --kind android phone/src/main/assets/app.html --shot "$RUNNER_TEMP/shots/android.png" || rc=1
+          exit $rc
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: page-shots-${{ github.sha }}
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+
+  # the iPhone page (what ios/store_page.py left of the phone page) in WebKit, the iPhone's engine (Playwright's
+  # WebKit runs on Ubuntu, cheaper than a Mac runner)
+  iphone-page:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: The pages (the iPhone one is made from the Android one)
+        run: python3 pc/sync_web.py && python3 phone/build_app.py && python3 ios/store_page.py
+      - name: Playwright and WebKit
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pw"
+          "$RUNNER_TEMP/pw/bin/pip" install -q playwright
+          "$RUNNER_TEMP/pw/bin/python" -m playwright install --with-deps webkit
+      - name: The iPhone page in WebKit
+        run: |
+          mkdir -p "$RUNNER_TEMP/shots"
+          "$RUNNER_TEMP/pw/bin/python" ios/test/page_smoke.py --kind iphone ios/web/index.html --shot "$RUNNER_TEMP/shots/iphone.png"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: iphone-shot-${{ github.sha }}
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+
+  # the Cloudflare workers, on Node's own SQLite in place of D1 (no network: their tests answer fetch themselves).
+  # kho/test.mjs takes about 2.5 minutes: it waits for the worker's one-minute caches
+  workers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Shared translation store (kho)
+        run: node kho/test.mjs
+      - name: Friends and chat (chat)
+        working-directory: chat
+        run: node test-local.mjs && node test-room.mjs && node test-limits.mjs
+      - name: VIP translation (vip)
+        run: if [ -f vip/test.mjs ]; then node vip/test.mjs; else echo "vip/test.mjs not there yet"; fi
+
+  # the WordPress (WPCode) snippets in wp/, over a real MySQL 8 (wp/test/README.md)
+  wp:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: hgs_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval=5s --health-timeout=5s --health-retries=30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mysqli
+          coverage: none
+          tools: none
+      - name: WordPress snippets (wp/test/run.php)
+        env:
+          HGS_DB_HOST: 127.0.0.1
+          HGS_DB_PORT: '3306'
+          HGS_DB_USER: root
+          HGS_DB_PASS: root
+          HGS_DB_NAME: hgs_test
+        run: php wp/test/run.php
+
+  # every job passed: keep the web page content that was tested, to be pasted into WordPress by hand
+  # (tools/build_webpage.py: paste only this artifact of a green run of that commit). Made again from the same commit
+  # and compared with what the pages job tested, letter for letter
+  webpage:
+    needs: [ pages, iphone-page, workers, wp ]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: The web page content, the same as tested
+        env:
+          TESTED: ${{ needs.pages.outputs.webpage_sha }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/webpage"
+          python3 tools/build_webpage.py "$RUNNER_TEMP/webpage/hong-sub-page.txt"
+          NOW=$(sha256sum "$RUNNER_TEMP/webpage/hong-sub-page.txt" | cut -d' ' -f1)
+          [ -n "$TESTED" ] && [ "$NOW" = "$TESTED" ] || { echo "the content made now ($NOW) is not the one tested ($TESTED)"; exit 1; }
+          echo "web page content $NOW, tested"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: webpage-${{ github.sha }}
+          path: ${{ runner.temp }}/webpage/hong-sub-page.txt
+          if-no-files-found: error
