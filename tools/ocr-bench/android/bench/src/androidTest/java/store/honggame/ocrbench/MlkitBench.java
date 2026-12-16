@@ -46,10 +46,13 @@ public class MlkitBench {
         String[] names = tc.getAssets().list("img");
         Arrays.sort(names);
         long pss0 = Debug.getPss();
+        Log.i("OCRBENCH", "start " + names.length + " pictures");
         long t0 = SystemClock.elapsedRealtime();
         TextRecognizer r = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
         Tasks.await(r.process(InputImage.fromBitmap(load(tc, names[0]), 0)));   // the model loaded, first reading
         long initMs = SystemClock.elapsedRealtime() - t0;
+        Log.i("OCRBENCH", "first reading done in " + initMs + " ms");
+        long deadline = SystemClock.elapsedRealtime() + 20 * 60 * 1000L;   // a stuck or very slow emulator: keep what was read
         JSONObject items = new JSONObject();
         long pssMax = 0;
         for (String n : names) {
@@ -84,8 +87,18 @@ public class MlkitBench {
             it.put("lines", arr);
             items.put(n.replace(".png", ""), it);
             b.recycle();
-            if (items.length() % 50 == 0) { long p = Debug.getPss(); if (p > pssMax) pssMax = p; Log.i("OCRBENCH", items.length() + "/" + names.length); }
+            if (items.length() % 25 == 0) {
+                long p = Debug.getPss(); if (p > pssMax) pssMax = p;
+                Log.i("OCRBENCH", items.length() + "/" + names.length + " last " + ms + " ms");
+                save(ac, initMs, pss0, pssMax, items);
+            }
+            if (SystemClock.elapsedRealtime() > deadline) { Log.i("OCRBENCH", "time up"); break; }
         }
+        save(ac, initMs, pss0, pssMax, items);
+        Log.i("OCRBENCH", "done " + items.length() + " init " + initMs + " ms");
+    }
+
+    private static void save(Context ac, long initMs, long pss0, long pssMax, JSONObject items) throws Exception {
         JSONObject out = new JSONObject();
         out.put("model", "mlkit");
         out.put("init_ms", initMs);
@@ -95,6 +108,5 @@ public class MlkitBench {
         try (FileOutputStream f = new FileOutputStream(new File(ac.getFilesDir(), "mlkit.json"))) {
             f.write(out.toString().getBytes(StandardCharsets.UTF_8));
         }
-        Log.i("OCRBENCH", "done " + names.length + " init " + initMs + " ms");
     }
 }
