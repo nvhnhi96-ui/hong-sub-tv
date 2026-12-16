@@ -47,9 +47,13 @@ def score(R, filt, field):
 SLICES = [('Tat ca', lambda t: True), ('Phu de', lambda t: t['set'] == 'sub'), ('Chu man hinh', lambda t: t['set'] == 'screen'),
           ('720p', lambda t: t['res'] == 720), ('1080p', lambda t: t['res'] == 1080), ('Chu nho', lambda t: t['px'] <= 26),
           ('Chu trang khong vien', lambda t: t['style'] == 'plain')]
+RES = {m: json.load(open(os.path.join(RD, m + '.json'))) for m in MODELS}
+common = set.intersection(*[set(R['items']) for R in RES.values()])
+T = {k: v for k, v in T.items() if k in common}
+print('pictures read by every reader:', len(T))
 out = {}
 for m in MODELS:
-    R = json.load(open(os.path.join(RD, m + '.json')))
+    R = RES[m]
     out[m] = {nm: score(R, f, 'app') for nm, f in SLICES}
     out[m]['_init_ms'] = R.get('init_ms'); out[m]['_raw'] = score(R, lambda t: True, 'text')
 for nm, _ in SLICES:

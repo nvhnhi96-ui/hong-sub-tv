@@ -9,9 +9,11 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   web:
+    if: ${{ !contains(github.event.head_commit.message, '[score-only]') }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -107,3 +109,38 @@ jobs:
           name: res-mlkit
           path: mlkit.json
           retention-days: 7
+
+  # "[score-only]" in the commit message: score again the results of an earlier run (its id in score_run.txt), all in
+  # the log, packed (the results can't be downloaded from here)
+  score:
+    if: ${{ contains(github.event.head_commit.message, '[score-only]') }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Earlier run
+        id: prev
+        run: echo "id=$(cat tools/ocr-bench/score_run.txt)" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          name: res-web
+          path: res
+          run-id: ${{ steps.prev.outputs.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: res-mlkit
+          path: ml
+          run-id: ${{ steps.prev.outputs.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: pictures
+          path: bench
+          run-id: ${{ steps.prev.outputs.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Score
+        run: |
+          mkdir -p wd && python tools/ocr-bench/prep_web.py "$PWD" wd
+          cp ml/mlkit.json res/mlkit.json && node wd/post.js res/mlkit.json
+          python tools/ocr-bench/score.py bench/truth.json res mlkit v3 v6tiny v6sq
+          for f in res/*.json bench/truth.json; do echo "PACK $(basename $f) $(gzip -9c $f | base64 -w0)"; done
