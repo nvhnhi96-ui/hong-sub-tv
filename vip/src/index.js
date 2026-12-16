@@ -32,7 +32,7 @@ const SEP = '\n\n----------\n';
 const SYNC_MS = 2 * 60e3;
 const TG = 't.me/honggamesub';
 
-const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400' };
+const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, x-hgs-key', 'Access-Control-Max-Age': '86400' };
 const json = (o, st = 200) => new Response(JSON.stringify(o), { status: st, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...CORS } });
 class VipErr extends Error { constructor(code, msg, st) { super(msg); this.code = code; this.st = st; } }
 const E = (code, msg, st) => new VipErr(code, msg, st);
