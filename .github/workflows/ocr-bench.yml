@@ -1,0 +1,108 @@
+name: OCR bench (ML Kit vs the app's reader)
+# A measurement only, run from the ocr-bench branch: nothing is built for customers or released.
+# 600 pictures of made-up subtitles / screen text (public-domain book lines, drawn backgrounds) are read by
+# the app's reader (v3 now, PP-OCRv6 tiny and small) in Chromium and by Google's ML Kit in an Android emulator.
+on:
+  push:
+    branches: [ ocr-bench ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fonts and tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-dejavu-core fonts-liberation fonts-crosextra-carlito fonts-crosextra-caladea fonts-roboto fonts-open-sans fonts-lato fonts-noto-core >/dev/null
+          pip install -q pillow playwright onnxruntime onnx
+          python -m playwright install --with-deps chromium >/dev/null
+      - name: Test lines and pictures
+        run: |
+          curl -sL -o /tmp/gut.zip https://raw.githubusercontent.com/nltk/nltk_data/gh-pages/packages/corpora/gutenberg.zip
+          unzip -q /tmp/gut.zip -d /tmp/gut
+          mkdir -p bench
+          python tools/ocr-bench/gen_corpus.py /tmp/gut/gutenberg bench/corpus.json
+          python tools/ocr-bench/render.py bench/corpus.json bench
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pictures
+          path: bench
+          retention-days: 7
+      - name: Read with the app's readers
+        run: |
+          W=$PWD/wd; mkdir -p $W/res
+          bash tools/ocr-bench/get_models.sh "$PWD" "$W" 2>&1 | grep -vi warn
+          python tools/ocr-bench/prep_web.py "$PWD" "$W"
+          cp tools/ocr-bench/bench.html "$W/"
+          ln -s "$PWD/bench/img" "$W/img"
+          (cd bench && ls img/*.png) > "$W/list.txt"
+          for m in v3 v6tiny v6sq; do
+            python tools/ocr-bench/run.py "$W" $m "$W/res/$m.json" @"$W/list.txt"
+            node "$W/post.js" "$W/res/$m.json"
+          done
+          python tools/ocr-bench/score.py bench/truth.json "$W/res"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: res-web
+          path: wd/res
+          retention-days: 7
+
+  mlkit:
+    needs: web
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: pictures
+          path: bench
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Pictures into the test app
+        run: |
+          mkdir -p tools/ocr-bench/android/bench/src/androidTest/assets/img
+          cp bench/img/*.png tools/ocr-bench/android/bench/src/androidTest/assets/img/
+      - name: Build the test app
+        working-directory: tools/ocr-bench/android
+        run: |
+          gradle :bench:assembleDebug :bench:assembleDebugAndroidTest --no-daemon -q
+          ls -la bench/build/outputs/apk/debug/ bench/build/outputs/apk/androidTest/debug/
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Read with ML Kit in an Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -memory 4096
+          working-directory: tools/ocr-bench/android
+          script: |
+            adb install -r bench/build/outputs/apk/debug/bench-debug.apk
+            adb install -r -t bench/build/outputs/apk/androidTest/debug/bench-debug-androidTest.apk
+            adb shell am instrument -w -e class store.honggame.ocrbench.MlkitBench store.honggame.ocrbench.test/androidx.test.runner.AndroidJUnitRunner
+            adb shell run-as store.honggame.ocrbench cat files/mlkit.json > ../../../mlkit.json
+      - name: Result size
+        run: ls -la mlkit.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: res-mlkit
+          path: mlkit.json
+          retention-days: 7
