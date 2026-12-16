@@ -4384,7 +4384,14 @@ async function vipCheck(code,typed){
 }
 /* the light VIP server: the same check and translation as the full one, without starting all of WordPress (about
    half a second less a line). A file the full server writes; while it is missing or not ready, the full one for a while */
-var VIPLITE='https://honggame.store/hgs-vip.php'; S.vipLiteOff=0;
+/* 16/12/2026 (shop: "ok chuyển đi mấy cái bạn đề xuất"): VIP lines are translated on Cloudflare (worker hongsub-vip, the same
+   answers as hgs-vip.php); when it cannot be reached, or answers vip_light, the app goes to honggame.store as before */
+var VIPLITE='https://hongsub-vip.nvhnhi96.workers.dev/ask'; S.vipLiteOff=0;
+/* 16/12/2026: the library's lists (games, AI games, hot games, the PS4/PS5 game list), the shared labels and "which game
+   is this" come from Cloudflare (hongsub-kho) too, not from honggame.store; honggame.store only when Cloudflare fails */
+var HSCF_KHO='https://hongsub-kho.nvhnhi96.workers.dev/';
+function cfFirst(cf,wp,o){ return fetch(cf,o).then(function(r){ if(!r.ok) throw new Error('cf '+r.status); return r; }).catch(function(){ return wp?fetch(wp,o):Promise.reject(new Error('cf')); }); }
+function psGamesFetch(){ return cfFirst(HSCF_KHO+'wp/ps-games','https://honggame.store/wp-content/uploads/hgs-tm/ps-games.json?m='+new Date().toISOString().slice(0,7)); }
 /* onDelta: the VIP server sends the AI's answer as it is written (events "data: {d: piece}", the last one the whole
    answer with final:1), so the first sentence can show and be read early (25/11/2026). A server that does not stream
    answers in one piece as before. */
@@ -5497,7 +5504,7 @@ async function tmcLoad(){
   var kept=null; try{ kept=await kvGet('tmc'); }catch(e){}
   if(kept&&kept.m){ S.tmc=kept.m; if(Date.now()-(kept.at||0)<86400000) return; }
   try{ var m={}, since=0;
-    for(var i=0;i<10;i++){ var r=await fetch(TMAPI+'pack?game='+encodeURIComponent('zz nhan chung')+'&since='+since,{cache:'no-store'}); if(!r.ok) return; var d=await r.json();
+    for(var i=0;i<10;i++){ var r=await cfFirst(HSCF_KHO+'pack?game='+encodeURIComponent('zz nhan chung')+'&since='+since,TMAPI+'pack?game='+encodeURIComponent('zz nhan chung')+'&since='+since,{cache:'no-store'}); if(!r.ok) return; var d=await r.json();
       (d.lines||[]).forEach(function(l){ if(l[0]==='z'&&l[1]&&l[2]) m[trKey(l[1])]=l[2]; }); since=d.last||since; if(!d.more) break; }
     S.tmc=m; kvSet('tmc',{m:m,at:Date.now()});
   }catch(e){}
@@ -8956,6 +8963,7 @@ S.ka={at:{},p:{},n:0,fly:0,cap:0,rem:{},tail:{},alt:{},altN:0,lockG:{},gotG:{},m
 function khoHas(){
   var T=S.tm; if(!T||!T.g) return true; if(S.ka.gotG[T.g]) return true;
   var k=akaKey(T.name||T.g); if(LIB_GAMES.some(function(x){ return akaKey(x[0])===k; })) return true;
+  if((S.tmNames||[]).some(function(x){ return akaKey(x.n)===k&&x.c>0; })) return true;
   if(!S.tmAi){ try{ gfAiLoad(); }catch(e){} return true; }
   return S.tmAi.some(function(x){ return akaKey(x.n)===k; });
 }
@@ -8968,6 +8976,22 @@ function khoWait(){
 }
 /* the line in another game's store (15/12/2026: the game chosen was the wrong one; GTA VI lines went to the AI for a
    minute). Asked of every store at once; the line found shows, and says which game is played */
+/* 15/12/2026 (shop: "cách góp câu như thế này thì không được"): GTA VI was played with Pragmata chosen and its lines went
+   into Pragmata's store. A line goes to the shared store only once the game played is sure: 3 lines of the subtitles
+   found in this game's store, or the server says the lines waiting are in no other game's store (a new game). Until
+   then they wait on this machine; when the game turns out to be another one, they are dropped */
+S.gdOk={};   /* 16/12/2026: kept here, away from tmFlush: the iPhone build once cut these out along with the tool before it */
+function gdConfirm(g,why){ if(!g||S.gdOk[g]) return; S.gdOk[g]=1; log('đã chắc game đang chơi ('+(gdName(g)||g)+'): '+why+', câu dịch mới được góp vào kho dịch chung'); clearTimeout(S.tm.outT); S.tm.outT=setTimeout(tmFlush,800); }
+async function gdVerify(g,items){
+  if(S.gdVf&&Date.now()-S.gdVf<20000) return; S.gdVf=Date.now();
+  var t=items.filter(function(x){ return x.it.kind==='s'&&trKey(x.it.en).length>=12; }).slice(-12).map(function(x){ return x.it.en; });
+  if(t.length<2) return;   /* too little to say */
+  try{ var r=await fetch(KHO+'which',{method:'POST',body:JSON.stringify({t:t})}), d=r.ok?await r.json():null; if(!d) return;
+    var oth=(d.games||[]).filter(function(x){ return x.g!==g&&x.hits>=1; });
+    if(!oth.length) gdConfirm(g,'các câu vừa dịch không có trong kho game nào khác');
+    else if(!S.gdHeldLog||Date.now()-S.gdHeldLog>60000){ S.gdHeldLog=Date.now(); log('chưa góp câu vào kho: các câu vừa dịch có trong kho của '+(gdName(oth[0].g)||oth[0].g)+', có thể đang chọn nhầm game'); }
+  }catch(e){}
+}
 /* the first of these answers that found the line (null when none did) */
 function anyHit(ps){ ps=(ps||[]).filter(Boolean); if(!ps.length) return null;
   return new Promise(function(ok){ var n=ps.length; ps.forEach(function(p){ p.then(function(v){ if(v) ok(v); else if(--n===0) ok(null); },function(){ if(--n===0) ok(null); }); }); }); }
@@ -9346,7 +9370,7 @@ function tmMiss(text){
     S.miss=S.miss.filter(function(m){ return now-m.at<180000; }); S.miss.push({t:t,at:now});
     if(S.miss.length<3||S.whichBusy||now-(S.whichAt||0)<60000) return;
     S.whichBusy=true; S.whichAt=now; var ls=S.miss.slice(-5).map(function(m){ return m.t; }), cur=S.tm&&S.tm.g;
-    fetch(TMAPI+'which',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({lines:ls})}).then(function(r){ return r.ok?r.json():null; }).then(function(d){
+    cfFirst(HSCF_KHO+'which',TMAPI+'which',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({lines:ls})}).then(function(r){ return r.ok?r.json():null; }).then(function(d){
       S.whichBusy=false; var b=d&&d.games&&d.games[0]; S.whichNo=S.whichNo||{};
       var b2=d&&d.games&&d.games[1];   /* a tie with another game (its store also has these lines): nothing is changed */
       if(!b||!b.name||b.g===cur||S.whichNo[b.g]||b.hits<Math.max(2,Math.ceil(ls.length*0.6))||b2&&(b2.lk||0)===(b.lk||0)&&b2.hits>=b.hits) return;
@@ -9865,35 +9889,19 @@ async function tmRedoRun(){
   (function(){ var sv=load('tmRedo',null); if(sv&&sv.i>0) setTimeout(reveal,1200); })();
   window.addEventListener('keydown',function(e){ if(e.ctrlKey&&e.shiftKey&&!e.repeat&&(e.key==='F9'||e.code==='F9'||e.code==='KeyK')){ var g=document.querySelector('[data-go="game"]'); if(g) g.click(); reveal(); } },true);
 })();
-/* 15/12/2026 (shop: "cách góp câu như thế này thì không được"): GTA VI was played with Pragmata chosen and its lines went
-   into Pragmata's store. A line goes to the shared store only once the game played is sure: 3 lines of the subtitles
-   found in this game's store, or the server says the lines waiting are in no other game's store (a new game). Until
-   then they wait on this machine; when the game turns out to be another one, they are dropped */
-S.gdOk={};
-function gdConfirm(g,why){ if(!g||S.gdOk[g]) return; S.gdOk[g]=1; log('đã chắc game đang chơi ('+(gdName(g)||g)+'): '+why+', câu dịch mới được góp vào kho dịch chung'); clearTimeout(S.tm.outT); S.tm.outT=setTimeout(tmFlush,800); }
-async function gdVerify(g,items){
-  if(S.gdVf&&Date.now()-S.gdVf<20000) return; S.gdVf=Date.now();
-  var t=items.filter(function(x){ return x.it.kind==='s'&&trKey(x.it.en).length>=12; }).slice(-12).map(function(x){ return x.it.en; });
-  if(t.length<2) return;   /* too little to say */
-  try{ var r=await fetch(KHO+'which',{method:'POST',body:JSON.stringify({t:t})}), d=r.ok?await r.json():null; if(!d) return;
-    var oth=(d.games||[]).filter(function(x){ return x.g!==g&&x.hits>=1; });
-    if(!oth.length) gdConfirm(g,'các câu vừa dịch không có trong kho game nào khác');
-    else if(!S.gdHeldLog||Date.now()-S.gdHeldLog>60000){ S.gdHeldLog=Date.now(); log('chưa góp câu vào kho: các câu vừa dịch có trong kho của '+(gdName(oth[0].g)||oth[0].g)+', có thể đang chọn nhầm game'); }
-  }catch(e){}
-}
 async function tmFlush(){
   var q=S.tm.out; if(!q.length) return;
-  var ok=q.filter(function(x){ return S.gdOk[x.g]; });
+  var ok=q.filter(function(x){ return S.gdOk[x.g]||x.it.fx; });   /* a stored line fixed or done again ("Làm lại kho", the shop's tool, runs without the game being played) is this game's line already: not held */
   if(!ok.length){ var g0=q[q.length-1].g; gdVerify(g0,q.filter(function(x){ return x.g===g0; })); S.tm.outT=setTimeout(tmFlush,20000); return; }
   var g=ok[0].g, name=ok[0].name, batch=ok.filter(function(x){return x.g===g;}).slice(0,25);
   try{
     var r=await fetch(TMADD,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({game:name,dev:vipDev(),items:batch.map(function(x){return x.it;})})});
     if(!r.ok) throw new Error('HTTP '+r.status);
     S.tm.out=S.tm.out.filter(function(x){ return batch.indexOf(x)<0; });
-    if(S.tm.out.length) S.tm.outT=setTimeout(tmFlush,S.tm.out.some(function(x){ return S.gdOk[x.g]; })?1500:20000);
+    if(S.tm.out.length) S.tm.outT=setTimeout(tmFlush,S.tm.out.some(function(x){ return S.gdOk[x.g]||x.it.fx; })?1500:20000);
   }catch(e){ S.tm.outT=setTimeout(tmFlush,60000); }
 }
-window.addEventListener('pagehide',function(){ try{ var q=S.tm.out.filter(function(x){ return S.gdOk[x.g]; }); if(!q.length||!navigator.sendBeacon) return; var g=q[0].g; navigator.sendBeacon(TMADD,new Blob([JSON.stringify({game:q[0].name,dev:vipDev(),items:q.filter(function(x){return x.g===g;}).slice(0,25).map(function(x){return x.it;})})],{type:'application/json'})); }catch(e){} });
+window.addEventListener('pagehide',function(){ try{ var q=S.tm.out.filter(function(x){ return S.gdOk[x.g]||x.it.fx; }); if(!q.length||!navigator.sendBeacon) return; var g=q[0].g; navigator.sendBeacon(TMADD,new Blob([JSON.stringify({game:q[0].name,dev:vipDev(),items:q.filter(function(x){return x.g===g;}).slice(0,25).map(function(x){return x.it;})})],{type:'application/json'})); }catch(e){} });
 /* games played on this device */
 function tmPlayed(){
   var g=tmGame($('hsGame').value); if(g.length<2) return;
@@ -9924,7 +9932,7 @@ async function tmGamesUi(){
      without the header that lets the app (another address: 127.0.0.1 on the iPhone, the Windows app) read it, so the
      list failed and only the shop's full games showed. A query of its own each time gets the live answer (the list
      itself is kept 10 minutes on the server, so this costs nothing) */
-  try{ var r=await fetch(TMAPI+'games?t='+Date.now(),{cache:'no-store'}); var d=await r.json();
+  try{ var r=await cfFirst(HSCF_KHO+'wp/games',TMAPI+'games?t='+Date.now(),{cache:'no-store'}); var d=await r.json();
     S.tmNames=(d||[]).map(function(x){ return {n:x.name||x.g,c:x.n,s:x.s||0}; }); tmShopSet(); fullGamesUi(); gfAiLoad();
     if(!box) return;
     var list=(d||[]).filter(function(x){return x.n>=20;}).slice(0,24).map(function(x){ return {n:x.name||x.g,c:x.n}; });
@@ -9975,9 +9983,9 @@ function gfMono(n){
 var GF_AI_MIN=50;
 function gfAiLoad(){
   if(S.gfAiAsk) return; S.gfAiAsk=1;
-  fetch(TMAPI+'aigames?t='+Date.now(),{cache:'no-store'}).then(function(r){ return r.ok?r.json():null; }).then(function(d){
+  cfFirst(HSCF_KHO+'wp/aigames',TMAPI+'aigames?t='+Date.now(),{cache:'no-store'}).then(function(r){ return r.ok?r.json():null; }).then(function(d){
     if(!d||!d.length){ S.gfAiAsk=0; return; } S.tmAi=d.map(function(x){ return {n:x.name||x.g,c:+x.n||0}; }); fullGamesUi();
-    if(S.tmAi.some(function(x){ return !officialName(x.n); })) fetch('https://honggame.store/wp-content/uploads/hgs-tm/ps-games.json?m='+new Date().toISOString().slice(0,7)).then(function(r){ return r.ok?r.json():null; }).then(function(p){
+    if(S.tmAi.some(function(x){ return !officialName(x.n); })) psGamesFetch().then(function(r){ return r.ok?r.json():null; }).then(function(p){
       if(!p||!p.games) return; var s={}; p.games.forEach(function(g){ var k=akaKey(g[0]); if(k&&!s[k]) s[k]=g[0]; }); S.psNames=s; fullGamesUi(); }).catch(function(){});
   }).catch(function(){ S.gfAiAsk=0; });
 }
@@ -10170,7 +10178,7 @@ function gfArt(e){
 function psBase(n){ return akaKey(String(n).replace(/[™®©]/g,'').replace(/\s*[-–:]?\s*(the\s+)?(definitive|complete|remastered|director'?s cut|game of the year|goty|deluxe|ultimate|standard|enhanced|royal|digital)(\s+edition)?\s*$/i,'')); }
 function psArtLoad(){
   if(S.psArtAsk) return; S.psArtAsk=1;
-  fetch('https://honggame.store/wp-content/uploads/hgs-tm/ps-games.json?m='+new Date().toISOString().slice(0,7)+'&art=1').then(function(r){ return r.ok?r.json():null; }).then(function(p){
+  psGamesFetch().then(function(r){ return r.ok?r.json():null; }).then(function(p){
     if(!p||!p.games) { S.psArtAsk=0; return; } var m={};
     p.games.forEach(function(g){ if(!g[2]) return; var k=akaKey(g[0]); if(k&&!m[k]) m[k]=g[2]; var b='~'+psBase(g[0]); if(b.length>2&&!m[b]) m[b]=g[2]; });
     S.psArt=m; fullGamesUi(); }).catch(function(){ S.psArtAsk=0; });
@@ -10262,11 +10270,11 @@ function gfSig(cur){
    honggame.store đếm mỗi game có bao nhiêu game thủ Hóng Sub đã chơi (GET /hgs-sub/v1/hot, giữ 15 phút). Thư viện hiện 5 game
    đầu thành một mục lớn ngay dưới ô tìm game; nhãn "Top" trên thẻ và cách xếp "Phổ biến" theo đúng thứ hạng này.
    Không có số liệu (máy chủ cũ, mất mạng) thì mục này ẩn, thư viện vẫn như cũ. Không hiện số câu đã dịch. */
-var GF_HOT_URL='https://honggame.store/wp-json/hgs-sub/v1/hot';
+var GF_HOT_URL='https://honggame.store/wp-json/hgs-sub/v1/hot';   /* 16/12/2026: read from Cloudflare first (hongsub-kho /wp/hot) */
 function gfHotLoad(){
   if(S.hot===undefined){ var c=load('gfHot',null); S.hot=c&&c.games?c:null; }
   if(S.hotAsk||(S.hot&&Date.now()-(S.hot.got||0)<30*60000)) return; S.hotAsk=1;
-  fetch(GF_HOT_URL,{cache:'no-store'}).then(function(r){ return r.ok?r.json():null; }).then(function(j){
+  cfFirst(HSCF_KHO+'wp/hot',GF_HOT_URL,{cache:'no-store'}).then(function(r){ return r.ok?r.json():null; }).then(function(j){
     if(j&&j.ok&&Array.isArray(j.games)){ S.hot={games:j.games.slice(0,30),got:Date.now()}; save('gfHot',S.hot); fullGamesUi(); }
   }).catch(function(){}).then(function(){ setTimeout(function(){ S.hotAsk=0; },5*60000); });
 }
@@ -10438,7 +10446,7 @@ function gdName(g){
 function gdSwitch(g,why){
   var name=gdName(g); if(!name) return false;
   GD.tried[g]=(GD.tried[g]||0)+1; GD.miss=[]; GD.sw=Date.now();
-  try{ var og=S.tm&&S.tm.g||''; if(og&&!S.gdOk[og]){ var nd=S.tm.out.filter(function(x){ return x.g===og; }).length; S.tm.out=S.tm.out.filter(function(x){ return x.g!==og; }); if(nd) log('bỏ '+nd+' câu chưa góp vào kho của game chọn nhầm ('+(gdName(og)||og)+')'); } }catch(e){}
+  try{ var og=S.tm&&S.tm.g||''; if(og&&!S.gdOk[og]){ var nd=S.tm.out.filter(function(x){ return x.g===og&&!x.it.fx; }).length; S.tm.out=S.tm.out.filter(function(x){ return x.g!==og||x.it.fx; }); if(nd) log('bỏ '+nd+' câu chưa góp vào kho của game chọn nhầm ('+(gdName(og)||og)+')'); } }catch(e){}
   var cur=($('hsGame').value||'').trim();
   log('tự nhận game: '+why+' -> '+name+(cur?' (đang chọn '+cur+')':' (chưa chọn game)'));
   tmPickGame(name);
@@ -10463,8 +10471,9 @@ function gdSee(text,hit){
   if(GD.busy) return;
   /* 15/12/2026: asked from the first line not found (was: 4 lines, then once in 30 s): GTA VI played with Pragmata chosen
      was found after a minute */
-  if(cur?(last.filter(function(x){ return !x.hit&&!x.g&&!x.amb; }).length<1):(miss.length<1)) return;
-  if(now-(GD.at||0)<(cur?8000:6000)) return; GD.at=now;
+  var sure=cur&&S.gdOk&&S.gdOk[cur];   /* the game is already sure (its lines in its store, or in no other): as before */
+  if(cur?(last.filter(function(x){ return !x.hit&&!x.g&&!x.amb; }).length<(sure?4:1)):(miss.length<1)) return;
+  if(now-(GD.at||0)<(cur?(sure?30000:8000):6000)) return; GD.at=now;
   gdCheck(miss.map(function(x){ return x.k; }));
 }
 /* 08/12/2026: the stores are on the server: it says which game has these lines (how many, never the lines) */
@@ -15076,7 +15085,7 @@ $('hsGame').addEventListener('change',function(){
      it is fetched once, the first time the box is used */
   var PS=null, psAsk=false;
   function psLoad(){ if(psAsk) return; psAsk=true;
-    fetch('https://honggame.store/wp-content/uploads/hgs-tm/ps-games.json?m='+new Date().toISOString().slice(0,7)).then(function(r){ return r.ok?r.json():null; }).then(function(d){
+    psGamesFetch().then(function(r){ return r.ok?r.json():null; }).then(function(d){
       if(!d||!d.games||!d.games.length){ psAsk=false; return; } var seen={}, a=[];
       d.games.forEach(function(g){ var k=akaKey(g[0]); if(!k||seen[k]) return; seen[k]=1; a.push({n:g[0],p:g[1]||0,k:k,w:words(g[0]),i:inits(g[0])}); });
       PS=a; if(!box.hidden&&inp.value.trim()) show(); }).catch(function(){ psAsk=false; });

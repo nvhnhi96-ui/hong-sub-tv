@@ -23,6 +23,13 @@
    every 10 minutes) and the shared labels only. A VIP game's line found while no game is chosen, or while a free game
    is chosen, comes back as lg [[key, game]] (no Vietnamese): the app still knows the game and shows its lock.
    The iPhone app (page served at http://127.0.0.1) has the whole library, as before.
+   16/12/2026 (shop: "ok chuyển đi mấy cái bạn đề xuất"): the app's other library questions leave honggame.store too:
+   GET  /pack?game=zz nhan chung&since=N  the labels shared by 3 games or more, as wp-json/hgs-sub/v1/tm/pack (only that
+                store: a game's whole store is never sent)                  -> {lines:[[kind,en,vi,who,gd,std,lk]], last, more}
+   POST /which  also takes {lines} (as wp-json .../tm/which) and then answers each game with its name (the app needs it)
+   GET  /wp/games | /wp/aigames | /wp/hot | /wp/ps-games   the library's game lists, the "hot" games and the PS4/PS5
+                game list (ps-games.json): read from honggame.store at most every 10 minutes (ps-games: 6 hours) by this
+                worker, kept here (memory, then D1), so the app's many reads no longer reach the website
    GET  /admin/stat|/admin/sync  with header x-hgs-key                        (shop only)
    Bodies are sent as text/plain so the browser sends them without an extra CORS round trip. */
 
@@ -261,17 +268,76 @@ async function lookup(env, ctx, req, b) {
 }
 
 /* which game these lines belong to: only how many lines each game has, never a line */
-async function which(env, b) {
-  const ks = [...new Set((Array.isArray(b.t) ? b.t : []).slice(0, 12).map(x => trKey(String(x || '').replace(NAME, '$2'))).filter(k => k.length >= 12))];
+async function which(env, ctx, b) {
+  const named = Array.isArray(b.lines) && !Array.isArray(b.t);
+  const ks = [...new Set((Array.isArray(b.t) ? b.t : Array.isArray(b.lines) ? b.lines : []).slice(0, 12).map(x => trKey(String(x || '').replace(NAME, '$2'))).filter(k => k.length >= 12))];
   if (!ks.length) return json({ games: [] });
   const r = await env.DB.prepare("SELECT g, lk FROM l WHERE hk IN (SELECT value FROM json_each(?1)) AND kind='s'").bind(JSON.stringify(ks.map(k => hk('s', k)))).all();
   const m = {}; (r.results || []).forEach(x => { if (x.g === SHARED) return; const o = m[x.g] || (m[x.g] = { g: x.g, hits: 0, lk: 0 }); o.hits++; o.lk += x.lk ? 1 : 0; });
-  return json({ games: Object.values(m).sort((a, b2) => (b2.lk - a.lk) || (b2.hits - a.hits)).slice(0, 5), n: ks.length });
+  let games = Object.values(m).sort((a, b2) => (b2.lk - a.lk) || (b2.hits - a.hits));
+  if (named) {   // 16/12/2026: the app's "which game is this" (was honggame.store tm/which): each game with its name
+    const nm = await gameNames(env, ctx);
+    games = games.filter(x => nm.has(x.g)).map(x => ({ ...x, name: nm.get(x.g) }));
+  }
+  return json({ games: games.slice(0, 5), n: ks.length });
+}
+
+/* ---------- 16/12/2026: the shared labels and the game lists, off honggame.store ---------- */
+async function pack(env, u) {
+  const g = gameOf(u.searchParams.get('game'));
+  if (g !== SHARED) return json({ lines: [], last: 0, more: false, total: 0 });
+  const since = Math.max(0, Math.floor(+u.searchParams.get('since') || 0));
+  const r = await env.DB.prepare('SELECT id,kind,en,vi,who,gd,std,lk FROM l WHERE g=?1 AND id>?2 ORDER BY id LIMIT 10000').bind(g, since).all();
+  const rows = r.results || [], out = { lines: rows.map(x => [x.kind, x.en, x.vi, x.who || '', x.gd || '', x.std ? 1 : 0, x.lk ? 1 : 0]), last: rows.length ? rows[rows.length - 1].id : since, more: rows.length === 10000 };
+  if (!since) out.total = await env.DB.prepare('SELECT COUNT(*) n FROM l WHERE g=?1').bind(g).first('n');
+  return json(out, 200, { 'Cache-Control': 'public, max-age=300' });
+}
+const WPGET = {
+  games: ['https://honggame.store/wp-json/hgs-sub/v1/tm/games', 600],
+  aigames: ['https://honggame.store/wp-json/hgs-sub/v1/tm/aigames', 600],
+  hot: ['https://honggame.store/wp-json/hgs-sub/v1/hot', 900],
+  'ps-games': ['https://honggame.store/wp-content/uploads/hgs-tm/ps-games.json', 6 * 3600],
+};
+const WMEM = new Map();
+async function gz(buf, back) { const s = new Response(buf).body.pipeThrough(back ? new DecompressionStream('gzip') : new CompressionStream('gzip')); return new Uint8Array(await new Response(s).arrayBuffer()); }
+/* a list from honggame.store: this machine's memory, then the copy in D1, then the website (and the last good copy
+   when the website does not answer). Kept gzipped. */
+async function wpList(env, ctx, name) {
+  const [src, ttl] = WPGET[name], now = Date.now(), fresh = t => now - t < ttl * 1000;
+  const m = WMEM.get(name); if (m && fresh(m.t)) return m;
+  let row = null; try { row = await env.DB.prepare('SELECT t, ct, b FROM wc WHERE k=?1').bind(name).first(); } catch (e) {}
+  if (row && fresh(row.t)) { const o = { t: row.t, ct: row.ct, b: new Uint8Array(row.b) }; WMEM.set(name, o); return o; }
+  try {
+    const r = await fetch(src + '?_=' + Math.floor(now / 60000), { headers: { 'User-Agent': 'hongsub-kho' }, cf: { cacheTtl: 0 } });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const raw = await r.arrayBuffer(); JSON.parse(new TextDecoder().decode(raw));   // a good answer only
+    const o = { t: now, ct: (r.headers.get('content-type') || 'application/json').split(';')[0] + '; charset=utf-8', b: await gz(raw) };
+    WMEM.set(name, o);
+    ctx.waitUntil(env.DB.prepare('INSERT INTO wc(k,t,ct,b) VALUES(?1,?2,?3,?4) ON CONFLICT(k) DO UPDATE SET t=excluded.t, ct=excluded.ct, b=excluded.b').bind(name, now, o.ct, o.b).run().catch(() => {}));
+    return o;
+  } catch (e) {
+    if (m) return m;
+    if (row) { const o = { t: row.t, ct: row.ct, b: new Uint8Array(row.b) }; WMEM.set(name, { ...o, t: now - ttl * 1000 + 60000 }); return o; }
+    throw e;
+  }
+}
+async function wpGet(env, ctx, name) {
+  const o = await wpList(env, ctx, name), age = Math.floor((Date.now() - o.t) / 1000), ttl = WPGET[name][1];
+  return new Response(o.b, { status: 200, encodeBody: 'manual', headers: { 'Content-Type': o.ct, 'Content-Encoding': 'gzip', 'Cache-Control': 'public, max-age=' + Math.max(60, Math.min(ttl - age, ttl)), ...cors } });
+}
+let NAMES = null, NAMES_AT = 0;
+async function gameNames(env, ctx) {
+  if (NAMES && Date.now() - NAMES_AT < 600000) return NAMES;
+  const nm = new Map();
+  for (const k of ['aigames', 'games']) {
+    try { const j = JSON.parse(new TextDecoder().decode(await gz((await wpList(env, ctx, k)).b, true))); (Array.isArray(j) ? j : []).forEach(x => { if (x && x.g && x.name) nm.set(gameOf(x.g), String(x.name)); }); } catch (e) {}
+  }
+  NAMES = nm; NAMES_AT = Date.now(); return nm;
 }
 
 /* ---------- copying the store from WordPress ---------- */
 /* the tables (kho/schema.sql), made on the first run */
-const SCHEMA = "CREATE TABLE IF NOT EXISTS l (id INTEGER PRIMARY KEY, g TEXT NOT NULL, kind TEXT NOT NULL, en TEXT, vi TEXT, who TEXT, gd TEXT, std INTEGER, lk INTEGER, hk INTEGER, a1 INTEGER, a2 INTEGER, a3 INTEGER, sh TEXT);\nCREATE INDEX IF NOT EXISTS l_hk ON l(hk);\nCREATE INDEX IF NOT EXISTS l_g ON l(g, id);\nCREATE INDEX IF NOT EXISTS l_a1 ON l(g, a1) WHERE a1 IS NOT NULL;\nCREATE INDEX IF NOT EXISTS l_a2 ON l(g, a2) WHERE a2 IS NOT NULL;\nCREATE INDEX IF NOT EXISTS l_a3 ON l(g, a3) WHERE a3 IS NOT NULL;\nCREATE INDEX IF NOT EXISTS l_sh ON l(g, sh) WHERE sh IS NOT NULL;\nCREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);\nCREATE TABLE IF NOT EXISTS u (d TEXT PRIMARY KEY, n INTEGER NOT NULL DEFAULT 0);";
+const SCHEMA = "CREATE TABLE IF NOT EXISTS l (id INTEGER PRIMARY KEY, g TEXT NOT NULL, kind TEXT NOT NULL, en TEXT, vi TEXT, who TEXT, gd TEXT, std INTEGER, lk INTEGER, hk INTEGER, a1 INTEGER, a2 INTEGER, a3 INTEGER, sh TEXT);\nCREATE INDEX IF NOT EXISTS l_hk ON l(hk);\nCREATE INDEX IF NOT EXISTS l_g ON l(g, id);\nCREATE INDEX IF NOT EXISTS l_a1 ON l(g, a1) WHERE a1 IS NOT NULL;\nCREATE INDEX IF NOT EXISTS l_a2 ON l(g, a2) WHERE a2 IS NOT NULL;\nCREATE INDEX IF NOT EXISTS l_a3 ON l(g, a3) WHERE a3 IS NOT NULL;\nCREATE INDEX IF NOT EXISTS l_sh ON l(g, sh) WHERE sh IS NOT NULL;\nCREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);\nCREATE TABLE IF NOT EXISTS u (d TEXT PRIMARY KEY, n INTEGER NOT NULL DEFAULT 0);\nCREATE TABLE IF NOT EXISTS wc (k TEXT PRIMARY KEY, t INTEGER, ct TEXT, b BLOB);";
 async function ensure(env) { if (ensure.done) return; await env.DB.exec(SCHEMA); ensure.done = true; }
 async function meta(env) { const r = await env.DB.prepare('SELECT k,v FROM meta').all(); const m = {}; (r.results || []).forEach(x => { m[x.k] = x.v; }); return m; }
 const setMeta = (env, k, v) => env.DB.prepare('INSERT INTO meta(k,v) VALUES(?1,?2) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind(k, String(v));
@@ -348,8 +414,10 @@ export default {
     try {
       if (req.method === 'POST' && (u.pathname === '/q' || u.pathname === '/which' || u.pathname === '/labels')) {
         let b = {}; try { b = JSON.parse(await req.text()); } catch (e) { return json({ err: 'bad' }, 400); }
-        return u.pathname === '/q' ? await lookup(env, ctx, req, b) : u.pathname === '/labels' ? await labels(env, ctx, req, b) : await which(env, b);
+        return u.pathname === '/q' ? await lookup(env, ctx, req, b) : u.pathname === '/labels' ? await labels(env, ctx, req, b) : await which(env, ctx, b);
       }
+      if (req.method === 'GET' && u.pathname === '/pack') return await pack(env, u);
+      if (req.method === 'GET' && u.pathname.startsWith('/wp/') && WPGET[u.pathname.slice(4)]) return await wpGet(env, ctx, u.pathname.slice(4));
       if (u.pathname.startsWith('/admin/')) {
         if (!env.KEY || req.headers.get('x-hgs-key') !== env.KEY) return json({ err: 'no' }, 403);
         if (u.pathname === '/admin/sync') return json(await sync(env, Math.min(25000, +u.searchParams.get('ms') || 20000)));
