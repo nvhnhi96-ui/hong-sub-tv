@@ -1,5 +1,6 @@
 # Nghe lại 3 bản demo bằng máy (Whisper) để xem giọng nào đọc đúng chữ nhất.
-import json, re, sys, unicodedata, glob, os
+import json, re, sys, unicodedata, glob, os, subprocess
+import numpy as np
 from faster_whisper import WhisperModel
 here = os.path.dirname(os.path.abspath(__file__))
 scene = json.load(open(os.path.join(here, 'demo5.json'), encoding='utf-8'))['scene']
@@ -20,7 +21,9 @@ m = WhisperModel('large-v3-turbo', device='cpu', compute_type='int8')
 out = {}
 for f in sorted(glob.glob(os.path.join(here, 'demo', '[123] - *.mp3'))):
     if 'tung giong' in f: continue
-    segs, _ = m.transcribe(f, language='vi', beam_size=5, vad_filter=False)
+    pcm = subprocess.run(['ffmpeg', '-v', 'error', '-i', f, '-ac', '1', '-ar', '16000', '-f', 's16le', '-'], capture_output=True, check=True).stdout
+    audio = np.frombuffer(pcm, np.int16).astype(np.float32) / 32768
+    segs, _ = m.transcribe(audio, language='vi', beam_size=5, vad_filter=False)
     hyp = norm(' '.join(s.text for s in segs))
     rw, hw = ref.split(), hyp.split()
     out[os.path.basename(f)] = {'loi_chu_pct': round(100 * dist(rw, hw) / len(rw), 1),
