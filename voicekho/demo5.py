@@ -73,7 +73,12 @@ elif which == 'edge':
         voice, pitch = v.split('|')
         with tempfile.TemporaryDirectory() as td:
             m, w = os.path.join(td, 'a.mp3'), os.path.join(td, 'a.wav')
-            asyncio.run(edge_tts.Communicate(t, voice, pitch=pitch).save(m))
+            for k in range(6):                # the service sometimes closes the connection before any audio
+                try: asyncio.run(edge_tts.Communicate(t, voice, pitch=pitch).save(m)); break
+                except Exception as e:
+                    print('  edge retry', k + 1, str(e)[:90])
+                    if k == 5: raise
+                    time.sleep(3 + 4 * k)
             subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-i', m, '-ac', '1', '-ar', str(sr), w], check=True)
             return sf.read(w, dtype='float32')[0]
     cast = {k: a + '|' + b for k, (a, b) in V.items()}
