@@ -31,6 +31,11 @@
                 game list (ps-games.json): read from honggame.store at most every 10 minutes (ps-games: 6 hours) by this
                 worker, kept here (memory, then D1), so the app's many reads no longer reach the website
    GET  /admin/stat|/admin/sync  with header x-hgs-key                        (shop only)
+   16/12/2026 (shop: "ZeroTTS, chạy 1 ngày"): the kho lồng tiếng (voicekho workflow, branch kho-long-tieng) voices every
+   line the shop locked in a game. It used to download the game from honggame.store, closed since 9/12. Now:
+   GET  /gh/lines?game=G&after=ID&n=N  the game's locked subtitle lines, in the store's order
+                -> {r:[[id,en,vi,who,gd]], last, more}. Only a GitHub Actions job of this repository on the branch
+                kho-long-tieng (GitHub OIDC token, audience hongsub-kho; no password kept anywhere).
    Bodies are sent as text/plain so the browser sends them without an extra CORS round trip. */
 
 const WIN = 40;                 // lines after a line found
@@ -426,6 +431,29 @@ export async function sync(env, budgetMs = 45000) {
   return log;
 }
 
+/* ---------- GitHub Actions of this repository, branch kho-long-tieng only (16/12/2026) ---------- */
+const GH_REPO = 'nvhnhi96-ui/hong-sub-tv', GH_AUD = 'hongsub-kho', GH_REF = 'refs/heads/kho-long-tieng';
+let GH_JWKS = null, GH_JWKS_AT = 0;
+export function _setJwks(k) { GH_JWKS = k; GH_JWKS_AT = Date.now(); }    // tests
+function b64d(s) { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return Uint8Array.from(atob(s), c => c.charCodeAt(0)); }
+export async function fromActions(req) {
+  const m = /^Bearer\s+(.+)$/.exec(req.headers.get('Authorization') || ''); if (!m) return false;
+  const [h, p, sg] = m[1].split('.'); if (!sg) return false;
+  let head, cl; try { head = JSON.parse(new TextDecoder().decode(b64d(h))); cl = JSON.parse(new TextDecoder().decode(b64d(p))); } catch (e) { return false; }
+  if (head.alg !== 'RS256' || cl.iss !== 'https://token.actions.githubusercontent.com' || cl.aud !== GH_AUD || cl.repository !== GH_REPO || cl.ref !== GH_REF) return false;
+  const now = Date.now() / 1000; if (!(cl.exp > now) || (cl.nbf && cl.nbf > now + 60)) return false;
+  if (!GH_JWKS || Date.now() - GH_JWKS_AT > 3600e3) { GH_JWKS = (await (await fetch('https://token.actions.githubusercontent.com/.well-known/jwks')).json()).keys; GH_JWKS_AT = Date.now(); }
+  const jwk = GH_JWKS.find(k => k.kid === head.kid); if (!jwk) return false;
+  const key = await crypto.subtle.importKey('jwk', { kty: jwk.kty, n: jwk.n, e: jwk.e }, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+  return crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, b64d(sg), new TextEncoder().encode(h + '.' + p));
+}
+async function ghLines(env, u) {
+  const g = gameOf(u.searchParams.get('game')), after = Math.max(0, +u.searchParams.get('after') || 0), n = Math.min(20000, Math.max(1, +u.searchParams.get('n') || 10000));
+  if (!g) return json({ err: 'bad' }, 400);
+  const rs = (await env.DB.prepare("SELECT id,en,vi,who,gd FROM l WHERE g=?1 AND kind='s' AND lk=1 AND id>?2 ORDER BY id LIMIT ?3").bind(g, after, n).all()).results;
+  return json({ r: rs.map(x => [x.id, x.en, x.vi, x.who || '', x.gd || '']), last: rs.length ? rs[rs.length - 1].id : after, more: rs.length === n ? 1 : 0 });
+}
+
 export default {
   async fetch(req, env, ctx) {
     const u = new URL(req.url);
@@ -437,6 +465,7 @@ export default {
       }
       if (req.method === 'GET' && u.pathname === '/pack') return await pack(env, u);
       if (req.method === 'GET' && u.pathname.startsWith('/wp/') && WPGET[u.pathname.slice(4)]) return await wpGet(env, ctx, u.pathname.slice(4));
+      if (req.method === 'GET' && u.pathname === '/gh/lines') return (await fromActions(req)) ? await ghLines(env, u) : json({ err: 'no' }, 403);
       if (u.pathname.startsWith('/admin/')) {
         if (!env.KEY || req.headers.get('x-hgs-key') !== env.KEY) return json({ err: 'no' }, 403);
         if (u.pathname === '/admin/sync') return json(await sync(env, Math.min(25000, +u.searchParams.get('ms') || 20000)));

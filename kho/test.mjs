@@ -1,7 +1,7 @@
 // node kho/test.mjs : the worker on Node's own SQLite in place of D1, WordPress faked
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
-import W, { upserts, sync, trKey } from './src/index.js';
+import W, { upserts, sync, trKey, _setJwks } from './src/index.js';
 const assert = (c, m) => { if (!c) { console.error('FAIL', m); process.exit(1); } else console.log('ok  ', m); };
 
 const db = new DatabaseSync(':memory:');
@@ -156,4 +156,26 @@ q = await ask({ dev: 'plainuser3', g: 'other game', t: ['The storm is coming ove
 assert(q.lock === 1, 'the shop saved no free game: no game is free (before: every game opened)');
 q = await ask({ dev: 'plainuser3', t: ['Continue'], g: 'zz nhan chung' });
 assert(!q.lock, 'the shared labels stay open');
+// the kho lồng tiếng job (GitHub Actions, branch kho-long-tieng) reads a game's locked lines (16/12/2026)
+{
+  const { generateKeyPairSync, createSign } = await import('node:crypto');
+  const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  _setJwks([{ ...publicKey.export({ format: 'jwk' }), kid: 'k1', alg: 'RS256', use: 'sig' }]);
+  const B = o => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const tok = (c = {}) => { const h = B({ alg: 'RS256', kid: 'k1' }), p = B({ iss: 'https://token.actions.githubusercontent.com', aud: 'hongsub-kho', repository: 'nvhnhi96-ui/hong-sub-tv', ref: 'refs/heads/kho-long-tieng', exp: Date.now() / 1000 + 300, ...c }); return h + '.' + p + '.' + createSign('RSA-SHA256').update(h + '.' + p).sign(privateKey, 'base64url'); };
+  const gl = async (t, q = 'game=Grand Theft Auto VI&n=3') => { const r = await W.fetch(new Request('https://x/gh/lines?' + q, { headers: t ? { Authorization: 'Bearer ' + t } : {} }), env, ctx); return [r.status, r.status === 200 ? await r.json() : null]; };
+  let [st, b] = await gl(tok());
+  assert(st === 200 && b.r.length === 3 && b.more === 1 && b.r.every(x => x.length === 5), 'kho lồng tiếng job: first page of locked lines');
+  const all = []; let after = 0;
+  for (;;) { [st, b] = await gl(tok(), 'game=Grand Theft Auto VI&n=7&after=' + after); all.push(...b.r); after = b.last; if (!b.more) break; }
+  const want = db.prepare("SELECT COUNT(*) n FROM l WHERE g='grand theft auto vi' AND kind='s' AND lk=1").get().n;
+  assert(all.length === want && want > 20 && all.every((x, i) => !i || x[0] > all[i - 1][0]), 'kho lồng tiếng job: every locked subtitle line once, in order (' + all.length + ')');
+  assert((await gl(null))[0] === 403, 'no token: refused');
+  assert((await gl(tok({ ref: 'refs/heads/main' })))[0] === 403, 'another branch: refused');
+  assert((await gl(tok({ repository: 'someone/else' })))[0] === 403, 'another repository: refused');
+  assert((await gl(tok({ aud: 'hongsub-voice' })))[0] === 403, 'token made for the voice store: refused');
+  assert((await gl(tok({ exp: Date.now() / 1000 - 5 })))[0] === 403, 'old token: refused');
+  const bad = tok().split('.'); bad[1] = B({ iss: 'https://token.actions.githubusercontent.com', aud: 'hongsub-kho', repository: 'nvhnhi96-ui/hong-sub-tv', ref: 'refs/heads/kho-long-tieng', exp: Date.now() / 1000 + 300, x: 1 });
+  assert((await gl(bad.join('.')))[0] === 403, 'changed token (signature no longer fits): refused');
+}
 console.log('all passed');
