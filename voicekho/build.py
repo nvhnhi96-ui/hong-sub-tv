@@ -9,11 +9,19 @@
 
   python build.py "<game key>" <start> <count> <part> <parts>
   part/parts: this job does every parts-th window starting at part (several jobs share a game).
-  python build.py --dump "<game key>" <file>   download the game's lines once; the jobs then read them from KHO_FILE."""
+  python build.py --dump "<game key>" <file>   download the game's lines once; the jobs then read them from KHO_FILE.
+
+16/12/2026 (owner: "ZeroTTS, chạy 1 ngày"): voice the store again with ZeroTTS (HS_ENGINE=zt, MIT, 8 voices; the owner
+heard Jason = Gia Huy, Lucia = Bảo Trang in the demo of 16/12). The lines come from the kho worker (/gh/lines, GitHub token
+of this branch only) since honggame.store closed the download on 9/12. TAG=hint: who says a line comes from the store's own
+speaker hint and gender (no paid AI). BLOCK=1: each job takes one stretch of the story, so the story is voiced from its start."""
 import sys, os, json, gzip, io, time, hashlib, subprocess, unicodedata, re, urllib.request, urllib.parse, tempfile
 
 STORE = 'https://hongsub-voice.nvhnhi96.workers.dev'
 KHO = 'https://honggame.store/wp-json/hgs-sub/v1/tm/file?game='
+KHO_CF = 'https://hongsub-kho.nvhnhi96.workers.dev'
+ENGINE = os.environ.get('HS_ENGINE', 'vieneu')
+ZT = {'J': ['giahuy'], 'L': ['baotrang'], 'M': ['huuduc', 'tiendat', 'quangminh'], 'F': ['kimoanh', 'maichi', 'hamy'], 'U': ['quangminh']}
 UA = {'User-Agent': 'HongSub-voicekho/1.0'}
 ELEVEN = {}                                # main characters on ElevenLabs: off, all free (09/12/2026)
 MAIN = {'J': 'Đức Trí', 'L': 'Trúc Ly'}    # free VieNeu voices of Jason and Lucia (scene demo 08/12/2026)
@@ -21,13 +29,13 @@ MAIN = {'J': 'Đức Trí', 'L': 'Trúc Ly'}    # free VieNeu voices of Jason an
 def norm(t): return re.sub(r'\s+', ' ', unicodedata.normalize('NFC', t or '')).strip()
 def lhash(t): return hashlib.sha256(norm(t).encode('utf-8')).hexdigest()[:16]
 
-_tok = [None, 0]
-def token():
-    if not _tok[0] or time.time() - _tok[1] > 240:
-        u = os.environ['ACTIONS_ID_TOKEN_REQUEST_URL'] + '&audience=hongsub-voice'
+_tok = {}
+def token(aud='hongsub-voice'):
+    if aud not in _tok or time.time() - _tok[aud][1] > 240:
+        u = os.environ['ACTIONS_ID_TOKEN_REQUEST_URL'] + '&audience=' + aud
         r = urllib.request.Request(u, headers={'Authorization': 'bearer ' + os.environ['ACTIONS_ID_TOKEN_REQUEST_TOKEN']})
-        _tok[0] = json.load(urllib.request.urlopen(r, timeout=30))['value']; _tok[1] = time.time()
-    return _tok[0]
+        _tok[aud] = (json.load(urllib.request.urlopen(r, timeout=30))['value'], time.time())
+    return _tok[aud][0]
 
 def post(path, data, ctype='application/json', extra=None, tries=4):
     body = data if isinstance(data, (bytes, bytearray)) else json.dumps(data, ensure_ascii=False).encode('utf-8')
@@ -49,6 +57,23 @@ def get(u, timeout=120, tries=6):
 def kho_lines(game):
     if os.environ.get('KHO_FILE'):
         return json.load(open(os.environ['KHO_FILE'], encoding='utf-8'))
+    if os.environ.get('KHO_GH'):    # the kho worker, GitHub token of branch kho-long-tieng (16/12/2026)
+        seen, out, after = set(), [], 0
+        while True:
+            u = KHO_CF + '/gh/lines?n=10000&after=%d&game=%s' % (after, urllib.parse.quote(game))
+            for k in range(6):
+                try:
+                    b = json.load(urllib.request.urlopen(urllib.request.Request(u, headers={'Authorization': 'Bearer ' + token('hongsub-kho'), **UA}), timeout=120)); break
+                except Exception as e:
+                    if k == 5: raise
+                    print('  retry lines', str(e)[:100]); time.sleep(5 + 10 * k)
+            for _id, en, vi, who, gd in b['r']:
+                vi = norm(vi)
+                if len(vi) < 2 or vi in seen: continue
+                seen.add(vi); out.append({'en': norm(en), 'vi': vi, 'who': who or '', 'gd': gd or ''})
+            after = b['last']
+            if not b['more']: break
+        return out
     m = json.loads(get(KHO + urllib.parse.quote(game)))
     rows = []
     for p in m.get('parts', []):
@@ -64,12 +89,38 @@ def kho_lines(game):
         seen.add(vi); out.append({'en': norm(r[1]), 'vi': vi, 'who': r[3] or '', 'gd': r[4] or ''})
     return out
 
+def hint(x):
+    w = (x.get('who') or '').lower()
+    if re.search(r'\bjason\b', w): return 'J'
+    if re.search(r'\blucia\b', w): return 'L'
+    return {'male': 'M', 'female': 'F'}.get(x.get('gd'), 'U')
+
+class ZTVoice:
+    """ZeroTTS (zeroweight-ai/ZeroTTS, MIT) with the same calls build.py makes of VieNeu."""
+    def __init__(self):
+        from zerotts import ZeroTTS
+        self.t = ZeroTTS.from_pretrained('zeroweight-ai/ZeroTTS', intra_op_num_threads=int(os.environ.get('ZT_THREADS', '4')))
+        self.sample_rate = self.t.sample_rate
+    def list_preset_voices(self):
+        out = []
+        for n in self.t.list_voices():
+            v = self.t.load_voice(n); out.append((v.display_name, n))
+        return out
+    def get_preset_voice(self, n):
+        v = self.t.load_voice(n); return {'gender': 'female' if 'nữ' in (v.gender or '') else 'male', 'region': '', 'description': ' '.join(v.tags)}
+    def infer(self, text, voice=None):
+        import numpy as np
+        return np.asarray(self.t.synthesize(text, voice=voice), dtype=np.float32).reshape(-1)
+
 def main():
     if sys.argv[1] == '--dump':
         lines = kho_lines(sys.argv[2])
         if len(lines) < 100: raise SystemExit('the store gave only %d lines (store closed?)' % len(lines))
         json.dump(lines, open(sys.argv[3], 'w', encoding='utf-8'), ensure_ascii=False)
-        print('kho:', len(lines), 'lines saved'); return
+        st = {'who': sum(1 for x in lines if x['who']), 'jason': sum(1 for x in lines if hint(x) == 'J'), 'lucia': sum(1 for x in lines if hint(x) == 'L'),
+              'male': sum(1 for x in lines if hint(x) == 'M'), 'female': sum(1 for x in lines if hint(x) == 'F'), 'unknown': sum(1 for x in lines if hint(x) == 'U')}
+        print('kho:', len(lines), 'lines saved', json.dumps(st))
+        print('sample who:', json.dumps(sorted({x['who'] for x in lines[:3000] if x['who']})[:60], ensure_ascii=False)); return
     global SUB
     SUB = tuple(int(v) for v in os.environ['SUB'].split('/')) if os.environ.get('SUB') else None
     game, start, count, part, parts = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4]), int(sys.argv[5])
@@ -77,11 +128,14 @@ def main():
     print('kho:', len(lines), 'lines of the shop for', game)
     work = lines[start:start + count] if count > 0 else lines[start:]
 
-    from vieneu import Vieneu
     import numpy as np, soundfile as sf
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'voices'))
     from hs_voice import split_text
-    tts = Vieneu(backend='onnx', precision=os.environ.get('HS_VOICE_PREC', 'fp32'))
+    if ENGINE == 'zt':
+        tts = ZTVoice()
+    else:
+        from vieneu import Vieneu
+        tts = Vieneu(backend='onnx', precision=os.environ.get('HS_VOICE_PREC', 'fp32'))
     sr = getattr(tts, 'sample_rate', 48000)
     pv = []
     for label, vid in tts.list_preset_voices():
@@ -96,20 +150,29 @@ def main():
             'U': [n for n in ('Minh Đức',) if n in names] or [v[0] for v in pv if v[1] == 'male']}
     for k, v in MAIN.items():
         pool[k] = [v] if v in names else pool['M' if k == 'J' else 'F']
+    if ENGINE == 'zt':
+        pool = {k: [n for n in v if n in names] or [names[0]] for k, v in ZT.items()}
     print('pool:', pool)
 
     W = 60
+    nwin = (len(work) + W - 1) // W
+    BLOCK = os.environ.get('BLOCK') == '1'
+    TAG = os.environ.get('TAG', 'ai')
     stats = {'J': 0, 'L': 0, 'M': 0, 'F': 0, 'U': 0, 'voiced': 0, 'secs': 0.0}
     t0 = time.time()
     for wi, w0 in enumerate(range(0, len(work), W)):
-        if wi % parts != part: continue
+        if BLOCK:
+            if wi * parts // nwin != part: continue
+        elif wi % parts != part: continue
         if SUB and (wi // parts) % SUB[1] != SUB[0]: continue   # a re-run split into smaller jobs (SUB="i/k")
         win = work[w0:w0 + W]
         ctx0 = max(0, start + w0 - 8)            # a few lines before, so the first lines of the window have context
         before = lines[ctx0:start + w0]
         send = [{'i': i, 'en': x['en'], 'who': x['who']} for i, x in enumerate(before + win)]
-        try: lab = post('/tag', {'lines': send}).get('labels', {})
-        except Exception as e: print('  tag failed:', e); lab = {}
+        if TAG == 'hint': lab = {str(i): hint(x) for i, x in enumerate(before + win)}
+        else:
+            try: lab = post('/tag', {'lines': send}).get('labels', {})
+            except Exception as e: print('  tag failed:', e); lab = {}
         prem = []
         cast = {k: v[(start // W + w0 // W) % len(v)] for k, v in pool.items()}
         for j, x in enumerate(win):

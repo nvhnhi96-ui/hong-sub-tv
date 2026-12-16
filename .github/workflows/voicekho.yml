@@ -32,6 +32,7 @@ jobs:
       - id: p
         env:
           PYTHONIOENCODING: utf-8
+          KHO_GH: '1'       # 16/12/2026: the lines come from the kho worker (GitHub token of this branch)
         run: |
           GAME=$(python -c "import json;print(json.load(open('voicekho/run.json'))['game'])")
           [ -s lines.json ] || python voicekho/build.py --dump "$GAME" lines.json
@@ -55,10 +56,20 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: lines
-      - name: VieNeu
+      - name: Voice engine
         run: |
-          pip install --retries 10 --timeout 60 --no-deps vieneu==3.8.4
-          pip install --retries 10 --timeout 60 "sea-g2p>=0.9.1" "onnxruntime>=1.20.0" numpy soundfile soxr "kaldi-native-fbank>=1.20" "tokenizers>=0.20" huggingface_hub PyYAML
+          ENGINE=$(python -c "import json;print(json.load(open('voicekho/run.json')).get('engine','vieneu'))")
+          echo "HS_ENGINE=$ENGINE" >> "$GITHUB_ENV"
+          echo "TAG=$(python -c "import json;print(json.load(open('voicekho/run.json')).get('tag','ai'))")" >> "$GITHUB_ENV"
+          echo "BLOCK=$(python -c "import json;print(int(bool(json.load(open('voicekho/run.json')).get('block'))))")" >> "$GITHUB_ENV"
+          # tokenizers 1.0.0 (December 2026) breaks VieNeu and ZeroTTS: keep 0.23.3
+          if [ "$ENGINE" = zt ]; then
+            pip install --retries 10 --timeout 60 --no-deps zerotts==0.1.5
+            pip install --retries 10 --timeout 60 "onnxruntime>=1.17.0" numpy soundfile scipy "tokenizers==0.23.3" huggingface_hub
+          else
+            pip install --retries 10 --timeout 60 --no-deps vieneu==3.8.4
+            pip install --retries 10 --timeout 60 "sea-g2p>=0.9.1" "onnxruntime>=1.20.0" numpy soundfile soxr "kaldi-native-fbank>=1.20" "tokenizers==0.23.3" huggingface_hub PyYAML
+          fi
           sudo apt-get install -y ffmpeg >/dev/null
       - name: Fill the store
         env:
