@@ -1,12 +1,12 @@
 #!/bin/bash
 # The readers to compare, into <workdir>/m/<name>/ (det.onnx, rec.onnx, keys.txt) and onnxruntime-web into <workdir>/ortd.
-#   v3:     the one in the app now (PP-OCRv3, pc/app/ocr)
+#   v3:     the one in the app now (PP-OCRv3, web/ocr = pc/app/ocr)
 #   v6tiny: PP-OCRv6 tiny;  v6sq: PP-OCRv6 small, its recognition weights stored as 8-bit (smaller, a little faster)
 # The PP-OCRv6 files are PaddleOCR's ONNX exports (Apache-2.0) as packed on npm by @arcships (checked by their SHA256SUMS).
 set -euo pipefail
 REPO=$1; W=$2
 mkdir -p "$W/m/v3" "$W/m/v6tiny" "$W/m/v6sq" "$W/npm"
-cp "$REPO"/pc/app/ocr/{det.onnx,rec.onnx,keys.txt} "$W/m/v3/"
+cp "$REPO"/web/ocr/{det.onnx,rec.onnx,keys.txt} "$W/m/v3/"
 cd "$W/npm"
 pk(){ mkdir -p "$1"; (cd "$1" && npm pack "$2" --silent >/dev/null && tar xzf ./*.tgz); }
 pk ort onnxruntime-web@1.31.1
