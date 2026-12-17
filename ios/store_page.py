@@ -153,9 +153,12 @@ if not dev:
 # The one thing kept from the block is the random id of this install (the shared library's daily count, the daily
 # "app opened" count, Hồ sơ game thủ). The phone page calls it vipDev() and keeps it under "vipdev" for old reasons; it is
 # no status. Here it is devId(), kept under "devid".
-LEGACY_DEV_KEY = True   # True: an install that has the id under the old name "vipdev" keeps it (read once, saved as
-                        # "devid"), so TestFlight customers keep their Hồ sơ game thủ. Set False
-                        # once customers have opened a build made with True: then the old name is nowhere in the page.
+LEGACY_DEV_KEY = False  # True: an install that has the id under the old name "vipdev" keeps it (read once, saved as
+                        # "devid"), so TestFlight customers keep their Hồ sơ game thủ. Build 1211 (17/12/2026) was
+                        # made with True and went to the TestFlight customers.
+                        # False since 17/12/2026 (shop owner, for the build that goes back to Apple: "bỏ chữ vip đó
+                        # đi"): the old name is nowhere in the page. An install that never opened build 1211 gets a
+                        # new id, so it starts a new Hồ sơ game thủ.
 body = re.match(r"^function vipDev\(\)\{\s*var d=load\('vipdev',''\);\s*if\(!d\)\{(.*)save\('vipdev',d\);\s*\}\s*return d;\s*\}$", dev.group(0), re.S)
 if not body:
     die('function vipDev() no longer reads as: load the id, make one if there is none, save it')
@@ -647,6 +650,7 @@ GONE = [
     (r'importScripts|onnxruntime|createElement\(\s*[\'"]script|HS_OCR_WASM|HS_OCR_BASE|HS_OCR_LANG', 'program code or reader files fetched from the internet'),
     (r"me-crown|classList\.toggle\(\s*'gold'|RM\.pin|rmPin|<b>Shop:</b>", "a paying customer's mark, or the shop's pinned note"),
     (r'dkBell|dkNoti(?![\w-])|dkUpdBtn', 'the bell and the update button'),
+    (r'(?i)giảm giá|meCpBox|\.cp\.mine', "the shop's discount coupons (exchanged for Hóng Xu on the other platforms)"),
 ]
 for pat, what in GONE:
     for m in re.finditer(pat, t):
