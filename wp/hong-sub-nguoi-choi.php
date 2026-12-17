@@ -390,9 +390,55 @@ if (!function_exists('hgs_me_table')) {
         return hgs_me_out(hgs_me_get_row($dev, false), array('code' => $code, 'until' => $until * 1000, 'days' => (int) $opt['days']));
     }
 
+    // ---- /me/del {dev, sure: 1}: the player deletes the profile from the app
+    // 17/12/2026 (shop owner: "đợi làm nút đi"; App Store guideline 5.1.1(v): an app that keeps a profile lets its owner
+    // delete it in the app). Everything filed under this device's profile goes: the profile row, the xu history,
+    // check-ins, play time per week and per game, wrong-line reports, the invite code, votes, game suggestions, the
+    // records of coupons, quests, gifts given and received, reports about the picture, the uploaded picture file; and on
+    // the chat server (hgs_chat_admin_call /admin/purge) friends, requests, private conversations, room messages and
+    // the player's own block list.
+    //   - The chat server goes FIRST and the website only after it said ok: the player's public code (pid) is made from
+    //     the device code, so a profile made again on the same device gets the same pid, and friends and messages left
+    //     on the chat server would come back to it. If the chat server does not answer, nothing is deleted and the app
+    //     says to try again.
+    //   - Other players' rows that only name this device (who invited them) keep the row, without the name.
+    //   - Not the profile, so not touched: the anonymous daily count (snippet "dem khach") and a VIP code of the device.
+    //   - A discount coupon already exchanged is the customer's and keeps working at the shop until it expires; the
+    //     note on it loses the player's name and device code, and the app no longer lists it.
+    //   - sure must be 1: a stray call deletes nothing. A device without a profile gets ok all the same.
+    //   - The app may open the profile again afterwards: that makes a new, empty one (the limits on new profiles apply).
+    function hgs_me_rest_del(WP_REST_Request $q) {
+        global $wpdb;
+        $j = $q->get_json_params(); if (!is_array($j)) $j = array();
+        $dev = hgs_me_dev($j); if (!$dev) return hgs_me_err('me_bad', 'Thiếu mã máy.', 400);
+        if (!isset($j['sure']) || (int) $j['sure'] !== 1) return hgs_me_err('me_bad', 'Chưa xác nhận xóa hồ sơ.', 400);
+        $t = hgs_me_table(); $p = $wpdb->prefix;
+        $r = $wpdb->get_row($wpdb->prepare("SELECT * FROM $t WHERE dev=%s", $dev));
+        $pid = $r && isset($r->pid) && $r->pid !== '' ? (string) $r->pid : substr(md5($dev . '|' . wp_salt('auth')), 0, 10);
+        if (function_exists('hgs_chat_admin_call')) {
+            $c = hgs_chat_admin_call('/admin/purge', array('pid' => $pid));
+            if (empty($c['ok'])) return hgs_me_err('me_busy', 'Máy chủ chat chưa trả lời nên chưa xóa được, thử lại sau nhé. Hồ sơ vẫn còn nguyên.', 503);
+        }
+        if ($r && isset($r->pic) && $r->pic !== '' && function_exists('hgs_me3_dir')) { $d = hgs_me3_dir(); @unlink($d[0] . '/' . basename($r->pic)); }
+        $has = function ($n) use ($wpdb, $p) { return $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($p . $n))) === $p . $n; };
+        if ($has('hgs_me_cp') && function_exists('wc_get_coupon_id_by_code') && class_exists('WC_Coupon')) {
+            foreach ($wpdb->get_col($wpdb->prepare("SELECT code FROM {$p}hgs_me_cp WHERE dev=%s", $dev)) as $code) {
+                try { $cid = wc_get_coupon_id_by_code($code); if ($cid) { $wc = new WC_Coupon($cid); $wc->set_description('Hóng Sub: phiếu đổi bằng Hóng Xu (hồ sơ đã xóa)'); $wc->save(); } }
+                catch (Exception $e) { /* the coupon stays as it is */ }
+            }
+        }
+        foreach (array('hgs_me_log', 'hgs_me_bad', 'hgs_me_wk', 'hgs_me_gm', 'hgs_me_vote', 'hgs_me_sugg', 'hgs_me_cp', 'hgs_me_qp', 'hgs_me_ref') as $n)
+            if ($has($n)) $wpdb->query($wpdb->prepare("DELETE FROM {$p}{$n} WHERE dev=%s", $dev));
+        if ($has('hgs_me_ref')) $wpdb->query($wpdb->prepare("UPDATE {$p}hgs_me_ref SET ref_by='' WHERE ref_by=%s", $dev));
+        if ($has('hgs_me_gift')) $wpdb->query($wpdb->prepare("DELETE FROM {$p}hgs_me_gift WHERE fdev=%s OR tdev=%s", $dev, $dev));
+        if ($has('hgs_me_rep')) $wpdb->query($wpdb->prepare("DELETE FROM {$p}hgs_me_rep WHERE pid=%s OR dev=%s", $pid, $dev));
+        $wpdb->query($wpdb->prepare("DELETE FROM $t WHERE dev=%s", $dev));
+        return array('ok' => true, 'gone' => 1);
+    }
+
     add_action('rest_api_init', function () {
         foreach (array('' => 'hgs_me_rest_get', '/save' => 'hgs_me_rest_save', '/checkin' => 'hgs_me_rest_checkin', '/play' => 'hgs_me_rest_play',
-            '/bad' => 'hgs_me_rest_bad', '/redeem' => 'hgs_me_rest_redeem') as $p => $cb)
+            '/bad' => 'hgs_me_rest_bad', '/redeem' => 'hgs_me_rest_redeem', '/del' => 'hgs_me_rest_del') as $p => $cb)
             register_rest_route('hgs-sub/v1', '/me' . $p, array('methods' => 'POST', 'permission_callback' => '__return_true', 'callback' => $cb));
     });
 

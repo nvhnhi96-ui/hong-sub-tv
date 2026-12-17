@@ -21,6 +21,7 @@
      GET  /admin/reports?key=KEY     reports for the shop's admin page in WordPress
      POST /admin/ban?key=KEY  {pid, on: 1|0}  ban or unban a player from chat; {rep, st} marks a report done
      GET  /admin/isfriend?key=KEY&a=PID&b=PID  {f: 1|0}  used by honggame.store before one friend gifts Hóng Xu to another
+     POST /admin/purge?key=KEY {pid}  takes one player out of chat: used by honggame.store when the player deletes the profile
    WebSocket {t:'online'} -> {t:'online', n, pids, list}: players with the app open now
 
    Chat chung (15/12/2026, shop: "tạo thêm chỗ chat chung"): one room for every player.
@@ -199,6 +200,11 @@ export default {
       /* 15/12/2026 (shop: "kết bạn tặng xu cho nhau"): honggame.store hỏi hai game thủ có là bạn bè không trước khi chuyển xu */
       if (path === '/admin/room') return json(await hub.roomAdmin());
       if (path === '/admin/isfriend') return json(await hub.friendCheck(url.searchParams.get('a'), url.searchParams.get('b')));
+      /* 17/12/2026: a player deleted the profile in the app; honggame.store has this player taken out of chat first */
+      if (path === '/admin/purge' && req.method === 'POST') {
+        let p = {}; try { p = await req.json(); } catch (e) { p = {}; }
+        return json(await hub.purge(p && p.pid));
+      }
       if (path === '/admin/ban' && req.method === 'POST') {
         let p = {}; try { p = await req.json(); } catch (e) { p = {}; }
         return json(await hub.admin(p || {}));
@@ -540,6 +546,32 @@ export class Hub extends DurableObject {
     const now = Date.now();
     const muted = this.q('SELECT pid, mute FROM users WHERE mute>?', now).map((r) => Object.assign(this.cardOf(r.pid), { until: r.mute }));
     return { ok: true, ms, muted, pin: this.kvGet('pin'), off: this.roomOff() ? 1 : 0, n: this.roomN(), total: this.one('SELECT COUNT(*) AS n FROM room').n };
+  }
+  /* 17/12/2026 (shop: nút "Xóa hồ sơ" trong app; App Store guideline 5.1.1(v)). One player is taken out: friends and
+     requests, private conversations (a conversation is one list, so it goes for the friend too), read marks, the
+     player's own block list, the player's room messages and room reports, reports about the player's messages.
+     Kept: other players' blocks of this code and a ban or a room mute, on a row with nothing else in it (the code is
+     made from the device, so a player who comes back on the same device stays blocked or banned); reports the player
+     made about others, without the player's code. Friends who are online get their new list at once. */
+  async purge(raw) {
+    const pid = PID(raw); if (!pid) return { ok: false, error: 'pid' };
+    const near = this.q('SELECT a, b FROM fr WHERE a=? OR b=?', pid, pid).map((r) => (r.a === pid ? r.b : r.a));
+    for (const w of this.ctx.getWebSockets(pid)) { try { w.close(4004, 'gone'); } catch (e) { /* gone */ } }
+    this.sql.exec('DELETE FROM msg WHERE k LIKE ? OR k LIKE ?', pid + '|%', '%|' + pid);
+    this.sql.exec('DELETE FROM rd WHERE a=? OR b=?', pid, pid);
+    this.sql.exec('DELETE FROM fr WHERE a=? OR b=?', pid, pid);
+    this.sql.exec('DELETE FROM blk WHERE a=?', pid);
+    for (const r of this.q('SELECT id FROM room WHERE f=? AND del=0', pid)) this.roomTell({ t: 'rdel', id: r.id });
+    this.sql.exec('DELETE FROM room WHERE f=?', pid);
+    this.sql.exec('DELETE FROM rrep WHERE by=?', pid);
+    this.sql.exec('DELETE FROM rrep WHERE id NOT IN (SELECT id FROM room)');
+    this.sql.exec('DELETE FROM rep WHERE pid=?', pid);
+    this.sql.exec("UPDATE rep SET by='' WHERE by=?", pid);
+    const u = this.user(pid);
+    if (u && (u.ban || (u.mute || 0) > Date.now())) this.sql.exec("UPDATE users SET name='', av='pad', pic='', fr='', gold=0, seen=0 WHERE pid=?", pid);
+    else this.sql.exec('DELETE FROM users WHERE pid=?', pid);
+    for (const o of new Set(near)) this.send(o, this.state(o));
+    return { ok: true };
   }
   async admin(p) {
     if (p.rdel) { const id = parseInt(p.rdel, 10) || 0; if (id) this.roomDel(id, p.on ? 1 : 0); return { ok: true }; }
