@@ -11542,6 +11542,47 @@ function fsBubSpan(b,cv){
 /* 9/12/2026 18:09 (the shop's proposal 3: "ghép các khúc của cùng một bong bóng lại thành nguyên câu rồi mới hỏi kho"):
    two pieces with only the bubble's colour between them are one bubble even a little further apart (a line the reader
    missed between them), and two pieces with a bubble's edge between them are never one, however close */
+/* 17/12/2026 19:39 (shop, GTA VI: Shirley's long first bubble read as a text of its 1st and 3rd lines with the 2nd and
+   4th as texts of their own, a narrow box of Vietnamese down its middle; the Messages list: Brian's and Shirley's rows in one
+   box, the names translated with the messages): on the phone the texts are made again from their lines. Every line is
+   taken top to bottom and joins the bubble just above it in its column when nothing else sits between them (a contact's
+   name, another bubble) and nothing says it is another bubble (the side, the colour, the bubble's edge, a name); a text
+   whose lines cannot be told apart stays whole. fsPhoneSplit then cuts what is still two bubbles */
+function fsPhoneRegroup(blocks,cv){
+  var P=S.fph; if(!P) return blocks;
+  var ph=blocks.filter(function(b){ return b.inPh; }); if(ph.length<2) return blocks;
+  function rgb(h){ var v=parseInt(String(h||'').slice(1),16); return isNaN(v)?null:[v>>16&255,v>>8&255,v&255]; }
+  function side(r){ var lm=r.x-P.x, rm=P.x+P.w-(r.x+r.w); return lm>rm*1.6?'r':rm>lm*1.6?'l':'c'; }
+  var U=[];
+  ph.forEach(function(b){ var E=String(b.en).split('\n');
+    if(b.lr&&b.lr.length===E.length&&E.length>1) b.lr.forEach(function(r,k){ U.push({en:E[k],r:r,src:b}); });
+    else U.push({en:b.en,r:(b.lr&&b.lr.length===1)?b.lr[0]:{x:b.x,y:b.y,w:b.w,h:b.h},whole:b,src:b}); });
+  U.forEach(function(u){ var c=null; try{ c=zColors(cv,u.r); }catch(e){} u.bg=rgb(c&&c.bg); u.sd=side(u.r);
+    var E=String(u.en).split('\n'); u.nmT=fsNameLn(E[0]); u.nmB=fsNameLn(E[E.length-1]); });
+  U.sort(function(a,b){ return a.r.y-b.r.y; });
+  var asp=video.videoWidth?video.videoHeight/video.videoWidth:0.5625, G=[];
+  U.forEach(function(u,ui){ var r=u.r, best=null, bg=1e9;
+    G.forEach(function(g){ var L=g.u[g.u.length-1], q=L.r, lh=Math.max(q.h,r.h), gap=r.y-(q.y+q.h);
+      if(gap>lh*0.9||gap<-lh*0.6) return;
+      var ov=Math.min(q.x+q.w,r.x+r.w)-Math.max(q.x,r.x); if(ov<Math.min(q.w,r.w)*0.5) return;
+      var colL=Math.abs(q.x-r.x)<lh*asp*1.2, colR=Math.abs((q.x+q.w)-(r.x+r.w))<lh*asp*1.2;
+      if(L.sd!=='c'&&u.sd!=='c'&&L.sd!==u.sd&&!colL&&!colR) return;
+      if(L.nmB||u.nmT) return;   /* a contact's name: a row of its own */
+      /* something else between the two (a name, another bubble's line): not one bubble */
+      if(U.some(function(o,oi){ if(o===L||o===u||o.g===g) return false; var oc=o.r.y+o.r.h/2; if(oc<=q.y+q.h-q.h*0.3||oc>=r.y+r.h*0.3) return false;
+        return Math.min(o.r.x+o.r.w,r.x+r.w)-Math.max(o.r.x,r.x)>0; })) return;
+      var tight=(colL||colR)&&gap<lh*0.4;
+      if(!tight&&L.bg&&u.bg&&Math.abs(L.bg[0]-u.bg[0])+Math.abs(L.bg[1]-u.bg[1])+Math.abs(L.bg[2]-u.bg[2])>45) return;
+      if(cv&&(!tight||gap>lh*0.25)){ var bc=fsBubCut(cv,q,r,fsBubAng(L.src,u.src)); if(bc===true) return; if(gap>lh*0.6&&bc!=='in') return; }
+      if(gap<bg){ bg=gap; best=g; } });
+    if(best){ best.u.push(u); u.g=best; } else { var g={u:[u]}; u.g=g; G.push(g); } });
+  if(G.length===ph.length&&G.every(function(g){ return g.u.length===1&&g.u[0].whole; })) return blocks;
+  var out=G.map(function(g){ if(g.u.length===1&&g.u[0].whole) return g.u[0].whole;
+    var src=g.u[0].src, lr=[], en=[]; g.u.forEach(function(u){ if(u.whole&&u.whole.lr&&u.whole.lr.length>1){ lr=lr.concat(u.whole.lr); } else lr.push(u.r); en.push(u.en); });
+    var x0=Math.min.apply(null,lr.map(function(r){ return r.x; })), y0=Math.min.apply(null,lr.map(function(r){ return r.y; })), x1=Math.max.apply(null,lr.map(function(r){ return r.x+r.w; })), y1=Math.max.apply(null,lr.map(function(r){ return r.y+r.h; }));
+    var o=Object.assign({},src,{en:en.join('\n'),lr:lr,x:x0,y:y0,w:x1-x0,h:y1-y0,lh:lr[0].h}); delete o.col; o._bg=undefined; return o; });
+  return blocks.filter(function(b){ return !b.inPh; }).concat(out);
+}
 function fsPhoneMerge(blocks,cv){
   var P=S.fph; if(!P) return blocks;
   function rgb(h){ var v=parseInt(String(h||'').slice(1),16); return isNaN(v)?null:[v>>16&255,v>>8&255,v&255]; }
@@ -11577,6 +11618,11 @@ function fsPhoneMerge(blocks,cv){
 /* 9/12/2026 18:09 (shop, the Messages list: "Lucia (Yolanda phone)" read "Lucia Yolanda phone", joined to the message
    of the row above and under it): a name with whose phone it is, in brackets or not, is a name too */
 function fsNameLn(t){ t=String(t||'').trim();
+  /* 17/12/2026 19:39 (shop, a rainy phone: "'Bret Vogel\".", "Lucia olanda phone", "Rusty:Anchor"): specks of rain read as
+     quotes, dots and colons around a name, a letter of it lost */
+  var t2=t.replace(/^['"`‘’“”*]+/,'').replace(/\s*['"`‘’“”*]+[.,:;]*$/,'').replace(/([a-z]):([A-Z])/g,'$1 $2');   /* not a dot alone at the end: "Whatever you say, / Donnie." */
+  if(t2!==t&&t2&&!/[.!?,:;…"“”\d]/.test(t2)&&/^[A-Z]/.test(t2)&&fsNameLn(t2)) return true;
+  if(/^[A-Z][a-z'’\-]+(\s+\(?[A-Za-z][a-z'’\-]*){0,3}\s+phone\)?$/.test(t2)) return true;   /* "Lucia olanda phone": whose phone it is */
   var pm=/^([A-Z][a-z'’\-]+(?:\s+[A-Z][a-z'’\-]+){0,2})\s*(\(\s*)?([A-Z][a-z'’\-]+(?:\s+[A-Z][a-z'’\-]+)?)?\s*(phone|cell|mobile|work|home|burner)\s*\)?$/.exec(t);
   if(pm&&(pm[2]||pm[3]||pm[1].split(/\s+/).length>=2)) return true;   /* "Name (Name phone)": whose phone it is says it is a name */
   if(!t||/[.!?,:;…"“”()\d]/.test(t)) return false; var w=t.split(/\s+/); if(w.length>3||!w.every(function(x){ return /^[A-Z][a-z'’\-]+$|^[A-Z]{1,2}$/.test(x); })) return false;
@@ -12000,7 +12046,12 @@ async function flVerify(my){
         /* 17/12/2026: a bubble on the phone found again a little further (the phone moved): its box goes to where its
            English is now (where the reader found that text), then it is looked at there from now on */
         var gb=null, gs=-1; got.forEach(function(q){ var d=dice(it.en,q.en); if(d>gs){ gs=d; gb=q; } });   /* its own text among what was read there (a neighbour's lines may be in the window too) */
-        if(it.inPh&&gb&&gs>0.6){ var mdx=gb.x-it.x, mdy=gb.y-it.y;
+        /* 17/12/2026 19:39: a read of only part of the bubble (its top lines out of the window) starts lower than the box:
+           the move is measured line against line, from the first line read to the same line of the box */
+        var lk=-1; if(it.inPh&&gb&&gs>0.6){ var IE=String(it.en).split('\n'), GE=String(gb.en).split('\n');
+          if(it.lr&&it.lr.length===IE.length&&gb.lr&&gb.lr.length===GE.length){ var ls=0.5; IE.forEach(function(l,k){ var d=dice(l,GE[0]); if(d>ls){ ls=d; lk=k; } }); }
+          else if(IE.length===GE.length) lk=-2; }
+        if(it.inPh&&gb&&gs>0.6&&lk!==-1){ var mdx=lk>=0?gb.lr[0].x-it.lr[lk].x:gb.x-it.x, mdy=lk>=0?gb.lr[0].y-it.lr[lk].y:gb.y-it.y;
           if((Math.abs(mdx)>0.002||Math.abs(mdy)>0.003)&&Math.abs(mdx)<it.w*0.4+0.01&&Math.abs(mdy)<it.h*0.8+0.01){ fsPhShift(it,mdx,mdy); recol=true; } }
         it.chk=false; it.soft=false; it.miss=0; delete it.pv; it.okN=(it.okN||0)+1; it.sig=flPatch(S.fl.prev,it); it.fine=flFine(it); if(it.hid){ delete it.hid; recol=true; }
         /* the same text, another look: the menu's highlight moved onto it or off it. Its box takes the new colours, the
@@ -12093,7 +12144,7 @@ async function flRead0(my,first){
   var phNow=S.fph||(S.fphLast&&Date.now()-S.fphLast.at<4000?S.fphLast:null);
   blocks.forEach(function(b){ if(phNow&&fsInPh(phNow,b,0.004)) b.inPh=1; });
   blocks=fsMergePara(blocks,flc);
-  blocks=fsPhoneMerge(blocks,flc);
+  blocks=fsPhoneRegroup(blocks,flc);
   blocks=[].concat.apply([],blocks.map(function(b){ return fsPhoneSplit(b,flc); }));
   fsPhoneSide(blocks);
   blocks.forEach(function(b){ if(b.inPh) fsBubSpan(b,flc); });
