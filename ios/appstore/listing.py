@@ -71,8 +71,12 @@ def do_info_loc():
 
 
 def do_age():
-    """every question answered "no / none". The list of questions grows over time: take it from the declaration itself,
-    try "NONE" for the level questions and False for the yes/no ones, and swap the type of any answer Apple refuses."""
+    """every question answered "no / none", except the ones metadata.json lists under "ageRatingYes" (17/12/2026: the app
+    has friends, chat and a chat room since 13-15/12, so "messaging and chat" and "user-generated content" are yes;
+    answering no there would be a false declaration). The list of questions grows over time: take it from the
+    declaration itself, try "NONE" for the level questions and False for the yes/no ones, and swap the type of any
+    answer Apple refuses. A name under "ageRatingYes" that Apple does not ask stops this step before anything is sent,
+    with the real question names printed: never send "no" for chat because a name changed."""
     info = app_info()
     ard = call('GET', '/v1/appInfos/%s/ageRatingDeclaration' % info['id'])['data']
     print('   questions:', json.dumps(ard['attributes'], ensure_ascii=False))
@@ -86,6 +90,12 @@ def do_age():
         if k in skip: continue
         if isinstance(v, bool) or (v is None and k not in levels): attrs[k] = False
         else: attrs[k] = 'NONE'
+    yes = list(M.get('ageRatingYes') or [])
+    gone = [k for k in yes if k not in attrs]
+    if gone:
+        raise RuntimeError('age rating: Apple asks no question named %s; its questions are: %s' % (gone, sorted(attrs)))
+    for k in yes: attrs[k] = True
+    print('   answered yes:', yes)
     for _ in range(8):
         r = requests.patch(BASE + '/v1/ageRatingDeclarations/' + ard['id'], headers={'Authorization': 'Bearer ' + tok(), 'Content-Type': 'application/json'},
                            json={'data': {'type': 'ageRatingDeclarations', 'id': ard['id'], 'attributes': attrs}})
@@ -98,6 +108,8 @@ def do_age():
             k = (e.get('source') or {}).get('pointer', '').split('/')[-1]
             if not k: continue
             if k not in attrs: attrs[k] = 'NONE' if k in levels else False; changed = True
+            elif k in yes:
+                raise RuntimeError('age rating: Apple refused "yes" for %s: %s' % (k, e.get('detail', '')[:200]))
             elif 'REQUIRED' not in e.get('code', ''):
                 attrs[k] = False if attrs[k] == 'NONE' else 'NONE'; changed = True
         if not changed: break
