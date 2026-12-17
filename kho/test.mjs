@@ -7,7 +7,7 @@ const assert = (c, m) => { if (!c) { console.error('FAIL', m); process.exit(1); 
 const db = new DatabaseSync(':memory:');
 // the worker makes its tables itself
 class St { constructor(sql) { this.sql = sql; this.p = []; } bind(...a) { this.p = a; return this; }
-  _run() { const s = db.prepare(this.sql); const ro = /^\s*(SELECT|WITH)/i.test(this.sql); if (ro) return { results: s.all(...this.p), meta: {} }; const r = s.run(...this.p); return { results: [], meta: { changes: Number(r.changes) } }; }
+  _run() { const s = db.prepare(this.sql); const ro = /^\s*(SELECT|WITH)/i.test(this.sql) || /\bRETURNING\b/i.test(this.sql); if (ro) return { results: s.all(...this.p), meta: {} }; const r = s.run(...this.p); return { results: [], meta: { changes: Number(r.changes) } }; }
   async all() { return this._run(); } async run() { return this._run(); }
   async first(c) { const r = this._run().results[0]; return r == null ? null : c ? r[c] : r; } }
 const DB = { prepare: s => new St(s), batch: async a => a.map(s => s._run()), exec: async q => { db.exec(q); } };
@@ -177,5 +177,34 @@ assert(!q.lock, 'the shared labels stay open');
   assert((await gl(tok({ exp: Date.now() / 1000 - 5 })))[0] === 403, 'old token: refused');
   const bad = tok().split('.'); bad[1] = B({ iss: 'https://token.actions.githubusercontent.com', aud: 'hongsub-kho', repository: 'nvhnhi96-ui/hong-sub-tv', ref: 'refs/heads/kho-long-tieng', exp: Date.now() / 1000 + 300, x: 1 });
   assert((await gl(bad.join('.')))[0] === 403, 'changed token (signature no longer fits): refused');
+}
+// 17/12/2026: the lines players saw, with the speaker written on screen (who says what, how far each got)
+{
+  const post = async (b, ip = '1.2.3.4') => { const r = await W.fetch(new Request('https://x/see', { method: 'POST', body: JSON.stringify(b), headers: { 'cf-connecting-ip': ip } }), env, ctx); return r.json(); };
+  const adm = async (p) => { const r = await W.fetch(new Request('https://x/admin/' + p, { headers: { 'x-hgs-key': env.KEY } }), env, ctx); return [r.status, r.status === 200 ? await r.json() : null]; };
+  const flush = async () => { while (waits.length) await waits.shift(); };
+  let r = await post({ g: 'Grand Theft Auto VI', dev: 'playerA', l: [['LUCIA', 'Anh kia rồi'], ['', 'Jason: Seriously, you look great.'], ['', "Hey, you ready to go? Let's move before the cops show up."], ['Lucia', 'Line number 5 of the story, we go to the beach now.']] });
+  await flush();
+  assert(r.ok === 1 && r.n === 4, 'see: four lines taken');
+  r = await post({ g: 'Grand Theft Auto VI', dev: 'playerA', l: [['lucia', 'Line number 5 of the story, we go to the beach now.'], ['Cal', 'Look, I gotta call Cal back.']] }); await flush();
+  r = await post({ g: 'Grand Theft Auto VI', dev: 'playerB', l: [['LUCIA', 'Line number 5 of the story, we go to the beach now.']] }); await flush();
+  const sp = db.prepare("SELECT * FROM sp WHERE g='grand theft auto vi' ORDER BY who, k").all();
+  assert(sp.length === 4, 'see: one row per line and speaker, nameless line not kept as a speaker line (' + sp.length + ')');
+  const l5 = sp.find(x => x.k === trKey('Line number 5 of the story, we go to the beach now.'));
+  assert(l5 && l5.who === 'Lucia' && l5.n === 3 && l5.dv === 2, 'see: LUCIA / lucia / Lucia are one name; seen 3 times by 2 players');
+  assert(sp.some(x => x.who === 'Jason' && x.en === 'Seriously, you look great.'), 'see: "Jason: ..." written in the line gives the speaker, the name is cut off the line');
+  const sd = db.prepare("SELECT * FROM sd WHERE g='grand theft auto vi' ORDER BY n DESC").all();
+  assert(sd.length === 2 && sd[0].n === 5 && sd[1].n === 1, 'see: lines seen per player, a line seen again not counted twice');
+  assert(!db.prepare('SELECT d FROM sd').all().some(x => /player/.test(x.d)), 'see: the device code itself is not kept');
+  assert((await post({ g: '', dev: 'x', l: [['A', 'B c d']] })).ok === 0, 'see: no game, nothing kept');
+  let [st, b] = await adm('see?g=Grand Theft Auto VI');
+  assert(st === 200 && b.who[0].who === 'Lucia' && b.who[0].lines === 2 && b.players.length === 2 && b.store > 100, 'admin/see: speakers and players');
+  const all = []; let aw = '', ak = '';
+  for (;;) { [st, b] = await adm('see-rows?g=Grand Theft Auto VI&n=1&aw=' + encodeURIComponent(aw) + '&ak=' + encodeURIComponent(ak)); all.push(...b.r); aw = b.aw; ak = b.ak; if (!b.more) break; }
+  assert(all.length === 4, 'admin/see-rows: every line once, page by page');
+  assert(all.find(x => x[1].startsWith('Line number 5'))[6] === 5, 'admin/see-rows: the line of the store found (id 5)');
+  [st, b] = await adm('see-rows?g=Grand Theft Auto VI&who=LUCIA');
+  assert(b.r.length === 2 && b.r.every(x => x[0] === 'Lucia'), 'admin/see-rows: one speaker');
+  assert((await W.fetch(new Request('https://x/admin/see?g=x'), env, ctx)).status === 403, 'admin/see: no key, refused');
 }
 console.log('all passed');

@@ -4834,7 +4834,7 @@ video.addEventListener('loadedmetadata',showRegion);
 })();
 window.addEventListener('resize',function(){if(S.stream)showRegion();});
 var drawing=false, start=null;
-function setDraw(on){drawing=on; ov.classList.toggle('off',!on); $('hsHint').hidden=!on; try{ guideUi(on); }catch(e){}}
+function setDraw(on){drawing=on; ov.classList.toggle('off',!on); $('hsHint').hidden=true; try{ guideUi(on); }catch(e){}}   /* 16/12/2026 (shop: "không hiện cái khung trắng này"): no white hint over the picture; the guide card says what to draw */
 $('hsDraw').addEventListener('click',function(){drawTarget=null; $('hsHint').textContent='Kéo chuột bao quanh dòng phụ đề gốc'; setDraw(true);});
 ov.addEventListener('pointerdown',function(e){
   if(!drawing) return;
@@ -5017,7 +5017,12 @@ function guideUi(on){
       +'<div class="hs-row"><button class="hs-btn" type="button" data-g="cancel">Hủy</button></div>';
     g.hidden=false; return;
   }
-  if(on){ g.hidden=true; return; }   /* drawing an extra area: its own hint on the picture */
+  if(on){   /* drawing an extra area: said in the guide card too (no white hint over the picture) */
+    var zt=drawTarget; GUIDE.step=0;
+    g.innerHTML='<h3>'+drag+' vẽ khung quanh '+(zt&&typeof zName==='function'?zName(zt):'chỗ chữ cần dịch')+'</h3>'
+      +'<p class="hs-note">Kéo nhãn để dời khung, kéo góc dưới để to nhỏ.</p>'
+      +'<div class="hs-row"><button class="hs-btn" type="button" data-g="cancel">Hủy</button></div>';
+    g.hidden=false; return; }
   if(GUIDE.step===1&&S.region&&load('regionSet',false)&&!load('guideZone',0)){
     GUIDE.step=2;
     g.innerHTML='<div class="hs-guide-k">Hướng dẫn · Bước 2/2 · không bắt buộc</div><h3>Thêm khung xanh ở chỗ hiện menu, nhiệm vụ</h3>'
@@ -7112,6 +7117,7 @@ function show(res,quiet){
   /* a "name:" the AI found that is not written with a colon in what was read (a sticker, a sign: "BORN TO FISH")
      is not a speaker label */
   if(who&&!quiet&&S.lastRaw&&!res._voice){ var w1=who.split(/\s+/)[0].replace(/[^A-Za-z0-9']/g,''); if(w1&&!new RegExp(w1.replace(/'/g,"'?")+'[^:\\n]{0,24}:','i').test(S.lastRaw)){ res.who=res.who||''; res.speaker=''; who=''; } }
+  if(!quiet&&!res._voice) try{ seeAdd2(en,who&&S.lastRaw?who:''); }catch(e){}   /* 17/12/2026: the line seen, with the name written on screen */
   var wm=S.whoMem[trKey(en)]; if(!who&&!res.who&&wm){ res.who=wm.who; res.role=wm.role; res.sure=wm.sure; if(!res.gender) res.gender=wm.gender; res._whoDone=true; }
   /* a line from the shared store or the cache with no speaker yet: ask who says it first (Groq answers in about
      0.4 s), and show it once with the name and colour; no answer within 0.7 s: shown without */
@@ -9057,6 +9063,32 @@ function seenFlush(){
   var ks=Object.keys(m); if(ks.length>6000){ ks.sort(function(a,c){ return m[c][6]-m[a][6]; }).slice(6000).forEach(function(k){ delete m[k]; }); }
   kvSet('seen|'+g,seenPack(m,g)); }
 window.addEventListener('pagehide',function(){ if(SEEN.t){ clearTimeout(SEEN.t); seenFlush(); } });
+/* ---------- 17/12/2026: the lines shown, with the speaker written on screen ----------
+   Shop owner ("có khách nào đã chơi hết GTA 6 chưa" ... "cần ghi lại. và tách riêng câu thoại từng nhân vật"): the game
+   files have every line but not who says it, and nothing kept how far a player got. Each subtitle line shown is reported
+   to hongsub-kho /see (kho/src/index.js), with the speaker's name only when the game writes it before the line
+   ("Lucia: ...", Speaker Names on): never a name guessed from the context. English line, game and device code only (the
+   server keeps a hash of the code); no picture, no Vietnamese, no key. Sent in batches (every 30 s, or 40 lines), and only
+   once the game played is sure (lines found in its store, or gdConfirm): a wrong game chosen sends nothing. */
+var SEE2={g:'',l:[],t:0,k:{}};
+function seeAdd2(en,who){
+  var g=S.tm&&S.tm.g, name=(S.tm&&S.tm.name)||g; en=String(en||'').trim(); if(!g||g.length<2||trKey(en).length<4) return;
+  if(SEE2.g!==g){ SEE2={g:g,name:name,l:[],t:0,k:{}}; }
+  var k=trKey(en)+'|'+String(who||'').toLowerCase(); if(SEE2.k[k]&&Date.now()-SEE2.k[k]<600000) return; SEE2.k[k]=Date.now();
+  SEE2.l.push([String(who||'').slice(0,40),en.slice(0,600)]); if(SEE2.l.length>200) SEE2.l=SEE2.l.slice(-200);
+  if(SEE2.l.length>=40) seeSend2(); else if(!SEE2.t) SEE2.t=setTimeout(seeSend2,30000);
+}
+function seeSend2(beacon){
+  clearTimeout(SEE2.t); SEE2.t=0; var g=SEE2.g; if(!g||!SEE2.l.length) return;
+  if(!(S.gdOk&&S.gdOk[g])&&!(S.ka&&S.ka.gotG&&S.ka.gotG[g])){ if(SEE2.l.length>150) SEE2.l=SEE2.l.slice(-150); if(!beacon) SEE2.t=setTimeout(seeSend2,30000); return; }   /* the game is not sure yet: wait */
+  var l=SEE2.l.splice(0,60), body=JSON.stringify({g:SEE2.name||g,dev:vipDev(),l:l});
+  try{ if(beacon&&navigator.sendBeacon){ navigator.sendBeacon(KHO+'see',new Blob([body],{type:'text/plain'})); }
+    else fetch(KHO+'see',{method:'POST',body:body,keepalive:true}).catch(function(){}); }catch(e){}
+  if(SEE2.l.length&&!SEE2.t) SEE2.t=setTimeout(seeSend2,5000);
+}
+window.addEventListener('pagehide',function(){ try{ seeSend2(true); }catch(e){} });
+document.addEventListener('visibilitychange',function(){ if(document.hidden) try{ seeSend2(true); }catch(e){} });
+
 document.addEventListener('visibilitychange',function(){ if(document.hidden&&SEEN.t){ clearTimeout(SEEN.t); seenFlush(); } });
 /* ask the server for these texts (o.k: store keys, o.hs: fingerprints of the game's next lines, o.w:0 no next lines).
    A text asked in the last 10 minutes is not asked again (its answer, if any, is in memory). Resolves when answered. */
@@ -12636,17 +12668,24 @@ function fsLinesHtml(it,b,font,list){
       if(al==='left'){ x0=Math.max(x0,phP.x-far); x1=Math.min(x1,pr0); } else if(al==='right'){ x0=Math.max(x0,pl0); x1=Math.min(x1,phP.x+phP.w+far); } else { x0=Math.max(x0,pl0); x1=Math.min(x1,pr0); }
       if(x1-x0<0.01){ x0=pl0; x1=pr0; }
       wmax=Math.max(x1-x0,Math.min(phP.w*(G.length===1?0.92:0.76),phR?x1-(phP.x+phP.w*0.03):(phP.x+phP.w*0.97)-x0))*b.w; }
-    var Fm=G[0].f, LH=G[0].lh, H0=(y1-y0)*b.h, tx=G.map(function(g){ return String(g.vi||'').trim(); }).filter(Boolean).join(' ');
+    var Fm=G[0].f, LH=G[0].lh;
+    if(it.inPh&&S.fl.phF&&Fm>0){ LH=LH*S.fl.phF/Fm; Fm=S.fl.phF; }   /* the phone's one letter size (fsPhoneEm) */
+    var H0=(y1-y0)*b.h, tx=G.map(function(g){ return String(g.vi||'').trim(); }).filter(Boolean).join(' ');
     var bxL=x0*b.w, bxT=y0*b.h, bxW=(x1-x0)*b.w, pt0=Math.max(0,G[0].pt*b.h), rotS='', tl=it.inPh?fsTiltOf(it,G,b):null;
     var rx0=Math.min.apply(null,G.map(function(g){ return g.rx; })), rx1=Math.max.apply(null,G.map(function(g){ return g.rx+g.rw; }));
     var padS=al==='left'?fsAnchorPad({rx:rx0,x:x0,rw:0,w:0},al,b):al==='right'?fsAnchorPad({rx:rx1,rw:0,x:x1,w:0},al,b):'';
+    /* 17/12/2026 (the test phone, "I'm the boss" with a sliver of its "I" left of the Vietnamese): a bubble's box starts a
+       little before the English's first letter (inside the bubble's own padding); the Vietnamese still starts where the
+       English does */
+    if(it.inPh&&(al==='left'||it.al==='r')){ var exL=Math.min(8,0.3*LH*b.h), pl0=parseFloat((/padding-left:([\d.]+)px/.exec(padS)||[0,'0'])[1])||0;
+      bxL-=exL; bxW+=exL; padS=padS.replace(/padding-left:[\d.]+px;/,'')+'padding-left:'+(pl0+exL).toFixed(1)+'px;'; }
     if(tl){   /* 23:13 (shop: "lệch chiều so với chữ gốc"): the bubble's lines lean with the phone; the box leans the same way, its first letter on the English's first letter */
       bxL=tl.l; bxT=tl.t; bxW=tl.w; H0=tl.h; pt0=0; padS='';
       rotS=';transform:rotate('+tl.a.toFixed(4)+'rad);transform-origin:'+(al==='right'?'right':'left')+' top';
       if(wmax) wmax=Math.max(bxW,tl.wm); }
     /* at least as tall as the English paragraph: a Vietnamese that fits in fewer lines still covers every English line
        (12/2026: "breed exotic animals." stayed in English under a two-line Vietnamese) */
-    var pi='<div class="hs-fllp" style="min-height:'+H0.toFixed(1)+'px;box-sizing:border-box;width:'+bxW.toFixed(1)+'px;font-size:'+Math.max(7,Fm*b.h).toFixed(1)+'px;line-height:'+(LH*b.h).toFixed(1)+'px;padding-top:'+pt0.toFixed(1)+'px;'+padS+'text-align:'+al+(it.bg?';background:'+it.bg+';border-radius:.3em':'')+(it.fg?';color:'+it.fg:'')+'">'+(it.ic&&it.ic.length?zIcHtml(tx,it.ic):escB(tx))+'</div>';
+    var pi='<div class="hs-fllp" style="min-height:'+H0.toFixed(1)+'px;box-sizing:border-box;width:'+bxW.toFixed(1)+'px;font-size:'+Math.max(7,Fm*b.h).toFixed(1)+'px;line-height:'+(LH*b.h).toFixed(1)+'px;padding-top:'+pt0.toFixed(1)+'px;'+padS+'text-align:'+(it.inPh&&al!=='center'?'left':al)+(it.bg?';background:'+it.bg+';border-radius:.3em':'')+(it.fg?';color:'+it.fg:'')+'">'+(it.ic&&it.ic.length?zIcHtml(tx,it.ic):escB(tx))+'</div>';
     /* it keeps to the original paragraph's place: taller only into the empty panel measured under it (and a little),
        smaller letters before it would run over the title above, a label beside it or the next block (12/2026) */
     /* and never down into the next text under it (12/2026 'Nhà Của Jason': the paragraph ran over the first row of
@@ -13509,11 +13548,30 @@ function fsHintRowFix(list){
     });
   }catch(e){}
 }
+/* 17/12/2026 (shop: "đè chữ không đúng vị trí, gắt chữ xuống dòng không đúng"; a phone held turned: one bubble's
+   Vietnamese twice as big as the English, the next ones half its size): every bubble of a chat is written in the same
+   letters, so the Vietnamese of every bubble on the phone gets one size, the middle of what its lines measure. A line
+   read level is measured on its letters (fsLineGeom); a line on a turned phone on the reader's box, less what the slant
+   adds to its height. A size alone (one bubble) is not shared */
+function fsPhoneEm(list,vw2h){
+  try{ var v=[];
+    list.forEach(function(it){ if(!it||!it.inPh||!it.vi) return; var E=String(it.en||'').split('\n'), lett=function(e){ return (String(e||'').match(/[A-Za-z]/g)||[]).length>=3; };
+      if(!fsTurn(it)){ var G=fsLineGeom(it,vw2h); if(G){ G.forEach(function(g,i){ if(lett(E[i])&&g.f>0) v.push(g.f); }); return; } }
+      var rt=fsTurn(it);
+      if(rt&&E.length===1&&lett(E[0])){ v.push(rt.h*0.74); return; }   /* the turned box of one line: as tall as that line's box read level */
+      var lr=it.lr&&it.lr.length===E.length?it.lr:(E.length===1?[{x:it.x,y:it.y,w:it.w,h:it.h}]:null); if(!lr) return;
+      var tn=Math.tan(Math.min(0.4,Math.abs((it.rot&&it.rot.a)||it.tiltA||0)));
+      lr.forEach(function(r,i){ if(!lett(E[i])) return; var hb=r.h-tn*r.w*vw2h; if(hb>r.h*0.45) v.push(hb*0.74); }); });
+    if(v.length<3) return 0;
+    v.sort(function(a,b){ return a-b; }); return v[v.length>>1];
+  }catch(e){ return 0; }
+}
 function flDraw(){
   fsShortUse(S.fl.items);
   fsHintRowFix(S.fl.items);
   fsAlignGuess(S.fl.items);
   var b=videoBox(), html='', show=S.fl.on&&!S.fs.on, view=show?fsView(S.fl.items):[];
+  S.fl.phF=view.some(function(it){ return it.inPh; })?fsPhoneEm(view,b.w/b.h):0;
   view.forEach(function(it){
     var ln=fsLinesHtml(it,b,subFont().replace(/"/g,"'"),view); if(ln){ html+=ln; return; }   /* each line over its English line */
     var tr=fsTurn(it);
@@ -13528,7 +13586,7 @@ function flDraw(){
       if(fsBubFull(it)){ var ex=it.bubExt*b.h/Math.max(0.5,Math.cos(tr.a)); TH+=ex; tcx-=Math.sin(tr.a)*ex/2; tcy+=Math.cos(tr.a)*ex/2; }
       var rwm=0, rP=it.inPh&&String(it.en).indexOf('\n')<0?S.fph||S.fphLast:null;
       if(rP){ rwm=Math.max(TW,Math.min(rP.w*0.92,it.al==='r'?tr.cx+tr.w/2-(rP.x+rP.w*0.03):(rP.x+rP.w*0.97)-(tr.cx-tr.w/2))*b.w); }
-      html+='<div class="hs-fsb hs-flb" data-rot="1"'+(one1?' data-one1="1"':'')+(it.inPh?' data-ph="1"':'')+(rwm>TW+2?' data-ph1="1" data-wmax="'+rwm.toFixed(1)+'" data-a="'+tr.a+'" data-phr="'+(it.al==='r'?1:'')+'"':'')+' style="left:'+(b.l+tcx-TW/2)+'px;top:'+(b.t+tcy-TH/2)+'px;width:'+TW+'px;height:'+TH+'px;transform:rotate('+tr.a+'rad)'+';text-align:'+(it.al==='r'?'right':it.al==='c'?'center':'left')+(same?';white-space:nowrap':'')+';font-size:'+Math.max(9,Math.round(Math.min(viFz(it.lh,it.xb,it.caps,null,0.74)*b.h,it.inPh?tr.h*b.h/Math.max(1,String(it.en).split('\n').length)*0.8:1e9)))+'px;font-family:'+subFont().replace(/"/g,"'")+(it.bg?';background:'+it.bg:'')+(it.fg?';color:'+it.fg:'')+'"><div>'+(one1?fsHtml(it):fsHtml(it).replace(/<br\s*\/?>/gi,' '))+'</div></div>';
+      html+='<div class="hs-fsb hs-flb" data-rot="1"'+(one1?' data-one1="1"':'')+(it.inPh?' data-ph="1"':'')+(rwm>TW+2?' data-ph1="1" data-wmax="'+rwm.toFixed(1)+'" data-a="'+tr.a+'" data-phr="'+(it.al==='r'?1:'')+'"':'')+' style="left:'+(b.l+tcx-TW/2)+'px;top:'+(b.t+tcy-TH/2)+'px;width:'+TW+'px;height:'+TH+'px;transform:rotate('+tr.a+'rad)'+';text-align:'+(it.al==='c'?'center':it.al==='r'&&!it.inPh?'right':'left')+(same?';white-space:nowrap':'')+';font-size:'+Math.max(9,Math.round(it.inPh&&S.fl.phF?S.fl.phF*b.h:Math.min(viFz(it.lh,it.xb,it.caps,null,0.74)*b.h,it.inPh?tr.h*b.h/Math.max(1,String(it.en).split('\n').length)*0.8:1e9)))+'px;font-family:'+subFont().replace(/"/g,"'")+(it.bg?';background:'+it.bg:'')+(it.fg?';color:'+it.fg:'')+'"><div>'+(one1?fsHtml(it):fsHtml(it).replace(/<br\s*\/?>/gi,' '))+'</div></div>';
       return;
     }
     var L=b.l+it.x*b.w, W=Math.max(24,it.w*b.w), one=it.en.indexOf('\n')<0&&it.vi.indexOf('\n')<0&&!it.inPh;   /* 9/12 18:09: a text on the phone wraps inside its bubble, it never runs on past the phone as one line */
@@ -13605,7 +13663,10 @@ function flPhoneRefind(it){ try{ if(!it.fine) return null; var vw=video.videoWid
   var ex=it.w*0.25, ey=it.h*0.6; flRfG.drawImage(video,(it.x-ex)*vw,(it.y-ey)*vh,(it.w+2*ex)*vw,(it.h+2*ey)*vh,0,0,96,22);
   var d=flRfG.getImageData(0,0,96,22).data, G=new Uint8Array(96*22), P=new Uint8Array(640), best=-2, bx=16, by=6, i;
   for(i=0;i<G.length;i++) G[i]=(d[i*4]*3+d[i*4+1]*6+d[i*4+2])/10;
-  for(var oy=3;oy<=9;oy++) for(var ox=10;ox<=22;ox+=3){   /* only near its place: a little sway (lighter than looking far) */ for(var yy=0;yy<10;yy++) for(var xx=0;xx<64;xx++) P[yy*64+xx]=G[(oy+yy)*96+ox+xx]; var c=flFineCorr(P,it.fine); if(c>best){ best=c; bx=ox; by=oy; } }
+  /* 17/12/2026 (report 14:51: "Good luck" 18 times, "I'll smooth..." 10 times read again in 3 minutes): looked for every
+     point, not every third. A short bubble's words a third of a letter off no longer match themselves, its box was
+     taken for "the page changed" and went, and its English showed until the phone stood still to be read again */
+  for(var oy=3;oy<=9;oy++) for(var ox=10;ox<=22;ox++){   /* only near its place: a little sway (lighter than looking far) */ for(var yy=0;yy<10;yy++) for(var xx=0;xx<64;xx++) P[yy*64+xx]=G[(oy+yy)*96+ox+xx]; var c=flFineCorr(P,it.fine); if(c>best){ best=c; bx=ox; by=oy; } }
   return {c:best,dx:(bx-16)/64*it.w,dy:(by-6)/10*it.h}; }catch(e){ return null; } }
 function flFine(it){ try{ var vw=video.videoWidth, vh=video.videoHeight; if(!vw||!vh) return null; flFineG.drawImage(video,it.x*vw,it.y*vh,Math.max(2,it.w*vw),Math.max(2,it.h*vh),0,0,64,10);
   var d=flFineG.getImageData(0,0,64,10).data, o=new Uint8Array(640); for(var i=0;i<640;i++) o[i]=(d[i*4]*3+d[i*4+1]*6+d[i*4+2])/10; return o; }catch(e){ return null; } }
@@ -13968,7 +14029,11 @@ function fsPhoneMerge(blocks,cv){
       var la=(a.lr&&a.lr[a.lr.length-1])||a, lc=(c.lr&&c.lr[0])||c, lh=Math.max(la.h,lc.h), gap=c.y-(a.y+a.h);
       if(gap>lh*2.6) break; if(gap<-lh*0.5) continue;
       var ov=Math.min(a.x+a.w,c.x+c.w)-Math.max(a.x,c.x); if(ov<Math.min(a.w,c.w)*0.5) continue;
-      var sa=side(a), sc=side(c); if(sa!=='c'&&sc!=='c'&&sa!==sc) continue;
+      /* 17/12/2026 (report 14:51, GTA VI: "Im the Don Diddler, amigo. I got" and "this!" two boxes, "Cái này á!" over half a
+         bubble): the short last line of a sent bubble ("you", "this!") ends far from the phone's right edge and was taken
+         for a received one. Lines starting (or ending) at the same place are one column, whatever side each looks like */
+      var asp=video.videoWidth?video.videoHeight/video.videoWidth:0.5625, colL=Math.abs(a.x-c.x)<lh*asp*1.2, colR=Math.abs((a.x+a.w)-(c.x+c.w))<lh*asp*1.2;
+      var sa=side(a), sc=side(c); if(sa!=='c'&&sc!=='c'&&sa!==sc&&!colL&&!colR) continue;
       if(fsNameLn(String(a.en).split('\n').pop())||fsNameLn(String(c.en).split('\n')[0])) continue;   /* a contact's name is not joined to the message under or above it */
       var ba=bg(a), bc=bg(c); if(ba&&bc&&Math.abs(ba[0]-bc[0])+Math.abs(ba[1]-bc[1])+Math.abs(ba[2]-bc[2])>45) continue;
       var cut=cv?fsBubCut(cv,la,lc,fsBubAng(a,c)):false; if(cut===true) continue;   /* a bubble's edge between them */
@@ -13997,6 +14062,12 @@ function fsNameLn(t){ t=String(t||'').trim();
      write that way ("Thank You", "Good Morning") */
   if(w.length>=2&&!/^(thank you|thanks man|good (morning|night|luck|job|work)|happy (birthday|new year)|see you|miss you|love you|me too|you too|no way|oh well|all good|well done|got it|on it|for sure|of course|let's go|right now|hell yeah|oh my god|what's up)$/i.test(t)) return true;
   return false; }
+/* 17/12/2026 (shop: "đè chữ không đúng vị trí"): a bubble's side is where it sits on the phone. A sent bubble (right)
+   whose Vietnamese is longer grows to the left, into the chat, not past the phone's right edge in small letters on
+   two lines ("Chúc may / mắn"); a received one (left) grows to the right */
+function fsPhoneSide(blocks){ var P=S.fph; if(!P) return;
+  blocks.forEach(function(b){ if(!b.inPh) return; var lm=b.x-P.x, rm=P.x+P.w-(b.x+b.w);
+    if(rm<lm*0.5&&rm<P.w*0.2) b.al='r'; else if(lm<rm*0.5&&lm<P.w*0.2) b.al='l'; }); }
 function fsPhoneSplit(b,cv){
   var P=S.fph; if(!b||!b.inPh||!P||!b.lr||b.lr.length<2) return [b];
   var E=String(b.en).split('\n'); if(E.length!==b.lr.length) return [b];
@@ -14005,7 +14076,9 @@ function fsPhoneSplit(b,cv){
     return {r:r,bg:rgb(c&&c.bg),side:lm>rm*1.6?'r':rm>lm*1.6?'l':'c'}; });
   var G=[[0]];
   for(var i=1;i<info.length;i++){ var a=info[i-1], c=info[i], cut=false;
-    if(a.side!=='c'&&c.side!=='c'&&a.side!==c.side) cut=true;
+    /* 17/12/2026: not the short last line of a bubble ("you", "this!"): lines in one column are one bubble (fsPhoneMerge) */
+    var lh0=Math.max(a.r.h,c.r.h)*(video.videoWidth?video.videoHeight/video.videoWidth:0.5625)*1.2, col=Math.abs(a.r.x-c.r.x)<lh0||Math.abs((a.r.x+a.r.w)-(c.r.x+c.r.w))<lh0;
+    if(a.side!=='c'&&c.side!=='c'&&a.side!==c.side&&!col) cut=true;
     if(a.bg&&c.bg&&Math.abs(a.bg[0]-c.bg[0])+Math.abs(a.bg[1]-c.bg[1])+Math.abs(a.bg[2]-c.bg[2])>45) cut=true;
     if(c.r.y-(a.r.y+a.r.h)>Math.max(a.r.h,c.r.h)*0.9) cut=true;
     if(fsNameLn(E[i])||fsNameLn(E[i-1])) cut=true;   /* a contact's name: a row of its own */
@@ -14463,6 +14536,7 @@ async function flRead0(my,first){
   blocks=fsMergePara(blocks,flc);
   blocks=fsPhoneMerge(blocks,flc);
   blocks=[].concat.apply([],blocks.map(function(b){ return fsPhoneSplit(b,flc); }));
+  fsPhoneSide(blocks);
   blocks.forEach(function(b){ if(b.inPh) fsBubSpan(b,flc); });
   fsRowsAlign(blocks); fsLowCol(blocks);
   fsInkAll(blocks);

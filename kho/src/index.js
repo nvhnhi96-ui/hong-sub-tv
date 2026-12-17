@@ -30,7 +30,10 @@
    GET  /wp/games | /wp/aigames | /wp/hot | /wp/ps-games   the library's game lists, the "hot" games and the PS4/PS5
                 game list (ps-games.json): read from honggame.store at most every 10 minutes (ps-games: 6 hours) by this
                 worker, kept here (memory, then D1), so the app's many reads no longer reach the website
+   POST /see    {g, dev, l:[[speaker, en], ...]}                            -> {ok, n}   the lines a player saw (17/12/2026)
    GET  /admin/stat|/admin/sync  with header x-hgs-key                        (shop only)
+   GET  /admin/see?g=  /admin/see-rows?g=&who=&aw=&ak=  with header x-hgs-key (shop only): who says which line, how far
+                each player got
    16/12/2026 (shop: "ZeroTTS, chạy 1 ngày"): the kho lồng tiếng (voicekho workflow, branch kho-long-tieng) voices every
    line the shop locked in a game. It used to download the game from honggame.store, closed since 9/12. Now:
    GET  /gh/lines?game=G&after=ID&n=N  the game's locked subtitle lines, in the store's order
@@ -454,6 +457,77 @@ async function ghLines(env, u) {
   return json({ r: rs.map(x => [x.id, x.en, x.vi, x.who || '', x.gd || '']), last: rs.length ? rs[rs.length - 1].id : after, more: rs.length === n ? 1 : 0 });
 }
 
+/* ---------- 17/12/2026: who says each line, and how far the players got ----------
+   Shop owner (asked "có khách nào đã chơi hết GTA 6 chưa" and "tách từng câu thoại của từng nhân vật"): "cần ghi lại. và
+   tách riêng câu thoại từng nhân vật". The game files hold every line but not who says it (GTA VI: 490,000 lines, 109
+   speaker names, no line tied to a name), and nothing kept which lines a player went through. The app now reports the
+   lines it showed (pc/web.html seeAdd2): the line and the speaker's name only when the game writes it on screen
+   ("Speaker Names": "Lucia: ..."), never a name the app guessed. Kept here:
+     sp  one row per game, line and speaker: how many times and by how many players it was seen with that name
+     sn  the lines each player has seen (h = the store's key of the line), for how far each got
+     sd  per player and game: lines seen, lines with a name, first and last day
+   A player is a hash of the app's device code (the code itself is not kept); no screen, no picture, no translation. */
+const SEE_N = 60;               // lines in one report
+const SEE_DAY = 8000;           // lines a device may report a day
+const SEE_SCHEMA = "CREATE TABLE IF NOT EXISTS sp (g TEXT NOT NULL, k TEXT NOT NULL, who TEXT NOT NULL, en TEXT, h INTEGER, n INTEGER NOT NULL DEFAULT 0, dv INTEGER NOT NULL DEFAULT 0, t1 TEXT, t2 TEXT, PRIMARY KEY (g, who, k)) WITHOUT ROWID;\nCREATE INDEX IF NOT EXISTS sp_k ON sp(g, k);\nCREATE TABLE IF NOT EXISTS sn (d TEXT NOT NULL, g TEXT NOT NULL, h INTEGER NOT NULL, t TEXT, PRIMARY KEY (d, g, h)) WITHOUT ROWID;\nCREATE TABLE IF NOT EXISTS sd (d TEXT NOT NULL, g TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, nw INTEGER NOT NULL DEFAULT 0, t1 TEXT, t2 TEXT, PRIMARY KEY (d, g)) WITHOUT ROWID;";
+async function ensureSee(env) { if (ensureSee.done) return; await env.DB.exec(SEE_SCHEMA); ensureSee.done = true; }
+const NAME1 = /^\s*([A-Z][A-Za-z0-9' .\-]{1,24}):\s+/;
+/* "LUCIA", "lucia", " Lucia " -> "Lucia"; "DJ PRETZEL" -> "Dj Pretzel" (one form per name, whatever the game's case) */
+export function whoName(w) {
+  w = String(w || '').replace(/[:：]+\s*$/, '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  if (w.length < 2 || !/\p{L}/u.test(w) || w.split(' ').length > 4) return '';
+  return w.toLowerCase().replace(/(^|[\s\-'.])(\p{L})/gu, (m, a, b) => a + b.toUpperCase());
+}
+export async function see(env, ctx, req, b) {
+  const g = gameOf(b.g); if (g.length < 2) return json({ ok: 0 });
+  const ip = req.headers.get('cf-connecting-ip') || '';
+  const raw = String(b.dev || '').slice(0, 64) || ip; if (!raw) return json({ ok: 0 });
+  const d = h53('see|' + raw).toString(36), day = today(), now = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 16).replace('T', ' ');
+  const L = new Map();
+  (Array.isArray(b.l) ? b.l : []).slice(0, SEE_N).forEach(x => {
+    if (!Array.isArray(x)) return; let who = whoName(x[0]), en = String(x[1] || '').trim().slice(0, 600);
+    const m = NAME1.exec(en); if (m) { if (!who) who = whoName(m[1]); en = en.slice(m[0].length).trim(); }
+    const k = trKey(en); if (k.length < 2) return;
+    const o = L.get(k); if (!o) L.set(k, { k, en, who, h: hk('s', k) }); else if (who && !o.who) o.who = who;
+  });
+  if (!L.size) return json({ ok: 1, n: 0 });
+  const ku = day + '|s|' + d, ud = useOf(ku);
+  if (ud && ud.n > SEE_DAY) return json({ ok: 1, n: 0, cap: 1 });
+  await ensureSee(env);
+  const A = [...L.values()];
+  /* which of these lines this player sees for the first time */
+  const nw = await env.DB.prepare('INSERT INTO sn(d,g,h,t) SELECT ?1, ?2, value, ?3 FROM json_each(?4) WHERE true ON CONFLICT DO NOTHING RETURNING h').bind(d, g, day, JSON.stringify(A.map(x => x.h))).all();
+  const fresh = new Set((nw.results || []).map(r => Number(r.h)));
+  const named = A.filter(x => x.who);
+  const st = [env.DB.prepare('INSERT INTO sd(d,g,n,nw,t1,t2) VALUES(?1,?2,?3,?4,?5,?5) ON CONFLICT(d,g) DO UPDATE SET n=n+excluded.n, nw=nw+excluded.nw, t2=excluded.t2').bind(d, g, fresh.size, named.filter(x => fresh.has(x.h)).length, now)];
+  if (named.length) st.push(env.DB.prepare("INSERT INTO sp(g,k,who,en,h,n,dv,t1,t2) SELECT ?1, value->>0, value->>1, value->>2, value->>3, 1, value->>4, ?2, ?2 FROM json_each(?3) WHERE true ON CONFLICT(g,who,k) DO UPDATE SET n=n+1, dv=dv+excluded.dv, t2=excluded.t2")
+    .bind(g, now, JSON.stringify(named.map(x => [x.k, x.who, x.en, x.h, fresh.has(x.h) ? 1 : 0]))));
+  st.push(env.DB.prepare('INSERT INTO u(d,n) VALUES(?1,?2) ON CONFLICT(d) DO UPDATE SET n=n+excluded.n').bind(ku, A.length));
+  ctx.waitUntil(env.DB.batch(st).catch(() => {}));
+  useAdd(ku, A.length);
+  return json({ ok: 1, n: A.length });
+}
+/* the shop's view: who speaks and how much, how far each player got (against the lines of the game's store) */
+async function seeStat(env, g) {
+  await ensureSee(env);
+  const [a, w, d, t] = await env.DB.batch([
+    env.DB.prepare('SELECT COUNT(DISTINCT k) lines, COUNT(*) pairs FROM sp WHERE g=?1').bind(g),
+    env.DB.prepare('SELECT who, COUNT(*) lines, SUM(n) seen, MAX(dv) players FROM sp WHERE g=?1 GROUP BY who ORDER BY lines DESC LIMIT 300').bind(g),
+    env.DB.prepare('SELECT d, n, nw, t1, t2 FROM sd WHERE g=?1 ORDER BY n DESC LIMIT 100').bind(g),
+    env.DB.prepare("SELECT COUNT(*) n FROM l WHERE g=?1 AND kind='s'").bind(g),
+  ]);
+  const games = (await env.DB.prepare('SELECT g, COUNT(*) players, SUM(n) lines, MAX(n) best FROM sd GROUP BY g ORDER BY lines DESC LIMIT 50').all()).results;
+  return { g, named: a.results[0], who: w.results, players: d.results, store: t.results[0].n, games };
+}
+async function seeRows(env, g, who, aw, ak, n) {
+  await ensureSee(env);
+  const q = who
+    ? env.DB.prepare("SELECT sp.who, sp.k, sp.en, sp.n, sp.dv, sp.t1, sp.t2, l.id, l.vi FROM sp LEFT JOIN l ON l.hk=sp.h AND l.g=sp.g AND l.kind='s' WHERE sp.g=?1 AND sp.who=?2 AND sp.k>?3 ORDER BY sp.k LIMIT ?4").bind(g, who, ak, n)
+    : env.DB.prepare("SELECT sp.who, sp.k, sp.en, sp.n, sp.dv, sp.t1, sp.t2, l.id, l.vi FROM sp LEFT JOIN l ON l.hk=sp.h AND l.g=sp.g AND l.kind='s' WHERE sp.g=?1 AND (sp.who>?2 OR (sp.who=?2 AND sp.k>?3)) ORDER BY sp.who, sp.k LIMIT ?4").bind(g, aw, ak, n);
+  const rs = (await q.all()).results || [], z = rs[rs.length - 1];
+  return { r: rs.map(x => [x.who, x.en, x.n, x.dv, x.t1, x.t2, x.id || 0, x.vi || '']), aw: z ? z.who : aw, ak: z ? z.k : ak, more: rs.length === n ? 1 : 0 };
+}
+
 export default {
   async fetch(req, env, ctx) {
     const u = new URL(req.url);
@@ -463,6 +537,7 @@ export default {
         let b = {}; try { b = JSON.parse(await req.text()); } catch (e) { return json({ err: 'bad' }, 400); }
         return u.pathname === '/q' ? await lookup(env, ctx, req, b) : u.pathname === '/labels' ? await labels(env, ctx, req, b) : await which(env, ctx, b);
       }
+      if (req.method === 'POST' && u.pathname === '/see') { let b = {}; try { b = JSON.parse(await req.text()); } catch (e) { return json({ err: 'bad' }, 400); } return await see(env, ctx, req, b); }
       if (req.method === 'GET' && u.pathname === '/pack') return await pack(env, u);
       if (req.method === 'GET' && u.pathname.startsWith('/wp/') && WPGET[u.pathname.slice(4)]) return await wpGet(env, ctx, u.pathname.slice(4));
       if (req.method === 'GET' && u.pathname === '/gh/lines') return (await fromActions(req)) ? await ghLines(env, u) : json({ err: 'no' }, 403);
@@ -473,6 +548,8 @@ export default {
           const [n, gs, uu] = await env.DB.batch([env.DB.prepare('SELECT COUNT(*) n FROM l'), env.DB.prepare('SELECT g, COUNT(*) n FROM l GROUP BY g ORDER BY n DESC LIMIT 15'), env.DB.prepare('SELECT d,n FROM u ORDER BY n DESC LIMIT 10')]);
           return json({ rows: n.results[0].n, games: gs.results, meta: await meta(env), top: uu.results });
         }
+        if (u.pathname === '/admin/see') return json(await seeStat(env, gameOf(u.searchParams.get('g'))));
+        if (u.pathname === '/admin/see-rows') return json(await seeRows(env, gameOf(u.searchParams.get('g')), whoName(u.searchParams.get('who')), String(u.searchParams.get('aw') || ''), String(u.searchParams.get('ak') || ''), Math.min(5000, Math.max(1, +u.searchParams.get('n') || 5000))));
         if (u.pathname === '/admin/reset' && req.method === 'POST') { await env.DB.batch([env.DB.prepare('DELETE FROM meta'), env.DB.prepare('DELETE FROM l')]); return json({ ok: true }); }
       }
       if (u.pathname === '/') return json({ ok: true, name: 'hongsub-kho' });
