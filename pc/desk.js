@@ -834,8 +834,12 @@ function noSell(){ var c=document.documentElement.classList; return c.contains('
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
 function num(n){ return (Math.round(+n||0)).toLocaleString('vi-VN'); }
 var ME=A.load('meCache',null), busy=false, lastGet=0;
+/* 17/12/2026 (shop: "đợi làm nút đi"): game thủ tự xóa hồ sơ ngay trong app. OFF = đã xóa: từ đó app không gọi máy chủ
+   hồ sơ và máy chủ chat nữa (gọi là máy chủ tạo lại một hồ sơ trống), cho tới khi người dùng bấm Tạo hồ sơ mới. */
+var OFF=!!A.load('meOff',0), GONE='Bạn đã xóa hồ sơ game thủ. Mở mục Bạn bè rồi bấm Tạo hồ sơ mới để dùng lại.';
 
 function call(path,body,keep){
+  if(OFF&&path!=='/del') return Promise.reject(new Error(GONE));
   body=body||{}; body.dev=A.me.dev(); body.p=A.me.plat();
   return fetch(API+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),keepalive:!!keep}).then(function(r){
     return r.json().catch(function(){ return {}; }).then(function(j){ if(!r.ok||!j||(j.code&&j.message&&!j.ok)) throw new Error((j&&j.message)||'Máy chủ của shop chưa trả lời, thử lại sau.'); return j; });
@@ -850,7 +854,7 @@ function toast(t){
 
 /* ---- vẽ hồ sơ ---- */
 function draw(m){
-  if(!m) return;
+  if(!m||OFF) return;   /* OFF: câu trả lời về muộn sau khi người dùng đã xóa hồ sơ thì bỏ, không nhớ lại */
   ME=m; A.save('meCache',m);
   var chip=$('dkMeChip'); if(chip){ chip.hidden=false; avOf($('dkMeAv'),m); $('dkMeXu').textContent=num(m.xu); $('dkMeDot').hidden=!!m.ck; chip.title=m.ck?'Hồ sơ game thủ':'Hôm nay chưa điểm danh: bấm để nhận Hóng Xu'; }
   avOf($('meAv'),m); $('meName').textContent=m.name||'Game thủ'; $('meName').classList.toggle('gold',!!m.gold);
@@ -1025,6 +1029,7 @@ var FR={newReq:{},tab:'',ws:null,pass:null,st:null,want:false,live:false,off:fal
 FR.st=A.load('meFrState',null);
 function frCard(){ return $('meFrCard'); }
 function frPass(){
+  if(OFF) return Promise.reject(new Error(GONE));
   if(FR.pass&&FR.pass.until>Date.now()) return Promise.resolve(FR.pass);
   var body={dev:A.me.dev(),p:A.me.plat()};
   return fetch(API+'/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).then(function(r){
@@ -1038,6 +1043,7 @@ function frPass(){
 /* 15/12/2026 (shop: "ko có mục tin nhắn với kết bạn để người ta biết có người kết bạn"): giữ kết nối suốt lúc app đang mở để báo lời mời và tin mới; app chạy nền thì ngắt sau 2 phút */
 function frNeed(){ return !document.hidden||!!FR.open; }
 function frGo(why){
+  if(OFF) return;
   FR.want=true; clearTimeout(FR.idle);
   if(FR.off||FR.ws||FR.connecting) return;
   FR.connecting=true; frStatus(FR.st?'':'Đang kết nối...');
@@ -1744,7 +1750,7 @@ $('meShareBtn').addEventListener('click',shareOpen);
 document.addEventListener('keydown',function(e){ if(e.key==='Escape'&&shareDlg) shareDlg.hidden=true; });
 
 function get(){
-  if(busy) return; busy=true; lastGet=Date.now();
+  if(OFF||busy) return; busy=true; lastGet=Date.now();
   call('').then(function(m){ msg(''); draw(m); }).catch(function(e){ if(!ME) msg('Chưa tải được hồ sơ: '+e.message); }).then(function(){ busy=false; });
 }
 $('meCkBtn').addEventListener('click',function(){
@@ -1805,8 +1811,10 @@ function editOpen(){
       +'<input type="file" id="meDlgFile" accept="image/*" hidden>'
       +'<label style="margin-top:14px">Hoặc chọn hình có sẵn</label><div class="me-avs" id="meDlgAvs"></div>'
       +'<label>Khung ảnh đại diện</label><div class="me-frs" id="meDlgFrs"></div><p class="me-err" id="meDlgErr" hidden></p>'
-      +'<div class="me-act"><button type="button" class="hs-btn" id="meDlgNo">Hủy</button><button type="button" class="hs-btn pri" id="meDlgOk">Lưu</button></div></div>';
+      +'<div class="me-act"><button type="button" class="hs-btn" id="meDlgNo">Hủy</button><button type="button" class="hs-btn pri" id="meDlgOk">Lưu</button></div>'
+      +'<div class="me-del"><button type="button" class="dk-link" id="meDlgDel">Xóa hồ sơ game thủ</button></div></div>';
     (document.getElementById('hs')||document.body).appendChild(dlg);
+    $('meDlgDel').addEventListener('click',function(){ dlg.hidden=true; delOpen(); });
     $('meDlgAvs').innerHTML=AVS.map(function(a){ return '<button type="button" data-a="'+a+'" aria-label="Ảnh '+a+'"><span class="me-av"></span></button>'; }).join('');
     $('meDlgAvs').querySelectorAll('button').forEach(function(b){ setAv(b.firstChild,b.dataset.a); b.addEventListener('click',function(){
       pickAv=b.dataset.a; markAv();
@@ -1843,6 +1851,60 @@ function markAv(){ $('meDlgAvs').querySelectorAll('button').forEach(function(b){
 $('meEditBtn').addEventListener('click',editOpen);
 $('meAv').addEventListener('click',editOpen);
 
+/* ---------- xóa hồ sơ game thủ (17/12/2026, shop: "đợi làm nút đi") ----------
+   Sửa hồ sơ > Xóa hồ sơ game thủ > hộp hỏi lại > máy chủ của shop xóa hồ sơ, xu, bạn bè, tin nhắn (/me/del) > app xóa
+   phần đang nhớ trên máy và chuyển sang trạng thái "đã xóa" (OFF). Mã máy vẫn giữ: nó không phải hồ sơ, app cần nó để chạy. */
+var delDlg=null;
+function offUi(){ document.documentElement.classList.toggle('hs-meoff',OFF); }
+function delOpen(){
+  if(!delDlg){
+    delDlg=document.createElement('div'); delDlg.className='me-dlg'; delDlg.id='meDelDlg'; delDlg.hidden=true;
+    delDlg.innerHTML='<div class="me-box" role="alertdialog" aria-modal="true" aria-labelledby="meDelH" aria-describedby="meDelTx"><h3 id="meDelH">Xóa hồ sơ game thủ?</h3>'
+      +'<p class="me-del-tx" id="meDelTx">Shop sẽ xóa hẳn khỏi máy chủ: tên, ảnh, lời giới thiệu, Hóng Xu và lịch sử xu, chuỗi điểm danh, giờ chơi, danh hiệu, mã mời, phiếu bầu, bạn bè và toàn bộ tin nhắn của bạn.</p>'
+      +'<p class="me-del-tx" id="meDelCp" hidden></p>'
+      +'<p class="me-del-tx"><b>Xóa rồi không lấy lại được.</b> Phần dịch phụ đề vẫn dùng bình thường, không cần hồ sơ.</p>'
+      +'<p class="me-err" id="meDelErr" hidden></p>'
+      +'<div class="me-act"><button type="button" class="hs-btn" id="meDelNo">Giữ hồ sơ</button><button type="button" class="hs-btn del" id="meDelOk">Xóa hồ sơ</button></div></div>';
+    (document.getElementById('hs')||document.body).appendChild(delDlg);
+    $('meDelNo').addEventListener('click',function(){ delDlg.hidden=true; });
+    delDlg.addEventListener('click',function(e){ if(e.target===delDlg&&!$('meDelOk').disabled) delDlg.hidden=true; });
+    $('meDelOk').addEventListener('click',function(){
+      var ok=$('meDelOk'), no=$('meDelNo'); ok.disabled=no.disabled=true; ok.textContent='Đang xóa...'; $('meDelErr').hidden=true;
+      call('/del',{sure:1}).then(function(){ delDlg.hidden=true; delDone(); })
+        .catch(function(e){ $('meDelErr').textContent=e.message; $('meDelErr').hidden=false; })
+        .then(function(){ ok.disabled=no.disabled=false; ok.textContent='Xóa hồ sơ'; });
+    });
+  }
+  /* phiếu giảm giá đã đổi mà chưa dùng: vẫn dùng được ở shop, nhưng app không còn hiện mã.
+     Bản iPhone không có phiếu: noSell() là "true" ở đó nên cả đoạn này được cắt khỏi trang iPhone (ios/store_page.py). */
+  var cp=$('meDelCp'), left=[];
+  if(!noSell()){
+    left=((ME&&ME.cp&&ME.cp.mine)||[]).filter(function(x){ return !x.used&&x.until>Date.now(); });
+    cp.textContent=left.length?'Bạn còn '+left.length+' phiếu giảm giá chưa dùng ('+left.map(function(x){ return x.code; }).join(', ')+'). Phiếu vẫn dùng được ở shop đến hết hạn, nhưng app sẽ không còn hiện mã: hãy chép lại trước khi xóa.':'';
+  }
+  cp.hidden=!left.length;
+  $('meDelErr').hidden=true; delDlg.hidden=false; setTimeout(function(){ $('meDelNo').focus(); },30);
+}
+function delDone(){
+  OFF=true; A.save('meOff',1);
+  ME=null; A.save('meCache',null); A.save('meFrState',null); A.save('meRefIn','');
+  PT={min:0,g:{}}; A.save('mePlay',PT);
+  try{ chatClose(); }catch(e){}
+  frStop(); clearTimeout(FR.idle); FR.st=null; FR.pass=null; FR.chats={}; FR.seen={}; FR.more={}; FR.wait={}; FR.newReq={}; FR.off=false; FR.retry=0;
+  try{ frDraw(); }catch(e){}
+  document.querySelectorAll('.me-dlg').forEach(function(d){ d.hidden=true; });
+  offUi(); toast('Đã xóa hồ sơ game thủ');
+}
+function meNew(b){
+  var er=b.closest('.me-gone').querySelector('.me-err'); er.hidden=true; b.disabled=true; OFF=false;
+  call('').then(function(m){ A.save('meOff',0); offUi(); msg(''); lastGet=Date.now(); draw(m); toast('Đã tạo hồ sơ mới'); if($('p-hoso').classList.contains('on')) rkLoad(); setTimeout(function(){ frGo('new'); },500); })
+    .catch(function(e){ OFF=true; er.textContent='Chưa tạo được hồ sơ mới: '+e.message; er.hidden=false; })
+    .then(function(){ b.disabled=false; });
+}
+document.addEventListener('click',function(e){ var b=e.target&&e.target.closest&&e.target.closest('[data-me-new]'); if(b) meNew(b); });
+document.addEventListener('keydown',function(e){ if(e.key==='Escape'&&delDlg&&!delDlg.hidden&&!$('meDelOk').disabled) delDlg.hidden=true; });
+/* ---------- end of xóa hồ sơ game thủ ---------- */
+
 /* ---- báo câu dịch sai (nút nhỏ trên khung phụ đề) ---- */
 var bad=null;
 function badOpen(){
@@ -1876,13 +1938,14 @@ if(bb){
 var PT=A.load('mePlay',{min:0,g:{}}), sec=0, wasRun=false, sending=false;
 if(!PT||typeof PT.min!=='number') PT={min:0,g:{}};
 function flush(keep){
-  if(sending||PT.min<1) return;
+  if(OFF||sending||PT.min<1) return;
   var sent=PT; PT={min:0,g:{}}; A.save('mePlay',PT); sending=true;
   call('/play',{min:sent.min,games:sent.g},keep).then(function(m){ draw(m); }).catch(function(){
     PT.min+=sent.min; Object.keys(sent.g).forEach(function(k){ PT.g[k]=(PT.g[k]||0)+sent.g[k]; }); A.save('mePlay',PT);
   }).then(function(){ sending=false; });
 }
 setInterval(function(){
+  if(OFF){ wasRun=false; sec=0; return; }
   if(S.running){ wasRun=true; sec+=15; if(sec>=60){ sec-=60; PT.min++; var g=($('hsGame')&&$('hsGame').value||'').trim().slice(0,80); if(g) PT.g[g]=(PT.g[g]||0)+1; A.save('mePlay',PT); } }
   else if(wasRun){ wasRun=false; sec=0; flush(); }
 },15000);
@@ -1890,6 +1953,7 @@ window.addEventListener('pagehide',function(){ if(!S.running) flush(true); });
 
 /* mở trang Hồ sơ thì tải lại (tối đa mỗi 20 giây) */
 new MutationObserver(function(){ if(!$('p-hoso').classList.contains('on')) return; if(Date.now()-lastGet>20000) get(); rkLoad(); }).observe($('p-hoso'),{attributes:true,attributeFilter:['class']});
-if(ME) draw(ME);
+offUi();
+if(ME&&!OFF) draw(ME);
 setTimeout(function(){ get(); flush(); if($('p-hoso').classList.contains('on')) rkLoad(); },1500);
 })();
