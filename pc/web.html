@@ -11074,18 +11074,19 @@ function fsHintRowFix(list){
 /* 17/12/2026 (shop: "đè chữ không đúng vị trí, gắt chữ xuống dòng không đúng"; a phone held turned: one bubble's
    Vietnamese twice as big as the English, the next ones half its size): every bubble of a chat is written in the same
    letters, so the Vietnamese of every bubble on the phone gets one size, the middle of what its lines measure. A line
-   read level is measured on its letters (fsLineGeom); a line on a turned phone on the reader's box, less what the slant
-   adds to its height. A size alone (one bubble) is not shared */
+   read level is measured on its letters (fsLineGeom); on a turned phone the letters' size comes from the space between
+   the lines of a bubble. Fewer than two measures: not shared */
 function fsPhoneEm(list,vw2h){
   try{ var v=[];
     list.forEach(function(it){ if(!it||!it.inPh||!it.vi) return; var E=String(it.en||'').split('\n'), lett=function(e){ return (String(e||'').match(/[A-Za-z]/g)||[]).length>=3; };
       if(!fsTurn(it)){ var G=fsLineGeom(it,vw2h); if(G){ G.forEach(function(g,i){ if(lett(E[i])&&g.f>0) v.push(g.f); }); return; } }
-      var rt=fsTurn(it);
-      if(rt&&E.length===1&&lett(E[0])){ v.push(rt.h*0.74); return; }   /* the turned box of one line: as tall as that line's box read level */
-      var lr=it.lr&&it.lr.length===E.length?it.lr:(E.length===1?[{x:it.x,y:it.y,w:it.w,h:it.h}]:null); if(!lr) return;
-      var tn=Math.tan(Math.min(0.4,Math.abs((it.rot&&it.rot.a)||it.tiltA||0)));
-      lr.forEach(function(r,i){ if(!lett(E[i])) return; var hb=r.h-tn*r.w*vw2h; if(hb>r.h*0.45) v.push(hb*0.74); }); });
-    if(v.length<3) return 0;
+      /* a turned text: the boxes the reader gives a turned line are not sure (one read as tall as the line, the next a
+         third taller), the space between two of its lines is: from one line's middle to the next, along the slant,
+         about 1.32 of the letters' size (the test phone: letters 22, lines 29 apart) */
+      var rt=fsTurn(it), lr=it.lr; if(!rt||!lr||lr.length<2||lr.length!==E.length) return; var ta=Math.tan(rt.a), ca=Math.cos(rt.a);
+      for(var i=1;i<lr.length;i++){ var p=lr[i-1], q=lr[i], dcy=(q.y+q.h/2)-(p.y+p.h/2), dcx=((q.x+q.w/2)-(p.x+p.w/2))*vw2h, pit=(dcy-dcx*ta)*ca;
+        if(pit>0&&lett(E[i])&&lett(E[i-1])) v.push(pit/1.32); } });
+    if(v.length<2) return 0;
     v.sort(function(a,b){ return a-b; }); return v[v.length>>1];
   }catch(e){ return 0; }
 }
@@ -11558,8 +11559,9 @@ function fsPhoneMerge(blocks,cv){
       var asp=video.videoWidth?video.videoHeight/video.videoWidth:0.5625, colL=Math.abs(a.x-c.x)<lh*asp*1.2, colR=Math.abs((a.x+a.w)-(c.x+c.w))<lh*asp*1.2;
       var sa=side(a), sc=side(c); if(sa!=='c'&&sc!=='c'&&sa!==sc&&!colL&&!colR) continue;
       if(fsNameLn(String(a.en).split('\n').pop())||fsNameLn(String(c.en).split('\n')[0])) continue;   /* a contact's name is not joined to the message under or above it */
-      var ba=bg(a), bc=bg(c); if(ba&&bc&&Math.abs(ba[0]-bc[0])+Math.abs(ba[1]-bc[1])+Math.abs(ba[2]-bc[2])>45) continue;
-      var cut=cv?fsBubCut(cv,la,lc,fsBubAng(a,c)):false; if(cut===true) continue;   /* a bubble's edge between them */
+      var tight=(colL||colR)&&gap<lh*0.75;   /* 17/12: as close as the lines of one text, in one column: one bubble (see fsPhoneSplit) */
+      var ba=bg(a), bc=bg(c); if(!tight&&ba&&bc&&Math.abs(ba[0]-bc[0])+Math.abs(ba[1]-bc[1])+Math.abs(ba[2]-bc[2])>45) continue;
+      var cut=cv&&!tight?fsBubCut(cv,la,lc,fsBubAng(a,c)):false; if(cut===true) continue;   /* a bubble's edge between them */
       if(gap>lh*0.9&&cut!=='in') continue;   /* further apart: only with nothing but the bubble between them */
       var x0=Math.min(a.x,c.x), y0=Math.min(a.y,c.y), x1=Math.max(a.x+a.w,c.x+c.w), y1=Math.max(a.y+a.h,c.y+c.h);
       a.en=a.en+'\n'+c.en; a.lr=(a.lr||[{x:a.x,y:a.y,w:a.w,h:a.h}]).concat(c.lr||[{x:c.x,y:c.y,w:c.w,h:c.h}]); a.x=x0; a.y=y0; a.w=x1-x0; a.h=y1-y0; a._bg=undefined; delete a.col; gone.push(c); }
@@ -11588,6 +11590,14 @@ function fsNameLn(t){ t=String(t||'').trim();
 /* 17/12/2026 (shop: "đè chữ không đúng vị trí"): a bubble's side is where it sits on the phone. A sent bubble (right)
    whose Vietnamese is longer grows to the left, into the chat, not past the phone's right edge in small letters on
    two lines ("Chúc may / mắn"); a received one (left) grows to the right */
+/* a box on the phone moved with the phone (dx, dy in parts of the picture): its place, its lines, its turned box; the
+   letters measured on the old picture are measured again */
+function fsPhShift(it,dx,dy){
+  it.x+=dx; it.y+=dy;
+  (it.lr||[]).forEach(function(r){ r.x+=dx; r.y+=dy; r.ink=null; r.sl=undefined; });
+  if(it.rot){ it.rot=Object.assign({},it.rot,{cx:it.rot.cx+dx,cy:it.rot.cy+dy}); }
+  if(it.bubB!=null) it.bubB+=dy;
+  delete it.fine; }
 function fsPhoneSide(blocks){ var P=S.fph; if(!P) return;
   blocks.forEach(function(b){ if(!b.inPh) return; var lm=b.x-P.x, rm=P.x+P.w-(b.x+b.w);
     if(rm<lm*0.5&&rm<P.w*0.2) b.al='r'; else if(lm<rm*0.5&&lm<P.w*0.2) b.al='l'; }); }
@@ -11602,10 +11612,14 @@ function fsPhoneSplit(b,cv){
     /* 17/12/2026: not the short last line of a bubble ("you", "this!"): lines in one column are one bubble (fsPhoneMerge) */
     var lh0=Math.max(a.r.h,c.r.h)*(video.videoWidth?video.videoHeight/video.videoWidth:0.5625)*1.2, col=Math.abs(a.r.x-c.r.x)<lh0||Math.abs((a.r.x+a.r.w)-(c.r.x+c.r.w))<lh0;
     if(a.side!=='c'&&c.side!=='c'&&a.side!==c.side&&!col) cut=true;
-    if(a.bg&&c.bg&&Math.abs(a.bg[0]-c.bg[0])+Math.abs(a.bg[1]-c.bg[1])+Math.abs(a.bg[2]-c.bg[2])>45) cut=true;
+    /* 17/12/2026 (a phone swaying while it is read: the colours are taken from a picture a few points off the lines', a
+       short last line "come on" then sat on the chat's wallpaper and was cut from its bubble): two lines in one column as
+       close as the lines of one text are one bubble; the colours and edges only decide for lines further apart */
+    var tight=col&&c.r.y-(a.r.y+a.r.h)<Math.max(a.r.h,c.r.h)*0.75;
+    if(!tight&&a.bg&&c.bg&&Math.abs(a.bg[0]-c.bg[0])+Math.abs(a.bg[1]-c.bg[1])+Math.abs(a.bg[2]-c.bg[2])>45) cut=true;
     if(c.r.y-(a.r.y+a.r.h)>Math.max(a.r.h,c.r.h)*0.9) cut=true;
     if(fsNameLn(E[i])||fsNameLn(E[i-1])) cut=true;   /* a contact's name: a row of its own */
-    if(!cut&&cv&&fsBubCut(cv,a.r,c.r,fsBubAng(b))===true) cut=true;   /* 9/12 18:09: a bubble's edge between the two lines */
+    if(!cut&&!tight&&cv&&fsBubCut(cv,a.r,c.r,fsBubAng(b))===true) cut=true;   /* 9/12 18:09: a bubble's edge between the two lines */
     if(cut) G.push([i]); else G[G.length-1].push(i); }
   if(G.length<2) return [b];
   return G.map(function(ix){ var lr=ix.map(function(k){ return b.lr[k]; }), x0=Math.min.apply(null,lr.map(function(r){ return r.x; })), y0=Math.min.apply(null,lr.map(function(r){ return r.y; }));
@@ -11844,7 +11858,13 @@ function flTick(my){
     if(rf.c>=0.45){ it.sig=flPatch(g,it); phSeen.push(it); }   /* still under it, a little off: the box stays where it is */
     else if(rf.c<0.3) phGone.push(it); });
   if(phSeen.length) ch=ch.filter(function(it){ return phSeen.indexOf(it)<0; });
-  if(phGone.length){ var nG=S.fl.items.length; S.fl.items=S.fl.items.filter(function(it){ return phGone.indexOf(it)<0; }); ch=ch.filter(function(it){ return phGone.indexOf(it)<0; }); log('chữ trên điện thoại: chữ gốc dưới '+(nG-S.fl.items.length)+' khung không còn (trang đã đổi), bỏ khung'); phMv=true; }
+  /* 17/12/2026 (shop: "sửa thêm mục 2"; report 14:51: 134 times "ẩn chữ Việt chờ đọc lại" in 3 minutes, each message
+     back only after 5-8 s): a bubble whose English is not found under its box any more keeps its Vietnamese and is read
+     again at once, at its place (flVerify, no waiting for a still picture). Only a reading that finds other words
+     there (the chat scrolled, another page) takes the box away; the quick look on the phone then puts the messages in
+     their new places */
+  if(phGone.length){ var pN=0; phGone.forEach(function(it){ if(!it.pv){ it.pv=Date.now(); pN++; } it.chk=true; it.vAt=0; });
+    ch=ch.filter(function(it){ return phGone.indexOf(it)<0; }); if(pN) log('chữ trên điện thoại: chữ gốc dưới '+pN+' khung lệch chỗ, giữ chữ Việt và đọc lại ngay'); }
   if(phMv) flDraw();
   if(ch.length&&(moved>N*0.6||ch.length===S.fl.items.length&&moved>N*0.35)){ var n0=S.fl.items.length;
     S.fl.items=S.fl.items.filter(function(it){ return ch.indexOf(it)<0||it.hud; });   /* a box known to sit over moving scenery is read again instead: the scenery always changes under it */
@@ -11862,13 +11882,13 @@ function flTick(my){
     if(it.hid){ if(!flChanged(g,it)){ delete it.hid; hidN++; } return; }
     var chg=ch.indexOf(it)>=0;
     if(!chg){ if(!it.fine) it.fine=flFine(it); return; }   /* the sharp look at its English, taken while it stands */
-    if(it.pv){ if(Date.now()-it.pv>4000){ delete it.pv; it.hid=Date.now(); hidN++; hidL++; } return; }   /* not checked in 4 s (machine busy): hidden after all */
+    if(it.pv){ if(Date.now()-it.pv>(it.inPh?9000:4000)){ delete it.pv; it.hid=Date.now(); hidN++; hidL++; } return; }   /* not checked in 4 s (machine busy): hidden after all (a phone bubble: 9 s) */
     var cr=it.fine?Math.abs(flFineCorr(flFine(it),it.fine)):1;
     /* 9/12/2026 16:49 (shop, proposal A): a box whose picture changed a little (GTA VI's controller page: every 4 s,
        12 times, hidden, read again, the same words, shown again after 3 s) stays up while it is read again; only
        when its picture is quite another (corr < 0.2: the words are gone) is it hidden at once */
-    if(cr<0.2){ it.hid=Date.now(); it.chk=true; hidN++; hidL++; }
-    else if(cr<0.5){ it.pv=Date.now(); it.chk=true; it.vAt=0; pvN++; }
+    if(cr<0.2&&!(it.inPh&&phOn)){ it.hid=Date.now(); it.chk=true; hidN++; hidL++; }
+    else if(cr<0.5){ it.pv=Date.now(); it.chk=true; it.vAt=0; pvN++; }   /* 17/12: a bubble on the phone is never hidden only because its picture changed: kept up and read again at once */
   });
   if(hidL) log('chữ trên màn hình: chữ gốc dưới '+hidL+' khung đã đổi, ẩn chữ Việt chờ đọc lại');
   if(pvN&&Date.now()-(S.fl.pvSaid||0)>60000){ S.fl.pvSaid=Date.now(); log('chữ trên màn hình: hình dưới '+pvN+' khung đổi nhẹ, giữ chữ Việt trong lúc đọc lại'); }
@@ -11963,10 +11983,16 @@ async function flVerify(my){
   try{
     var sc=Math.min(1,960/vw); flc.width=Math.round(vw*sc); flc.height=Math.round(vh*sc); flcx.drawImage(video,0,0,flc.width,flc.height); FLC_N++;   /* for the colours now */
     for(var k=0;k<list.length;k++){
-      var it=list[k], px=it.w*0.15, py=it.h*0.35, x=Math.max(0,it.x-px), y=Math.max(0,it.y-py), w=Math.min(1-x,it.w+2*px), h=Math.min(1-y,it.h+2*py);
+      var it=list[k], px=it.w*(it.inPh?0.25:0.15), py=it.h*(it.inPh?0.6:0.35), x=Math.max(0,it.x-px), y=Math.max(0,it.y-py), w=Math.min(1-x,it.w+2*px), h=Math.min(1-y,it.h+2*py);
       var got=await fsRead(x*vw,y*vh,w*vw,h*vh,900), txt=got.map(function(b){ return b.en; }).join('\n');
       var a=norm(it.en), bb=norm(txt);
-      if(txt&&(similar(it.en,txt)||dice(it.en,txt)>0.7||bb.indexOf(a)>=0||a.indexOf(bb)>=0&&bb.length>=a.length*0.6)){ it.chk=false; it.soft=false; it.miss=0; delete it.pv; it.okN=(it.okN||0)+1; it.sig=flPatch(S.fl.prev,it); it.fine=flFine(it); if(it.hid){ delete it.hid; recol=true; }
+      if(txt&&(similar(it.en,txt)||dice(it.en,txt)>0.7||bb.indexOf(a)>=0||a.indexOf(bb)>=0&&bb.length>=a.length*0.6)){
+        /* 17/12/2026: a bubble on the phone found again a little further (the phone moved): its box goes to where its
+           English is now (where the reader found that text), then it is looked at there from now on */
+        var gb=null, gs=-1; got.forEach(function(q){ var d=dice(it.en,q.en); if(d>gs){ gs=d; gb=q; } });   /* its own text among what was read there (a neighbour's lines may be in the window too) */
+        if(it.inPh&&gb&&gs>0.6){ var mdx=gb.x-it.x, mdy=gb.y-it.y;
+          if((Math.abs(mdx)>0.002||Math.abs(mdy)>0.003)&&Math.abs(mdx)<it.w*0.4+0.01&&Math.abs(mdy)<it.h*0.8+0.01){ fsPhShift(it,mdx,mdy); recol=true; } }
+        it.chk=false; it.soft=false; it.miss=0; delete it.pv; it.okN=(it.okN||0)+1; it.sig=flPatch(S.fl.prev,it); it.fine=flFine(it); if(it.hid){ delete it.hid; recol=true; }
         /* the same text, another look: the menu's highlight moved onto it or off it. Its box takes the new colours, the
            translation stays (no AI, no flicker) */
         if(it.lc) recol=true;   /* rows of a list: each row's colours are taken again when drawn */
@@ -12076,7 +12102,7 @@ async function flRead0(my,first){
       if(blocks.some(function(b){ return fsSamePlace(it,b)&&(fsSameText(it.en,b.en)||dice(it.en,b.en)>0.6||flWordsIn(it.en,b.en)>=0.6||flWordsIn(b.en,it.en)>=0.75)||fsNear(it,b)&&norm(it.en)===norm(b.en)&&fsOverlap(it,b)>0.1; })) return;
       it.chk=true; it.soft=false; it.vAt=0; lost++; });
     if(lost) S.fl.vAt=0; }
-  var g2=S.fl.prev, add=[];
+  var g2=S.fl.prev, add=[], phMoved=0;
   blocks.forEach(function(b){ try{ var c0=zColors(flc,b); b.col=c0; var L=parseInt(String(c0.bg||'#000').slice(1),16), lum=((L>>16&255)*0.3+(L>>8&255)*0.59+(L&255)*0.11)/255; b.panel=c0.plain>=0.6&&lum>0.55; }catch(e){} });   /* dark letters on a plain light page (a phone, a note): screen text, even in the subtitle area */
   if(!conf) S.fl.seen=blocks.slice(0,40);
   var cOld=S.fl.cands||[], cNew=[], cNow=Date.now();
@@ -12121,6 +12147,13 @@ async function flRead0(my,first){
     if(S.fl.items.some(function(it){ return live(it)&&fsSameBox(b,it); })) return;   /* already on screen in a box with this text (a fuller one), at this place */
     S.fl.items=S.fl.items.filter(function(it){ return !fsSameBox(it,b); });   /* a box with a piece of this text: the fuller new one replaces it */
     var same=S.fl.items.filter(function(it){ return live(it)&&fsOverlap(it,b)>0.15; });   /* an older box under the new one (the page scrolled): it goes */
+    /* 17/12/2026 (the test phone moved 20-30 points: the bubble read again at its new place was "already on screen", so
+       its box stayed where the phone had been, the Vietnamese beside the English): the same message on the phone, read a
+       little further: its box goes there (its Vietnamese kept, nothing asked again) */
+    var mvIt=b.inPh?same.filter(function(it){ return it.inPh&&it.vi&&!fsSamePlace(it,b)&&(norm(it.en)===norm(b.en)||similar(it.en,b.en)||dice(it.en,b.en)>0.85); })[0]:null;
+    if(mvIt){ ['x','y','w','h','lr','rot','lh','al','bubB','bubExt','tiltA','xb','caps'].forEach(function(k){ if(b[k]===undefined) delete mvIt[k]; else mvIt[k]=b[k]; });
+      try{ var cm=b.col; if(cm&&cm.bg&&cm.plain>=0.22){ mvIt.bg=cm.bg; mvIt.fg=cm.fg||''; } }catch(e){}
+      mvIt.sig=flPatch(g2,mvIt); delete mvIt.fine; delete mvIt.pv; delete mvIt.hid; mvIt.chk=false; mvIt.at=Date.now(); phMoved++; return; }
     if(same.some(function(it){ var a=norm(it.en), c=norm(b.en); if(!fsSamePlace(it,b)) return a===c&&fsOverlap(it,b)>0.25; return similar(it.en,b.en)||dice(it.en,b.en)>0.8||a.indexOf(c)>=0||c.indexOf(a)>=0||flWordsIn(b.en,it.en)>=0.75; })) return;   /* already on screen (also read as one line or two, or only part of it this time) */   /* already on screen (also read as one line or two) */
     if(same.length) S.fl.items=S.fl.items.filter(function(it){ return same.indexOf(it)<0; });
     b.sig=flPatch(g2,b); b.at=Date.now();
@@ -12146,6 +12179,7 @@ async function flRead0(my,first){
       return !!m; });
     if(S.fl.items.length!==nb) flDraw(); }
   S.fl.cands=conf?cOld.filter(function(k){ return !k.hit&&cNow-k.at<15000; }).map(function(k){ k.tried=1; return k; }):cNew.slice(0,cMax);
+  if(phMoved) flDraw();
   if(!add.length){ S.fl.busy=false; return; }
   var need=[];
   var hudN=0;
