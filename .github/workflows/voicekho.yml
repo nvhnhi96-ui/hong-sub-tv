@@ -19,6 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       parts: ${{ steps.p.outputs.parts }}
+      maxp: ${{ steps.p.outputs.maxp }}
     steps:
       - uses: actions/checkout@v4
       - id: lr
@@ -37,6 +38,7 @@ jobs:
           GAME=$(python -c "import json;print(json.load(open('voicekho/run.json'))['game'])")
           [ -s lines.json ] || python voicekho/build.py --dump "$GAME" lines.json
           python -c "import json;r=json.load(open('voicekho/run.json'));print('parts='+json.dumps([str(p)+'/'+str(i) for p in (r.get('only') or range(r.get('parts',4))) for i in range(r.get('split',1))]))" >> "$GITHUB_OUTPUT"
+          python -c "import json;print('maxp='+str(int(json.load(open('voicekho/run.json')).get('max',20))))" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: lines
@@ -49,6 +51,7 @@ jobs:
     timeout-minutes: 350
     strategy:
       fail-fast: false
+      max-parallel: ${{ fromJSON(needs.lines.outputs.maxp) }}   # run.json "max": leave GitHub machines free for other work (17/12/2026)
       matrix:
         part: ${{ fromJSON(needs.lines.outputs.parts) }}
     steps:
@@ -76,6 +79,7 @@ jobs:
           PYTHONIOENCODING: utf-8
           PYTHONUNBUFFERED: '1'
           KHO_FILE: lines.json
+          SKIPW_FILE: voicekho/skipw.json
         run: |
           GAME=$(python -c "import json;print(json.load(open('voicekho/run.json'))['game'])")
           START=$(python -c "import json;print(json.load(open('voicekho/run.json'))['start'])")

@@ -157,6 +157,8 @@ def main():
     W = 60
     nwin = (len(work) + W - 1) // W
     BLOCK = os.environ.get('BLOCK') == '1'
+    SKIPW = set(json.load(open(os.environ['SKIPW_FILE'])).get('skipw', [])) if os.environ.get('SKIPW_FILE') else set()
+    if SKIPW: print('skipping', len(SKIPW), 'windows done earlier')
     TAG = os.environ.get('TAG', 'ai')
     stats = {'J': 0, 'L': 0, 'M': 0, 'F': 0, 'U': 0, 'voiced': 0, 'secs': 0.0}
     t0 = time.time()
@@ -165,6 +167,7 @@ def main():
             if wi * parts // nwin != part: continue
         elif wi % parts != part: continue
         if SUB and (wi // parts) % SUB[1] != SUB[0]: continue   # a re-run split into smaller jobs (SUB="i/k")
+        if wi in SKIPW: continue                                 # done by an earlier run that was stopped (17/12/2026)
         win = work[w0:w0 + W]
         ctx0 = max(0, start + w0 - 8)            # a few lines before, so the first lines of the window have context
         before = lines[ctx0:start + w0]
