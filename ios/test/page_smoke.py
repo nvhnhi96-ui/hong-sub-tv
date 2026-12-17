@@ -98,7 +98,8 @@ SCREENS = r"""async(want)=>{
   }
   try{ go('choi'); }catch(e){ out.push('hsGo choi: '+e); }
   await wait(500);
-  return {screens:ps, missing:missing, out:out};
+  var logs=[]; try{ logs=(window.hsApi&&window.hsApi.logs)?window.hsApi.logs().slice():[]; }catch(e){}   /* the whole diary (hsFitT.logs() gives its last 12 lines only) */
+  return {screens:ps, missing:missing, out:out, logs:logs};
 }"""
 
 WRAPPER = ('<!DOCTYPE html>\n<html lang="vi">\n<head>\n<meta charset="utf-8">\n'
@@ -205,6 +206,12 @@ async def main():
             fail.append('screens: ' + x)
         for x in screen_errs[:20]:
             fail.append('script error while opening the screens: ' + x)
+        # 17/12/2026: a screen that catches its own error writes it in the page's diary and shows nothing (the library
+        # page with `tier` cut out of it: "lỗi trang thư viện: tier is not defined", an empty library, no script error).
+        # The diary is read again after the screens were opened
+        seen = set(lines)
+        for x in [y for y in (scr.get('logs') or []) if isinstance(y, str) and y not in seen and any(w in y for w in BAD) and not is_net(y)][:20]:
+            fail.append('the page wrote an error in its diary while the screens were opened: ' + x)
     for x in fail:
         print('  FAIL ' + x)
     if fail:

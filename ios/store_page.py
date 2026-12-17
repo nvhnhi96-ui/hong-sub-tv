@@ -21,8 +21,20 @@ phone page), never loosen the check to get a build through.
 The iPhone app sells nothing. The day it does, it must be with Apple's In-App Purchase, shown to App Review, and
 described in the review notes (ios/appstore/metadata.json).
 
+17/12/2026. Apple refused build 1137, made with the cuts above, under 2.5.19 once more, this time from the code alone:
+"a remotely controlled notice and a VIP status mechanism linked to payment and plan purchase content". The page and
+the buttons were gone, but the engine still asked vipOn() in sixteen places (answered "no" by stand-ins written here),
+and the bell showed news read from the repository. Stand-ins are no longer enough: step 4b writes "false" where the
+engine asks about a paid plan, a lock or selling, tells the page that the Windows and Android apps are not there, and
+tools/ios_dce.cjs (terser, kept in tools/vendor) removes every branch that can no longer run. The same step cuts
+what the shop could change on a phone from afar (the bell, the versions.json wall, the pinned chat note, a TV page
+fetched into a hidden frame, a reader library fetched from a CDN). Step 7 g) stops the build if any of it comes back,
+and step 10 stops it if a name is used whose declaration was cut. node is needed (the workflows set it up).
+A NEW FEATURE OF THE PHONE PAGE THAT SELLS, LOCKS, SHOWS A PAID STATUS, OR SHOWS SOMETHING THE SHOP WRITES ON A SERVER
+must be cut here before an iPhone build is made, and what the iPhone app does online must be said in the review notes.
+
 Usage: python3 ios/store_page.py [in.html] [out.html]     (after pc/sync_web.py and phone/build_app.py)"""
-import pathlib, re, shutil, subprocess, sys, tempfile
+import json, pathlib, re, shutil, subprocess, sys, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ARGS = [x for x in sys.argv[1:] if not x.startswith('--')]
@@ -133,44 +145,34 @@ block = cut_js("/* ---------- VIP: translation through the shop's server",
 dev = re.search(r"^function vipDev\(\)\{.*\}$", block, re.M)
 if not dev:
     die('function vipDev() not found in the VIP block')
-STUB = """/* iPhone app: the shop's own translation server is not used here (ios/store_page.py) */
-S.vip={code:'',ok:false,until:0}; S.vipDown=0; S.vipOut=0;
-""" + dev.group(0) + """
-function vipOn(){ return false; }
-function vipAsk(){ var e=new Error('cool'); e.cool=true; return Promise.reject(e); }
-function vipAskCall(){ return vipAsk(); }
-function swLocked(){ return false; }
-function swNag(){}
-function vipMoney(n){ return (n||0).toString().replace(/\\B(?=(\\d{3})+(?!\\d))/g,'.')+'đ'; }
-function aiPlanSub(k){ return k?'Mã AI riêng ('+gKeys().length+' mã)':'Đang dùng máy dịch miễn phí. Thêm mã AI để dịch hay hơn'; }
-function aiPlanGo(){ return 'dich'; }
-function khoLock(){ return false; }
-function khoIsFree(){ return true; }
-function khoBadge(){ return ''; }
-function khoNote(){ return ''; }
-function khoGo(){ return 'game'; }
-function khoPlanUi(){}
-function khoOpen(){}
-function khoKt(){ return (window.HSIOS&&HSIOS.kk)||''; }   /* 16/12/2026: the iPhone app's ticket for the library's server */
-function khoKtGet(){}
-function khoGoTx(){ return ''; }
-function khoAsk(){ return false; }
-"""
+# 17/12/2026: Apple refused build 1137 again (2.5.19): "a VIP status mechanism linked to payment and plan purchase
+# content" and "a remotely controlled notice", found in the code. Until then the rest of the engine still asked
+# vipOn(), khoLock(), swLocked() ... and got "no" from one-line answers written here: the questions were the mechanism
+# Apple saw. No answers are written any more: step 4b writes "false" where the engine asks and tools/ios_dce.cjs
+# removes the branches, so nothing in the iPhone page knows what a paid plan is.
+# The one thing kept from the block is the random id of this install (the shared library's daily count, the daily
+# "app opened" count, Hồ sơ game thủ). The phone page calls it vipDev() and keeps it under "vipdev" for old reasons; it is
+# no status. Here it is devId(), kept under "devid".
+LEGACY_DEV_KEY = True   # True: an install that has the id under the old name "vipdev" keeps it (read once, saved as
+                        # "devid"), so TestFlight customers keep their Hồ sơ game thủ. Set False
+                        # once customers have opened a build made with True: then the old name is nowhere in the page.
+body = re.match(r"^function vipDev\(\)\{\s*var d=load\('vipdev',''\);\s*if\(!d\)\{(.*)save\('vipdev',d\);\s*\}\s*return d;\s*\}$", dev.group(0), re.S)
+if not body:
+    die('function vipDev() no longer reads as: load the id, make one if there is none, save it')
+STUB = ("/* iPhone app (ios/store_page.py): the random id of this install */\n"
+        "function devId(){ var d=load('devid','');"
+        + (" if(!d){ d=load('vipdev',''); if(d) save('devid',d); }" if LEGACY_DEV_KEY else '')
+        + " if(!d){" + body.group(1) + "save('devid',d); } return d; }\n"
+        "function khoKt(){ return (window.HSIOS&&HSIOS.kk)||''; }   /* the iPhone app's ticket for the library's server */\n")
 a = t.index("(function(){ var k=load('keys',[]); $('hsKeys').value=")
 t = t[:a] + STUB + t[a:]
-STUBBED = {'vipOn', 'vipAsk', 'vipAskCall', 'vipMoney', 'vipDev', 'swLocked', 'swNag', 'aiPlanSub', 'aiPlanGo', 'khoLock', 'khoBadge', 'khoNote', 'khoGo', 'khoPlanUi', 'khoOpen'}
+STUBBED = set()   # nothing is answered by a stand-in any more (see above)
 
 # Thư viện Việt hóa (11/12/2026): the "Miễn phí / VIP" filter, "Chưa có game? Mua tại shop" on each game and the shop's
 # game packs under the library (the shop: "chỉ là Iphone không đưa mua bán lên đây gì cả"): the iPhone app sells nothing
 cut_js("/* ---------- Thư viện Việt hóa: what the shop sells there", "/* ---------- end of what the shop sells on the library page ---------- */",
-       """/* iPhone app: the library shows the games only, nothing is sold here (ios/store_page.py) */
-function gfTierChips(){ return []; }
-function readyLockHtml(){ return ''; }
-function lockSkip(){ return false; }
-function gfBuyHtml(){ return ''; }
-function gfBuyWire(){}
-function gfPlusUi(){}
-""")
+       '')
+
 
 # the shop's own tool (re-translate a game's whole store through the VIP server), opened by a hidden gesture
 cut_js("/* ---------- the shop's own tool: one pass over the dialogue lines of this game's store", "async function tmFlush(){")
@@ -208,26 +210,252 @@ rep("(IOS?'Cập nhật trong app TestFlight. Mở TestFlight › Hóng Sub, b�
 
 # ---------------------------------------------------------------- 4. the markup: the VIP page and every way into it
 # Hồ sơ game thủ (12/12/2026): đổi Hóng Xu ra ngày VIP không có trên iPhone; điểm danh, danh hiệu, báo câu dịch sai vẫn giữ
-cut_js("/* ---------- Hóng Xu: đổi xu ra ngày VIP", "/* ---------- end of Hóng Xu đổi ---------- */", "function meShopUi(){}\n")
+cut_js("/* ---------- Hóng Xu: đổi xu ra ngày VIP", "/* ---------- end of Hóng Xu đổi ---------- */")
 # 15/12/2026: chữ "Khách VIP" cạnh tên game thủ: iPhone không hiện
-cut_js("/* ---------- chữ Khách VIP cạnh tên", "/* ---------- end of chữ Khách VIP ---------- */", "function goldTag(){ return ''; }\nfunction goldWord(){ return ''; }\n")
-for el in ('p-vip', 'dkVipNav', 'dkVipChip', 'hsVipEmpty', 'hsVipNudge', 'hsVipHint', 'hsVipPromo', 'hsTmRedoRow', 'hsSwTv', 'hsPsPlus', 'hsXuShop'):
+cut_js("/* ---------- chữ Khách VIP cạnh tên", "/* ---------- end of chữ Khách VIP ---------- */")
+for el in ('p-vip', 'dkVipNav', 'dkVipChip', 'hsVipEmpty', 'hsVipNudge', 'hsVipHint', 'hsVipPromo', 'hsTmRedoRow', 'hsSwTv', 'hsPsPlus', 'hsXuShop', 'hsKhoPlan'):
     cut_el(el)
 
-# HTML comments about what was cut
+# HTML comments: all of them (17/12/2026). They are notes for whoever edits the phone page, about the Windows and Android
+# apps, the shop's admin pages and what is sold elsewhere; none of that belongs in the iPhone app's files
 def _html_comments(s):
     out = []
     for kind, a, b in parts(s):
         seg = s[a:b]
         if kind == 'html':
-            seg = re.sub(r'<!--(?:(?!-->)[\s\S])*-->', lambda m: '' if (VIP.search(m.group(0)) or "shop's own tool" in m.group(0)) else m.group(0), seg)
+            seg = re.sub(r'<!--(?:(?!-->)[\s\S])*-->', '', seg)
         out.append(seg)
     return ''.join(out)
 t = _html_comments(t)
 
 
+# ---------------------------------------------------------------- 4b. what Apple found in build 1137, and all of its kind
+# 17/12/2026, Apple on build 1137 (guideline 2.5.19 again, from the code, not from a screen): "the app may contain a
+# remotely controlled notice and a VIP status mechanism linked to payment and plan purchase content". Both were true:
+# the bell showed news read from web/notices.json, versions.json could put up "Cần cập nhật" on every phone, and
+# the engine still asked "is this a VIP machine?" in sixteen places. The whole page was then read for everything of
+# the same two kinds, and all of it goes here:
+#   A. what the shop could change on a phone from afar: the bell (news, "new games", updates), the versions.json wall
+#      and note, the TestFlight button, the Windows updater, the light TV app's hidden copy of a page fetched from the
+#      repository, the text reader's code fetched from a CDN (the iPhone reads with Apple's own reader)
+#   B. what belongs to selling or to a paid status: every question about VIP, the library's lock, the plan for the
+#      TV, the Google Play payment hooks, the gold name / crown of paying customers, decorations only they have
+#   C. the Windows and Android apps' own parts: the page is told those apps are not there and the code that could
+#      only run with them is removed (tools/ios_dce.cjs)
+# What stays reachable from the internet is content only, all of it named in the review notes
+# (ios/appstore/metadata.json): the library's lines, the per-game notes, pictures, and the player pages.
+import importlib.util as _ilu
+_cc = _ilu.spec_from_file_location('check_cut', str(ROOT / 'tools' / 'check_cut.py'))
+_lex_mod = _ilu.module_from_spec(_cc); sys.dont_write_bytecode = True; _cc.loader.exec_module(_lex_mod)
+
+
+def _blank():
+    """the page with, inside every script, comments and the inside of quotes / templates / regular expressions made
+    spaces (same length): a place found in it is a place in the page, and only real code is found"""
+    out = list(t)
+    for kind, a, b in parts(t):
+        if kind == 'script':
+            out[a:b] = list(_lex_mod.lex(t[a:b])[1])
+        else:
+            out[a:b] = [' ' if c != '\n' else c for c in t[a:b]]
+    return ''.join(out)
+
+
+def _close(bl, i):
+    """bl[i] is ( [ or {: the place just after the bracket that closes it"""
+    pair = {'(': ')', '[': ']', '{': '}'}
+    want, depth = [], 0
+    for k in range(i, len(bl)):
+        c = bl[k]
+        if c in pair:
+            want.append(pair[c])
+        elif c in ')]}':
+            if not want or want.pop() != c:
+                die('brackets do not match near %r' % t[max(0, k - 60):k + 20])
+            if not want:
+                return k + 1
+    die('no closing bracket after %r' % t[i:i + 60])
+
+
+def fold(name, value, least=1):
+    """write `value` in place of every call name(...) in the scripts (the declaration, if any, is left for step 9 and
+    the dead-code pass). At least `least` calls must be there: a name that is gone needs a look by a person"""
+    global t
+    bl = _blank()
+    hits = []
+    for m in re.finditer(r'(?<![\w$.])' + re.escape(name) + r'\s*\(', bl):
+        if re.search(r'function\s+$', bl[max(0, m.start() - 12):m.start()]):
+            continue
+        hits.append((m.start(), _close(bl, m.end() - 1)))
+    if len(hits) < least:
+        die('expected at least %d calls of %s(), found %d' % (least, name, len(hits)))
+    for a, b in reversed(hits):
+        t = t[:a] + value + t[b:]
+    return len(hits)
+
+
+def drop_fn(name):
+    """take out the declaration function name(...){...} (found once, in a script)"""
+    global t
+    bl = _blank()
+    ms = list(re.finditer(r'(?<![\w$.])function\s+' + re.escape(name) + r'\s*\(', bl))
+    if len(ms) != 1:
+        die('expected 1 declaration of function %s, found %d' % (name, len(ms)))
+    a = ms[0].start(); b = _close(bl, bl.index('{', _close(bl, ms[0].end() - 1)))
+    t = t[:a] + t[b:]
+
+
+def cut_stmt(start):
+    """cut the statement that begins with the text `start` (found once) and ends with the closing of its first { }"""
+    global t
+    if t.count(start) != 1:
+        die('expected 1 of %r, found %d' % (start[:90], t.count(start)))
+    a = t.index(start); bl = _blank()
+    b = _close(bl, bl.index('{', a + len(start) - 1))
+    t = t[:a] + t[b:]
+
+
+# ---- A1. the bell: news from web/notices.json, "new games in the list", a newer build, the voices to download.
+# All of it is put up from what the page reads on the internet, so on the iPhone there is no bell.
+cut_js("/* ---------- notifications: new version, new games, AI voices, news from the shop ---------- */",
+       "/* ---------- new version: green button in the top bar, one click to update ---------- */")
+# ---- A2. the Windows app's updater ("Hóng Sub tự tải, tự cài và mở lại") and its green button
+cut_js("/* ---------- new version: green button in the top bar, one click to update ---------- */",
+       "/* ---------- TV LG: Hóng Sub installs its app on the TV (Developer Mode)")
+for el in ('dkBell', 'dkNoti', 'dkUpdBtn', 'hsUpd'):
+    cut_el(el)
+rep(" var nb=$('dkNoti'); if(nb) nb.hidden=true;", '')   # the voice menu closed the bell's list when it opened
+# the Windows app's "Phiên bản" card (hidden on a phone): its lines, and the sentence about updating by itself
+cut_js("D.version().then(function(v){ $('dkVer').textContent='Bản '+v; $('dkVerNote').textContent=", "/* floating panel for the extra areas */", "})();\n\n")
+rep("var UPDTXT='Hóng Sub tự tải, tự cài và mở lại';\n", '')
+rep("  update:function(){ return Promise.resolve({}); }, updateInstall:function(){ return Promise.resolve({ok:false,err:'web'}); }\n", '')
+rep("  version:function(){ return Promise.resolve('trên web'); },\n", "  version:function(){ return Promise.resolve('trên web'); }\n")
+
+# ---- A3. versions.json: the "Cần cập nhật Hóng Sub" wall, the note of a newer TestFlight build, the TestFlight button.
+# The iPhone app asks only the App Store whether a newer version is out (mpVerIos, Apple's own lookup address)
+cut_js("/* ---------- which build the shop wants everyone on (7/12/2026) ----------", "function mpVerInit(){")
+rep(" later(function(){ try{ verGate(); }catch(e){} },6000); tvTypeUi&&tvTypeUi();", " tvTypeUi&&tvTypeUi();")
+rep("verWall:function(c,e){ return verWall(c,e); },verGate:function(){ return verGate(); },", '')
+cut_js("    /* the TestFlight build first (versions.json); the App Store only when that says nothing newer */\n",
+       "  if(play){ chk.textContent='Mở Google Play';",
+       "    chk.addEventListener('click',function(){ chk.disabled=true; chk.textContent='Đang kiểm tra...'; mpVerSay('');\n"
+       "      mpVerIos(true).then(function(v){ if(!v){ mpVerSay('Chưa kiểm tra được (mạng?). Thử lại sau.','hs-warn'); return; } mpVerIosShow(v,true); })\n"
+       "      .catch(function(){ mpVerSay('Chưa kiểm tra được (mạng?). Thử lại sau.','hs-warn'); })\n"
+       "      .then(function(){ chk.disabled=false; chk.textContent='Kiểm tra cập nhật'; }); });\n"
+       "    later(function(){ mpVerIos(false).then(function(v){ if(v&&v.ver) mpVerIosShow(v,false); }).catch(function(){}); },8000);\n"
+       "    return;\n  }\n")
+# the Android half of the same function (Google Play, the app's own download) ends the function: cut to its end
+cut_js("  if(play){ chk.textContent='Mở Google Play';", "/* ---------- TV Samsung: put the Hóng Sub app on the TV from the phone (Android and iPhone) ----------", "}\n")
+rep("  var play=PH&&PH.store&&(function(){ try{ return PH.store()==='play'; }catch(e){ return false; } })();\n", '')
+rep("(IOS?'Khi có bản mới, Hóng Sub báo ở đây kèm nút mở trang cập nhật.':play?'Bản Google Play: Google Play tự cập nhật.':'App tự xem có bản mới mỗi lần mở và tải về cho bạn; Android hỏi thì bấm Cập nhật.')",
+    "'Bấm Kiểm tra cập nhật để hỏi App Store có bản mới không.'")
+drop_fn('mpVerAnd')
+
+# ---- A3b. "Shop: ..." pinned at the top of the chat room, written by the shop on its admin page: a notice from afar
+cut_el('rmPin')
+rep("  var pin=$('rmPin'); if(pin){ pin.hidden=!RM.pin; pin.innerHTML=RM.pin?'<b>Shop:</b><span>'+esc(RM.pin)+'</span>':''; }\n", '')
+rep(" RM.more=!!d.more; RM.pin=d.pin||''; RM.off=d.off?1:0;", " RM.more=!!d.more; RM.off=d.off?1:0;")
+rep("  if(d.t==='rpin'){ RM.pin=d.pin||''; rmHead(); return true; }\n", "  if(d.t==='rpin') return true;\n")
+rep("more:false,pin:'',off:0", "more:false,off:0")
+
+# ---- A4. the light TV app: a hidden copy of the TV page, fetched from the repository at run time and run inside the
+# app's page. Code fetched after review does not belong in an App Store app. No TV runs the light app today (LG and
+# Samsung TVs are on the 1.0.393 page); when one does, its page has to come inside the app, not from the internet
+cut_js("/* ---------- App TV bản nhẹ (12/2026", "/* short messages to the TV (Hóng Sub opened, PS5 waking up...), shown there but not read aloud */")
+fold('liteTv', 'false', 2); fold('liteUse', 'false', 0); fold('liteFeed', 'void 0', 0); fold('liteBack', 'void 0', 2)
+
+# ---- A5. the text reader: the iPhone reads with Apple's own reader (NatOcr.swift). The other reader's program
+# (onnxruntime, fetched from a CDN) is never fetched: without Apple's reader, reading fails
+rep("&&window.webkit.messageHandlers.hs&&!window.HS_OCR_WASM);", "&&window.webkit.messageHandlers.hs);")
+rep("    if(!window.ort) await script(ORT+'ort.wasm.min.js');\n", "    throw new Error('bộ đọc chữ của iPhone chưa sẵn sàng');\n")
+cut_js("var OCR_BASE=window.HS_OCR_BASE||(D?'ocr/':'https://cdn.jsdelivr.net/gh/", "function readMode(){return ($('hsRead')&&$('hsRead').value)||'local';}", "var OCR_BASE='', ORT_BASE='';\n")
+cut_js("var OCR_LANG=window.HS_OCR_LANG||'https://cdn.jsdelivr.net/gh/", "/* ---------- English dictionary: letters the reader often mixes up", "var OCR_LANG='';\n")
+
+# ---- B1. VIP: the engine no longer asks. (The block itself, the page, the buttons: steps 1 and 4.)
+rep("    var vipFirst=hasG&&vipOn()&&Date.now()>=S.vipOut&&Date.now()>=S.vipDown, VIPW=2500;\n", "    var vipFirst=false, VIPW=2500;\n")
+rep("typeof vipOn==='function'&&vipOn()", 'false', 2)
+fold('vipOn', 'false', 10)
+fold('tmVipSkip', 'false', 2); drop_fn('tmVipSkip')
+rep(",vip:vipOn()?1:0" if False else ",vip:false?1:0", '')                       # the daily "app opened" count
+rep("tiktok:'tích tóc',vip:'víp',", "tiktok:'tích tóc',")                         # how the voice says a word
+rep("vac:vipAskCall,", '')                                                        # a test hook
+rep("var VIPMARK='\\n\\n----------\\n';\n", '')
+rep("+VIPMARK+", "+'\\n\\n----------\\n'+")
+fold('vipDev', 'devId()', 5)
+# ---- B2. the library's lock ("needs VIP"), the plan for the TV, what the shop sells on the library page
+cut_js("  var gr=box.querySelector('[data-r=\"game\"]'), lk=gr&&gr.querySelector('.pl-lock'), lh=g&&kn?readyLockHtml(g):'';\n",
+       "  document.documentElement.classList.toggle('hs-run',!!S.running);\n  quickUi();\n}\nsetInterval(function(){ try{ if(!S.stream) readyUi(); }catch(e){} },4000);")
+rep("if(!r||!e.target.closest('button')||e.target.closest('.pl-lock')) return;", "if(!r||!e.target.closest('button')) return;")
+for name, value, least in (('khoLock', 'false', 5), ('khoIsFree', 'true', 0), ('khoBadge', "''", 2), ('khoNote', "''", 2),
+                           ('khoGoTx', "''", 4), ('khoAsk', 'false', 2), ('khoGo', "'game'", 1), ('aiPlanGo', "'dich'", 1),
+                           ('lockSkip', 'false', 1), ('gfBuyHtml', "''", 1),
+                           ('gfBuyWire', 'void 0', 1), ('gfPlusUi', 'void 0', 1), ('meShopUi', 'void 0', 1),
+                           ('goldTag', "''", 5), ('goldWord', "''", 1), ('noSell', 'true', 2)):
+    fold(name, value, least)
+fold('aiPlanSub', "(k?'Mã AI riêng ('+gKeys().length+' mã)':'Đang dùng máy dịch miễn phí. Thêm mã AI để dịch hay hơn')", 1)
+drop_fn('noSell')
+# the "Miễn phí / VIP" filter of the library
+rep("function gfTierOk(){ return gfTierChips().length>0; }\n", '')
+rep("  var tiers=gfTierChips(), gens=", "  var gens=")
+rep("(tiers.length?tiers.map(function(t){ return chip(t[0],t[1],'gft',S.gfTier||'all'); }).join('')+'<span class=\"gf-sep\" aria-hidden=\"true\"></span>':'')\n    +gens.map(", "gens.map(")
+rep("    if(t.dataset.gft) S.gfTier=t.dataset.gft; else if(t.dataset.gfg) S.gfGen=t.dataset.gfg;", "    if(t.dataset.gfg) S.gfGen=t.dataset.gfg;")
+rep("var q=gfNorm(S.gfQ||''), tier=S.gfTier||'all', gen=S.gfGen||'all';\n    if(tier!=='all'&&!gfTierOk()) tier=S.gfTier='all';\n", "var q=gfNorm(S.gfQ||''), tier='all', gen=S.gfGen||'all';\n")   # tier: still asked further down, always 'all' here
+rep("      if(tier==='free'&&!true) return false;\n      if(tier==='lock'&&true) return false;\n", '')
+rep("S.gfQ||'',S.gfTier||'',S.gfGen||''", "S.gfQ||'',S.gfGen||''")
+# ---- B3. Google Play payment (Android): the hooks were behind a typeof check
+rep("if(typeof gpEvt==='function'&&gPlay()){", "if(false){")
+# ---- B4. paying customers' gold name, crown and frame, and the decorations only they have: not shown, not offered
+rep("  el.classList.toggle('gold',!!gold);\n", '')
+rep(" $('meName').classList.toggle('gold',!!m.gold);", '')
+rep("fr:ME.fr,gold:ME.gold};", "fr:ME.fr};")
+rep("function setAv(el,id,pic,fr,gold){", "function setAv(el,id,pic,fr){ var gold=false;")
+rep("return c.own||!(c.gold&&true); }", "return !c.gold; }")
+rep("var fr=ME.frames||[], ns=true;", "var fr=ME.frames||[];")
+rep("fr.filter(function(f){ return f.own||!(f.gold&&ns); })", "fr.filter(function(f){ return !f.gold; })")
+_gold = 0
+def _nogold(m):
+    global _gold
+    _gold += 1
+    return 'false'
+_bl = _blank()
+for m in reversed(list(re.finditer(r'(?<![\w$.])(?:x|u|w|m|ME)\.gold\b(?!\s*=(?!=))', _bl))):
+    t = t[:m.start()] + 'false' + t[m.end():]; _gold += 1
+if _gold < 12:
+    die('expected the gold name / crown in at least 12 places, found %d' % _gold)
+
+# ---- C. the Windows app and the Android app are not there: which of the scripts ask
+IOS_DEFS = {'window.hsDesktop': None, 'window.HSPhone': None}
+
+
+def _dce(code):
+    node = shutil.which('node')
+    if not node:
+        die('node is needed to make the iPhone page (tools/ios_dce.cjs removes the code of other platforms and of selling)')
+    r = subprocess.run([node, str(ROOT / 'tools' / 'ios_dce.cjs')], input=json.dumps({'code': code, 'defs': IOS_DEFS}),
+                       capture_output=True, text=True, encoding='utf-8')
+    if r.returncode or not r.stdout.strip():
+        die('tools/ios_dce.cjs failed: ' + (r.stderr or 'no output').strip()[-400:])
+    return r.stdout
+
+
+def dead_code():
+    """every script of the page that is Hóng Sub's own (not the bundled libraries) through tools/ios_dce.cjs"""
+    global t
+    out, n = [], 0
+    for kind, a, b in parts(t):
+        seg = t[a:b]
+        if kind == 'script' and seg.strip() and re.search(r'window\.hsApi|hsDeskApi|HSIOS', seg):
+            seg = '\n' + _dce(seg) + '\n'; n += 1
+        out.append(seg)
+    if n < 2:
+        die('expected the engine and the page scripts, found %d scripts of Hóng Sub' % n)
+    t = ''.join(out)
+
+
 # ---------------------------------------------------------------- 5. the styles of what was cut
-CSSCUT = re.compile(r'VIP|Vip|(?<![A-Za-z])vip|\.(?:vq|vt|vn|vh|sw|cmp)-[A-Za-z]|\.cmp(?![A-Za-z0-9_-])')
+CSSCUT = re.compile(r'VIP|Vip|(?<![A-Za-z])vip|\.(?:vq|vt|vn|vh|sw|cmp)-[A-Za-z]|\.cmp(?![A-Za-z0-9_-])'
+                    r'|\.gf-buy|\.gf-lock|\.dk-buy|\.gf-go\.lock|\.hs-btn\.lock|\.pl-lock|\.gold(?![\w-])|\.me-crown'
+                    r'|\.dk-bell|\.dk-toast|\.hs-upd(?![\w-])|\.rm-pin|#dkUpdBtn|#dkBell|#dkNoti(?![\w-])|#hsUpd(?![\w-])|#rmPin|\.kho-plan')
 CSSNOTE = re.compile(r'VIP|Vip|(?<![A-Za-z])vip|gói câu|quyền lợi')   # comments about the cut styles
 
 
@@ -238,8 +466,6 @@ def css_clean(css):
     while i < n:
         if css.startswith('/*', i):
             e = css.find('*/', i + 2); e = n if e < 0 else e + 2
-            if not CSSNOTE.search(css[i:e]):
-                out.append(css[i:e])
             i = e; continue
         j = i
         while j < n and css[j] not in '{}' and not css.startswith('/*', j):
@@ -358,6 +584,10 @@ if '--show' in sys.argv:
         print('  cut comment: ' + cm[:150].replace('\n', ' '))
 
 
+# ---------------------------------------------------------------- 6b. the branches that can no longer run are removed
+dead_code()
+
+
 # ---------------------------------------------------------------- 7. the check: stop if any of it is left
 problems = []
 # a) words about paying, a bank transfer, a top-up. Game vocabulary ("Bank": "Ngân hàng", a bank robbery in a game's
@@ -371,8 +601,10 @@ for w in MONEY:
     if k >= 0:
         problems.append('still in the page: %r  ...%s...' % (w, t[max(0, k - 70):k + 90].replace('\n', ' ')))
 # b) VIP: only the few names the engine still calls may be left, and no text a person could read
-ALLOW = {'vipOn', 'vipAsk', 'vipAskCall', 'vipMoney', 'vipDev', 'vipdev', 'vip', 'vipOut', 'vipDown', 'vipFirst', 'VIPW', 'VIPMARK', 'tmVipSkip',
-         'Vipers'}   # an English word in a game's glossary ("Vipers": "Rắn Lục", presets/games.json), not VIP
+# 17/12/2026: no name of the VIP part is allowed any more (Apple found the "VIP status mechanism" by them in build 1137)
+ALLOW = {'Vipers'}   # an English word in a game's glossary ("Vipers": "Rắn Lục", presets/games.json), not VIP
+if LEGACY_DEV_KEY:
+    ALLOW.add('vipdev')   # the old name of the install's random id, read once (see LEGACY_DEV_KEY)
 for m in re.finditer(r'[A-Za-z0-9_$]*(?:VIP|Vip|(?<![A-Za-z])vip)[A-Za-z0-9_$-]*', t):
     w = m.group(0)
     if w not in ALLOW:
@@ -399,9 +631,32 @@ for w in ('gói phần mềm', 'data-sw=', 'hssw', '.sw-card', '.sw-tv', 'swplan
 # d) the always-shown text must not send people to TestFlight
 if 'Cập nhật trong app TestFlight' in t:
     problems.append('the version note still talks about TestFlight')
-# e) news from the shop (web/notices.json, read from the internet) reaches the iPhone app only when marked "ios": true
-if "(!window.HSIOS||x.ios===true)" not in t:
-    problems.append('the news list (pc/desk.js) no longer keeps unmarked news away from the iPhone app')
+
+# g) 17/12/2026 (Apple on build 1137): nothing the shop could change on a phone from afar, nothing of selling or of a
+#    paid status, no program fetched from the internet, no part of the Windows or Android apps' updating and paying.
+#    When this stops a build: take the new part out in step 4b (or keep it out of the phone page), never out of this list
+GONE = [
+    (r'notices\.json|versions\.json', 'a file of the repository that changes what the app shows'),
+    (r'(?i)testflight|beta\.itunes', 'TestFlight'),
+    (r'play\.google\.com|(?i:billing)|gpEvt|gPlay(?![\w$])|HSPhone\.gp', 'Google Play payment'),
+    (r'tự tải, tự cài|updateInstall|hsUpdateNow|onUpdateProgress|UPDTXT', "the Windows app's updater"),
+    (r'(?<![\w$])(?:khoLock|khoIsFree|khoBadge|khoNote|khoGoTx|khoAsk|khoPlanUi|khoOpen|khoGo|swLocked|swNag|aiPlanSub|aiPlanGo|gfTier\w*|gfBuy\w*|gfPlusUi'
+     r'|readyLockHtml|lockSkip|noSell|meShopUi|goldTag|goldWord|tmVipSkip)(?![\w$])', 'a question about a paid plan, a lock or selling'),
+    (r'LITE_SRC|liteFrame|liteHook|HS_VIRTUAL|createElement\(\s*[\'"]iframe', 'a page fetched from the internet and run inside the app'),
+    (r'importScripts|onnxruntime|createElement\(\s*[\'"]script|HS_OCR_WASM|HS_OCR_BASE|HS_OCR_LANG', 'program code or reader files fetched from the internet'),
+    (r"me-crown|classList\.toggle\(\s*'gold'|RM\.pin|rmPin|<b>Shop:</b>", "a paying customer's mark, or the shop's pinned note"),
+    (r'dkBell|dkNoti(?![\w-])|dkUpdBtn', 'the bell and the update button'),
+]
+for pat, what in GONE:
+    for m in re.finditer(pat, t):
+        problems.append('%s is still in the page: %r  ...%s...' % (what, m.group(0), t[max(0, m.start() - 70):m.end() + 70].replace('\n', ' ')))
+        break
+# the mark of a paying customer ("gold") is read only to leave their own decorations out of the lists
+_js = '\n'.join(t[a:b] for kind, a, b in parts(t) if kind == 'script')
+for m in re.finditer(r'\.gold(?![\w$])', _js):
+    c = _js
+    if not re.search(r'(?<![\w$])[cf]$', c[max(0, m.start() - 2):m.start()]):
+        problems.append("a paying customer's mark is still read: ...%s..." % c[max(0, m.start() - 70):m.end() + 50].replace('\n', ' '))
 
 # f) every script still reads as JavaScript (a cut in the wrong place would break the whole page)
 node = shutil.which('node')
@@ -457,6 +712,30 @@ sys.path.insert(0, str(ROOT / 'tools'))
 import check_cut
 for p in check_cut.check(T0, t, allow=_GUARDED):
     problems.append('cut too much (tools/check_cut.py): ' + p)
+
+# ---------------------------------------------------------------- 10. the same once more, by a real JavaScript reader
+# 17/12/2026: while the library's "Miễn phí / VIP" filter was being taken out, `var tier` went and two uses of `tier`
+# stayed. The page caught the error itself ("lỗi trang thư viện: tier is not defined") and showed an empty library;
+# steps 8 and 9 said nothing (a local name, declared in other functions too) and neither did the page check in CI.
+# tools/ios_dce.cjs lists the names each script uses without declaring them anywhere in reach: a name that is used so
+# in the iPhone page and was not in the phone page is a use whose declaration was cut
+def _free_names(page):
+    free, top = set(), set()
+    node = shutil.which('node')
+    for kind, a, b in parts(page):
+        if kind != 'script' or not page[a:b].strip():
+            continue
+        r = subprocess.run([node, str(ROOT / 'tools' / 'ios_dce.cjs')], input=json.dumps({'names': True, 'code': page[a:b]}),
+                           capture_output=True, text=True, encoding='utf-8')
+        if r.returncode:
+            die('tools/ios_dce.cjs could not read a script: ' + r.stderr.strip()[-300:])
+        j = json.loads(r.stdout)
+        free |= set(j['free']); top |= set(j['top'])
+    return free - top
+for name in sorted(_free_names(t) - _free_names(T0)):
+    k = re.search(r'(?<![\w$.])' + re.escape(name) + r'(?![\w$])', _code_only(t))
+    problems.append('%s is used but its declaration was cut: ...%s...'
+                    % (name, _code_only(t)[max(0, k.start() - 90):k.end() + 60].replace('\n', ' ') if k else ''))
 
 if problems:
     print('ios/store_page.py: the iPhone page is NOT made. Apple refuses (and may close the developer account for) an app with\n'
