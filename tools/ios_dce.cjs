@@ -6,9 +6,9 @@
    that can no longer run, so the code of those parts is not in the iPhone app at all (App Store guideline 2.5.19:
    code that is there but switched off is a "hidden feature"; Apple reads the files of an app).
 
-   It only removes: no name is changed (mangle off), nothing is reordered, and only these passes run: constant
-   folding (evaluate, conditionals), single-assignment constants (reduce_vars), unreachable code (dead_code),
-   unused local names (unused) and statements without effect (side_effects).
+   It only removes: no name is changed (mangle off), and only these passes run: constant folding (evaluate,
+   conditionals), single-assignment constants (reduce_vars; a function called from one place may be written at that
+   place), unreachable code (dead_code), unused local names (unused) and statements without effect (side_effects).
 
    stdin:  {"code": "...one script...", "defs": {"window.hsDesktop": null, ...}}
    stdout: the script after the removal                                   exit 1 + message on any error

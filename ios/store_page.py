@@ -350,6 +350,7 @@ rep("  var play=PH&&PH.store&&(function(){ try{ return PH.store()==='play'; }cat
 rep("(IOS?'Khi có bản mới, Hóng Sub báo ở đây kèm nút mở trang cập nhật.':play?'Bản Google Play: Google Play tự cập nhật.':'App tự xem có bản mới mỗi lần mở và tải về cho bạn; Android hỏi thì bấm Cập nhật.')",
     "'Bấm Kiểm tra cập nhật để hỏi App Store có bản mới không.'")
 drop_fn('mpVerAnd')
+rep("$('mpVerNote').textContent=(IOS?'App iPhone':'App Android')+' bản '", "$('mpVerNote').textContent='App iPhone bản '")
 
 # ---- A3b. "Shop: ..." pinned at the top of the chat room, written by the shop on its admin page: a notice from afar
 cut_el('rmPin')
