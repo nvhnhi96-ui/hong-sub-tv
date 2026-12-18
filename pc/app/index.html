@@ -13599,8 +13599,39 @@ var flFineCv=document.createElement('canvas'); flFineCv.width=64; flFineCv.heigh
 /* a box on the phone whose picture changed: its own English (it.fine) looked for around its place (a quarter of its width
    to each side, more than half its height up and down). The best match and how far it is */
 var flRfCv=document.createElement('canvas'); flRfCv.width=96; flRfCv.height=22; var flRfG=flRfCv.getContext('2d',{willReadFrequently:true});
-function flPhoneRefind(it){ try{ if(!it.fine) return null; var vw=video.videoWidth, vh=video.videoHeight; if(!vw||!vh) return null;
-  var ex=it.w*0.25, ey=it.h*0.6; flRfG.drawImage(video,(it.x-ex)*vw,(it.y-ey)*vh,(it.w+2*ex)*vw,(it.h+2*ey)*vh,0,0,96,22);
+/* the boxes of the phone after it moved: each looked for at its place moved with the phone (and a little around it);
+   found for most of them, the phone's move and turn are taken from where they were found (least squares, about the
+   phone's middle) and every box is moved and turned with it */
+function flPhoneMove(g){
+  try{ var P=S.fph; if(!P) return false; var C={x:P.x+P.w/2,y:P.y+P.h/2}, vw=video.videoWidth||16, vh=video.videoHeight||9;
+    var L=S.fl.items.filter(function(it){ return it.inPh&&!it.hid&&it.phC&&it.fine; }); if(L.length<2) return false;
+    if(L.some(function(it){ return it.phC.h&&Math.abs(it.phC.h-P.h)>P.h*0.12; })) return false;   /* nearer or farther: the reading puts them again */
+    /* each turn tried (the phone turned in the hand up to about 7 degrees): the boxes looked for at the places the
+       phone's move and that turn take them, with their English turned the same way; the turn they are best found at */
+    var best=null;
+    [0,-0.035,0.035,-0.07,0.07,-0.105,0.105].forEach(function(an){ if(best&&best.n===L.length&&best.cm>0.7) return;
+      var ok=[], cs=0; L.forEach(function(it){ var ox=(it.x+it.w/2-it.phC.x)*vw, oy=(it.y+it.h/2-it.phC.y)*vh, nx=C.x+(ox*Math.cos(an)-oy*Math.sin(an))/vw, ny=C.y+(ox*Math.sin(an)+oy*Math.cos(an))/vh;
+        var t={x:nx-it.w/2,y:ny-it.h/2,w:it.w,h:it.h,fine:it.fine,rotA:it.rotA}, rf=flPhoneRefind(t,an);
+        if(rf&&rf.c>=0.45){ ok.push({it:it,x0:(it.x+it.w/2)*vw,y0:(it.y+it.h/2)*vh,x1:(nx+rf.dx)*vw,y1:(ny+rf.dy)*vh}); cs+=rf.c; } });
+      var cm=ok.length?cs/ok.length:0; if(!best||ok.length>best.n||ok.length===best.n&&cm>best.cm) best={an:an,ok:ok,n:ok.length,cm:cm}; });
+    var ok=best?best.ok:[]; if(ok.length<Math.max(2,Math.ceil(L.length*0.6))) return false;
+    /* the move from the boxes' old middle to their new one, and the turn about it (least squares) */
+    var o0={x:0,y:0}, o1={x:0,y:0}; ok.forEach(function(q){ o0.x+=q.x0; o0.y+=q.y0; o1.x+=q.x1; o1.y+=q.y1; }); o0.x/=ok.length; o0.y/=ok.length; o1.x/=ok.length; o1.y/=ok.length;
+    var sn=0, cs2=0; ok.forEach(function(q){ var ax=q.x0-o0.x, ay=q.y0-o0.y, bx=q.x1-o1.x, by=q.y1-o1.y; sn+=ax*by-ay*bx; cs2+=ax*bx+ay*by; });
+    var th=Math.atan2(sn,cs2); if(Math.abs(th-best.an)>0.06) th=best.an; if(Math.abs(th)>0.35) return false;
+    var res=0; ok.forEach(function(q){ var ax=q.x0-o0.x, ay=q.y0-o0.y, px=o1.x+ax*Math.cos(th)-ay*Math.sin(th), py=o1.y+ax*Math.sin(th)+ay*Math.cos(th); res=Math.max(res,Math.hypot(px-q.x1,py-q.y1)); });
+    if(res>Math.max(10,vh*0.016)) return false;   /* not one move for all: another page */
+    L.forEach(function(it){ var ax=(it.x+it.w/2)*vw-o0.x, ay=(it.y+it.h/2)*vh-o0.y, nx=(o1.x+ax*Math.cos(th)-ay*Math.sin(th))/vw, ny=(o1.y+ax*Math.sin(th)+ay*Math.cos(th))/vh;
+      flShift(it,nx-(it.x+it.w/2),ny-(it.y+it.h/2));
+      if(Math.abs(th)>0.004){ if(it.rot) it.rot.a+=th; else it.rot={a:th,cx:it.x+it.w/2,cy:it.y+it.h/2,w:it.w,h:it.h}; it.rotA=(it.rotA||0)+th; }
+      it.phC={x:C.x,y:C.y,w:P.w,h:P.h}; it.sig=flPatch(g,it); it.fine=flFine(it,it.rotA||0); delete it.pv; delete it.hid; });
+    return true;
+  }catch(e){ return false; } }
+function flPhoneRefind(it,an){ try{ if(!it.fine) return null; var vw=video.videoWidth, vh=video.videoHeight; if(!vw||!vh) return null;
+  var ex=it.w*0.25, ey=it.h*0.6, da=(it.rotA||0)+(an||0);   /* its English was taken turned back by rotA (flFine): looked at the same way, plus the turn tried */
+  if(Math.abs(da)>0.002){ var sx=96/((it.w+2*ex)*vw), sy=22/((it.h+2*ey)*vh), cx=(it.x+it.w/2)*vw, cy=(it.y+it.h/2)*vh;   /* the picture turned back by the phone's turn, so its English lies as it was read */
+    flRfG.setTransform(1,0,0,1,0,0); flRfG.clearRect(0,0,96,22); flRfG.translate(48,11); flRfG.scale(sx,sy); flRfG.rotate(-da); flRfG.translate(-cx,-cy); flRfG.drawImage(video,0,0,vw,vh); flRfG.setTransform(1,0,0,1,0,0); }
+  else flRfG.drawImage(video,(it.x-ex)*vw,(it.y-ey)*vh,(it.w+2*ex)*vw,(it.h+2*ey)*vh,0,0,96,22);
   var d=flRfG.getImageData(0,0,96,22).data, G=new Uint8Array(96*22), P=new Uint8Array(640), best=-2, bx=16, by=6, i;
   for(i=0;i<G.length;i++) G[i]=(d[i*4]*3+d[i*4+1]*6+d[i*4+2])/10;
   /* 17/12/2026 (report 14:51: "Good luck" 18 times, "I'll smooth..." 10 times read again in 3 minutes): looked for every
@@ -13608,7 +13639,9 @@ function flPhoneRefind(it){ try{ if(!it.fine) return null; var vw=video.videoWid
      taken for "the page changed" and went, and its English showed until the phone stood still to be read again */
   for(var oy=3;oy<=9;oy++) for(var ox=10;ox<=22;ox++){   /* only near its place: a little sway (lighter than looking far) */ for(var yy=0;yy<10;yy++) for(var xx=0;xx<64;xx++) P[yy*64+xx]=G[(oy+yy)*96+ox+xx]; var c=flFineCorr(P,it.fine); if(c>best){ best=c; bx=ox; by=oy; } }
   return {c:best,dx:(bx-16)/64*it.w,dy:(by-6)/10*it.h}; }catch(e){ return null; } }
-function flFine(it){ try{ var vw=video.videoWidth, vh=video.videoHeight; if(!vw||!vh) return null; flFineG.drawImage(video,it.x*vw,it.y*vh,Math.max(2,it.w*vw),Math.max(2,it.h*vh),0,0,64,10);
+function flFine(it,an){ try{ var vw=video.videoWidth, vh=video.videoHeight; if(!vw||!vh) return null;
+  if(an&&Math.abs(an)>0.002){ var cx=(it.x+it.w/2)*vw, cy=(it.y+it.h/2)*vh; flFineG.setTransform(1,0,0,1,0,0); flFineG.clearRect(0,0,64,10); flFineG.translate(32,5); flFineG.scale(64/Math.max(2,it.w*vw),10/Math.max(2,it.h*vh)); flFineG.rotate(-an); flFineG.translate(-cx,-cy); flFineG.drawImage(video,0,0,vw,vh); flFineG.setTransform(1,0,0,1,0,0); }
+  else flFineG.drawImage(video,it.x*vw,it.y*vh,Math.max(2,it.w*vw),Math.max(2,it.h*vh),0,0,64,10);
   var d=flFineG.getImageData(0,0,64,10).data, o=new Uint8Array(640); for(var i=0;i<640;i++) o[i]=(d[i*4]*3+d[i*4+1]*6+d[i*4+2])/10; return o; }catch(e){ return null; } }
 /* the same for two sharp looks, each row less its own average first: a line of letters and a different line of letters
    both have ink in the same rows, which alone made them look alike; what is left is where the letters stand */
@@ -13935,18 +13968,27 @@ function fsBubXs(I,xa,xb,tn){ var xm=(xa+xb)/2, half=(xb-xa)*(Math.abs(tn)>0.02?
   for(var x=p0;x<p1;x+=st) xs.push(x); return xs.length>=4?xs:null; }
 /* two lines of the phone, a above c: the rows between them say "not one bubble" (true), "one bubble" ('in': every row
    the bubble's colour or letters), or nothing sure (false) */
+/* a point of the bubble's own colour, held closer than fsBubPk (a phone's background can be within its 42 of the
+   bubble, the side of a bubble was then followed out over the background) */
+function fsBubPk2(I,x,y,bg){ if(x<0||y<0||x>=I.w||y>=I.h) return -1; var d=I.d, i=(y*I.w+x)*4;
+  if(Math.abs(d[i]-bg[0])+Math.abs(d[i+1]-bg[1])+Math.abs(d[i+2]-bg[2])<=16) return 1;
+  return Math.abs(d[i]*0.3+d[i+1]*0.59+d[i+2]*0.11-(bg[0]*0.3+bg[1]*0.59+bg[2]*0.11))>36?2:0; }   /* a letter's soft edge counts as a letter (the walk went on through it) */
 function fsBubShapeCut(I,A,C,xs,tn,bg,gN){
-  var xm=xs[xs.length>>1], lh=Math.min(A.h,C.h), maxW=Math.round(I.w*0.4);
+  var xm=xs[xs.length>>1], lh=Math.min(A.h,C.h), maxW=Math.round(I.w*0.4), fsBubPk=fsBubPk2;
   var yAt=function(G,off){ return function(x){ return Math.round(G.cy+(x-G.cx)*tn+off); }; };
   var side=function(yf){ var L=xm, R=xm, miss=0, x;
     for(x=xm;x>=Math.max(0,xm-maxW);x--){ var p=fsBubPk(I,x,yf(x),bg); if(p===1||p===2){ miss=0; L=x; } else if(++miss>=3) break; }
     miss=0; for(x=xm;x<Math.min(I.w,xm+maxW);x++){ var q=fsBubPk(I,x,yf(x),bg); if(q===1||q===2){ miss=0; R=x; } else if(++miss>=3) break; }
     return [L,R]; };
-  if(fsBubPk(I,xm,yAt(A,0)(xm),bg)<1&&fsBubPk(I,xm,yAt(C,0)(xm),bg)<1) return false;
-  var sa=side(yAt(A,0)), sc=side(yAt(C,0)), refL=Math.max(sa[0],sc[0]), refR=Math.min(sa[1],sc[1]), need=Math.max(2,lh*0.22);
+  /* the sides in the rows of the gap only (no letters there to stop the walk): the rows next to each text are the
+     bubble's straight sides, the middle ones show its corners */
+  var E=[]; for(var k0=0;k0<gN;k0++) E.push(side(yAt(A,A.h/2+k0)));
+  var ends=[E[0],E[1],E[gN-2],E[gN-1]], refL=Math.min.apply(null,ends.map(function(e){ return e[0]; })), refR=Math.max.apply(null,[Math.min(E[0][1],E[1][1]),Math.min(E[gN-2][1],E[gN-1][1])]);
+  refR=Math.min(Math.max(E[0][1],E[1][1]),Math.max(E[gN-2][1],E[gN-1][1]));
+  var need=Math.max(2,lh*0.14);
   if(refR-refL<lh*2) return false;
   var bl=0, br=0, rl=0, rr=0, dl=0, dr=0;
-  for(var k=0;k<gN;k++){ var e=side(yAt(A,A.h/2+k));
+  for(var k=0;k<gN;k++){ var e=E[k];
     if(e[1]-e[0]<(refR-refL)*0.3){ rl=0; rr=0; continue; }   /* a row not of the bubble's colour in the middle: the colour rules' case */
     var il=e[0]-refL, ir=refR-e[1];
     if(il>=need){ rl++; bl=Math.max(bl,rl); dl=Math.max(dl,il); } else rl=0; if(ir>=need){ rr++; br=Math.max(br,rr); dr=Math.max(dr,ir); } else rr=0; }
@@ -13973,7 +14015,7 @@ function fsBubCut(cv,a,c,ang){
        straight from one line to the next; two bubbles of the same colour, close together, have rounded corners where
        they meet, so in the gap between them the bubble's side steps in (on the side both bubbles start from). The
        side is followed along the text's slant, a few points of other colour ending it */
-    if(gN>=4&&fsBubShapeCut(I,A,C,xs,tn,ba,gN)) return true;
+    if(Math.min(A.h,C.h)>=5&&gN>=Math.max(4,Math.min(A.h,C.h)*0.4)&&fsBubShapeCut(I,A,C,xs,tn,ba,gN)) return true;   /* only a gap wider than the space between two lines of one bubble */
     if(rl.length>=5&&rl.every(function(v){ return v!=null; })){ var e0=Math.min(rl[0],rl[1]), e1=Math.min(rl[rl.length-1],rl[rl.length-2]), ref=Math.min(e0,e1), dk=0, run=0;
       for(var r=2;r<rl.length-2;r++){ if(rl[r]<ref-6){ run++; dk=Math.max(dk,run); } else run=0; }
       if(dk>=2) return true; }
@@ -14443,7 +14485,7 @@ function flTick(my){
      What made the text go off and on was the wait before it came back (2-6 s for the picture to stand still); that
      wait is gone for the phone (the quick look below) */
   var phOn=!!(S.fph||S.fphLast&&Date.now()-S.fphLast.at<3000), phSeen=[], phGone=[], phMv=false;
-  ch.forEach(function(it){ if(!(it.inPh&&phOn)) return; var rf=flPhoneRefind(it); if(!rf) return;
+  ch.forEach(function(it){ if(!(it.inPh&&phOn)||it.hid) return; var rf=flPhoneRefind(it); if(!rf) return;
     if(rf.c>=0.45){ it.sig=flPatch(g,it); phSeen.push(it); }   /* still under it, a little off: the box stays where it is */
     else if(rf.c<0.3) phGone.push(it); });
   if(phSeen.length) ch=ch.filter(function(it){ return phSeen.indexOf(it)<0; });
@@ -14455,10 +14497,15 @@ function flTick(my){
   /* 18/12/2026 11:15 (shop: "sau khi mất câu tiếng anh hoàn toàn thì cần mất theo"; report 11:14: the Vietnamese
      stayed up to 9 s after the phone was put away or the chat closed): kept only while the phone is still seen and
      there are still letters under the box; the phone gone, or its place flat (a home screen, the game behind), the
-     Vietnamese goes at once */
+     Vietnamese goes at once (a bubble only a little off, its letters still under it, keeps its Vietnamese while it is
+     read again, as before: up to 9 s) */
   /* most bubbles lost at once (2 or more, over half of them): the phone shows another page (the chat closed, the list
      opened), not a sway: all of them go at once instead of 3 s later when the reading finds the new page */
   var phLive=!!S.fph, phOff=0, phAll=S.fl.items.filter(function(it){ return it.inPh&&!it.hid; }).length, phPage=phGone.length>=2&&phGone.length>phAll*0.5;
+  /* 18/12/2026 (shop: "khung chữ đi theo điện thoại, xoay theo"): the phone moved for good (not a sway): the boxes are
+     looked for where the phone took them, its move and its turn found from them all together, and they are put there
+     at once, turned with it; only when the phone shows another page (they are not found there) do they go */
+  if(phPage&&phLive&&flPhoneMove(g)){ phGone=[]; phMv=true; log('chữ trên điện thoại: điện thoại di chuyển, dời khung chữ theo (không đọc lại)'); }
   if(phGone.length){ var pN=0; phGone.forEach(function(it){ var p=flPatch(g,it), lo=255, hi=0; for(var q=0;q<p.length;q++){ if(p[q]<lo) lo=p[q]; if(p[q]>hi) hi=p[q]; }
       if(phPage||!phLive||!p.length||hi-lo<24){ delete it.pv; it.hid=Date.now(); it.chk=true; phOff++; return; }
       if(!it.pv){ it.pv=Date.now(); pN++; } it.chk=true; it.vAt=0; });
@@ -14480,8 +14527,8 @@ function flTick(my){
     if(it.hud||fsTurn(it)&&!it.inPh) return;   /* 20:35: a turned box on the phone too: its English gone, it is hidden */
     if(it.hid){ if(!flChanged(g,it)){ delete it.hid; hidN++; } return; }
     var chg=ch.indexOf(it)>=0;
-    if(!chg){ if(!it.fine) it.fine=flFine(it); return; }   /* the sharp look at its English, taken while it stands */
-    if(it.pv){ if(Date.now()-it.pv>(it.inPh?(S.fph?2500:600):4000)){ delete it.pv; it.hid=Date.now(); hidN++; hidL++; } return; }   /* not checked in 4 s (machine busy): hidden after all (a phone bubble: 9 s) */
+    if(!chg){ if(!it.fine) it.fine=flFine(it,it.rotA||0); return; }   /* the sharp look at its English, taken while it stands */
+    if(it.pv){ if(Date.now()-it.pv>(it.inPh?(S.fph?9000:600):4000)){ delete it.pv; it.hid=Date.now(); hidN++; hidL++; } return; }   /* not checked in 4 s (machine busy): hidden after all (a phone bubble: 9 s) */
     var cr=it.fine?Math.abs(flFineCorr(flFine(it),it.fine)):1;
     /* 9/12/2026 16:49 (shop, proposal A): a box whose picture changed a little (GTA VI's controller page: every 4 s,
        12 times, hidden, read again, the same words, shown again after 3 s) stays up while it is read again; only
@@ -14546,9 +14593,10 @@ function flTick(my){
      it is looked at every 0.9 s without waiting, also while characters talk: messages already translated (nearly all,
      "có sẵn trong kho") come back at once, where they are now; a new one waits for the usual read */
   /* 18/12/2026 (shop: "đọc lại cả màn hình khi điện thoại đứng yên"): the phone moved and has stood still for a second
-     since, with no reading after the move: the whole picture is read once, so the boxes are made again where the
-     messages really are (the boxes only followed the phone while it moved) */
-  if(S.fph&&S.fl.phMvAt&&now-S.fl.phMvAt>=900&&now-S.fl.phMvAt<4000&&S.fl.phSettled!==S.fl.phMvAt&&(S.fl.last||0)<S.fl.phMvAt&&!S.fl.busy&&!S.fl.mic&&S.fl.items.some(function(it){ return it.inPh; })){ S.fl.phSettled=S.fl.phMvAt; var rP=flRect(S.fph); for(var yq=rP[1];yq<rP[3];yq++) for(var xq=rP[0];xq<rP[2];xq++) S.fl.dirty[yq*160+xq]=1; flRead(my,false); return; }
+     since, with no reading after the move, and a message on it has no Vietnamese up (its box could not follow): the
+     phone is read once (boxes that followed or stayed are not read again: a second reading of a swaying phone could
+     group its lines worse) */
+  if(S.fph&&S.fl.phMvAt&&now-S.fl.phMvAt>=900&&now-S.fl.phMvAt<4000&&S.fl.phSettled!==S.fl.phMvAt&&(S.fl.last||0)<S.fl.phMvAt&&!S.fl.busy&&!S.fl.mic&&S.fl.items.some(function(it){ return it.inPh&&it.hid; })){ S.fl.phSettled=S.fl.phMvAt; var rP=flRect(S.fph); for(var yq=rP[1];yq<rP[3];yq++) for(var xq=rP[0];xq<rP[2];xq++) S.fl.dirty[yq*160+xq]=1; flRead(my,false); return; }
   var phQ=S.fph&&now-(S.fph.at||0)<3000?S.fph:null;
   if(phQ&&!S.fl.mic&&S.tm&&S.tm.g&&S.fl.chgAt&&now-S.fl.chgAt>=300&&now-(S.fl.pAt||0)>1100){ var pd=0, rows=N/160;
     var cov=S.fl.items.filter(function(it){ return it.inPh&&!it.hid; });   /* only where no box is up: a message that lost its box (lighter on the machine than reading the whole phone all the time) */
@@ -14600,7 +14648,7 @@ async function flVerify(my){
           else if(IE.length===GE.length) lk=-2; }
         if(it.inPh&&gb&&gs>0.6&&lk!==-1){ var mdx=lk>=0?gb.lr[0].x-it.lr[lk].x:gb.x-it.x, mdy=lk>=0?gb.lr[0].y-it.lr[lk].y:gb.y-it.y;
           if((Math.abs(mdx)>0.002||Math.abs(mdy)>0.003)&&Math.abs(mdx)<it.w*0.4+0.01&&Math.abs(mdy)<it.h*0.8+0.01){ fsPhShift(it,mdx,mdy); recol=true; } }
-        it.chk=false; it.soft=false; it.miss=0; delete it.pv; it.okN=(it.okN||0)+1; it.sig=flPatch(S.fl.prev,it); it.fine=flFine(it); if(it.hid){ delete it.hid; recol=true; }
+        it.chk=false; it.soft=false; it.miss=0; delete it.pv; it.okN=(it.okN||0)+1; it.sig=flPatch(S.fl.prev,it); it.fine=flFine(it,it.rotA||0); if(it.hid){ delete it.hid; recol=true; }
         /* the same text, another look: the menu's highlight moved onto it or off it. Its box takes the new colours, the
            translation stays (no AI, no flicker) */
         if(it.lc) recol=true;   /* rows of a list: each row's colours are taken again when drawn */
@@ -14845,6 +14893,7 @@ async function flRead0(my,first){
     },560);
     if(!add.length){ S.fl.busy=false; return; }
   }
+  if(S.fph){ var pC={x:S.fph.x+S.fph.w/2,y:S.fph.y+S.fph.h/2,w:S.fph.w,h:S.fph.h}; add.forEach(function(b){ if(b.inPh) b.phC=pC; }); }   /* where the phone was when these were read (flPhoneMove) */
   S.fl.items=S.fl.items.concat(add); flDraw();
   if(S.card&&add.some(function(b){ return /^\s*no\s*signal\s*$/i.test(b.en); })) status('warn','Card ghi hình báo No Signal: chưa nhận được hình từ PS5. Kiểm tra dây HDMI từ PS5 cắm vào cổng HDMI IN của card, PS5 đang bật, và đã tắt HDCP (Cài đặt › Hệ thống › HDMI).');   /* the card's own "No Signal" screen */
   log('chữ trên màn hình: '+add.length+' khối mới'+(need.length?' ('+need.length+' cần dịch)':'')+': '+add.map(function(b){ return b.en.replace(/\s+/g,' ').slice(0,40); }).join(' | ').slice(0,200));
