@@ -2992,6 +2992,10 @@ var i,t;i=this,t=function(i,t){const e=(i,t=4294967295,e=79764919)=>{const H=new
 (function(){
 'use strict';
 var ort=null, det=null, rec=null, chars=null, loading=null, BASE='', ORT='';
+/* 18/12/2026 (shop: "cách 2, hai bộ v6 đồng thời"): a second, small and quick reader of the words (PP-OCRv6 tiny, in
+   fast/) reads every line first; a line it is not sure of is read again by the main one (PP-OCRv6 small). Most lines
+   are clear: they cost the quick reader's time; the doubtful ones get the main reader's accuracy */
+var recF=null, charsF=null, FAST_OK=0.98, FST={fast:0,again:0};
 /* 12/2026 (shop: "app vẫn bị giật lag khi gặp đoạn hội thoại"): on the phones the reader's files come from the internet,
    so onnxruntime's own worker could not start and every reading ran on the page: the PS picture stood still while a
    line was read. Now the reading runs in a worker of our own there (the files loaded inside it), the page stays free. */
@@ -3098,6 +3102,12 @@ async function init(base,ortBase){
     if(!rec) rec=await ort.InferenceSession.create(new Uint8Array(r[1]),opt);
     chars=['']; r[2].split(/\r?\n/).forEach(function(c){ if(c!=='') chars.push(c); }); chars.push(' ');
     base0={rec:rec,chars:chars};
+    if(!window.HS_OCR_ONE) try{ var f=await Promise.all([
+        fetch(BASE+'fast/rec.onnx').then(function(x){if(!x.ok) throw new Error('fast '+x.status); return x.arrayBuffer();}),
+        fetch(BASE+'fast/keys.txt').then(function(x){if(!x.ok) throw new Error('fast keys '+x.status); return x.text();}) ]);
+      recF=OW?await OW.session('recF',f[0].slice(0)):await ort.InferenceSession.create(new Uint8Array(f[0]),opt);
+      charsF=['']; f[1].split(/\r?\n/).forEach(function(c){ if(c!=='') charsF.push(c); }); charsF.push(' ');
+    }catch(e){ recF=null; charsF=null; }   /* no quick reader: the main one alone, as before */
     return true;
   })().catch(function(e){ loading=null; throw e; });
   return loading;
@@ -3188,18 +3198,24 @@ function pixelsRot(src,r,dw,dh){
 }
 
 /* ---- recognition ---- */
-async function recognize(src,b,icons){
+/* 18/12/2026: the v6 readers know accented letters; on a rainy or grainy picture a speck over a letter came out as an
+   accent ("Peóple", "Arügula") and the English word fixes no longer found the word. An English line with only one
+   or two such letters gets them plain again; a line with many (Vietnamese on the screen) keeps them */
+function deSpeck(t){ if(recLang) return t; var acc=t.match(/[À-ÖØ-öø-ÿĀ-ž]/g); if(!acc||acc.length>2) return t; var L=(t.match(/[A-Za-z]/g)||[]).length; if(L<6) return t;
+  return t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').normalize('NFC'); }
+async function recognize(src,b,icons,M){
+  var REC=M?M.rec:rec, CH=M?M.chars:chars;
   var IH=48, IW=Math.min(1600,Math.max(48,Math.ceil(IH*b.w/b.h/8)*8));
   if(b.rot) icons=false;   /* a turned line: the words only */
   var d=b.rot?pixelsRot(src,b.rot,IW,IH):pixels(src,b.x,b.y,b.w,b.h,IW,IH), n=IW*IH, t=new Float32Array(3*n);
   for(var i=0;i<n;i++){ t[i]=d[i*4+2]/127.5-1; t[n+i]=d[i*4+1]/127.5-1; t[2*n+i]=d[i*4]/127.5-1; }
-  var out=await rec.run({x:new ort.Tensor('float32',t,[1,3,IH,IW])});
-  var o=out[rec.outputNames[0]], T=o.dims[1], C=o.dims[2], p=o.data;
+  var out=await REC.run({x:new ort.Tensor('float32',t,[1,3,IH,IW])});
+  var o=out[REC.outputNames[0]], T=o.dims[1], C=o.dims[2], p=o.data;
   var s='', last=0, conf=0, m=0, at=[];
   for(var j=0;j<T;j++){
     var best=0, bv=-1, base=j*C;
     for(var c=0;c<C;c++){ if(p[base+c]>bv){bv=p[base+c]; best=c;} }
-    if(best!==0&&best!==last){ var ch=chars[best]||''; s+=ch; for(var q=0;q<ch.length;q++) at.push(j); conf+=bv; m++; }
+    if(best!==0&&best!==last){ var ch=CH[best]||''; s+=ch; for(var q=0;q<ch.length;q++) at.push(j); conf+=bv; m++; }
     last=best;
   }
   /* where the words start: a button icon before the text ("△ Hold to Charge") is read as a stray letter or not at all,
@@ -3228,7 +3244,7 @@ async function recognize(src,b,icons){
     for(var qi=ins.length-1;qi>=0;qi--){ var q=ins[qi]; s=s.slice(0,q.i)+'\uE000'+(q.len?'':' ')+s.slice(q.i+q.len); }
     slots=ins.map(function(q){ var side=Math.min(b.h*0.92,q.gw?q.gw-b.h*0.55:b.h*0.92); return {x:q.cx-side/2,y:b.y+b.h/2-side/2,w:side,h:side,why:q.why}; });
   }
-  return {text:s.slice(cut).trim(), conf:m?conf/m:0, x0:x0, x1:x1, slots:slots};
+  return {text:deSpeck(s.slice(cut).trim()), conf:m?conf/m:0, x0:x0, x1:x1, slots:slots};
 }
 /* where a button icon sits in a line read by the recogniser: a sign read in its place ("Press @ to", "Hold ® to"), a
    single O/X after "press", "hold"..., or a wide empty stretch between two words (the icon not read at all) */
@@ -3416,7 +3432,12 @@ async function read(src,opts){
   var boxes=await detect(src,W,H), items=[], pz=opts&&opts.pause;   /* pause: a longer reading (the whole screen) steps aside between its boxes for a subtitle line */
   if(opts&&opts.maxBoxes) boxes=boxes.slice(0,opts.maxBoxes);
   var ic=!!(opts&&opts.icons);
-  for(var i=0;i<boxes.length;i++){ if(pz) await pz(); var r=await recognize(src,boxes[i],ic); if(r.text){ boxes[i].text=r.text; boxes[i].conf=r.conf; boxes[i].x0=r.x0; boxes[i].x1=r.x1; boxes[i].slots=r.slots||[]; items.push(boxes[i]); } }
+  var two=!!(recF&&!recLang&&!(opts&&opts.one));
+  for(var i=0;i<boxes.length;i++){ if(pz) await pz(); var r;
+    if(two){ r=await recognize(src,boxes[i],ic,{rec:recF,chars:charsF});
+      if(r.conf>=FAST_OK&&r.text&&/[A-Za-z0-9]/.test(r.text)) FST.fast++; else { r=await recognize(src,boxes[i],ic); FST.again++; } }
+    else r=await recognize(src,boxes[i],ic);
+    if(r.text){ boxes[i].text=r.text; boxes[i].conf=r.conf; boxes[i].x0=r.x0; boxes[i].x1=r.x1; boxes[i].slots=r.slots||[]; items.push(boxes[i]); } }
   return readOut(src,items,opts,t0);
 }
 function readOut(src,items,opts,t0){
@@ -3463,7 +3484,7 @@ function iconsFind(src,items){
     it.icons=icons;
   });
 }
-window.HsOcr={init:init, read:read, setLang:setLang, vlang:function(l){ vLang=l||'en'; }, native:function(){ return NAT; }, lang:function(){return recLang;}, ready:function(){return !!(det&&rec);}, where:function(){ return NAT?'bộ đọc chữ của iPhone (Apple)':OW?'worker riêng':(ort&&ort.env&&ort.env.wasm&&ort.env.wasm.proxy?'worker':'trên trang'); }};
+window.HsOcr={init:init, read:read, setLang:setLang, two:function(){ return !!recF; }, twoStat:function(){ return {fast:FST.fast,again:FST.again}; }, twoAt:function(v){ if(v>0) FAST_OK=v; return FAST_OK; }, vlang:function(l){ vLang=l||'en'; }, native:function(){ return NAT; }, lang:function(){return recLang;}, ready:function(){return !!(det&&rec);}, where:function(){ return NAT?'bộ đọc chữ của iPhone (Apple)':OW?'worker riêng':(ort&&ort.env&&ort.env.wasm&&ort.env.wasm.proxy?'worker':'trên trang'); }};
 })();
 </script>
 <script>
@@ -8037,7 +8058,7 @@ function ocrLoad(any){
   dictLoad();
   if(!window.HsOcr||HsOcr.ready()||OCR.loading||(readMode()!=='local'&&any!==true)||OCR.fails>=5) return;
   OCR.loading=true; var t0=Date.now(); if(!D) $('hsReadNote').textContent='Đang tải bộ đọc chữ (khoảng 13 MB, chỉ lần đầu)...';
-  HsOcr.init(OCR_BASE,ORT_BASE).then(function(){ log('bộ đọc chữ sẵn sàng sau '+(Date.now()-t0)+'ms'); $('hsReadNote').textContent='Bộ đọc chữ đã sẵn sàng.'; steps(); return ocrWarm(); }).then(function(){ return ocrLang(); })
+  HsOcr.init(OCR_BASE,ORT_BASE).then(function(){ log('bộ đọc chữ sẵn sàng sau '+(Date.now()-t0)+'ms'+(HsOcr.two&&HsOcr.two()?' (hai bộ: đọc nhanh trước, dòng chưa chắc đọc lại bằng bộ chính xác)':'')); $('hsReadNote').textContent='Bộ đọc chữ đã sẵn sàng.'; steps(); return ocrWarm(); }).then(function(){ return ocrLang(); })
     .catch(function(e){ OCR.fails=9; log('không tải được bộ đọc chữ: '+e.message); $('hsReadNote').textContent='Không tải được bộ đọc chữ, Hóng Sub gửi ảnh cho AI đọc.'; })
     .then(function(){ OCR.loading=false; });
 }
@@ -13980,6 +14001,12 @@ function fsBubShapeCut(I,A,C,xs,tn,bg,gN){
     for(x=xm;x>=Math.max(0,xm-maxW);x--){ var p=fsBubPk(I,x,yf(x),bg); if(p===1||p===2){ miss=0; L=x; } else if(++miss>=3) break; }
     miss=0; for(x=xm;x<Math.min(I.w,xm+maxW);x++){ var q=fsBubPk(I,x,yf(x),bg); if(q===1||q===2){ miss=0; R=x; } else if(++miss>=3) break; }
     return [L,R]; };
+  /* a thin band of another shade right across the gap (two bubbles of one colour a few points apart over a background
+     almost their colour: the broad colour test takes the band for the bubble) */
+  var lum=function(k){ var v=[]; xs.forEach(function(x){ var y=yAt(A,A.h/2+k)(x); if(y<0||y>=I.h) return; var i=(y*I.w+x)*4; v.push(I.d[i]*0.3+I.d[i+1]*0.59+I.d[i+2]*0.11); }); if(v.length<4) return null; v.sort(function(p,q){ return p-q; }); return v[v.length>>1]; };
+  var LM=[]; for(var kb=0;kb<gN;kb++) LM.push(lum(kb));
+  if(Math.abs(tn)<0.02&&LM.every(function(v){ return v!=null; })&&gN>=4){ var ref=bg[0]*0.3+bg[1]*0.59+bg[2]*0.11, band=LM.map(function(v){ return Math.abs(v-ref)>=8; });   /* against the bubble's own shade */
+    var bn=band.filter(Boolean).length; if(bn>=1&&bn<=gN-2&&!(band[0]&&band[gN-1])) return true; }
   /* the sides in the rows of the gap only (no letters there to stop the walk): the rows next to each text are the
      bubble's straight sides, the middle ones show its corners */
   var E=[]; for(var k0=0;k0<gN;k0++) E.push(side(yAt(A,A.h/2+k0)));
@@ -14015,7 +14042,7 @@ function fsBubCut(cv,a,c,ang){
        straight from one line to the next; two bubbles of the same colour, close together, have rounded corners where
        they meet, so in the gap between them the bubble's side steps in (on the side both bubbles start from). The
        side is followed along the text's slant, a few points of other colour ending it */
-    if(Math.min(A.h,C.h)>=5&&gN>=Math.max(4,Math.min(A.h,C.h)*0.4)&&fsBubShapeCut(I,A,C,xs,tn,ba,gN)) return true;   /* only a gap wider than the space between two lines of one bubble */
+    if(Math.min(A.h,C.h)>=5&&gN>=Math.max(3,Math.min(A.h,C.h)*0.25)&&fsBubShapeCut(I,A,C,xs,tn,ba,gN)) return true;   /* only a gap wider than the space between two lines of one bubble */
     if(rl.length>=5&&rl.every(function(v){ return v!=null; })){ var e0=Math.min(rl[0],rl[1]), e1=Math.min(rl[rl.length-1],rl[rl.length-2]), ref=Math.min(e0,e1), dk=0, run=0;
       for(var r=2;r<rl.length-2;r++){ if(rl[r]<ref-6){ run++; dk=Math.max(dk,run); } else run=0; }
       if(dk>=2) return true; }
@@ -14079,6 +14106,11 @@ function fsRotLines(o,A){ var lr=o.lr; if(!o.rot||!lr||!lr.length) return; if(A=
   var u0=1e9,u1=-1e9,n0=1e9,n1=-1e9; lr.forEach(function(r){ var X=(r.x+r.w/2)*vw2h, Y=r.y+r.h/2, pu=X*ca+Y*sa, pn=-X*sa+Y*ca, L=r.w*vw2h/2, T=r.h/2;
     u0=Math.min(u0,pu-L); u1=Math.max(u1,pu+L); n0=Math.min(n0,pn-T); n1=Math.max(n1,pn+T); });
   var um=(u0+u1)/2, nm=(n0+n1)/2; o.rot=Object.assign({},o.rot,{a:A,cx:(um*ca-nm*sa)/vw2h,cy:um*sa+nm*ca,w:(u1-u0)/vw2h,h:n1-n0}); }
+/* the middle colour of a box's points (each channel's median): the letters are fewer than the background */
+function fsMedCol(cv,r){ try{ var I=fsBubImg(cv); if(!I.d) return null; var R=[],G=[],B=[], x0=Math.max(0,Math.round(r.x*I.w)), x1=Math.min(I.w-1,Math.round((r.x+r.w)*I.w)), y0=Math.max(0,Math.round(r.y*I.h)), y1=Math.min(I.h-1,Math.round((r.y+r.h)*I.h));
+  var sx=Math.max(1,Math.floor((x1-x0)/40)), sy=Math.max(1,Math.floor((y1-y0)/8));
+  for(var y=y0;y<=y1;y+=sy) for(var x=x0;x<=x1;x+=sx){ var i=(y*I.w+x)*4; R.push(I.d[i]); G.push(I.d[i+1]); B.push(I.d[i+2]); }
+  if(R.length<12) return null; var md=function(a){ a.sort(function(p,q){ return p-q; }); return a[a.length>>1]; }; return [md(R),md(G),md(B)]; }catch(e){ return null; } }
 function fsPhoneRegroup(blocks,cv){
   var P=S.fph; if(!P) return blocks;
   var ph=blocks.filter(function(b){ return b.inPh; }); if(ph.length<2) return blocks;
@@ -14112,8 +14144,12 @@ function fsPhoneRegroup(blocks,cv){
       if(U.some(function(o,oi){ if(o===L||o===u||o.g===g) return false; var oc=o.r.y+o.r.h/2; if(oc<=q.y+q.h-q.h*0.3||oc>=r.y+r.h*0.3) return false;
         return Math.min(o.r.x+o.r.w,r.x+r.w)-Math.max(o.r.x,r.x)>0; })) return;
       var tight=(colL||colR)&&gap<lh*0.4;
-      if(!tight&&L.bg&&u.bg&&Math.abs(L.bg[0]-u.bg[0])+Math.abs(L.bg[1]-u.bg[1])+Math.abs(L.bg[2]-u.bg[2])>45) return;
-      if(cv&&(!tight||gap>lh*0.25)){ var bc=fsBubCut(cv,q,r,fsBubAng(L.src,u.src)||paM); if(bc===true) return; if(gap>lh*0.6&&bc!=='in') return; }
+      var cdf=L.bg&&u.bg?Math.abs(L.bg[0]-u.bg[0])+Math.abs(L.bg[1]-u.bg[1])+Math.abs(L.bg[2]-u.bg[2]):0;
+      if(cdf>(tight?110:45)) return;   /* 18/12: two lines close together but of clearly other colours (a blue bubble over a white one): never one */
+      /* 18/12/2026: one of the two without a sure colour (a bubble half off the phone's screen, rain over it): the middle
+         colour of its points against the other's colour (Cal's blue message and Shirley's white one under it were one) */
+      if(cv&&!!L.bg!==!!u.bg){ var kb=L.bg||u.bg, mc=fsMedCol(cv,L.bg?r:q); if(mc&&Math.abs(kb[0]-mc[0])+Math.abs(kb[1]-mc[1])+Math.abs(kb[2]-mc[2])>60) return; }
+      if(cv&&(!tight||gap>lh*0.05)){ var bc=fsBubCut(cv,q,r,fsBubAng(L.src,u.src)||paM); if(bc===true) return; if(gap>lh*0.6&&bc!=='in') return; }
       if(gap<bg){ bg=gap; best=g; } });
     if(best){ best.u.push(u); u.g=best; } else { var g={u:[u]}; u.g=g; G.push(g); } });
   if(G.length===ph.length&&G.every(function(g){ return g.u.length===1&&g.u[0].whole; })) return blocks;
@@ -14147,7 +14183,7 @@ function fsPhoneMerge(blocks,cv){
       if(fsNameLn(String(a.en).split('\n').pop())||fsNameLn(String(c.en).split('\n')[0])) continue;   /* a contact's name is not joined to the message under or above it */
       var tight=(colL||colR)&&gap<lh*0.4;   /* 17/12: as close as the lines of one text, in one column: one bubble (see fsPhoneSplit; 0.4, not 0.75: see there) */
       var ba=bg(a), bc=bg(c); if(!tight&&ba&&bc&&Math.abs(ba[0]-bc[0])+Math.abs(ba[1]-bc[1])+Math.abs(ba[2]-bc[2])>45) continue;
-      var cut=cv&&(!tight||gap>lh*0.25)?fsBubCut(cv,la,lc,fsBubAng(a,c)):false; if(cut===true) continue;   /* a bubble's edge between them */
+      var cut=cv&&(!tight||gap>lh*0.05)?fsBubCut(cv,la,lc,fsBubAng(a,c)):false; if(cut===true) continue;   /* a bubble's edge between them */
       if(gap>lh*0.9&&cut!=='in') continue;   /* further apart: only with nothing but the bubble between them */
       var x0=Math.min(a.x,c.x), y0=Math.min(a.y,c.y), x1=Math.max(a.x+a.w,c.x+c.w), y1=Math.max(a.y+a.h,c.y+c.h);
       a.en=a.en+'\n'+c.en; a.lr=(a.lr||[{x:a.x,y:a.y,w:a.w,h:a.h}]).concat(c.lr||[{x:c.x,y:c.y,w:c.w,h:c.h}]); a.x=x0; a.y=y0; a.w=x1-x0; a.h=y1-y0; a._bg=undefined; delete a.col; gone.push(c); }
@@ -14248,7 +14284,7 @@ function fsPhoneSplit(b,cv){
     if(!tight&&a.bg&&c.bg&&Math.abs(a.bg[0]-c.bg[0])+Math.abs(a.bg[1]-c.bg[1])+Math.abs(a.bg[2]-c.bg[2])>45) cut=true;
     if(c.r.y-(a.r.y+a.r.h)>Math.max(a.r.h,c.r.h)*0.9) cut=true;
     if(fsNameLn(E[i])||fsNameLn(E[i-1])) cut=true;   /* a contact's name: a row of its own */
-    if(!cut&&(!tight||g>hh*0.25)&&cv){ var bc=fsBubCut(cv,a.r,c.r,an); if(bc===true||bc!=='in'&&med!=null&&pn[i]>med*1.5) cut=true; }   /* the edge decides (a gap of a quarter line or more too); far apart with no bubble seen between them: two */   /* 9/12 18:09: a bubble's edge between the two lines */
+    if(!cut&&(!tight||g>hh*0.05)&&cv){ var bc=fsBubCut(cv,a.r,c.r,an);   /* 18/12: also a narrow gap (the v6 reader's line boxes reach further over the gap) */ if(bc===true||bc!=='in'&&med!=null&&pn[i]>med*1.5) cut=true; }   /* the edge decides (a gap of a quarter line or more too); far apart with no bubble seen between them: two */   /* 9/12 18:09: a bubble's edge between the two lines */
     if(cut) G.push([i]); else G[G.length-1].push(i); }
   if(G.length<2) return [b];
   return G.map(function(ix){ var lr=ix.map(function(k){ return b.lr[k]; }), x0=Math.min.apply(null,lr.map(function(r){ return r.x; })), y0=Math.min.apply(null,lr.map(function(r){ return r.y; }));
@@ -15059,7 +15095,7 @@ function reportVer(){ return (D&&S.appVer)?((MAC?'Phần mềm Mac ':'Phần m�
 function reportText(){
   var ver=reportVer();
   var info=['Hóng Sub - báo lỗi', 'Thời gian: '+new Date().toLocaleString('vi-VN'), 'Bản: '+ver, 'Trình duyệt: '+navigator.userAgent,
-    'Game: '+$('hsGame').value, 'App bị tắt ngang: '+(load('outN',0)?load('outN',0)+' lần, gần nhất '+load('outLast',''):'chưa lần nào'), 'Tốc độ dịch (từ lúc thấy chữ tới lúc hiện): '+speedSum(), 'Cỡ chữ trên màn hình: '+fsSizeSum(), 'Giọng đọc trễ (từ lúc câu hiện tới lúc bắt đầu đọc): '+voLagSum(),'Mã Gemini: '+gKeys().length+' mã'+(vipOn()?' + VIP':'')+', mã Groq: '+groqKeys().length+' mã (đã che)', 'Cách đọc: '+readMode()+(ocrOn()?' (bộ đọc chữ sẵn sàng, chạy '+(HsOcr.where?HsOcr.where():'?')+')':''),
+    'Game: '+$('hsGame').value, 'App bị tắt ngang: '+(load('outN',0)?load('outN',0)+' lần, gần nhất '+load('outLast',''):'chưa lần nào'), 'Tốc độ dịch (từ lúc thấy chữ tới lúc hiện): '+speedSum(), 'Cỡ chữ trên màn hình: '+fsSizeSum(), 'Giọng đọc trễ (từ lúc câu hiện tới lúc bắt đầu đọc): '+voLagSum(),'Mã Gemini: '+gKeys().length+' mã'+(vipOn()?' + VIP':'')+', mã Groq: '+groqKeys().length+' mã (đã che)', 'Cách đọc: '+readMode()+(ocrOn()?' (bộ đọc chữ sẵn sàng, chạy '+(HsOcr.where?HsOcr.where():'?')+(HsOcr.two&&HsOcr.two()?(function(){ var t=HsOcr.twoStat(); return ', hai bộ v6: '+t.fast+' dòng bộ nhanh, '+t.again+' dòng đọc lại bằng bộ chính xác'; })():'')+')':''),
     'Nguồn hình: '+(!S.stream?'chưa có':PS.stream&&S.stream===PS.stream?'PS chơi trong Hóng Sub':S.demo?'chạy thử':(S.stream.getVideoTracks()[0]||{}).label),
     'PS: '+(typeof PS==='undefined'||!DPS?'không có':JSON.stringify({psn:!!(PS.acc&&PS.acc.loggedIn),helper:PS.acc&&PS.acc.helper,may:(Array.isArray(PS.hosts)?PS.hosts:[]).map(function(h){return h.name+' '+h.addr+' '+h.state+(h.registered?' ghép':'');}),dang:PS.host?PS.host.name:'',goi:PS.pk||0,khung:PS.frames||0,hinhKhung:PS.stallN||0,tayCamAo:{bat:!!VP.on,cham:VP.taps||0,gui:PS.padN||0,coNut:PS.padOn||0,khongToi:PS.padDrop||0,chiXem:!!($('hsPsWatch')&&$('hsPsWatch').checked)},giai:PS.codec||'',lan:PS.retry||0,loi:PS.err||'',tuongLua:!!PS.fwNeed,tieng:{tatTieng:typeof gameMuted==='function'?gameMuted():!!load('gameMute',false),phat:PS.actx?PS.actx.state:'',goiRa:PS.aOut||0,kieu:(navigator.audioSession&&navigator.audioSession.type)||''}})), 'Giọng: '+voiceMode()+', số giọng Việt: '+viVoices().length+(D&&!MAC?', giọng Windows: '+((winVoices||[]).filter(function(v){ return /^win:/.test(v.id||''); }).map(function(v){ return v.name+' ('+(v.lang||'?')+')'; }).join('; ')||'không có'):'')+', đọc phụ đề: '+($('hsSpeak').checked?'bật':'TẮT')+', đọc ở: '+speakWhere()+', giọng dùng: '+(D?devPick(voiceMode()==='ai'?'auto':voiceMode(),'',''):'trình duyệt')+(D&&D.speakState?', lần đọc gần nhất: '+JSON.stringify(D.speakState()):''),
     'TV: '+JSON.stringify({loai:S.tvType,ban:S.tvVer||'',lan:S.tvOk===true?'co':'khong',ma:tvCode(),ip:tvIp(),dt:S.lanPc||'',thayQuaMang:S.tvSeen?Math.round((Date.now()-S.tvSeen)/1000)+'s':'chua',thayThang:S.tvLanSeen?Math.round((Date.now()-S.tvLanSeen)/1000)+'s':'chua',relayLoi:S.relayBad?Math.round((Date.now()-S.relayBad)/1000)+'s':'khong',lgIp:load('mpLgIp',''),tzIp:load('mpTzIp',''),khacMau:S.tvDiffN||0,cauGui:S.tvSid||0,guiGanNhat:S.tvLookSent?S.tvLookSent.sid+' '+S.tvLookSent.col+' cỡ '+S.tvLookSent.size:'',quaMa10s:RB.t.filter(function(t){ return Date.now()-t<10000; }).length,dangCho:RQ.q.length,biTuChoi:Object.keys(RB.again).length,oChu:S.fsTvStat?S.fsTvStat.sent+'/'+S.fsTvStat.all:''}),

@@ -33,6 +33,11 @@ ocr = root / 'app' / 'ocr'
 ocr.mkdir(exist_ok=True)
 for f in ['det.onnx', 'rec.onnx', 'keys.txt', 'LICENSE-Apache-2.0.txt']:
     shutil.copy(root.parent / 'web' / 'ocr' / f, ocr / f)
+# the quick second reader of words (PP-OCRv6 tiny, 12/2026): read first, the main reader only for lines it is unsure of
+if (root.parent / 'web' / 'ocr' / 'fast').is_dir():
+    (ocr / 'fast').mkdir(exist_ok=True)
+    for f in ['rec.onnx', 'keys.txt']:
+        shutil.copy(root.parent / 'web' / 'ocr' / 'fast' / f, ocr / 'fast' / f)
 ort = root / 'node_modules' / 'onnxruntime-web' / 'dist'
 for f in ['ort.wasm.min.js', 'ort-wasm-simd-threaded.wasm', 'ort-wasm-simd-threaded.mjs']:
     if (ort / f).exists():
