@@ -11259,13 +11259,22 @@ function fsPhoneFind(g){
     /* the phone is the bright panel of its place, however dark the scene is (8/12 20:47: in a night scene its screen
        was grey 100-130 over a black room, the first look wanted 185): a few levels are tried, brightest first; the
        panel must stand well above what is round it, and the letters on it (dark holes) count as part of it */
-    var W=160, H=90, lab=new Int32Array(W*H), q=new Int32Array(W*H), best=null, LV=[185,150,120,95,75];
-    for(var li=0;li<LV.length&&!best;li++){ var T=LV[li]; lab.fill(0); var id=0;
-      for(var s0=0;s0<W*H;s0++){ if(lab[s0]||g[s0]<T) continue; id++;
+    var W=160, H=90, lab=new Int32Array(W*H), q=new Int32Array(W*H), best=null, LV=[185,150,120,95,75], M=new Uint8Array(W*H), M2=new Uint8Array(W*H);
+    /* 18/12/2026 09:11 (shop, GTA VI at night, the phone turned in a lit hand: not found, so its texts were drawn as
+       texts of the screen, one in a dark box with white letters): at the level its dim screen shows, the screen ran
+       into the lit hand and the lights behind it, one panel too wide. Then the panel is opened (each cell kept only
+       with all its neighbours, then grown back as much): thin joins are cut and the screen stands alone */
+    function opened(n){ var A=M, B=M2, k, x, y, i;
+      for(k=0;k<n;k++){ for(y=0;y<H;y++) for(x=0;x<W;x++){ i=y*W+x; B[i]=A[i]&&x>0&&x<W-1&&y>0&&y<H-1&&A[i-1]&&A[i+1]&&A[i-W]&&A[i+W]?1:0; } var t=A; A=B; B=t; }
+      for(k=0;k<n;k++){ for(y=0;y<H;y++) for(x=0;x<W;x++){ i=y*W+x; B[i]=A[i]||x>0&&A[i-1]||x<W-1&&A[i+1]||y>0&&A[i-W]||y<H-1&&A[i+W]?1:0; } var t2=A; A=B; B=t2; }
+      if(A!==M) M.set(A); }
+    for(var pass=0;pass<LV.length*3&&!best;pass++){ var li=Math.floor(pass/3), op=pass%3, T=LV[li]; lab.fill(0); var id=0;
+      for(var m0=0;m0<W*H;m0++) M[m0]=g[m0]>=T?1:0; if(op) opened(op);
+      for(var s0=0;s0<W*H;s0++){ if(lab[s0]||!M[s0]) continue; id++;
         var hd=0, tl=0, x0=W, y0=H, x1=-1, y1=-1, a=0, sum=0; q[tl++]=s0; lab[s0]=id;
         while(hd<tl){ var pp=q[hd++], px=pp%W, py=(pp-px)/W; a++; sum+=g[pp]; if(px<x0) x0=px; if(px>x1) x1=px; if(py<y0) y0=py; if(py>y1) y1=py;
-          if(px>0&&!lab[pp-1]&&g[pp-1]>=T){ lab[pp-1]=id; q[tl++]=pp-1; } if(px<W-1&&!lab[pp+1]&&g[pp+1]>=T){ lab[pp+1]=id; q[tl++]=pp+1; }
-          if(py>0&&!lab[pp-W]&&g[pp-W]>=T){ lab[pp-W]=id; q[tl++]=pp-W; } if(py<H-1&&!lab[pp+W]&&g[pp+W]>=T){ lab[pp+W]=id; q[tl++]=pp+W; } }
+          if(px>0&&!lab[pp-1]&&M[pp-1]){ lab[pp-1]=id; q[tl++]=pp-1; } if(px<W-1&&!lab[pp+1]&&M[pp+1]){ lab[pp+1]=id; q[tl++]=pp+1; }
+          if(py>0&&!lab[pp-W]&&M[pp-W]){ lab[pp-W]=id; q[tl++]=pp-W; } if(py<H-1&&!lab[pp+W]&&M[pp+W]){ lab[pp+W]=id; q[tl++]=pp+W; } }
         var bw=x1-x0+1, bh=y1-y0+1; if(a<60||bw<7||bh<14||bw>W*0.45) continue;
         var asp=(bh/H*vh)/(bw/W*vw); if(asp<1.15||asp>2.9) continue;
         /* the panel with its holes: each row from its first to its last cell of the panel */
@@ -12235,7 +12244,20 @@ async function flRead0(my,first){
   /* 9/12/2026 18:09 (shop: a bubble's Vietnamese drawn as one long line far past both sides of the phone): the phone
      not found in this one picture (a hand over it, a dark moment) still holds the text where it was a moment ago */
   var phNow=S.fph||(S.fphLast&&Date.now()-S.fphLast.at<4000?S.fphLast:null);
+  /* 18/12/2026 09:11 (shop, GTA VI at night, the phone turned ~12° in a lit hand: the phone not found at all or only its
+     lower half; the rows above it drawn as texts of the screen, Donnie's message in a dark box with white letters past
+     the phone's edge): texts turned like the phone's own, in the phone's column, are on the phone too; and with no phone
+     found, three texts or more turned the same way (2.5° or more) one under another make the phone */
+  var tilt=function(b){ return b.rot&&Math.abs(b.rot.a)<0.6?b.rot.a:null; };
+  if(!phNow){ var tb=blocks.filter(function(b){ var t=tilt(b); return t!=null&&Math.abs(t)>=0.044; });
+    if(tb.length>=3){ var ta=tb.map(tilt).sort(function(x,y){ return x-y; }), tm=ta[ta.length>>1], tg=tb.filter(function(b){ return Math.abs(tilt(b)-tm)<0.05; });
+      if(tg.length>=3){ var gx0=Math.min.apply(null,tg.map(function(b){ return b.x; })), gx1=Math.max.apply(null,tg.map(function(b){ return b.x+b.w; })), gy0=Math.min.apply(null,tg.map(function(b){ return b.y; })), gy1=Math.max.apply(null,tg.map(function(b){ return b.y+b.h; }));
+        if(gx1-gx0<0.32&&gy1-gy0>(gx1-gx0)*0.5){ var mx=(gx1-gx0)*0.15, my=(gy1-gy0)*0.06; phNow={x:gx0-mx,y:gy0-my,w:gx1-gx0+2*mx,h:gy1-gy0+2*my,at:Date.now(),txt:1}; phNow.ax=phNow.x+phNow.w/2; phNow.ay=phNow.y+phNow.h/2;
+          if(!S.fph) S.fph=phNow; if(!S.fl.phTxtLog||Date.now()-S.fl.phTxtLog>60000){ S.fl.phTxtLog=Date.now(); log('chữ trên điện thoại: không thấy khung điện thoại trên hình, nhận theo '+tg.length+' dòng chữ nghiêng cùng một góc'); } } } } }
   blocks.forEach(function(b){ if(phNow&&fsInPh(phNow,b,0.004)) b.inPh=1; });
+  if(phNow){ var pa=blocks.filter(function(b){ return b.inPh&&tilt(b)!=null; }).map(tilt).sort(function(x,y){ return x-y; }), pm=pa.length?pa[pa.length>>1]:null;
+    if(pm!=null&&Math.abs(pm)>=0.044) blocks.forEach(function(b){ if(b.inPh) return; var t=tilt(b), cx=b.x+b.w/2, cy=b.y+b.h/2;
+      if(t!=null&&Math.abs(t-pm)<0.06&&cx>phNow.x-0.03&&cx<phNow.x+phNow.w+0.03&&cy>phNow.y-phNow.h*0.6&&cy<phNow.y+phNow.h*1.4) b.inPh=1; }); }
   blocks=fsMergePara(blocks,flc);
   blocks=[].concat.apply([],blocks.map(fsNameCut));
   if(blocks.filter(function(b){ return b.pName||String(b.en).indexOf('\n')<0&&fsNameStrong(b.en); }).length>=2) blocks.forEach(function(b){ b.lst=1; });   /* a list of contacts: rows that look alike (flMemKeep) */
@@ -12323,6 +12345,13 @@ async function flRead0(my,first){
     add.push(b);
   });
   if(!early) S.fl.keepR=keepR;
+  /* 18/12/2026 09:11 (shop: Donnie's message on the phone in a dark box with white letters): a text on the phone whose
+     own colour could not be taken (a lit hand, specks, a turned box over the phone's edge) takes the colours of the
+     nearest text on the phone that has them, never the dark box of the screen's texts */
+  var phCol=add.filter(function(o){ return o.inPh&&o.bg; });
+  if(phCol.length) add.forEach(function(b){ if(!b.inPh||b.bg) return; var best=null, bd=1e9;
+    phCol.forEach(function(o){ var d=Math.abs((o.y+o.h/2)-(b.y+b.h/2))+Math.abs((o.x+o.w/2)-(b.x+b.w/2))*0.5+((o.al==='r')!==(b.al==='r')?0.5:0); if(d<bd){ bd=d; best=o; } });
+    if(best){ b.bg=best.bg; b.fg=best.fg||''; b.plain=1; } });
   /* seen once: looked at again in a moment. After that second look, the ones not found there wait for the next
      whole-screen read (no third look) */
   /* 00:13 (shop: "mỗi vùng dòng nút chỉ có một bộ khung"): a row of hints read again replaces every older box on that
