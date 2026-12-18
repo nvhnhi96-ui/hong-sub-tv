@@ -2,7 +2,7 @@ name: Build Hong Sub
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, 'thu-*' ]
     paths-ignore: [ 'relay/**', 'kho/**', 'vip/**', 'api/**', 'chat/**', 'wp/**', 'presets/**', 'README.md', 'voices/**', '.github/workflows/voices.yml', 'tools/**', '.github/workflows/llm-bench.yml', 'ios/appstore/**', 'PRIVACY.md', '.github/workflows/ios-appstore.yml', '.github/workflows/ios-listing.yml', 'versions.json' ]
   workflow_dispatch:
 
@@ -18,6 +18,7 @@ jobs:
       contents: read
 
   android:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -74,6 +75,7 @@ jobs:
             hong-sub-android-play.aab
 
   webos:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -289,6 +291,7 @@ jobs:
           path: pc/dist/hong-sub-pc.exe
 
   mac:
+    if: github.ref == 'refs/heads/main'
     runs-on: macos-latest
     defaults:
       run:
@@ -367,6 +370,7 @@ jobs:
             pc/hong-sub-mac-intel.dmg
 
   ios:
+    if: github.ref == 'refs/heads/main'
     # 7/12/2026: same tools as the TestFlight build (Xcode 27, iOS 27 SDK), so every change is checked with what ships
     runs-on: xcode-27
     steps:
@@ -497,3 +501,25 @@ jobs:
           if [ -f out/lg-app.html ]; then putlg out/lg-app.html app.html; putlg /tmp/version.txt version.txt; fi
           if [ -f out/lg-stable.html ]; then putlg out/lg-stable.html stable.html; putlg out/lg-stable.txt stable.txt; fi
           echo "published $V"
+
+  # a test build for one machine (branch thu-...): the Windows app only, as a pre-release that is never the "latest"
+  # (the apps update only from the latest release), so customers never get it
+  test-release:
+    needs: [ windows ]
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows
+          path: out
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: thu-1.0.${{ github.run_number }}
+          name: Hóng Sub bản thử 1.0.${{ github.run_number }} (${{ github.ref_name }})
+          body: |
+            Bản thử cho một máy, không phải bản phát hành. Nhánh ${{ github.ref_name }}.
+            - hong-sub-pc.exe: phần mềm Windows.
+          files: out/hong-sub-pc.exe
+          prerelease: true
+          make_latest: false
