@@ -9711,7 +9711,14 @@ function fsUntangle(layer){
   /* every piece drawn: a box, or one Vietnamese line of a text drawn line by line (those were left out before, and
      two texts drawn line by line could lie over each other: a menu row over the next row) */
   var kids=[];
-  [].forEach.call(layer.children,function(el){ if(el.dataset.rot||el.dataset.tilt) return; if(el.dataset.lines){ [].forEach.call(el.children,function(d){ kids.push(d); }); } else kids.push(el); });
+  /* 18/12/2026 (khớp chỗ, chữ đều): a message on the phone keeps the screen's one size; one that runs over the message
+     under it is drawn over it (its words whole), the one under is not made smaller */
+  var phK=[].filter.call(layer.children,function(el){ return el.dataset.ph&&!el.dataset.rot; });
+  phK.forEach(function(a){ var ra=a.getBoundingClientRect(); phK.forEach(function(c){ if(c===a) return; var rc2=c.getBoundingClientRect(); if(!(rc2.top>ra.top+2&&rc2.top<ra.bottom-1&&Math.min(ra.right,rc2.right)-Math.max(ra.left,rc2.left)>4)) return;
+    var d=a.firstChild, need=ra.height, room=rc2.top-ra.top-1; if(d){ var m0=d.style.minHeight, h0=d.style.height; d.style.minHeight='0'; d.style.height='auto'; need=d.scrollHeight; d.style.minHeight=m0; d.style.height=h0; }   /* its words' own height, not the bubble's */
+    if(need<=room+1){ a.style.height=room+'px'; if(d){ d.style.minHeight='0'; d.style.height=room+'px'; } }   /* only its empty box ran over the next message: the box stops there */
+    else { a.style.zIndex='3'; a.dataset.over='1'; } }); });   /* its words need it: drawn over the next message */
+  [].forEach.call(layer.children,function(el){ if(el.dataset.rot||el.dataset.tilt||el.dataset.ph) return; if(el.dataset.lines){ [].forEach.call(el.children,function(d){ kids.push(d); }); } else kids.push(el); });
   function rc(el){ return el.getBoundingClientRect(); }
   function hit(a,b){ var r=rc(a), q=rc(b); return Math.min(r.right,q.right)-Math.max(r.left,q.left)>1&&Math.min(r.bottom,q.bottom)-Math.max(r.top,q.top)>1; }
   /* smaller letters until the text fits its box, at most 30% smaller (never under 7px): past that the box grows to
@@ -10223,7 +10230,7 @@ function fsLinesHtml(it,b,font,list){
       if(x1-x0<0.01){ x0=pl0; x1=pr0; }
       wmax=Math.max(x1-x0,Math.min(phP.w*(G.length===1?0.92:0.76),phR?x1-(phP.x+phP.w*0.03):(phP.x+phP.w*0.97)-x0))*b.w; }
     var Fm=G[0].f, LH=G[0].lh;
-    if(it.inPh&&S.fl.phF&&Fm>0){ LH=LH*S.fl.phF/Fm; Fm=S.fl.phF; }   /* the phone's one letter size (fsPhoneEm) */
+    if(it.inPh&&S.fl.phF&&Fm>0){ LH=LH*S.fl.phF/Fm; Fm=S.fl.phF; if(S.fl.phCap&&S.fl.phCap<Fm){ LH=LH*S.fl.phCap/Fm; Fm=S.fl.phCap; } }   /* the phone's one letter size (fsPhoneEm), capped to the screen's common size */
     var H0=(y1-y0)*b.h, tx=G.map(function(g){ return String(g.vi||'').trim(); }).filter(Boolean).join(' ');
     var bxL=x0*b.w, bxT=y0*b.h, bxW=(x1-x0)*b.w, pt0=Math.max(0,G[0].pt*b.h), rotS='', tl=it.inPh?fsTiltOf(it,G,b):null;
     var rx0=Math.min.apply(null,G.map(function(g){ return g.rx; })), rx1=Math.max.apply(null,G.map(function(g){ return g.rx+g.rw; }));
@@ -10284,7 +10291,7 @@ function fsLinesFit(el){
     if(wmx>w0+2&&(d.scrollHeight>mh||oneL())){   /* a phone bubble: wider first (on its own side), up to its limit */
       var l0=parseFloat(el.style.left)||0, st=Math.max(4,(wmx-w0)/10), w=w0;
       while((d.scrollHeight>mh||oneL())&&w<wmx){ w=Math.min(wmx,w+st); el.style.width=d.style.width=w+'px'; if(el.dataset.phr) el.style.left=(l0-(w-w0))+'px'; } }
-    var flo=el.dataset.ph?Math.max(7,(+d.dataset.f0||f)*0.8):fsFloor(d,f);   /* 18/12/2026: on the phone never under 80% of the English; longer still, the box grows taller (below) */ while(d.scrollHeight>mh&&f>flo){ f-=0.5; d.style.fontSize=f+'px'; d.style.lineHeight=(f*r).toFixed(1)+'px'; }
+    var flo=el.dataset.ph?Math.max(7,S.fl.phF?S.fl.phF*videoBox().h*0.8:(+d.dataset.f0||f)*0.8):fsFloor(d,f);   /* 18/12/2026: on the phone never under 80% of the English; longer still, the box grows taller (below) */ while(d.scrollHeight>mh&&f>flo){ f-=0.5; d.style.fontSize=f+'px'; d.style.lineHeight=(f*r).toFixed(1)+'px'; }
     /* 10/12/2026 12:48 (shop, "làm 2"; Astro's Playroom title: "PHÒNG CHƠI" drawn in a narrow column as "PH / ÒN / G /
        CH / ƠI"): a word is never cut over two lines. The box first grows to hold its longest word (on the side the text
        grows to), then the letters get smaller until the longest word fits */
@@ -11292,6 +11299,7 @@ function flDraw(){
   var b=videoBox(), html='', show=S.fl.on&&!S.fs.on, view=show?fsView(S.fl.items):[];
   S.fl.phF=view.some(function(it){ return it.inPh; })?fsPhoneEm(view,b.w/b.h):0;
   chatUpdate(view); if(chatHideOver()) view=view.filter(function(it){ return !it.inPh; });
+  if(!S.fl.phCapPass) S.fl.phCap=0;
   /* 18/12/2026 08:32 (shop, the Messages list on a turned phone: Cal's message given less room along its line than the
      rows under it, its Vietnamese wrapped in two lines): the rows of a list are as long as each other, so a one-line
      message may run as far along its line as the longest room any one-line message on that side has (within the phone) */
@@ -11313,7 +11321,7 @@ function flDraw(){
         TW+=eL+eR; TH+=eT+eB; tcx+=dxr*ca2-dyr*sa2; tcy+=dxr*sa2+dyr*ca2; }
       var rwm=0, rP=it.inPh&&String(it.en).indexOf('\n')<0?S.fph||S.fphLast:null;
       if(rP){ rwm=Math.max(TW,fsRowRoom(it,tr,rP)*b.w,Math.min(rP.w*0.92,phRow[it.al==='r'?'r':'l']||0)*b.w); }
-      html+='<div class="hs-fsb hs-flb" data-rot="1"'+(one1?' data-one1="1"':'')+(it.inPh?' data-ph="1"':'')+(it.inPh&&String(it.en).indexOf('\n')<0?' data-ph1s="1"':'')+(rwm>TW+2?' data-ph1="1" data-wmax="'+rwm.toFixed(1)+'" data-a="'+tr.a+'" data-phr="'+(it.al==='r'?1:'')+'"':'')+(it.inPh&&(S.fph||S.fphLast)?' data-rr="'+(fsRowRoom(it,tr,S.fph||S.fphLast)*b.w).toFixed(1)+'" data-ra="'+tr.a+'" data-rs="'+fsGrowSide(it,tr,S.fph||S.fphLast,view,b)+'"':'')+' style="left:'+(b.l+tcx-TW/2)+'px;top:'+(b.t+tcy-TH/2)+'px;width:'+TW+'px;height:'+TH+'px;transform:rotate('+tr.a+'rad)'+';text-align:'+(it.al==='c'?'center':it.al==='r'&&!it.inPh?'right':'left')+(same?';white-space:nowrap':'')+';font-size:'+Math.max(9,Math.round(it.inPh&&S.fl.phF?S.fl.phF*b.h:Math.min(viFz(it.lh,it.xb,it.caps,null,0.74)*b.h,it.inPh?tr.h*b.h/Math.max(1,String(it.en).split('\n').length)*0.8:1e9)))+'px;font-family:'+subFont().replace(/"/g,"'")+(it.bg?';background:'+it.bg:'')+(it.fg?';color:'+it.fg:'')+'"><div>'+(one1?fsHtml(it):fsHtml(it).replace(/<br\s*\/?>/gi,' '))+'</div></div>';
+      html+='<div class="hs-fsb hs-flb" data-rot="1"'+(one1?' data-one1="1"':'')+(it.inPh?' data-ph="1"'+(S.fl.phF?' data-f80="'+(S.fl.phF*b.h*0.8).toFixed(1)+'"':''):'')+(it.inPh&&String(it.en).indexOf('\n')<0?' data-ph1s="1"':'')+(rwm>TW+2?' data-ph1="1" data-wmax="'+rwm.toFixed(1)+'" data-a="'+tr.a+'" data-phr="'+(it.al==='r'?1:'')+'"':'')+(it.inPh&&(S.fph||S.fphLast)?' data-rr="'+(fsRowRoom(it,tr,S.fph||S.fphLast)*b.w).toFixed(1)+'" data-ra="'+tr.a+'" data-rs="'+fsGrowSide(it,tr,S.fph||S.fphLast,view,b)+'"':'')+' style="left:'+(b.l+tcx-TW/2)+'px;top:'+(b.t+tcy-TH/2)+'px;width:'+TW+'px;height:'+TH+'px;transform:rotate('+tr.a+'rad)'+';text-align:'+(it.al==='c'?'center':it.al==='r'&&!it.inPh?'right':'left')+(same?';white-space:nowrap':'')+';font-size:'+Math.max(9,Math.round(it.inPh&&S.fl.phF?(S.fl.phCap?Math.min(S.fl.phF,S.fl.phCap):S.fl.phF)*b.h:Math.min(viFz(it.lh,it.xb,it.caps,null,0.74)*b.h,it.inPh?tr.h*b.h/Math.max(1,String(it.en).split('\n').length)*0.8:1e9)))+'px;font-family:'+subFont().replace(/"/g,"'")+(it.bg?';background:'+it.bg:'')+(it.fg?';color:'+it.fg:'')+'"><div>'+(one1?fsHtml(it):fsHtml(it).replace(/<br\s*\/?>/gi,' '))+'</div></div>';
       return;
     }
     var L=b.l+it.x*b.w, W=Math.max(24,it.w*b.w), one=it.en.indexOf('\n')<0&&it.vi.indexOf('\n')<0&&!it.inPh;   /* 9/12 18:09: a text on the phone wraps inside its bubble, it never runs on past the phone as one line */
@@ -11377,7 +11385,7 @@ function flDraw(){
         var setW=function(w){ var dw=w-rw0b; el.style.width=w+'px'; el.style.left=(rl2+sg2*dw/2*Math.cos(ra)-dw/2)+'px'; el.style.top=(rt2+sg2*dw/2*Math.sin(ra))+'px'; };
         setW(hi4); growDown();
         if(!over()){ for(var it4=0;it4<8;it4++){ var mid=(lo4+hi4)/2; setW(mid); if(over()) lo4=mid; else hi4=mid; } setW(hi4); } }
-      if(phFirst){ var lo80=Math.max(7,f0*0.8); while(f>lo80&&over()){ f-=0.5; el.style.fontSize=f+'px'; growDown(); } }
+      if(phFirst){ var lo80=Math.max(7,+el.dataset.f80||f0*0.8); while(f>lo80&&over()){ f-=0.5; el.style.fontSize=f+'px'; growDown(); } }
       if(over()){ var t0=parseFloat(el.style.top)||0, l0=parseFloat(el.style.left)||0, w0=el.offsetWidth, h0=el.clientHeight, room=fsKeepRoom(t0,l0,w0);
         [].forEach.call(flLayer.children,function(o){ if(o===el||!o.dataset.rot) return; var ot=parseFloat(o.style.top)||0, ol=parseFloat(o.style.left)||0;
           if(ot>t0&&Math.min(l0+w0,ol+o.offsetWidth)-Math.max(l0,ol)>4) room=Math.min(room,ot-t0-2); });
@@ -11397,6 +11405,15 @@ function flDraw(){
   });
   fsSameSize(flLayer);
   fsUntangle(flLayer);
+  /* 18/12/2026 16:52 (shop: "làm 1", khớp chỗ, chữ đều): every message stays over its own bubble, and the whole phone
+     screen has one letter size: the largest at which each message fits its own room (its bubble, the free room beside
+     and under it). A message that does not fit even at 80% of the English letters keeps the last resort (taller than
+     its room) and does not make the others smaller */
+  if(!S.fl.phCapPass){ var phE=[].filter.call(flLayer.children,function(el){ return el.dataset.ph&&!el.dataset.gone; }), fz=[], fzOk=[];
+    phE.forEach(function(el){ var d=el.dataset.rot?el:el.firstChild, f=d?parseFloat(d.style.fontSize)||0:0; if(!f) return; fz.push(f); if(!el.dataset.over) fzOk.push(f); });
+    if(fz.length>=2&&fzOk.length){ var cm=Math.min.apply(null,fzOk), mx=Math.max.apply(null,fz), f80=S.fl.phF?S.fl.phF*b.h*0.8:0;
+      cm=Math.max(cm,f80);
+      if(mx>cm+0.6){ S.fl.phCap=cm/b.h; S.fl.phCapPass=true; try{ flDraw(); } finally { S.fl.phCapPass=false; } return; } } }
   fsSizeNote(flLayer);
   fsShortAsk(flLayer,view);
   if(!S.fs.on) fsOverlaySync();
