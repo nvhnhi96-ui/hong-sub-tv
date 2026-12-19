@@ -38,10 +38,23 @@ if (!function_exists('hgs_kcf_ok')) {
         return array('db' => get_option('hgs_kcf_db') === '1', 'maxid' => (int) $wpdb->get_var("SELECT MAX(id) FROM $t"),
                      'maxchg' => (int) $wpdb->get_var("SELECT IFNULL(MAX(id),0) FROM $c"), 'rows' => (int) $wpdb->get_var("SELECT COUNT(*) FROM $t WHERE ok=1"));
     }
+    // 19/12/2026 (chuyen han kho sang Cloudflare): ?ex=1 tra moi cot, ca nhan chua du 2 may (ok=0), de may chu kho giu du:
+    // [id,g,kind,en,vi,who,gd,std,lk, q,n,t,dv,ok,gn,emo]
+    function hgs_kcf_xcols($p) { $c = array('id','g','kind','en','vi','who','gd','std','q','ok','n','t','dv','gn'); if (get_option('hgs_tm_emo_col') === '1') $c[] = 'emo'; return implode(',', array_map(function ($x) use ($p) { return $p . $x; }, $c)); }
+    function hgs_kcf_rowx($r) {
+        return array((int) $r['id'], $r['g'], $r['kind'], $r['en'], $r['vi'], $r['who'], $r['gd'], (int) $r['std'], (int) $r['q'] >= 3 ? 1 : 0,
+            (int) $r['q'], (int) $r['n'], (string) $r['t'], (string) $r['dv'], (int) $r['ok'], (string) $r['gn'], isset($r['emo']) ? (string) $r['emo'] : '');
+    }
     // ca kho, theo so thu tu cau (lan chep dau)
     function hgs_kcf_rows($req) {
         global $wpdb; $t = hgs_tm_table();
         $after = max(0, (int) $req->get_param('after')); $n = min(8000, max(1, (int) $req->get_param('n') ?: 4000));
+        if ($req->get_param('ex')) {
+            $rows = (array) $wpdb->get_results($wpdb->prepare("SELECT " . hgs_kcf_xcols('') . " FROM $t WHERE id>%d ORDER BY id LIMIT %d", $after, $n), ARRAY_A);
+            $out = array(); $last = $after;
+            foreach ($rows as $r) { $last = (int) $r['id']; $out[] = hgs_kcf_rowx($r); }
+            return array('rows' => $out, 'last' => $last, 'more' => count($rows) === $n);
+        }
         $rows = (array) $wpdb->get_results($wpdb->prepare("SELECT id,g,kind,en,vi,who,gd,std,q,ok FROM $t WHERE id>%d ORDER BY id LIMIT %d", $after, $n), ARRAY_A);
         $out = array(); $last = $after;
         foreach ($rows as $r) { $last = (int) $r['id']; if ((int) $r['ok'] === 1) $out[] = hgs_kcf_row($r); }   // ok=0: nhan chua du 2 may dong y
@@ -51,11 +64,14 @@ if (!function_exists('hgs_kcf_ok')) {
     function hgs_kcf_chg($req) {
         global $wpdb; $t = hgs_tm_table(); $c = $wpdb->prefix . 'hgs_tm_chg';
         $after = max(0, (int) $req->get_param('after')); $n = min(5000, max(1, (int) $req->get_param('n') ?: 2000));
-        $rows = $wpdb->get_results($wpdb->prepare("SELECT c.id AS cid, c.rid, c.op, x.id, x.g, x.kind, x.en, x.vi, x.who, x.gd, x.std, x.q, x.ok FROM $c c LEFT JOIN $t x ON x.id=c.rid WHERE c.id>%d ORDER BY c.id LIMIT %d", $after, $n), ARRAY_A);
+        $ex = (bool) $req->get_param('ex');
+        $cols = $ex ? hgs_kcf_xcols('x.') : 'x.id, x.g, x.kind, x.en, x.vi, x.who, x.gd, x.std, x.q, x.ok';
+        $rows = $wpdb->get_results($wpdb->prepare("SELECT c.id AS cid, c.rid, c.op, $cols FROM $c c LEFT JOIN $t x ON x.id=c.rid WHERE c.id>%d ORDER BY c.id LIMIT %d", $after, $n), ARRAY_A);
         $up = array(); $del = array(); $last = $after;
         foreach ((array) $rows as $r) {
             $last = (int) $r['cid'];
-            if ($r['id'] !== null && (int) $r['ok'] === 1) $up[(int) $r['id']] = hgs_kcf_row($r);
+            if ($ex && $r['id'] !== null) $up[(int) $r['id']] = hgs_kcf_rowx($r);   // ok=0 too: may chu kho de rieng
+            elseif ($r['id'] !== null && (int) $r['ok'] === 1) $up[(int) $r['id']] = hgs_kcf_row($r);
             // 19/12/2026: a line gone from this table is deleted on Cloudflare only when it was deleted with the log on ('d'):
             // the shop's locked lines moved to Cloudflare (kho-dich-chung-d1.php) leave this table without it, and an older
             // change of theirs ('u') must not delete them there
@@ -76,6 +92,10 @@ if (!function_exists('hgs_kcf_ok')) {
             update_option('hgs_kcf_closed', (string) $cl === '1' ? '1' : '0', false);
             if ((string) $cl === '1') $out['files_deleted'] = hgs_kcf_rm_files();
         }
+        // 19/12/2026: 1 = kho nam han tren Cloudflare (moi lenh kho cua website chuyen sang do); 0 = tro lai nhu cu (chi khi can gap)
+        $ms = $req->get_param('master');
+        if ($ms !== null && $ms !== '') update_option('hgs_kcf_master', (string) $ms === '1' ? '1' : '0', false);
+        $out['master'] = get_option('hgs_kcf_master') === '1';
         $out['closed'] = get_option('hgs_kcf_closed') === '1';
         $out['db'] = get_option('hgs_kcf_db') === '1';
         return $out;
@@ -107,3 +127,134 @@ add_filter('rest_pre_dispatch', function ($res, $server, $req) {
 }, 10, 3);
 // kho da dong: khong lam file nen nua
 add_filter('pre_option_hgs_tmx_queue', function ($v) { return (function_exists('hgs_kcf_closed') && hgs_kcf_closed()) ? array() : $v; });
+
+// ---- 19/12/2026: kho nam han tren Cloudflare. Chu shop: "dua kho dich chung len cloudflare, tu nay kho dich chung them moi deu
+// dua len cloudflare", chon "Chuyen han". Khi bat (option hgs_kcf_master = 1, dat qua /tm/cf/admin master=1): moi lenh kho goi
+// toi website (cau moi cua app cu, nap file, sua nhan vat, doi ten, xoa, xem...) duoc chuyen nguyen sang may chu kho
+// (hongsub-kho, /admin/wp/<duong>, khoa hgs_kcf_key); bang hgs_tm cua website khong con ghi them, chi con la ban sao luu cu.
+// Cau moi cua app cu den qua goi moi phut cua Cloudflare (/cf/inbox): gom lai gui mot lan. Trang quan tri moi: Cong cu > Kho dich
+// chung (Cloudflare) thay cho "Kho dich - duyet cau" va "Cau bi thay".
+if (!function_exists('hgs_kcf_cf')) {
+    function hgs_kcf_master() { return get_option('hgs_kcf_master') === '1'; }
+    // goi may chu kho: array(ma tra ve, noi dung) hoac WP_Error
+    function hgs_kcf_cf($route, $body, $timeout = 60) {
+        $key = (string) get_option('hgs_kcf_key', '');
+        if (strlen($key) < 24) return new WP_Error('nokey', 'chua co khoa hgs_kcf_key');
+        $r = wp_remote_post('https://hongsub-kho.nvhnhi96.workers.dev/admin/wp/' . $route, array('timeout' => $timeout,
+            'headers' => array('x-hgs-key' => $key, 'Content-Type' => 'text/plain', 'User-Agent' => 'honggame.store'), 'body' => wp_json_encode($body)));
+        if (is_wp_error($r)) return $r;
+        $j = json_decode(wp_remote_retrieve_body($r), true);
+        if (!is_array($j)) return new WP_Error('kho', 'may chu kho tra ' . wp_remote_retrieve_response_code($r) . ' ' . substr(wp_remote_retrieve_body($r), 0, 200), array('status' => 502));
+        return array((int) wp_remote_retrieve_response_code($r), $j);
+    }
+    // cau moi cua app cu trong goi moi phut (/cf/inbox): gui mot lan; phan con lai (dem khach, bao loi) de doan ma cu lam
+    function hgs_kcf_inbox($req) {
+        if (!function_exists('hgs_cfin_key') || !hash_equals(hgs_cfin_key(), (string) $req->get_header('x-hgs-key'))) return null;
+        $j = $req->get_json_params(); $items = (is_array($j) && isset($j['items']) && is_array($j['items'])) ? $j['items'] : array();
+        $keep = array(); $list = array();
+        foreach (array_slice($items, 0, 400) as $it) {
+            if (is_array($it) && isset($it['kind']) && $it['kind'] === 'tm/add') {
+                $p = json_decode(isset($it['body']) ? (string) $it['body'] : '', true);
+                if (is_array($p)) $list[] = array('ip' => isset($it['ip']) ? substr(preg_replace('/[^0-9a-fA-F:.]/', '', (string) $it['ip']), 0, 45) : '', 'p' => $p);
+            } else $keep[] = $it;
+        }
+        if (!$list) return null;
+        @set_time_limit(150);
+        $r = hgs_kcf_cf('tm/add-many', array('list' => $list), 110);
+        if (is_wp_error($r) || $r[0] !== 200) return new WP_Error('kho', 'may chu kho chua nhan cau moi, gui lai sau', array('status' => 502));   // Cloudflare gui lai ca goi phut sau
+        if (!$keep) return array('ok' => true, 'filed' => (int) $r[1]['filed'], 'skipped' => 0);
+        $req->set_body(wp_json_encode(array('items' => $keep)));
+        return null;
+    }
+}
+add_filter('rest_pre_dispatch', function ($res, $server, $req) {
+    if ($res !== null || !function_exists('hgs_kcf_master') || !hgs_kcf_master()) return $res;
+    $route = untrailingslashit($req->get_route());
+    if (strpos($route, '/hgs-sub/v1/') !== 0) return $res;
+    $r = substr($route, 12);
+    if ($r === 'cf/inbox') return hgs_kcf_inbox($req);
+    $pub = array('tm/add' => 1, 'tm/games' => 1, 'tm/aigames' => 1, 'tm/pack' => 1, 'tm/which' => 1);
+    $adm = array('tm/import', 'tm/import2', 'tm/markall', 'tm/count2', 'tm/who', 'tm/who2', 'tm/lines', 'tm/lines-count', 'tm/lines-rows',
+        'tm/games-all', 'tm/rename', 'tm/hide', 'tm/admin-stat', 'tm/admin-rows', 'tm/admin-backup', 'tm/admin-delete', 'tm/admin-dropbak',
+        'tm/purge', 'tm/restore', 'tm/purge-old', 'tm/clean', 'tm/clean-undo', 'tm/cross-dry', 'tm/d1/import', 'tm/d1/who', 'tm/d1/purge');
+    if (!isset($pub[$r]) && !in_array($r, $adm, true)) return $res;
+    $routes = $server->get_routes(); if (!isset($routes[$route])) return $res;   // doan ma da tat (vd xoa cau cu) thi van tat
+    if (!isset($pub[$r]) && !current_user_can('manage_options')) return new WP_Error('rest_forbidden', 'khong du quyen', array('status' => 401));
+    $p = $req->get_params(); unset($p['_'], $p['t']);
+    $body = $r === 'tm/add' ? array('p' => $p, 'ip' => isset($_SERVER['REMOTE_ADDR']) ? (string) $_SERVER['REMOTE_ADDR'] : '') : $p;
+    @set_time_limit(120);
+    $x = hgs_kcf_cf($r, $body, 100);
+    if (is_wp_error($x)) return $x;
+    $out = new WP_REST_Response($x[1], $x[0] ?: 200);
+    if ($r === 'tm/games' || $r === 'tm/aigames') $out->header('Cache-Control', 'no-store, max-age=0');
+    return $out;
+}, 5, 3);
+add_action('rest_api_init', function () {
+    $adm = function () { return current_user_can('manage_options'); };
+    // goi thang may chu kho tu trang quan tri (Claude, cong cu cua shop): {r: duong, b: noi dung}
+    register_rest_route('hgs-sub/v1', '/tm/cf/x', array('methods' => 'POST', 'permission_callback' => $adm, 'callback' => function ($req) {
+        $r = (string) $req->get_param('r'); if (!preg_match('#^[a-z0-9/-]{3,40}$#', $r)) return new WP_Error('bad', 'duong khong hop le', array('status' => 400));
+        $b = $req->get_param('b'); @set_time_limit(180);
+        $x = hgs_kcf_cf($r, is_array($b) ? $b : array(), 170); if (is_wp_error($x)) return $x;
+        return new WP_REST_Response($x[1], $x[0] ?: 200);
+    }));
+    // chuyen mot lan: cau de xuat cho duyet va cac lan thay cau cua website sang may chu kho
+    register_rest_route('hgs-sub/v1', '/tm/cf/carry', array('methods' => 'POST', 'permission_callback' => $adm, 'callback' => function () {
+        global $wpdb; hgs_tm_table();
+        $prop = (array) $wpdb->get_results("SELECT g, en, vi_old, vi_new, n, t FROM {$wpdb->prefix}hgs_tm_prop ORDER BY id LIMIT 3000", ARRAY_N);
+        $hist = (array) $wpdb->get_results("SELECT g, en, vi_old, vi_new, who, net, why, t FROM {$wpdb->prefix}hgs_tm_hist ORDER BY id DESC LIMIT 1000", ARRAY_N);
+        $x = hgs_kcf_cf('kho/carry', array('prop' => $prop, 'hist' => array_reverse($hist)), 170); if (is_wp_error($x)) return $x;
+        return array('sent_prop' => count($prop), 'sent_hist' => count($hist), 'kho' => $x[1]);
+    }));
+});
+// trang quan tri moi (doc va sua tren may chu kho)
+add_action('admin_menu', function () {
+    add_management_page('Kho dịch chung (Cloudflare)', 'Kho dịch chung (Cloudflare)', 'manage_options', 'hgs-kho-cf', 'hgs_kcf_page');
+    if (function_exists('hgs_kcf_master') && hgs_kcf_master()) { remove_submenu_page('tools.php', 'hgs-tm-prop'); remove_submenu_page('hgs-vip', 'hgs-tm-hist'); }
+}, 99);
+add_action('admin_init', function () {
+    if (!function_exists('hgs_kcf_master') || !hgs_kcf_master() || !isset($_GET['page'])) return;
+    if ($_GET['page'] === 'hgs-tm-prop') { wp_safe_redirect(admin_url('tools.php?page=hgs-kho-cf')); exit; }
+    if ($_GET['page'] === 'hgs-tm-hist') { wp_safe_redirect(admin_url('tools.php?page=hgs-kho-cf&tab=hist')); exit; }
+});
+add_action('admin_post_hgs_kho_cf', function () {
+    if (!current_user_can('manage_options')) wp_die('no');
+    check_admin_referer('hgs_kho_cf');
+    $act = isset($_POST['act']) ? (string) $_POST['act'] : ''; $id = (int) (isset($_POST['id']) ? $_POST['id'] : 0); $tab = 'prop';
+    if ($act === 'restore') { $x = hgs_kcf_cf('kho/hist-restore', array('id' => $id)); $tab = 'hist'; }
+    else $x = hgs_kcf_cf('kho/prop-act', array('id' => $id, 'act' => $act === 'ok' ? 'ok' : 'no', 'vi' => isset($_POST['vi']) ? wp_unslash($_POST['vi']) : null));
+    $msg = is_wp_error($x) ? 'Lỗi: ' . $x->get_error_message() : (isset($x[1]['msg']) ? $x[1]['msg'] : 'Xong.');
+    wp_safe_redirect(add_query_arg(array('page' => 'hgs-kho-cf', 'tab' => $tab, 'msg' => rawurlencode($msg)), admin_url('tools.php'))); exit;
+});
+if (!function_exists('hgs_kcf_page')) {
+function hgs_kcf_page() {
+    if (!current_user_can('manage_options')) return;
+    $tab = isset($_GET['tab']) && $_GET['tab'] === 'hist' ? 'hist' : 'prop';
+    $u = admin_url('tools.php?page=hgs-kho-cf');
+    echo '<div class="wrap"><h1>Kho dịch chung (Cloudflare)</h1>';
+    if (!hgs_kcf_master()) echo '<div class="notice notice-warning"><p>Kho chưa chuyển hẳn sang Cloudflare: câu đề xuất và câu bị thay vẫn ở trang cũ.</p></div>';
+    if (!empty($_GET['msg'])) echo '<div class="notice notice-info"><p>' . esc_html(wp_unslash(rawurldecode($_GET['msg']))) . '</p></div>';
+    $st = hgs_kcf_cf('kho/state', array(), 20);
+    if (!is_wp_error($st)) { $m = $st[1]; echo '<p>Kho đang có <b>' . number_format_i18n((int) $m['rows']) . '</b> câu của <b>' . (int) $m['games'] . '</b> game, <b>' . (int) $m['pending_labels'] . '</b> chữ trên màn hình chờ máy thứ 2.</p>'; }
+    else echo '<div class="notice notice-error"><p>Không đọc được máy chủ kho: ' . esc_html($st->get_error_message()) . '</p></div>';
+    echo '<h2 class="nav-tab-wrapper"><a class="nav-tab' . ($tab === 'prop' ? ' nav-tab-active' : '') . '" href="' . esc_url($u) . '">Câu đề xuất chờ duyệt</a><a class="nav-tab' . ($tab === 'hist' ? ' nav-tab-active' : '') . '" href="' . esc_url($u . '&tab=hist') . '">Câu bị thay</a></h2>';
+    $form = function ($id, $inner) { return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field('hgs_kho_cf', '_wpnonce', true, false) . '<input type="hidden" name="action" value="hgs_kho_cf"><input type="hidden" name="id" value="' . (int) $id . '">' . $inner . '</form>'; };
+    if ($tab === 'prop') {
+        $x = hgs_kcf_cf('kho/prop', array(), 20); $rows = is_wp_error($x) ? array() : $x[1]['rows'];
+        echo '<p>Câu shop đã khóa không ai thay được. Bản dịch khác cho câu đã khóa nằm ở đây chờ bạn duyệt. Đang có <b>' . (is_wp_error($x) ? 0 : (int) $x[1]['all']) . '</b> đề xuất (hiện 200 đề xuất được gửi nhiều nhất).</p>';
+        if (!$rows) { echo '<p><i>Chưa có đề xuất nào.</i></p></div>'; return; }
+        echo '<table class="widefat striped"><thead><tr><th>Game</th><th>Tiếng Anh</th><th>Đang dùng (đã khóa)</th><th>Đề xuất (sửa được trước khi duyệt)</th><th>Lần</th></tr></thead><tbody>';
+        foreach ($rows as $r) echo '<tr><td>' . esc_html($r['g']) . '</td><td>' . esc_html($r['en']) . '</td><td>' . esc_html($r['vi_old']) . '</td><td>' . $form($r['id'], '<textarea name="vi" rows="2" style="width:100%">' . esc_textarea($r['vi_new']) . '</textarea><button class="button button-primary" name="act" value="ok">Duyệt</button> <button class="button" name="act" value="no">Bỏ</button>') . '</td><td>' . (int) $r['n'] . '</td></tr>';
+        echo '</tbody></table></div>'; return;
+    }
+    $x = hgs_kcf_cf('kho/hist', array(), 20); $rows = is_wp_error($x) ? array() : $x[1]['rows'];
+    $how = array('vip' => 'Máy VIP sửa', 'votes' => '3 máy, 3 mạng cùng sửa', 'q1q2' => 'Câu máy dịch, AI dịch lại', 'label-vip' => 'Chữ trên màn hình: máy VIP sửa',
+        'label-votes' => 'Chữ trên màn hình: 3 máy, 3 mạng cùng sửa', 'label-q1' => 'Chữ trên màn hình: câu máy dịch, AI dịch lại', 'restore' => 'Shop khôi phục');
+    echo '<p>Mỗi lần câu trong kho bị thay, bản cũ được giữ ở đây; bấm <b>Khôi phục</b> để đưa bản cũ trở lại. Hiện 200 lần thay gần nhất.</p>';
+    if (!$rows) { echo '<p><i>Chưa có câu nào bị thay.</i></p></div>'; return; }
+    echo '<table class="widefat striped"><thead><tr><th>Lúc</th><th>Game</th><th>Tiếng Anh</th><th>Câu cũ</th><th>Câu mới</th><th>Cách thay</th><th>Máy / mạng</th><th></th></tr></thead><tbody>';
+    foreach ($rows as $r) echo '<tr><td>' . esc_html(wp_date('H:i d/m/Y', strtotime($r['t'] . ' UTC'), new DateTimeZone('Asia/Ho_Chi_Minh'))) . '</td><td>' . esc_html($r['g']) . '</td><td>' . esc_html($r['en']) . '</td><td>' . esc_html($r['vi_old']) . '</td><td>' . esc_html($r['vi_new'])
+        . '</td><td>' . esc_html(isset($how[$r['why']]) ? $how[$r['why']] : $r['why']) . '</td><td><code>' . esc_html($r['who']) . '</code><br>' . esc_html($r['net']) . '</td><td>' . $form($r['id'], '<input type="hidden" name="act" value="restore"><button class="button">Khôi phục</button>') . '</td></tr>';
+    echo '</tbody></table></div>';
+}
+}

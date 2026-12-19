@@ -41,6 +41,8 @@
                 kho-long-tieng (GitHub OIDC token, audience hongsub-kho; no password kept anywhere).
    Bodies are sent as text/plain so the browser sends them without an extra CORS round trip. */
 
+import { ensureM, addLines, ADMIN, gamesList, row19, UPSERT19, nowT, md5 } from './master.js';
+
 const WIN = 40;                 // lines after a line found
 const WIN_MAX = 250;            // lines after a line, when the app asks for more (the player is going through the run: 9/12/2026)
 const CAP_DEV = 20000;          // lines a device may receive a day
@@ -332,6 +334,11 @@ async function gz(buf, back) { const s = new Response(buf).body.pipeThrough(back
 async function wpList(env, ctx, name) {
   const [src, ttl] = WPGET[name], now = Date.now(), fresh = t => now - t < ttl * 1000;
   const m = WMEM.get(name); if (m && fresh(m.t)) return m;
+  /* 19/12/2026: the store is here: its game lists are made here, not asked of honggame.store */
+  if ((name === 'games' || name === 'aigames') && await isMaster(env)) {
+    const o = { t: now, ct: 'application/json; charset=utf-8', b: await gz(new TextEncoder().encode(JSON.stringify(await gamesList(env, name)))) };
+    WMEM.set(name, o); return o;
+  }
   let row = null; try { row = await env.DB.prepare('SELECT t, ct, b FROM wc WHERE k=?1').bind(name).first(); } catch (e) {}
   if (row && fresh(row.t)) { const o = { t: row.t, ct: row.ct, b: new Uint8Array(row.b) }; WMEM.set(name, o); return o; }
   try {
@@ -374,15 +381,33 @@ async function wp(env, path) {
   if (!r.ok) throw new Error('WordPress ' + path.split('?')[0] + ': HTTP ' + r.status);
   return r.json();
 }
-const UPSERT = "INSERT INTO l(id,g,kind,en,vi,who,gd,std,lk,hk,a1,a2,a3,sh) SELECT value->>0,value->>1,value->>2,value->>3,value->>4,value->>5,value->>6,value->>7,value->>8,value->>9,value->>10,value->>11,value->>12,value->>13 FROM json_each(?1) WHERE true ON CONFLICT(id) DO UPDATE SET g=excluded.g,kind=excluded.kind,en=excluded.en,vi=excluded.vi,who=excluded.who,gd=excluded.gd,std=excluded.std,lk=excluded.lk,hk=excluded.hk,a1=excluded.a1,a2=excluded.a2,a3=excluded.a3,sh=excluded.sh";
+/* 19/12/2026: honggame.store gives every column (?ex=1): [id,g,kind,en,vi,who,gd,std,lk, q,n,t,dv,ok,gn,emo]. A screen label
+   still waiting for its second machine (ok 0) goes into lp, not into the store the app reads. */
 export function upserts(env, rows) {
-  const st = []; let cur = [], size = 0;
-  for (const r of rows) { const d = dbRow(r), s = JSON.stringify(d).length; if (cur.length && size + s > 700000) { st.push(env.DB.prepare(UPSERT).bind(JSON.stringify(cur))); cur = []; size = 0; } cur.push(d); size += s; }
-  if (cur.length) st.push(env.DB.prepare(UPSERT).bind(JSON.stringify(cur)));
+  const ok = [], pend = [], names = new Map(), st = [];
+  for (const r of rows) {
+    if (r.length > 9) {
+      if (r[14]) names.set(r[1], r[14]);
+      if (+r[13] === 0) { pend.push([r[1], hk(r[2], trKey(r[3])), r[2], r[3], r[4], +r[9] || 2, +r[7] || 0, +r[10] || 1, r[11] || '', r[12] || '', r[0]]); continue; }
+      ok.push(row19(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], +r[9] || (r[8] ? 3 : 2), +r[10] || 1, r[11] || null, r[12], r[15]));
+    } else ok.push([...dbRow(r), r[8] ? 3 : null, null, null, '', '']);
+  }
+  const chunk = (a, f) => { let cur = [], size = 0; for (const d of a) { const s = JSON.stringify(d).length; if (cur.length && size + s > 700000) { st.push(...f(cur)); cur = []; size = 0; } cur.push(d); size += s; } if (cur.length) st.push(...f(cur)); };
+  chunk(ok, c => [env.DB.prepare(UPSERT19).bind(JSON.stringify(c)), env.DB.prepare('DELETE FROM lp WHERE wid IN (SELECT value FROM json_each(?1))').bind(JSON.stringify(c.map(x => x[0])))]);
+  chunk(pend, c => [env.DB.prepare('DELETE FROM l WHERE id IN (SELECT value FROM json_each(?1))').bind(JSON.stringify(c.map(x => x[10]))),
+    env.DB.prepare("INSERT INTO lp(g,hk,kind,en,vi,q,std,n,t,dv,wid) SELECT value->>0,value->>1,value->>2,value->>3,value->>4,value->>5,value->>6,value->>7,value->>8,value->>9,value->>10 FROM json_each(?1) WHERE true ON CONFLICT(g,hk) DO UPDATE SET kind=excluded.kind,en=excluded.en,vi=excluded.vi,q=excluded.q,std=excluded.std,n=excluded.n,t=excluded.t,dv=excluded.dv,wid=excluded.wid").bind(JSON.stringify(c))]);
+  if (names.size) st.push(env.DB.prepare("INSERT INTO gm(g,gn) SELECT value->>0, value->>1 FROM json_each(?1) WHERE true ON CONFLICT(g) DO UPDATE SET gn=excluded.gn").bind(JSON.stringify([...names])));
   return st;
 }
+/* 19/12/2026: once the store is here (meta master = 1), nothing is copied from honggame.store any more */
+let MASTER = null, MASTER_AT = 0;
+export async function isMaster(env) {
+  if (MASTER !== null && Date.now() - MASTER_AT < 30000) return MASTER;
+  try { MASTER = (await env.DB.prepare("SELECT v FROM meta WHERE k='master'").first('v')) === '1'; MASTER_AT = Date.now(); } catch (e) { MASTER = false; }
+  return MASTER;
+}
 export async function sync(env, budgetMs = 45000) {
-  await ensure(env);
+  await ensure(env); await ensureM(env);
   const t0 = Date.now(), now = Date.now();
   const lk = await env.DB.prepare("INSERT INTO meta(k,v) VALUES('lock',?1) ON CONFLICT(k) DO UPDATE SET v=excluded.v WHERE CAST(meta.v AS INTEGER) < ?2").bind(String(now), now - 90000).run();
   if (!lk.meta || !lk.meta.changes) return { busy: true };
@@ -406,6 +431,7 @@ export async function sync(env, budgetMs = 45000) {
       if (j && j.ok && Array.isArray(j.d)) { const o = {}; for (const x of j.d) if (x && String(x[0]).length >= 8) o[String(x[0]).slice(0, 64)] = +x[1] || 0; await setMeta(env, 'vdev', JSON.stringify(o)).run(); log.vdev = j.d.length; }
     } catch (e) {}
     let pages = 0;
+    if (m.master === '1') { log.master = 1; return log; }
     if (!m.phase) {
       const h = await wp(env, 'head');
       if (!h.db) throw new Error('WordPress chưa có nhật ký thay đổi (chạy setup)');
@@ -415,18 +441,18 @@ export async function sync(env, budgetMs = 45000) {
     while (Date.now() - t0 < budgetMs && pages < 6) {
       if (pages++) await new Promise(ok => setTimeout(ok, 2500));
       if (m.phase === 'full') {
-        const d = await wp(env, 'rows?after=' + (+m.rowid || 0) + '&n=8000');
+        const d = await wp(env, 'rows?after=' + (+m.rowid || 0) + '&n=8000&ex=1');
         const st = upserts(env, d.rows || []); st.push(setMeta(env, 'rowid', d.last));
         if (!d.more) st.push(setMeta(env, 'phase', 'chg'));
         await env.DB.batch(st); log.full += (d.rows || []).length;
         m.rowid = d.last; if (!d.more) m.phase = 'chg';
       } else {
-        const d = await wp(env, 'chg?after=' + (+m.chg || 0) + '&n=2000');
+        const d = await wp(env, 'chg?after=' + (+m.chg || 0) + '&n=2000&ex=1');
         const st = upserts(env, d.up || []);
-        if ((d.del || []).length) st.push(env.DB.prepare('DELETE FROM l WHERE id IN (SELECT value FROM json_each(?1))').bind(JSON.stringify(d.del)));
+        if ((d.del || []).length) st.push(env.DB.prepare('DELETE FROM l WHERE id IN (SELECT value FROM json_each(?1))').bind(JSON.stringify(d.del)), env.DB.prepare('DELETE FROM lp WHERE wid IN (SELECT value FROM json_each(?1))').bind(JSON.stringify(d.del)));
         st.push(setMeta(env, 'chg', d.last)); st.push(setMeta(env, 'synced', new Date().toISOString()));
         await env.DB.batch(st); log.up += (d.up || []).length; log.del += (d.del || []).length;
-        m.chg = d.last; if (!d.more) break;
+        m.chg = d.last; if (!d.more) { log.caught = 1; break; }
       }
     }
   } catch (e) { log.err = String(e && e.message || e); await env.DB.batch([setMeta(env, 'err', new Date().toISOString() + ' ' + log.err)].concat(e && e.busy ? [setMeta(env, 'pause', Date.now() + 300000)] : [])).catch(() => {}); }
@@ -528,6 +554,50 @@ async function seeRows(env, g, who, aw, ak, n) {
   return { r: rs.map(x => [x.who, x.en, x.n, x.dv, x.t1, x.t2, x.id || 0, x.vi || '']), aw: z ? z.who : aw, ak: z ? z.k : ak, more: rs.length === n ? 1 : 0 };
 }
 
+/* ---------- 19/12/2026: the store moves here ----------
+   goMaster: the website's last changes are copied, then this copy is the store (meta master = 1: no more copying), the
+   games' counts are made once, and the website's hidden games are kept here. The website sends its writes here from then
+   on (its option hgs_kcf_master, set in the same step by wp/kho-dich-chung-cloudflare.php). */
+async function goMaster(env, b) {
+  if (await isMaster(env)) return { ok: true, already: 1 };
+  let caught = false, log = null;
+  for (let i = 0; i < 3 && !caught; i++) {
+    log = await sync(env, 20000);
+    if (log.busy || log.pause) { await new Promise(ok => setTimeout(ok, 8000)); continue; }
+    if (log.err) return { ok: false, err: log.err };
+    caught = !!log.caught;
+  }
+  if (!caught) return { ok: false, err: 'chua chep kip thay doi cua website, thu lai', log };
+  const hide = (Array.isArray(b.hide) ? b.hide : []).map(String).filter(x => x.length > 1);
+  await env.DB.batch([
+    env.DB.prepare('UPDATE gm SET n=0, ns=0, s3=0, q3=0'),
+    env.DB.prepare("INSERT INTO gm(g,gn,n,ns,s3,q3) SELECT g, '', COUNT(*), SUM(kind='s'), SUM(kind='s' AND lk=1), SUM(lk=1) FROM l WHERE true GROUP BY g ON CONFLICT(g) DO UPDATE SET n=excluded.n, ns=excluded.ns, s3=excluded.s3, q3=excluded.q3"),
+    env.DB.prepare('UPDATE gm SET hide=CASE WHEN g IN (SELECT value FROM json_each(?1)) THEN 1 ELSE 0 END').bind(JSON.stringify(hide)),
+    env.DB.prepare("INSERT INTO meta(k,v) VALUES('nid', 100000000) ON CONFLICT(k) DO UPDATE SET v=MAX(CAST(v AS INTEGER), (SELECT IFNULL(MAX(id),0) FROM l), 100000000)"),
+    env.DB.prepare("INSERT INTO meta(k,v) VALUES('master','1') ON CONFLICT(k) DO UPDATE SET v='1'"),
+    env.DB.prepare("INSERT INTO meta(k,v) VALUES('masterAt',?1) ON CONFLICT(k) DO UPDATE SET v=excluded.v").bind(nowT()),
+  ]);
+  MASTER = true; MASTER_AT = Date.now(); WMEM.delete('games'); WMEM.delete('aigames');
+  return { ok: true, log, rows: await env.DB.prepare('SELECT COUNT(*) n FROM l').first('n'), games: await env.DB.prepare('SELECT COUNT(*) n FROM gm WHERE n>0').first('n') };
+}
+/* the website's waiting proposals and its list of replaced lines, carried over once: {prop:[[g,en,vi_old,vi_new,n,t]], hist:[[g,en,vi_old,vi_new,who,net,why,t]]} */
+async function carry(env, b) {
+  const one = async (g, en) => {
+    for (const kind of ['s', 'z']) { const h = hk(kind, trKey(en)); if (await env.DB.prepare('SELECT 1 x FROM l WHERE g=?1 AND hk=?2 AND kind=?3').bind(g, h, kind).first('x')) return [h, kind]; }
+    return [hk('s', trKey(en)), 's'];
+  };
+  let p = 0, h = 0;
+  for (const r of (Array.isArray(b.prop) ? b.prop : []).slice(0, 3000)) {
+    const [k, kind] = await one(r[0], r[1]);
+    const x = await env.DB.prepare('INSERT INTO prop(g,hk,kind,h,en,vi_old,vi_new,n,t) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9) ON CONFLICT(g,hk,h) DO NOTHING').bind(r[0], k, kind, hmd5(r[3]), r[1], r[2], r[3], +r[4] || 1, r[5]).run(); p += x.meta.changes || 0;
+  }
+  for (const r of (Array.isArray(b.hist) ? b.hist : []).slice(0, 3000)) {
+    const [k, kind] = await one(r[0], r[1]);
+    await env.DB.prepare('INSERT INTO hist(g,hk,kind,en,vi_old,vi_new,who,net,why,t) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)').bind(r[0], k, kind, r[1], r[2], r[3], r[4], r[5], r[6], r[7]).run(); h++;
+  }
+  return { ok: true, prop: p, hist: h };
+}
+const hmd5 = vi => md5(trKey(vi)).slice(0, 12);
 /* ---------- 19/12/2026: the shop's locked lines live here only ----------
    Shop owner (honggame.store's database near the web host's limit, "Chuyển kho sang Cloudflare trước"): the lines the shop
    loaded and locked (kind s, lk 1: game files, Việt hóa) are no longer kept in WordPress. They stay in D1, where they
@@ -627,6 +697,13 @@ export default {
         let b = {}; try { b = JSON.parse(await req.text()); } catch (e) { return json({ err: 'bad' }, 400); }
         return u.pathname === '/q' ? await lookup(env, ctx, req, b) : u.pathname === '/labels' ? await labels(env, ctx, req, b) : await which(env, ctx, b);
       }
+      /* 19/12/2026: a player's new lines come here (were honggame.store /tm/add through hongsub-api) */
+      if (req.method === 'POST' && u.pathname === '/add') {
+        const t = await req.text(); if (t.length > 200000) return json({ ok: false, code: 'big' }, 413);
+        let b = {}; try { b = JSON.parse(t); } catch (e) { return json({ ok: false, code: 'bad' }, 400); }
+        const [st, o] = await addLines(env, b, { ip: req.headers.get('cf-connecting-ip') || '', vdev: vdevMap });
+        return json(o, st);
+      }
       if (req.method === 'POST' && u.pathname === '/see') { let b = {}; try { b = JSON.parse(await req.text()); } catch (e) { return json({ err: 'bad' }, 400); } return await see(env, ctx, req, b); }
       if (req.method === 'GET' && u.pathname === '/pack') return await pack(env, u);
       if (req.method === 'GET' && u.pathname.startsWith('/wp/') && WPGET[u.pathname.slice(4)]) return await wpGet(env, ctx, u.pathname.slice(4));
@@ -640,6 +717,24 @@ export default {
         }
         if (u.pathname === '/admin/see') return json(await seeStat(env, gameOf(u.searchParams.get('g'))));
         if (u.pathname === '/admin/see-rows') return json(await seeRows(env, gameOf(u.searchParams.get('g')), whoName(u.searchParams.get('who')), String(u.searchParams.get('aw') || ''), String(u.searchParams.get('ak') || ''), Math.min(5000, Math.max(1, +u.searchParams.get('n') || 5000))));
+        /* 19/12/2026: what reaches honggame.store for the store is passed on here: /admin/wp/<its route> with its
+           parameters as JSON (and the player's address for tm/add) */
+        if (u.pathname.startsWith('/admin/wp/') && req.method === 'POST') {
+          await ensure(env); await ensureM(env);
+          let b = {}; try { b = JSON.parse(await req.text() || '{}'); } catch (e) { return json({ err: 'bad' }, 400); }
+          const r = u.pathname.slice(10);
+          if (r === 'tm/add') { const [st, o] = await addLines(env, b.p || {}, { ip: String(b.ip || ''), vdev: vdevMap }); return json(o, st); }
+          if (r === 'tm/add-many') {   // the website's minute batch of older apps' lines, in one call
+            let n = 0; for (const x of (Array.isArray(b.list) ? b.list : []).slice(0, 400)) { try { const [st] = await addLines(env, x.p || {}, { ip: String(x.ip || ''), vdev: vdevMap }); if (st === 200) n++; } catch (e) {} }
+            return json({ ok: true, filed: n });
+          }
+          if (r === 'tm/pack') return await pack(env, new URL('https://x/pack?game=' + encodeURIComponent(String(b.game || '')) + '&since=' + (+b.since || 0)));
+          if (r === 'tm/which') return await which(env, ctx, b);
+          if (r === 'kho/master') return json(await goMaster(env, b));
+          if (r === 'kho/carry') return json(await carry(env, b));
+          if (!ADMIN[r]) return json({ err: 'khong co tren Cloudflare: ' + r }, 404);
+          const [st, o] = await ADMIN[r](env, b); return json(o, st);
+        }
         if (u.pathname === '/admin/reset') return json({ err: 'gone: D1 keeps the only copy of the locked lines (19/12/2026)' }, 410);
         if (req.method === 'GET' && u.pathname === '/admin/rows') return json(await adminRows(env, u));
         if (req.method === 'GET' && u.pathname === '/admin/gcount') return json({ r: (await env.DB.prepare("SELECT g, SUM(kind='s') n, SUM(kind='s' AND lk=1) s FROM l GROUP BY g").all()).results || [] });
@@ -671,7 +766,11 @@ export default {
   async scheduled(ev, env, ctx) {
     ctx.waitUntil((async () => {
       await sync(env, 45000);
-      if (new Date().getUTCMinutes() === 7) await env.DB.prepare('DELETE FROM u WHERE d < ?1').bind(new Date(Date.now() - 2 * 86400e3 + 7 * 3600e3).toISOString().slice(0, 10)).run();
+      if (new Date().getUTCMinutes() === 7) {
+        await env.DB.prepare('DELETE FROM u WHERE d < ?1').bind(new Date(Date.now() - 2 * 86400e3 + 7 * 3600e3).toISOString().slice(0, 10)).run();
+        /* the cleaning's bin keeps 14 days (as on the website) */
+        if (await isMaster(env)) await env.DB.prepare("DELETE FROM lb WHERE bt='trash' AND bdt < ?1").bind(nowT(Date.now() - 14 * 86400e3)).run().catch(() => {});
+      }
     })());
   },
 };
