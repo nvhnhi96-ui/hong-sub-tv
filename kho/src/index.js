@@ -606,8 +606,10 @@ async function adminEmo(env, b) {
   await ensureEmo(env);
   const r = (Array.isArray(b.r) ? b.r : []).slice(0, 5000).filter(x => Array.isArray(x) && +x[0] > 0).map(x => [+x[0], String(x[1] || '').slice(0, 40)]);
   if (!r.length) return { set: 0 };
-  const x = await env.DB.prepare('UPDATE l SET emo=j.value->>1 FROM json_each(?1) AS j WHERE l.id=j.value->>0').bind(JSON.stringify(r)).run();
-  return { set: (x.meta && x.meta.changes) || 0 };
+  /* one statement per line, by id (a join with the list made D1 go through the whole table: "D1 DB is overloaded") */
+  let set = 0;
+  for (let i = 0; i < r.length; i += 250) (await env.DB.batch(r.slice(i, i + 250).map(x => env.DB.prepare('UPDATE l SET emo=?2 WHERE id=?1').bind(x[0], x[1])))).forEach(y => { set += (y.meta && y.meta.changes) || 0; });
+  return { set };
 }
 async function adminRows(env, u) {
   await ensureEmo(env);

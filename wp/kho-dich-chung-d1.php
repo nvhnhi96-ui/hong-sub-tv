@@ -121,12 +121,12 @@ add_action('rest_api_init', function () {
         global $wpdb; $t = hgs_tm_table();
         $cols = $wpdb->get_col("SHOW COLUMNS FROM $t LIKE 'emo'"); if (!$cols) return array('ok' => true, 'sent' => 0, 'last' => 0, 'more' => 0);
         $after = (int) $req->get_param('after');
-        $rows = (array) $wpdb->get_results($wpdb->prepare("SELECT id, emo FROM $t WHERE id>%d AND emo<>'' ORDER BY id LIMIT 5000", $after), ARRAY_N);
+        $rows = (array) $wpdb->get_results($wpdb->prepare("SELECT id, emo FROM $t WHERE id>%d AND emo<>'' ORDER BY id LIMIT 2000", $after), ARRAY_N);
         if (!$rows) return array('ok' => true, 'sent' => 0, 'last' => $after, 'more' => 0);
         $r = hgs_d1('emo', array('r' => array_map(function ($x) { return array((int) $x[0], (string) $x[1]); }, $rows)), 40);
         if (is_wp_error($r)) return $r;
         $last = (int) $rows[count($rows) - 1][0];
-        return array('ok' => true, 'sent' => count($rows), 'set' => (int) $r['set'], 'last' => $last, 'more' => count($rows) === 5000 ? 1 : 0);
+        return array('ok' => true, 'sent' => count($rows), 'set' => (int) $r['set'], 'last' => $last, 'more' => count($rows) === 2000 ? 1 : 0);
     }));
     // 3. so cau khoa tung game (tren MySQL) va tren D1, de doi chieu truoc khi xoa
     register_rest_route($ns, '/tm/d1/compare', array('methods' => 'GET', 'permission_callback' => $adm, 'callback' => function () {
