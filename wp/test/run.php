@@ -24,6 +24,7 @@ $HGS_SNIPPETS = array(
     'hong-sub-cf-inbox.php',
     'hong-sub-nguoi-choi.php',
     'hong-sub-nguoi-choi-2.php',
+    'kho-dich-chung-tung-cau.php',
 );
 
 $HGS_RESULTS = array('pass' => 0, 'fail' => 0);
