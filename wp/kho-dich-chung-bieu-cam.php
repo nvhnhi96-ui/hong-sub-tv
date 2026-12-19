@@ -39,7 +39,13 @@ if (!function_exists('hgs_tm_setwho2')) {
             $has = $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM $t WHERE k=%s AND g=%s AND kind='s'", $k, $g));
             if ($has) $same++; else $miss++;
         }
-        return array('ok' => $err === '', 'game' => $g, 'set' => $set, 'same' => $same, 'missing' => $miss, 'err' => $err);
+        // 19/12/2026: the shop's locked lines are kept only on Cloudflare (kho-dich-chung-d1.php): the same there
+        $d1 = 0;
+        if ($miss && function_exists('hgs_d1')) {
+            $r = hgs_d1('who', array('g' => $g, 'items' => array_values(array_filter(array_slice($items, 0, 1000), 'is_array'))), 40);
+            if (is_wp_error($r)) $err = $err ?: $r->get_error_message(); else { $d1 = (int) $r['set']; $miss = max(0, $miss - $d1); }
+        }
+        return array('ok' => $err === '', 'game' => $g, 'set' => $set + $d1, 'same' => $same, 'missing' => $miss, 'd1' => $d1, 'err' => $err);
     }
 }
 add_action('rest_api_init', function () {

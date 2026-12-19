@@ -528,6 +528,94 @@ async function seeRows(env, g, who, aw, ak, n) {
   return { r: rs.map(x => [x.who, x.en, x.n, x.dv, x.t1, x.t2, x.id || 0, x.vi || '']), aw: z ? z.who : aw, ak: z ? z.k : ak, more: rs.length === n ? 1 : 0 };
 }
 
+/* ---------- 19/12/2026: the shop's locked lines live here only ----------
+   Shop owner (honggame.store's database near the web host's limit, "Chuyển kho sang Cloudflare trước"): the lines the shop
+   loaded and locked (kind s, lk 1: game files, Việt hóa) are no longer kept in WordPress. They stay in D1, where they
+   already were, and WordPress keeps only what players change (open lines, screen labels, votes, proposals). From then on:
+     kind 's' and lk 1  = owned here: WordPress no longer has them; the admin paths below change them
+     everything else    = WordPress's, copied here every minute as before
+   POST /admin/lk      {items:[{g,kind,en}]}                  -> {r:[[i, vi]]}  which lines are locked here (and their text)
+   POST /admin/import  {g, items:[{en,vi,who,gd,emo}]}        -> {set, added, dropped}  locked lines in (an open copy of the
+                       same line goes; WordPress deletes its own)
+   POST /admin/who     {g, items:[{en,who,gd,emo}]}           -> {set}   speaker, gender, expression of locked lines
+   POST /admin/emo     {r:[[id, emo]]}                        -> {set}
+   GET  /admin/rows?g=&after=&n=&lk=1                         -> {r:[[id,kind,en,vi,who,gd,std,lk,emo]], last, more}
+   GET  /admin/gcount                                         -> {r:[{g, n, s}]}   lines (kind s) and locked lines per game
+   POST /admin/has     {ids:[...]}                            -> {ids:[...]}  those here as locked lines
+   POST /admin/purge   {g}                                    -> {deleted}  a game's locked lines
+   POST /admin/rename  {from, to}                             -> {moved, dropped}  (the line already in "to" stays)
+   /admin/reset is gone: it emptied D1, and D1 is now the only copy of the locked lines. */
+const NID0 = 20e9;   // ids of the lines first made here (WordPress's own ids are far below)
+async function ensureEmo(env) { if (ensureEmo.done) return; try { await env.DB.exec('ALTER TABLE l ADD COLUMN emo TEXT'); } catch (e) {} ensureEmo.done = true; }
+const s60 = (v, n) => v == null ? null : String(v).slice(0, n);
+async function adminLk(env, b) {
+  const q = (Array.isArray(b.items) ? b.items : []).slice(0, 500).map((x, i) => ({ i, g: String(x && x.g || ''), h: hk(x && x.kind === 'z' ? 'z' : 's', trKey(x && x.en)) }));
+  if (!q.length) return { r: [] };
+  const rs = (await env.DB.prepare('SELECT g,hk,vi FROM l WHERE hk IN (SELECT value FROM json_each(?1)) AND lk=1').bind(JSON.stringify([...new Set(q.map(x => x.h))])).all()).results || [];
+  const m = new Map(rs.map(r => [r.g + '|' + r.hk, r.vi]));
+  return { r: q.filter(x => m.has(x.g + '|' + x.h)).map(x => [x.i, m.get(x.g + '|' + x.h)]) };
+}
+async function adminImport(env, b) {
+  await ensureEmo(env);
+  const g = String(b.g || ''); if (g.length < 2) return { err: 'g' };
+  const byK = new Map();
+  for (const x of (Array.isArray(b.items) ? b.items : []).slice(0, 1000)) {
+    if (!x) continue;
+    const en = String(x.en || '').slice(0, 1500), vi = String(x.vi || '').slice(0, 2000), ck = trKey(en);
+    if (ck.length < 2 || !vi) continue;
+    byK.set(ck, { en, vi, who: s60(x.who, 60), gd: s60(x.gd, 8), emo: s60(x.emo, 40), h: hk('s', ck) });
+  }
+  const list = [...byK.values()]; if (!list.length) return { set: 0, added: 0, dropped: 0 };
+  const ex = (await env.DB.prepare("SELECT id,hk,lk FROM l WHERE g=?1 AND kind='s' AND hk IN (SELECT value FROM json_each(?2))").bind(g, JSON.stringify(list.map(x => x.h))).all()).results || [];
+  const exM = new Map(); for (const r of ex) (exM.get(r.hk) || exM.set(r.hk, []).get(r.hk)).push(r);
+  let nid = Math.max(NID0, +((await env.DB.prepare("SELECT v FROM meta WHERE k='nid'").first('v')) || 0));
+  const st = [], drop = []; let set = 0, added = 0;
+  for (const x of list) {
+    const rows = exM.get(x.h) || [], locked = rows.filter(r => r.lk);
+    rows.filter(r => !r.lk).forEach(r => drop.push(r.id));
+    if (locked.length) {
+      for (const r of locked) {
+        const d = dbRow([r.id, g, 's', x.en, x.vi, '', '', 1, 1]);
+        st.push(env.DB.prepare('UPDATE l SET en=?2, vi=?3, std=1, a1=?4, a2=?5, a3=?6, sh=?7, who=COALESCE(?8,who), gd=COALESCE(?9,gd), emo=COALESCE(?10,emo) WHERE id=?1').bind(r.id, x.en, x.vi, d[10], d[11], d[12], d[13], x.who, x.gd, x.emo));
+        set++;
+      }
+    } else {
+      const d = dbRow([++nid, g, 's', x.en, x.vi, x.who || '', x.gd || '', 1, 1]);
+      st.push(env.DB.prepare('INSERT INTO l(id,g,kind,en,vi,who,gd,std,lk,hk,a1,a2,a3,sh,emo) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)').bind(...d, x.emo));
+      added++;
+    }
+  }
+  if (drop.length) st.push(env.DB.prepare('DELETE FROM l WHERE id IN (SELECT value FROM json_each(?1))').bind(JSON.stringify(drop)));
+  st.push(setMeta(env, 'nid', nid));
+  for (let i = 0; i < st.length; i += 400) await env.DB.batch(st.slice(i, i + 400));
+  return { set, added, dropped: drop.length };
+}
+async function adminWho(env, b) {
+  await ensureEmo(env);
+  const g = String(b.g || ''); if (g.length < 2) return { err: 'g' };
+  const st = [];
+  for (const x of (Array.isArray(b.items) ? b.items : []).slice(0, 1000)) {
+    if (!x) continue; const ck = trKey(x.en); if (ck.length < 2) continue;
+    st.push(env.DB.prepare("UPDATE l SET who=COALESCE(?3,who), gd=COALESCE(?4,gd), emo=COALESCE(?5,emo) WHERE g=?1 AND hk=?2 AND kind='s' AND lk=1").bind(g, hk('s', ck), s60(x.who, 60), s60(x.gd, 8), s60(x.emo, 40)));
+  }
+  let set = 0;
+  for (let i = 0; i < st.length; i += 200) (await env.DB.batch(st.slice(i, i + 200))).forEach(r => { set += (r.meta && r.meta.changes) || 0; });
+  return { set };
+}
+async function adminEmo(env, b) {
+  await ensureEmo(env);
+  const r = (Array.isArray(b.r) ? b.r : []).slice(0, 5000).filter(x => Array.isArray(x) && +x[0] > 0).map(x => [+x[0], String(x[1] || '').slice(0, 40)]);
+  if (!r.length) return { set: 0 };
+  const x = await env.DB.prepare('UPDATE l SET emo=j.value->>1 FROM json_each(?1) AS j WHERE l.id=j.value->>0').bind(JSON.stringify(r)).run();
+  return { set: (x.meta && x.meta.changes) || 0 };
+}
+async function adminRows(env, u) {
+  await ensureEmo(env);
+  const g = String(u.searchParams.get('g') || ''), after = +u.searchParams.get('after') || 0, n = Math.min(10000, Math.max(1, +u.searchParams.get('n') || 5000)), lk = u.searchParams.get('lk') === '1';
+  const rs = (await env.DB.prepare(`SELECT id,kind,en,vi,who,gd,std,lk,emo FROM l WHERE g=?1 AND id>?2${lk ? " AND lk=1 AND kind='s'" : ''} ORDER BY id LIMIT ?3`).bind(g, after, n).all()).results || [];
+  return { r: rs.map(x => [x.id, x.kind, x.en, x.vi, x.who || '', x.gd || '', x.std ? 1 : 0, x.lk ? 1 : 0, x.emo || '']), last: rs.length ? rs[rs.length - 1].id : after, more: rs.length === n ? 1 : 0 };
+}
+
 export default {
   async fetch(req, env, ctx) {
     const u = new URL(req.url);
@@ -550,7 +638,29 @@ export default {
         }
         if (u.pathname === '/admin/see') return json(await seeStat(env, gameOf(u.searchParams.get('g'))));
         if (u.pathname === '/admin/see-rows') return json(await seeRows(env, gameOf(u.searchParams.get('g')), whoName(u.searchParams.get('who')), String(u.searchParams.get('aw') || ''), String(u.searchParams.get('ak') || ''), Math.min(5000, Math.max(1, +u.searchParams.get('n') || 5000))));
-        if (u.pathname === '/admin/reset' && req.method === 'POST') { await env.DB.batch([env.DB.prepare('DELETE FROM meta'), env.DB.prepare('DELETE FROM l')]); return json({ ok: true }); }
+        if (u.pathname === '/admin/reset') return json({ err: 'gone: D1 keeps the only copy of the locked lines (19/12/2026)' }, 410);
+        if (req.method === 'GET' && u.pathname === '/admin/rows') return json(await adminRows(env, u));
+        if (req.method === 'GET' && u.pathname === '/admin/gcount') return json({ r: (await env.DB.prepare("SELECT g, SUM(kind='s') n, SUM(kind='s' AND lk=1) s FROM l GROUP BY g").all()).results || [] });
+        if (req.method === 'POST') {
+          let b = {}; try { b = JSON.parse(await req.text()); } catch (e) { return json({ err: 'bad' }, 400); }
+          if (u.pathname === '/admin/lk') return json(await adminLk(env, b));
+          if (u.pathname === '/admin/import') return json(await adminImport(env, b));
+          if (u.pathname === '/admin/who') return json(await adminWho(env, b));
+          if (u.pathname === '/admin/emo') return json(await adminEmo(env, b));
+          if (u.pathname === '/admin/has') {
+            const ids = (Array.isArray(b.ids) ? b.ids : []).slice(0, 20000).map(Number).filter(x => x > 0);
+            const rs = ids.length ? (await env.DB.prepare("SELECT id FROM l WHERE id IN (SELECT value FROM json_each(?1)) AND lk=1 AND kind='s'").bind(JSON.stringify(ids)).all()).results || [] : [];
+            return json({ ids: rs.map(x => x.id) });
+          }
+          if (u.pathname === '/admin/purge') { const g = String(b.g || ''); if (g.length < 2) return json({ err: 'g' }, 400); const r = await env.DB.prepare("DELETE FROM l WHERE g=?1 AND kind='s' AND lk=1").bind(g).run(); return json({ deleted: (r.meta && r.meta.changes) || 0 }); }
+          if (u.pathname === '/admin/rename') {
+            const f = String(b.from || ''), t = String(b.to || ''); if (f.length < 2 || t.length < 2 || f === t) return json({ err: 'bad' }, 400);
+            const [a, d] = await env.DB.batch([
+              env.DB.prepare("UPDATE l SET g=?2 WHERE g=?1 AND kind='s' AND lk=1 AND NOT EXISTS (SELECT 1 FROM l x WHERE x.g=?2 AND x.hk=l.hk AND x.kind='s' AND x.lk=1)").bind(f, t),
+              env.DB.prepare("DELETE FROM l WHERE g=?1 AND kind='s' AND lk=1").bind(f)]);
+            return json({ moved: (a.meta && a.meta.changes) || 0, dropped: (d.meta && d.meta.changes) || 0 });
+          }
+        }
       }
       if (u.pathname === '/') return json({ ok: true, name: 'hongsub-kho' });
       return json({ err: 'not found' }, 404);

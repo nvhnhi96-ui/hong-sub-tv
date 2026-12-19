@@ -210,7 +210,24 @@ if (!function_exists('hgs_tm_table')) {
         $ok = 0;
         $dv0 = (string) $req->get_param('dev');
         $dev = substr(md5($dv0 !== '' ? $dv0 : $ip), 0, 8);
-        foreach ($items as $it) {
+        // 19/12/2026: the shop's locked lines are kept only on Cloudflare (kho-dich-chung-d1.php). A line not in this table may be
+        // one of them: it then becomes a proposal, as a locked line here does.
+        $d1l = array();
+        if (function_exists('hgs_tm_d1_locked')) {
+            $cand = array();
+            foreach ($items as $i => $it) {
+                if (!is_array($it) || (isset($it['kind']) && $it['kind'] === 'z')) continue;
+                $en0 = hgs_tm_clean(isset($it['en']) ? $it['en'] : '', 500); $nm0 = hgs_tm_norm($en0);
+                if (mb_strlen($nm0) < 2) continue;
+                $cand[sha1($g . '|s|' . $nm0)] = array('i' => $i, 'kind' => 's', 'en' => $en0);
+            }
+            if ($cand) {
+                $in = implode(',', array_fill(0, count($cand), '%s'));
+                foreach ((array) $wpdb->get_col($wpdb->prepare("SELECT k FROM $t WHERE k IN ($in)", array_keys($cand))) as $hk0) unset($cand[$hk0]);
+            }
+            if ($cand) { $vals = array_values($cand); foreach (hgs_tm_d1_locked($g, $vals) as $j => $v0) $d1l[$vals[$j]['i']] = $v0; }
+        }
+        foreach ($items as $idx => $it) {
             if (!is_array($it)) continue;
             $en = hgs_tm_clean(isset($it['en']) ? $it['en'] : '', 500);
             $vi = hgs_tm_clean(isset($it['vi']) ? $it['vi'] : '', 800);
@@ -229,6 +246,7 @@ if (!function_exists('hgs_tm_table')) {
                 hgs_tm_label($t, $g, $gn, $k, $en, $vi, $q, $std, $now, $fx, $dev, $dv0); $ok++; continue;
             }
             $lk = $wpdb->get_row($wpdb->prepare("SELECT id,q,vi FROM $t WHERE k=%s", $k), ARRAY_A);
+            if (!$lk && $kind === 's' && isset($d1l[$idx])) { hgs_tm_propose($k, $g, $en, $d1l[$idx], $vi, $now); $ok++; continue; }
             if ($lk && (int) $lk['q'] >= 3) {
                 hgs_tm_propose($k, $g, $en, $lk['vi'], $vi, $now);
                 $wpdb->query($wpdb->prepare("UPDATE $t SET n=n+1 WHERE id=%d", $lk['id']));
@@ -269,9 +287,17 @@ if (!function_exists('hgs_tm_table')) {
         $c = get_transient('hgs_tm_games2');
         if ($c !== false) return $c;
         $t = hgs_tm_table();
-        $rows = $wpdb->get_results("SELECT g, MAX(gn) AS gn, COUNT(*) AS n FROM $t WHERE kind='s' AND g NOT LIKE 'zz %' GROUP BY g ORDER BY n DESC LIMIT 60", ARRAY_A);
-        $out = array();
-        foreach ((array) $rows as $r) $out[] = array('g' => $r['g'], 'name' => $r['gn'], 'n' => (int) $r['n']);
+        $rows = $wpdb->get_results("SELECT g, MAX(gn) AS gn, COUNT(*) AS n FROM $t WHERE kind='s' AND g NOT LIKE 'zz %' GROUP BY g", ARRAY_A);
+        $m = array();
+        foreach ((array) $rows as $r) $m[$r['g']] = array('g' => $r['g'], 'name' => $r['gn'], 'n' => (int) $r['n']);
+        // 19/12/2026: + the shop's locked lines, kept only on Cloudflare (kho-dich-chung-d1.php)
+        if (function_exists('hgs_tm_gc_map')) foreach (hgs_tm_gc_map() as $g0 => $x) {
+            if (strpos($g0, 'zz ') === 0) continue;
+            if (!isset($m[$g0])) $m[$g0] = array('g' => $g0, 'name' => $x['gn'], 'n' => 0);
+            $m[$g0]['n'] += $x['s']; if ($x['gn'] !== '') $m[$g0]['name'] = $x['gn'];
+        }
+        usort($m, function ($a, $b) { return $b['n'] - $a['n']; });
+        $out = array_slice(array_values($m), 0, 60);
         set_transient('hgs_tm_games2', $out, 600);
         return $out;
     }
@@ -325,6 +351,8 @@ if (!function_exists('hgs_tm_purge')) {
         $bk = $wpdb->query($wpdb->prepare("INSERT IGNORE INTO $b SELECT * FROM $t WHERE g=%s" . $cond, $g));
         if ($bk === false) return new WP_Error('bak', 'chua sao luu duoc, khong xoa', array('status' => 500));
         $n = $wpdb->query($wpdb->prepare("DELETE FROM $t WHERE g=%s" . $cond, $g));
+        // 19/12/2026: all=1 also empties the game's locked lines on Cloudflare (kho-dich-chung-d1.php)
+        if ($all && function_exists('hgs_d1')) { $d1 = hgs_d1('purge', array('g' => $g), 40); if (!is_wp_error($d1)) { $n += (int) $d1['deleted']; $wpdb->query($wpdb->prepare("UPDATE " . hgs_tm_gc_table() . " SET s=0 WHERE g=%s", $g)); } }
         delete_transient('hgs_tm_games2');
         return array('ok' => true, 'game' => $g, 'backed_up' => (int) $bk, 'deleted' => (int) $n,
                      'left' => (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM $t WHERE g=%s", $g)));

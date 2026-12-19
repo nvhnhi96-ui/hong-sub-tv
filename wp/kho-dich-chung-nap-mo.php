@@ -15,7 +15,17 @@ if (!function_exists('hgs_tm_import2')) {
         if (strlen($g) < 2 || !is_array($items)) return new WP_Error('bad', 'bad request', array('status' => 400));
         $now = current_time('mysql', 1);
         $ok = 0; $lk = 0; $fail = 0; $err = '';
-        foreach (array_slice($items, 0, 1000) as $it) {
+        $items = array_slice($items, 0, 1000);
+        // 19/12/2026: locked lines go to Cloudflare, where the shop's locked lines are kept (kho-dich-chung-d1.php); an open line
+        // whose sentence is locked there is not added
+        if (function_exists('hgs_tm_d1_import')) {
+            $L = array(); $O = array();
+            foreach ($items as $it) { if (is_array($it)) { if (!empty($it['lk'])) $L[] = $it; else $O[] = $it; } }
+            if ($L) { $r = hgs_tm_d1_import($gn, $L); if (is_wp_error($r)) return $r; $ok += (int) $r['set'] + (int) $r['added']; $lk += (int) $r['set'] + (int) $r['added']; }
+            $items = $O;
+            if ($items) { $dl = hgs_tm_d1_locked($g, array_map(function ($x) { return array('kind' => 's', 'en' => isset($x['en']) ? (string) $x['en'] : ''); }, $items)); foreach (array_keys($dl) as $i) unset($items[$i]); }
+        }
+        foreach ($items as $it) {
             if (!is_array($it)) continue;
             $en = hgs_tm_clean(isset($it['en']) ? $it['en'] : '', 500);
             $vi = hgs_tm_clean(isset($it['vi']) ? $it['vi'] : '', 800);
@@ -40,7 +50,8 @@ if (!function_exists('hgs_tm_import2')) {
         global $wpdb; $t = hgs_tm_table();
         $g = hgs_tm_game((string) $req->get_param('game'));
         $r = $wpdb->get_row($wpdb->prepare("SELECT COUNT(*) n, SUM(q>=3) lk, SUM(q<3) mo, MAX(gn) gn FROM $t WHERE g=%s", $g), ARRAY_A);
-        return array('game' => $g, 'name' => $r['gn'], 'n' => (int) $r['n'], 'locked' => (int) $r['lk'], 'open' => (int) $r['mo']);
+        $gc = function_exists('hgs_tm_gc_map') ? hgs_tm_gc_map() : array(); $d1 = isset($gc[$g]) ? $gc[$g]['s'] : 0;   // 19/12/2026: + locked lines on Cloudflare
+        return array('game' => $g, 'name' => $r['gn'] ?: ($d1 ? $gc[$g]['gn'] : ''), 'n' => (int) $r['n'] + $d1, 'locked' => (int) $r['lk'] + $d1, 'open' => (int) $r['mo']);
     }
 }
 add_action('rest_api_init', function () {

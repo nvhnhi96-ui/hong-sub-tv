@@ -207,4 +207,33 @@ assert(!q.lock, 'the shared labels stay open');
   assert(b.r.length === 2 && b.r.every(x => x[0] === 'Lucia'), 'admin/see-rows: one speaker');
   assert((await W.fetch(new Request('https://x/admin/see?g=x'), env, ctx)).status === 403, 'admin/see: no key, refused');
 }
+// 19/12/2026: the shop's locked lines kept only here (WordPress no longer has them)
+{
+  const call = async (p, b) => { const r = await W.fetch(new Request('https://x/admin/' + p, b === undefined ? { headers: { 'x-hgs-key': env.KEY } } : { method: 'POST', body: JSON.stringify(b), headers: { 'x-hgs-key': env.KEY } }), env, ctx); return [r.status, await r.json()]; };
+  const G = 'grand theft auto vi';
+  let [st, b] = await call('lk', { items: [{ g: G, kind: 's', en: "Hey, you ready to go? Let's move before the cops show up." }, { g: G, kind: 's', en: 'Nothing like this' }, { g: 'other game', kind: 's', en: "Hey, you ready to go? Let's move before the cops show up." }] });
+  assert(st === 200 && b.r.length === 1 && b.r[0][0] === 0 && b.r[0][1].startsWith('Này'), 'admin/lk: only the locked line of that game');
+  // an open line (id 1, lk 0) of the same sentence: the import locks it here, as a new line, and the open copy goes
+  [st, b] = await call('import', { g: G, items: [{ en: line(1), vi: 'Bản khóa 1', who: 'Jason', gd: 'nam', emo: 'Nói to' }, { en: "Hey, you ready to go? Let's move before the cops show up!", vi: 'Này, đi thôi!' }, { en: 'A brand new line of the file.', vi: 'Một câu mới.' }] });
+  assert(st === 200 && b.set === 1 && b.added === 2 && b.dropped === 1, 'admin/import: 1 locked line changed, 2 added, the open copy dropped (' + JSON.stringify(b) + ')');
+  const l1 = db.prepare("SELECT * FROM l WHERE g=? AND en=?").all(G, line(1));
+  assert(l1.length === 1 && l1[0].lk === 1 && l1[0].id >= 20e9 && l1[0].vi === 'Bản khóa 1' && l1[0].emo === 'Nói to', 'admin/import: the line is now locked, with its own id and expression');
+  assert(db.prepare('SELECT vi FROM l WHERE id=203').get().vi === 'Này, đi thôi!', 'admin/import: the locked line keeps its id, gets the new text');
+  [st, b] = await call('who', { g: G, items: [{ en: 'A brand new line of the file.', who: 'Lucia', gd: 'nu', emo: 'Hỏi' }, { en: line(2), who: 'X' }] });
+  assert(b.set === 1 && db.prepare("SELECT who,emo FROM l WHERE en='A brand new line of the file.'").get().who === 'Lucia', 'admin/who: only locked lines');
+  [st, b] = await call('emo', { r: [[203, 'Hét']] });
+  assert(b.set === 1 && db.prepare('SELECT emo FROM l WHERE id=203').get().emo === 'Hét', 'admin/emo by id');
+  [st, b] = await call('rows?g=' + encodeURIComponent(G) + '&lk=1&n=2');
+  assert(b.r.length === 2 && b.more === 1 && b.r.every(x => x[7] === 1), 'admin/rows: locked lines, page by page');
+  [st, b] = await call('gcount');
+  assert(b.r.find(x => x.g === G).s >= 30, 'admin/gcount');
+  [st, b] = await call('has', { ids: [203, 1, 2, 7] });
+  assert(b.ids.sort().join() === '203,7', 'admin/has: locked lines only (' + b.ids + ')');
+  [st, b] = await call('rename', { from: G, to: 'other game' });
+  assert(b.moved > 0 && db.prepare("SELECT COUNT(*) n FROM l WHERE g=? AND kind='s' AND lk=1").get(G).n === 0, 'admin/rename: locked lines move');
+  [st, b] = await call('purge', { g: 'other game' });
+  assert(b.deleted > 0 && db.prepare("SELECT COUNT(*) n FROM l WHERE g='other game' AND kind='s' AND lk=1").get().n === 0 && db.prepare("SELECT COUNT(*) n FROM l WHERE g='other game'").get().n > 0, 'admin/purge: locked lines only');
+  assert((await W.fetch(new Request('https://x/admin/reset', { method: 'POST', headers: { 'x-hgs-key': env.KEY } }), env, ctx)).status === 410, 'admin/reset is gone');
+  assert((await W.fetch(new Request('https://x/admin/lk', { method: 'POST', body: '{}' }), env, ctx)).status === 403, 'admin/lk: no key, refused');
+}
 console.log('all passed');

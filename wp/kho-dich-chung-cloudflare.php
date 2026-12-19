@@ -51,12 +51,15 @@ if (!function_exists('hgs_kcf_ok')) {
     function hgs_kcf_chg($req) {
         global $wpdb; $t = hgs_tm_table(); $c = $wpdb->prefix . 'hgs_tm_chg';
         $after = max(0, (int) $req->get_param('after')); $n = min(5000, max(1, (int) $req->get_param('n') ?: 2000));
-        $rows = $wpdb->get_results($wpdb->prepare("SELECT c.id AS cid, c.rid, x.id, x.g, x.kind, x.en, x.vi, x.who, x.gd, x.std, x.q, x.ok FROM $c c LEFT JOIN $t x ON x.id=c.rid WHERE c.id>%d ORDER BY c.id LIMIT %d", $after, $n), ARRAY_A);
+        $rows = $wpdb->get_results($wpdb->prepare("SELECT c.id AS cid, c.rid, c.op, x.id, x.g, x.kind, x.en, x.vi, x.who, x.gd, x.std, x.q, x.ok FROM $c c LEFT JOIN $t x ON x.id=c.rid WHERE c.id>%d ORDER BY c.id LIMIT %d", $after, $n), ARRAY_A);
         $up = array(); $del = array(); $last = $after;
         foreach ((array) $rows as $r) {
             $last = (int) $r['cid'];
             if ($r['id'] !== null && (int) $r['ok'] === 1) $up[(int) $r['id']] = hgs_kcf_row($r);
-            else { $del[] = (int) $r['rid']; unset($up[(int) $r['rid']]); }
+            // 19/12/2026: a line gone from this table is deleted on Cloudflare only when it was deleted with the log on ('d'):
+            // the shop's locked lines moved to Cloudflare (kho-dich-chung-d1.php) leave this table without it, and an older
+            // change of theirs ('u') must not delete them there
+            elseif ($r['id'] !== null || $r['op'] === 'd') { $del[] = (int) $r['rid']; unset($up[(int) $r['rid']]); }
         }
         // nhat ky cu (da chep xong tu lau) duoc don bot
         if ($after > 200000 && mt_rand(1, 50) === 1) $wpdb->query($wpdb->prepare("DELETE FROM $c WHERE id<%d", $after - 100000));
