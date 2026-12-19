@@ -314,7 +314,8 @@ async function setWho(env, b, two) {
     if (!two) nw.who = w.who;
     if (nw.who !== (r.who || '') || nw.gd !== (r.gd || '') || nw.emo !== (r.emo || '')) up.push([r.id, nw.who, nw.gd, nw.emo]);
   }
-  for (let i = 0; i < up.length; i += 2000) await env.DB.prepare("UPDATE l SET who=j.value->>1, gd=j.value->>2, emo=j.value->>3 FROM json_each(?1) j WHERE l.id=j.value->>0").bind(JSON.stringify(up.slice(i, i + 2000))).run();
+  /* one statement per line, by id (an UPDATE ... FROM json_each made D1 go through the whole table: "D1 DB is overloaded") */
+  for (let i = 0; i < up.length; i += 250) await env.DB.batch(up.slice(i, i + 250).map(x => env.DB.prepare('UPDATE l SET who=?2, gd=?3, emo=?4 WHERE id=?1').bind(...x)));
   const set = up.length, miss = [...W.keys()].filter(h => !have.has(h)).length;
   return [200, { ok: true, game: g, set, same: W.size - miss - set, missing: miss, err: '' }];
 }
@@ -516,6 +517,15 @@ const H = {
     if (cur.vi === h.vi_old) return [200, { ok: false, msg: 'Câu đang dùng đúng bản cũ rồi.' }];
     await env.DB.batch([env.DB.prepare('UPDATE l SET vi=?2 WHERE id=?1').bind(cur.id, h.vi_old), histAdd(env, h.g, h.hk, h.kind, h.en, cur.vi, h.vi_old, 'shop', 'restore', nowT(), '')]);
     return [200, { ok: true, msg: 'Đã khôi phục câu cũ.' }];
+  },
+  /* the games' counts made again, one game at a time (a whole-table GROUP BY is too heavy for D1): {after: last game done} */
+  'kho/gm': async (env, b) => {
+    const t0 = Date.now(); let after = String(b.after || ''), done = 0;
+    const gs = ((await env.DB.prepare('SELECT DISTINCT g FROM l WHERE g>?1 ORDER BY g LIMIT 400').bind(after).all()).results || []).map(r => r.g);
+    for (const g of gs) { if (Date.now() - t0 > 20000) break; await gmCount(env, g).run(); after = g; done++; }
+    const more = done < gs.length || gs.length === 400;
+    if (!more) await env.DB.prepare('UPDATE gm SET n=0, ns=0, s3=0, q3=0 WHERE n>0 AND NOT EXISTS (SELECT 1 FROM l WHERE l.g=gm.g)').run();
+    return [200, { ok: true, done, after, more: more ? 1 : 0 }];
   },
   /* copy the website's store again with every column (before the move; the lines only here stay) */
   'kho/recopy': async env => {

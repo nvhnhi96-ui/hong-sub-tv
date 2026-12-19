@@ -51,7 +51,8 @@ assert(db.prepare('SELECT q,n,emo FROM l WHERE id=1').get().emo === 'giận' && 
 chgs = [{ c: 1, row: [3, 'grand theft auto vi', 's', 'An open line that players share here.', 'Câu mở (sửa).', '', '', 1, 0, 2, 9, T, '', 1, 'Grand Theft Auto VI', ''] }];
 
 const adm = async (r, b) => { const res = await W.fetch(new Request('https://x/admin/wp/' + r, { method: 'POST', body: JSON.stringify(b || {}), headers: { 'x-hgs-key': env.KEY } }), env, ctx); return [res.status, await res.json()]; };
-let [st, o] = await adm('kho/master', { hide: ['ai only game'] });
+let [st, o] = await adm('kho/gm', {}); assert(o.done === 5 && !o.more, 'game counts made one game at a time');
+[st, o] = await adm('kho/master', { hide: ['ai only game'] });
 assert(st === 200 && o.ok, 'the store moves here: ' + JSON.stringify(o));
 assert(db.prepare('SELECT vi FROM l WHERE id=3').get().vi === 'Câu mở (sửa).', 'the website\'s last change copied before the move');
 assert(db.prepare("SELECT v FROM meta WHERE k='master'").get().v === '1', 'master set');

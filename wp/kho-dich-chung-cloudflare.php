@@ -203,8 +203,10 @@ add_action('rest_api_init', function () {
         global $wpdb; hgs_tm_table();
         $prop = (array) $wpdb->get_results("SELECT g, en, vi_old, vi_new, n, t FROM {$wpdb->prefix}hgs_tm_prop ORDER BY id LIMIT 3000", ARRAY_N);
         $hist = (array) $wpdb->get_results("SELECT g, en, vi_old, vi_new, who, net, why, t FROM {$wpdb->prefix}hgs_tm_hist ORDER BY id DESC LIMIT 1000", ARRAY_N);
-        $x = hgs_kcf_cf('kho/carry', array('prop' => $prop, 'hist' => array_reverse($hist)), 170); if (is_wp_error($x)) return $x;
-        return array('sent_prop' => count($prop), 'sent_hist' => count($hist), 'kho' => $x[1]);
+        $names = (array) $wpdb->get_results("SELECT g, MAX(gn) FROM " . hgs_tm_table() . " GROUP BY g", ARRAY_N);
+        if (function_exists('hgs_tm_gc_table')) $names = array_merge((array) $wpdb->get_results("SELECT g, gn FROM " . hgs_tm_gc_table() . " WHERE gn<>''", ARRAY_N), $names);
+        $x = hgs_kcf_cf('kho/carry', array('prop' => $prop, 'hist' => array_reverse($hist), 'names' => $names), 170); if (is_wp_error($x)) return $x;
+        return array('sent_prop' => count($prop), 'sent_hist' => count($hist), 'names' => count($names), 'kho' => $x[1]);
     }));
 });
 // trang quan tri moi (doc va sua tren may chu kho)

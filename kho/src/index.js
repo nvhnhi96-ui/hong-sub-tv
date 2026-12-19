@@ -570,15 +570,13 @@ async function goMaster(env, b) {
   if (!caught) return { ok: false, err: 'chua chep kip thay doi cua website, thu lai', log };
   const hide = (Array.isArray(b.hide) ? b.hide : []).map(String).filter(x => x.length > 1);
   await env.DB.batch([
-    env.DB.prepare('UPDATE gm SET n=0, ns=0, s3=0, q3=0'),
-    env.DB.prepare("INSERT INTO gm(g,gn,n,ns,s3,q3) SELECT g, '', COUNT(*), SUM(kind='s'), SUM(kind='s' AND lk=1), SUM(lk=1) FROM l WHERE true GROUP BY g ON CONFLICT(g) DO UPDATE SET n=excluded.n, ns=excluded.ns, s3=excluded.s3, q3=excluded.q3"),
     env.DB.prepare('UPDATE gm SET hide=CASE WHEN g IN (SELECT value FROM json_each(?1)) THEN 1 ELSE 0 END').bind(JSON.stringify(hide)),
     env.DB.prepare("INSERT INTO meta(k,v) VALUES('nid', 100000000) ON CONFLICT(k) DO UPDATE SET v=MAX(CAST(v AS INTEGER), (SELECT IFNULL(MAX(id),0) FROM l), 100000000)"),
     env.DB.prepare("INSERT INTO meta(k,v) VALUES('master','1') ON CONFLICT(k) DO UPDATE SET v='1'"),
     env.DB.prepare("INSERT INTO meta(k,v) VALUES('masterAt',?1) ON CONFLICT(k) DO UPDATE SET v=excluded.v").bind(nowT()),
   ]);
   MASTER = true; MASTER_AT = Date.now(); WMEM.delete('games'); WMEM.delete('aigames');
-  return { ok: true, log, rows: await env.DB.prepare('SELECT COUNT(*) n FROM l').first('n'), games: await env.DB.prepare('SELECT COUNT(*) n FROM gm WHERE n>0').first('n') };
+  return { ok: true, log, games: await env.DB.prepare('SELECT COUNT(*) n FROM gm WHERE n>0').first('n') };
 }
 /* the website's waiting proposals and its list of replaced lines, carried over once: {prop:[[g,en,vi_old,vi_new,n,t]], hist:[[g,en,vi_old,vi_new,who,net,why,t]]} */
 async function carry(env, b) {
@@ -587,6 +585,9 @@ async function carry(env, b) {
     return [hk('s', trKey(en)), 's'];
   };
   let p = 0, h = 0;
+  /* the games' names ([[g, name]]): a game whose lines all live here only has none from the copy */
+  const nm = (Array.isArray(b.names) ? b.names : []).filter(x => Array.isArray(x) && x[0] && x[1]).map(x => [String(x[0]), String(x[1]).slice(0, 120)]);
+  for (let i = 0; i < nm.length; i += 500) await env.DB.prepare("INSERT INTO gm(g,gn) SELECT value->>0, value->>1 FROM json_each(?1) WHERE true ON CONFLICT(g) DO UPDATE SET gn=CASE WHEN IFNULL(gm.gn,'')='' THEN excluded.gn ELSE gm.gn END").bind(JSON.stringify(nm.slice(i, i + 500))).run();
   for (const r of (Array.isArray(b.prop) ? b.prop : []).slice(0, 3000)) {
     const [k, kind] = await one(r[0], r[1]);
     const x = await env.DB.prepare('INSERT INTO prop(g,hk,kind,h,en,vi_old,vi_new,n,t) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9) ON CONFLICT(g,hk,h) DO NOTHING').bind(r[0], k, kind, hmd5(r[3]), r[1], r[2], r[3], +r[4] || 1, r[5]).run(); p += x.meta.changes || 0;
@@ -595,7 +596,7 @@ async function carry(env, b) {
     const [k, kind] = await one(r[0], r[1]);
     await env.DB.prepare('INSERT INTO hist(g,hk,kind,en,vi_old,vi_new,who,net,why,t) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)').bind(r[0], k, kind, r[1], r[2], r[3], r[4], r[5], r[6], r[7]).run(); h++;
   }
-  return { ok: true, prop: p, hist: h };
+  return { ok: true, prop: p, hist: h, names: nm.length };
 }
 const hmd5 = vi => md5(trKey(vi)).slice(0, 12);
 /* ---------- 19/12/2026: the shop's locked lines live here only ----------
