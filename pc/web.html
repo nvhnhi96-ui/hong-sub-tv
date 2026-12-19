@@ -15594,12 +15594,16 @@ function mpTvInit(){
   /* the phone's own address, shown big with a copy button: the number to type in the TV's Host PC IP box */
   var myIp=function(){ var e=$('mpTzMyIp'), w=$('mpTzMyIpWhy'); if(!e) return; var me=S.lanPc?S.lanPc.split(':')[0]:'', tv=($('mpTzIpIn').value||'').trim();
     var other=me&&/^\d{1,3}(\.\d{1,3}){3}$/.test(tv)&&me.split('.').slice(0,3).join('.')!==tv.split('.').slice(0,3).join('.');
-    var t=me||'Chưa biết', why=!me?(IOS?'Bật Wi-Fi, nối cùng Wi-Fi với TV. iPhone: vào Cài đặt › Hóng Sub, bật Mạng cục bộ, rồi mở lại mục này.':'Bật Wi-Fi, nối cùng Wi-Fi với TV rồi mở lại mục này.')
+    /* 19/12/2026: the TV on this phone's own Wi-Fi hotspot (iPhone 172.20.10.x, many Android phones 192.168.43.x): the
+       TV sees the phone at the hotspot's .1, the number shown is that one (Hóng Sub reads the 4G address otherwise) */
+    var hot=/^172\.20\.10\.\d+$/.test(tv)&&!/^172\.20\.10\./.test(me)?'172.20.10.1':/^192\.168\.43\.\d+$/.test(tv)&&!/^192\.168\.43\./.test(me)?'192.168.43.1':'';
+    var t=hot||me||'Chưa biết', why=hot?'TV đang bắt Wi-Fi phát từ điện thoại này: gõ '+hot+' vào ô Host PC IP. Tốt hơn: cho điện thoại, TV và máy PS5 cùng bắt Wi-Fi nhà (máy PS5 cũng phải cùng mạng mới chơi được).'
+      :!me?(IOS?'Bật Wi-Fi, nối cùng Wi-Fi với TV. iPhone: vào Cài đặt › Hóng Sub, bật Mạng cục bộ, rồi mở lại mục này.':'Bật Wi-Fi, nối cùng Wi-Fi với TV rồi mở lại mục này.')
       :me&&tv===me?'Ô IP của TV đang ghi IP của điện thoại này. Số '+me+' chỉ để gõ vào ô Host PC IP trên TV; ô IP của TV cần IP của TV (bấm Tìm TV Samsung trong nhà).'
-      :other?'Khác mạng với TV ('+tv+'): điện thoại đang dùng Wi-Fi khác hoặc dữ liệu di động. Nối cùng Wi-Fi với TV.':'';
+      :other?'Khác mạng với TV ('+tv+'): điện thoại đang dùng Wi-Fi khác hoặc dữ liệu di động (4G, điểm phát Wi-Fi). Cho điện thoại, TV và máy PS5 cùng bắt Wi-Fi nhà, rồi gõ IP mới hiện ở đây vào ô Host PC IP trên TV.':'';
     if(e.textContent!==t) e.textContent=t; if(w){ w.hidden=!why; w.textContent=why; } };
   setInterval(myIp,2000); myIp(); if(!S.lanPc) DPS.lan.addr().then(myIp).catch(function(){});
-  $('mpTzCopy').addEventListener('click',function(){ var b=$('mpTzCopy'), t=S.lanPc?S.lanPc.split(':')[0]:'';
+  $('mpTzCopy').addEventListener('click',function(){ var b=$('mpTzCopy'), t=(($('mpTzMyIp')||{}).textContent||'').trim(); if(!/^\d{1,3}(\.\d{1,3}){3}$/.test(t)) t='';
     if(!t){ mpTvMsg('samsung','warn','Chưa biết IP của điện thoại. Bật Wi-Fi, nối cùng Wi-Fi với TV.'); DPS.lan.addr().then(myIp).catch(function(){}); return; }
     var done=function(){ b.textContent='Đã chép'; setTimeout(function(){ b.textContent='Sao chép'; },1600); };
     var old=function(){ var ta=document.createElement('textarea'); ta.value=t; ta.style.position='fixed'; ta.style.opacity='0'; document.body.appendChild(ta); ta.select(); try{ document.execCommand('copy'); done(); }catch(e){} document.body.removeChild(ta); };
@@ -16080,6 +16084,10 @@ var TZI=(function(){
     if(!window.crypto||!crypto.subtle) return Promise.reject(new Error('Máy này chưa ký được app (thiếu mã hóa trong trang). Cập nhật iOS / Android.'));
     var tv=new Sdb(ip), cap='', duid='', ver=0, tmp='/opt/usr/apps/tmp', files, cert;
     var dev=D?'máy tính':'điện thoại', Dev=D?'Máy tính':'Điện thoại';
+    /* 19/12/2026: the TV on this phone's own hotspot: the phone is the hotspot's .1 for the TV (also the address the TV
+       app gets to reach the phone), not the 4G address the phone reports */
+    var pc0=String(pc||'').split(':')[0], hotIp=/^172\.20\.10\./.test(ip)&&!/^172\.20\.10\./.test(pc0)?'172.20.10.1':/^192\.168\.43\./.test(ip)&&!/^192\.168\.43\./.test(pc0)?'192.168.43.1':'';
+    if(hotIp&&pc0) pc=hotIp+':'+(String(pc).split(':')[1]||'8767');
     /* the box for the TV's IP got this phone's / computer's own IP (the number shown big to type into the TV's Host PC
        IP box was copied here, 12/2026: "TV ở 192.168.1.184" = the phone itself): say so instead of "Developer mode" */
     var me0=String(pc||'').split(':')[0]||(D?(window.hsPcIp||''):(S.lanPc||'').split(':')[0])||'';
@@ -16099,6 +16107,15 @@ var TZI=(function(){
       var boot='khởi động lại hẳn TV: giữ nút nguồn trên remote khoảng 5 giây tới khi TV tắt rồi tự bật lại (hoặc rút dây điện TV 30 giây rồi cắm lại; bấm tắt bình thường chưa đủ)';
       var open='Trên TV: Ứng dụng (Apps) › bấm 1 2 3 4 5 trên remote › Developer mode: On, Host PC IP: '+myT+', bấm OK';
       var fix=open+', rồi '+boot+'.';
+      /* 19/12/2026 (shop: "làm 1, 2"; reports 3591-3600, D44VYR / YE9F8F): the phone on 4G with its Wi-Fi hotspot on and
+         the TV on that hotspot (172.20.10.x on an iPhone, 192.168.43.x on many Android phones). The phone's own address
+         as Hóng Sub reads it is then the 4G one (10.83.135.229), the TV sees the phone at the hotspot's .1: the TV
+         refused, and Hóng Sub said "restart the TV". And a phone and a TV on two different networks at all */
+      var sub=function(a){ return /^\d+\.\d+\.\d+\.\d+$/.test(a||'')?String(a).split('.').slice(0,3).join('.'):''; };
+      var hot=hotIp;
+      var split=!hot&&sub(ip)&&sub(my)&&sub(ip)!==sub(my);
+      var same3='cho '+dev+', TV và máy PS5 cùng bắt Wi-Fi nhà (tắt 4G và điểm phát Wi-Fi trên '+dev+')';
+      if((m==='timeout'||m==='noconnect')&&split) throw new Error('Không thấy TV ở '+ip+': TV và '+dev+' này ('+my+') đang ở hai mạng khác nhau. Hãy '+same3+', xem lại IP của TV rồi bấm Cài lại.');
       if(m==='timeout'||m==='noconnect') throw new Error('Không thấy TV ở '+ip+'. Kiểm tra IP của TV (Cài đặt › Chung › Mạng › Trạng thái mạng › Cài đặt IP), TV đang bật và cùng Wi-Fi/modem với '+dev+'.');
       if(m==='auth') throw new Error('TV đòi xác nhận '+dev+': trên TV chọn Cho phép (Allow) rồi bấm Cài lại.');
       if(m!=='refused'&&m!=='closed') throw e;
@@ -16112,7 +16129,9 @@ var TZI=(function(){
         var wrong=on&&tip&&my&&tip!==my&&!other;
         /* some TVs keep the Host PC IP back to front (192.168.1.8 becomes 8.1.168.192): then it must be typed back to front */
         var back=tip&&my&&tip!==my&&tip.split('.').reverse().join('.')===my, myBack=my?my.split('.').reverse().join('.'):'';
-        var t=back?'TV'+name+' lưu ngược ô Host PC IP thành '+tip+' (kiểu hiển thị của TV). Trên TV: Ứng dụng (Apps) › bấm 1 2 3 4 5 › Developer mode: On, ô Host PC IP gõ ngược là '+myBack+', bấm OK, rồi '+boot+'. Xong bấm Cài lại.'
+        var t=hot&&!(d&&d.pcIp)?'TV'+name+' đang bắt Wi-Fi phát từ '+dev+' này, nên TV thấy '+dev+' ở IP '+hot+(tip&&tip!==hot?' (ô Host PC IP trên TV đang ghi '+tip+')':'')+'. Cách dễ nhất: '+same3+', rồi nhập IP mới của '+dev+' vào Host PC IP trên TV và bấm Cài lại. Hoặc giữ như bây giờ: trên TV vào Ứng dụng (Apps) › bấm 1 2 3 4 5 › Developer mode: On, Host PC IP: '+hot+', bấm OK, rồi '+boot+'. Xong bấm Cài lại. (Máy PS5 cũng phải cùng mạng thì mới chơi được.)'
+          :split&&!(d&&d.pcIp)?'TV'+name+' ('+ip+') và '+dev+' này ('+my+') đang ở hai mạng khác nhau nên TV không nhận '+dev+'. Hãy '+same3+', rồi nhập IP mới của '+dev+' vào Host PC IP trên TV (Ứng dụng › bấm 1 2 3 4 5 › Developer mode), '+boot+' và bấm Cài lại.'
+          :back?'TV'+name+' lưu ngược ô Host PC IP thành '+tip+' (kiểu hiển thị của TV). Trên TV: Ứng dụng (Apps) › bấm 1 2 3 4 5 › Developer mode: On, ô Host PC IP gõ ngược là '+myBack+', bấm OK, rồi '+boot+'. Xong bấm Cài lại.'
           :on===false&&tip&&tip===my?'TV'+name+' đã ghi đúng Host PC IP '+tip+' nhưng Developer mode chưa có hiệu lực. Hãy '+boot+' (TV phải tắt hẳn, màn hình tắt rồi tự bật lại), rồi bấm Cài lại. Nếu vẫn vậy: vào lại Developer mode xem còn ở On không.'
           :on===false&&tip?'TV'+name+' đang tắt Developer mode, ô Host PC IP đang ghi '+tip+' (không phải '+dev+' này). '+fix+' Xong bấm Cài lại.'
           :on===false?'TV'+name+' chưa bật Developer mode nên chưa nhận cài app. '+fix+' Xong bấm Cài lại.'

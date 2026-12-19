@@ -1116,9 +1116,10 @@ setTimeout(function(){ try{ var m=performance&&performance.memory; tlog('sau 20 
 var TVW=[
   {n:'toàn màn hình, phía sau trang',rect:['0px','0px','100%','100%'],z:'BEHIND'},
   {n:'hình nhỏ hơn màn hình 1 điểm',rect:['1px','1px','1918px','1078px'],z:'BEHIND'},
-  {n:'hình thu nhỏ 80%, phía sau trang',rect:['10%','10%','80%','80%'],z:'BEHIND'},
-  {n:'hình thu nhỏ 80%, phía trước trang',rect:['10%','4%','80%','80%'],z:'FRONT'}
-];
+  {n:'toàn màn hình, gọi app lên lại ngay',rect:['0px','0px','100%','100%'],z:'BEHIND',relaunch:1},
+  {n:'đổi sang nguồn khác rồi quay lại',rect:['0px','0px','100%','100%'],z:'BEHIND',dance:1}
+];   /* 19/12/2026 16:20 (shop: "các cách này thì nó thu màn hình thì k hợp lý", "làm"): every way keeps the game full screen
+        (the two ways with the picture at 80% are gone), the two last ones as in the newest app (app.html PV) */
 var hopWait=0, hopStop=false;
 function hopLine(t){ try{ var e=$('hAp'); if(!e){ var hh=$('hState').parentNode; e=document.createElement('p'); e.id='hAp'; e.className='hst'; e.style.color='#FFD84D'; hh.parentNode.insertBefore(e,hh.nextSibling); } e.textContent=t; e.hidden=false; }catch(x){} }
 (function hopCheck(){ if(!packaged) return; var h=load('hop',null); if(!h||!h.at) return; save('hop',null);
@@ -1206,15 +1207,25 @@ function setSource(n){
     var v=Math.max(0,Math.min(TVW.length-1,+load('picWay',0)||0)), W=TVW[v];
     save('hop',{n:n,v:v,at:Date.now()}); if(v||load('hopN',0)) tlog('mở hình HDMI '+n+', cách '+(v+1)+'/'+TVW.length+': '+W.n);
     var hopOk=function(){ setTimeout(function(){ var h=load('hop',null); if(h&&h.v===v&&srcOk){ save('hop',null); if(load('hopN',0)){ tlog('cách '+(v+1)+' giữ được app: dùng từ nay'); save('hopN',0); } } },10000); };
-    try{
+    var open1=function(){ try{
       tizen.tvwindow.setSource(src,function(){
         /* BEHIND: the game picture goes under the page, so the Vietnamese subtitles stay on top (the default, FRONT, covers them) */
-        tizen.tvwindow.show(function(){ tlog('hình HDMI '+n+' đang hiện (tvwindow)'); if(P.src!==n) return; srcOk=true; hopOk(); window.srcTry=0; clearTimeout(window.srcT); window.srcAt=Date.now(); document.documentElement.className=W.z==='BEHIND'?'see':''; homeHide();
+        tizen.tvwindow.show(function(){ tlog('hình HDMI '+n+' đang hiện (tvwindow)');
+          if(W.relaunch){ try{ var me=tizen.application.getCurrentApplication(); tizen.application.launch(me.appInfo.id,function(){ tlog('đã gọi app lên lại'); },function(e){ tlog('gọi app lên lại không được: '+((e&&(e.message||e.name))||e)); }); }catch(e){ tlog('gọi app lên lại lỗi: '+((e&&e.message)||e)); } }
+          if(P.src!==n) return; srcOk=true; hopOk(); window.srcTry=0; clearTimeout(window.srcT); window.srcAt=Date.now(); document.documentElement.className=W.z==='BEHIND'?'see':''; homeHide();
           /* the first times: what to do if the game picture turns black (the PS5's HDCP protection) */
           var nb=+load('hdcpTip',0); if(nb<3){ save('hdcpTip',nb+1); setTimeout(function(){ pill('Hình game bị đen? Trên PS5: Cài đặt › Hệ thống › HDMI › tắt "Bật HDCP"',false); },2500); } },
           function(e){ save('hop',null); fail(e); },W.rect,'MAIN',W.z);
       },function(e){ save('hop',null); fail(e); },'MAIN');
-    }catch(e){ save('hop',null); fail(e); }
+    }catch(e){ save('hop',null); fail(e); } };
+    if(!W.dance){ open1(); return; }
+    /* the TV sent to another input first (not HDMI, else another HDMI), then back to the PS5's port */
+    try{ tizen.systeminfo.getPropertyValue('VIDEOSOURCE',function(vs){ var all=((vs&&vs.connected)||[]).concat((vs&&vs.disconnected)||[]), alt=null, q;
+        for(q=0;q<all.length;q++) if(all[q].type!=='HDMI'){ alt=all[q]; break; }
+        if(!alt) for(q=0;q<all.length;q++) if(all[q].type==='HDMI'&&+all[q].number!==n){ alt=all[q]; break; }
+        if(!alt){ tlog('TV không có nguồn nào khác để đổi qua lại'); open1(); return; }
+        tlog('đổi TV sang '+alt.type+' '+alt.number+' rồi quay lại HDMI '+n);
+        try{ tizen.tvwindow.setSource(alt,function(){ setTimeout(open1,1500); },function(){ open1(); },'MAIN'); }catch(e){ open1(); } },function(){ open1(); }); }catch(e){ open1(); }
   };
   /* the TV only takes its own description of the input (a SystemInfoVideoSourceInfo from its list of sources): a plain
      {type,number} is refused ("Cannot convert [object Object] to SystemInfoVideoSourceInfo"). So the list is always
