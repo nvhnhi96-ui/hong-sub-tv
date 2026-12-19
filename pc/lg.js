@@ -303,6 +303,8 @@ function setup({ ipcMain, app, net, getWin, log }) {
   ipcMain.handle('lg-ver', (e, code) => vers.get(String(code || '').toUpperCase()) || '');
   ipcMain.handle('lg-update', (e, code) => install('', '', code, true));
   ipcMain.handle('lg-seen', (e, code) => seen.get(String(code || '').toUpperCase()) || 0);
+  /* 19/12/2026: the codes of the TV apps that asked in the last 30 s (Hóng Sub takes the TV's code when its own has no TV) */
+  ipcMain.handle('lg-codes', () => { const t = Date.now(), out = []; for (const [c, at] of seen) if (t - at < 30000) out.push(c); return out; });
   ipcMain.handle('lg-addr', () => myAddr(cfg().ip));
   ipcMain.handle('cast-watch', () => castWatch());
   ipcMain.on('cast-frame', (e, ab) => { try { castFrame(Buffer.from(ab)); } catch (x) { /* ignore */ } });

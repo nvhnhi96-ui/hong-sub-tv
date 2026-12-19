@@ -4000,6 +4000,12 @@ function tvState(){
   if(S.tvType==='lg'&&S.tvVer&&(function(v){ var p=String(v).split('.'); return (+p[0]||0)*1e8+(+p[1]||0)*1e4+(+p[2]||0); })(S.tvVer)<100000450){
     var old=' App Hóng Sub trên TV LG đang là bản cũ '+S.tvVer+': cài lại app lên TV một lần (mục Cài app lên TV LG), từ đó TV tự cập nhật bản mới.';
     if(st.html) st.t+=' <b>'+old.trim()+'</b>'; else st.t+=old; }
+  /* 19/12/2026 (shop: "làm cả 2"; report 3619): a TV LG / Samsung not found for 30 s under the code in Hóng Sub: the
+     usual cause is a TV app showing another code (opened with the remote, it keeps its own): say so, one press to fix */
+  var cdn=tvCode(); if(st.ok||!lanTv()||cdn.length<4) S.tvNoSince=0; else if(!S.tvNoSince||S.tvNoCode!==cdn){ S.tvNoSince=Date.now(); S.tvNoCode=cdn; }
+  if(S.tvNoSince&&Date.now()-S.tvNoSince>=30000){ var hint=' Chưa thấy TV mã '+cdn+': xem mã đang hiện trên màn hình TV, khác '+cdn+' thì gõ mã trên TV vào ô Mã TV.';
+    if(st.html) st.t+=' <b>'+hint.trim()+'</b>'; else st.t+=hint;
+    if(!st.a){ st.a='Sửa mã TV'; st.f=function(){ var i=$('hsTv'); if(!i) return; try{ var d=i.closest&&i.closest('details'); if(d) d.open=true; i.scrollIntoView({block:'center'}); }catch(e){} i.focus(); try{ i.select(); }catch(e){} }; } }
   if(st.html) $('hsTvStateT').innerHTML=st.t; else $('hsTvStateT').textContent=st.t;
   b.hidden=!(st.a&&st.f); if(st.a){ b.textContent=st.a; b.onclick=st.f; }
   var chip=$('knChipTv'); if(chip){ chip.className='kn-chip'+(st.ok?' ok':st.bad&&tvPicked()?' bad':''); $('knChipTvT').textContent=st.ok?'TV: đã nối':st.bad&&tvPicked()?'TV: cần xem lại':'TV: chưa nối'; }
@@ -15227,12 +15233,25 @@ function mpCode(k){
     if(S.tvType===k){ $('hsTv').value=v; save('tv',v); save('tv_'+k,v); S.tvSeen=0; S.tvLanSeen=0; S.tvHello=-1; } else save('tv_'+k,v); }
   return v;
 }
-/* the TV app tells the phone its code when it asks over the home network: fill it in when the box is empty */
+/* the TV app tells the phone / computer its code when it asks over the home network (19/12/2026, shop: "làm cả 2";
+   report 3619: a TV LG opened with the remote kept its old code TGWECY while the phone sent to W6CMZQ, nothing showed).
+   When the code in Hóng Sub has no TV (not on the home network nor through the relay, for 20 s running) and exactly
+   one other TV code asks on the home network, Hóng Sub takes that code. Two or more TVs asking: nothing is guessed. */
 function mpCodeLearn(){
-  if(!lanTv()||tvCode().length>=4||!DPS||!DPS.lan) return;
-  DPS.lan.info('').then(function(r){ var c=String((r&&r.codes)||'').split(',').filter(function(x){ return /^[A-Z0-9]{4,8}$/.test(x); });
-    if(c.length===1&&tvCode().length<4){ $('hsTv').value=c[0]; save('tv',c[0]); save('tv_'+S.tvType,c[0]); S.tvSeen=0; S.tvLanSeen=0; S.tvHello=-1; tvState(); log('đã lấy mã TV '+c[0]+' qua mạng nhà'); } }).catch(function(){});
+  if(!lanTv()) return;
+  var q=(D&&D.lg&&D.lg.codes)?D.lg.codes():(!D&&DPS&&DPS.lan)?DPS.lan.info('').then(function(r){ return String((r&&r.codes)||'').split(','); }):null;
+  if(!q) return;
+  q.then(function(c){ c=(c||[]).map(function(x){ return String(x||'').toUpperCase(); }).filter(function(x){ return /^[A-Z0-9]{4,8}$/.test(x); });
+    var cur=tvCode(), now=Date.now();
+    if(!c.length||c.indexOf(cur)>=0){ S.tvMis=null; return; }
+    if(cur.length>=4&&(S.tvSeen&&now-S.tvSeen<20000||S.tvLanSeen&&now-S.tvLanSeen<20000)){ S.tvMis=null; return; }
+    if(c.length!==1) return;
+    if(cur.length>=4){ if(!S.tvMis||S.tvMis.c!==c[0]||S.tvMis.cur!==cur){ S.tvMis={c:c[0],cur:cur,at:now}; return; } if(now-S.tvMis.at<20000) return; }
+    $('hsTv').value=c[0]; S.tvMis=null; S.tvNoSince=0; $('hsTv').dispatchEvent(new Event('change'));   /* as when typed in the box */
+    log('mã TV: TV '+(S.tvType==='lg'?'LG':'Samsung')+' trong mạng nhà đang dùng mã '+c[0]+(cur.length>=4?' (Hóng Sub đang ghi '+cur+')':'')+', đổi theo mã của TV');
+    tvState(); try{ if(typeof tvSyncSoon==='function') tvSyncSoon(); }catch(e){} }).catch(function(){});
 }
+setInterval(mpCodeLearn,10000);
 function lgName(t){ var m=/DLNADeviceName\.lge\.com:\s*([^\r\n]+)/i.exec(t||'')||/friendlyName[^:]*:\s*([^\r\n]+)/i.exec(t||''); var n=''; try{ n=m?decodeURIComponent(m[1].trim()):''; }catch(e){ n=m?m[1].trim():''; } return n.replace(/^\[LG\]\s*/i,''); }
 function mpFind(k){
   var b=$(k==='lg'?'mpLgFind':'mpTzFind'), L=$(k==='lg'?'mpLgList':'mpTzList'), tx=b.textContent;
