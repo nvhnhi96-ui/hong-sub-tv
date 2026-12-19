@@ -738,6 +738,7 @@ export default {
         }
         if (u.pathname === '/admin/reset') return json({ err: 'gone: D1 keeps the only copy of the locked lines (19/12/2026)' }, 410);
         if (req.method === 'GET' && u.pathname === '/admin/rows') return json(await adminRows(env, u));
+        if (req.method === 'GET' && u.pathname === '/admin/meta') return json(await meta(env));
         if (req.method === 'GET' && u.pathname === '/admin/gcount') return json({ r: (await env.DB.prepare("SELECT g, SUM(kind='s') n, SUM(kind='s' AND lk=1) s FROM l GROUP BY g").all()).results || [] });
         if (req.method === 'POST') {
           let b = {}; try { b = JSON.parse(await req.text()); } catch (e) { return json({ err: 'bad' }, 400); }

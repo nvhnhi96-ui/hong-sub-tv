@@ -84,6 +84,13 @@ add_action('rest_api_init', function () {
     $ns = 'hgs-sub/v1';
     // xem kho tren D1
     register_rest_route($ns, '/tm/d1/stat', array('methods' => 'GET', 'permission_callback' => $adm, 'callback' => function () { return hgs_d1('stat'); }));
+    // may chu kho chep toi dau: so nhat ky thay doi o day va tren D1
+    register_rest_route($ns, '/tm/d1/lag', array('methods' => 'GET', 'permission_callback' => $adm, 'callback' => function () {
+        global $wpdb; $c = $wpdb->prefix . 'hgs_tm_chg';
+        $m = hgs_d1('meta'); if (is_wp_error($m)) return $m;
+        $mx = (int) $wpdb->get_var("SELECT IFNULL(MAX(id),0) FROM $c");
+        return array('wp_maxchg' => $mx, 'd1_chg' => isset($m['chg']) ? (int) $m['chg'] : 0, 'behind' => $mx - (isset($m['chg']) ? (int) $m['chg'] : 0), 'synced' => isset($m['synced']) ? $m['synced'] : '', 'err' => isset($m['err']) ? $m['err'] : '', 'pause' => isset($m['pause']) ? $m['pause'] : '');
+    }));
     register_rest_route($ns, '/tm/d1/gcount', array('methods' => 'GET', 'permission_callback' => $adm, 'callback' => function () { return hgs_d1('gcount', null, 60); }));
     register_rest_route($ns, '/tm/d1/rows', array('methods' => 'GET', 'permission_callback' => $adm, 'callback' => function ($req) {
         $g = hgs_tm_game((string) $req->get_param('game'));
