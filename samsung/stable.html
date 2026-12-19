@@ -2,7 +2,7 @@
 <!-- Hóng Sub 1.0.393 exactly as served to Samsung TVs on 27/11/2026 (tv-live 853c6c3), for one test on the shop's TV 83T5XL: the same Tizen 6 TVs that stop now ran this for hours. Only change: it does not switch itself to a newer version. -->
 <html lang="vi">
 <head>
-<script>window.HS_STABLE={id:'4fd03fbd8d',ver:'1.0.733',plat:'samsung'};</script>
+<script>window.HS_STABLE={id:'dacf2e5432',ver:'1.0.734',plat:'samsung'};</script>
 <script>window.HS_NET3=(function(){ try{ var l=String(localStorage.getItem('hs.net3off')||'').split(/[\s,]+/), c=''; try{ c=String(JSON.parse(localStorage.getItem('hs.code'))||'').toUpperCase(); }catch(e){} for(var i=0;i<l.length;i++) if(l[i]==='*'||(c&&l[i].toUpperCase()===c)) return false; return true; }catch(e){ return true; } })();</script>
 
 <meta charset="utf-8">
@@ -1124,6 +1124,36 @@ if(packaged&&P.src){ setSource(P.src); setTimeout(hdmiAuto,600); }
 else if(webOk>=1&&webOk<=4){ P.src=webOk; homeBtns(); window.__auto=1; setTimeout(function(){ if(window.__auto) setSource(P.src); },400); }
 else { if(!packaged) P.src=0; video.style.display='none'; homeBtns(); }
 if(!packaged&&!window.tizen&&!window.PalmSystem) $('hBm').hidden=false;
+/* 19/12/2026 (shop: "k điều kiển dc remote"; TV Samsung AU7200, Tizen 6, mã D44VYR: the app opened, sat on its first
+   screen for minutes, no key of the remote did anything, so no HDMI could be picked). "TV tự tìm" (the phone's default)
+   now really finds it here too: with no port chosen yet, the TV is asked which HDMI has a device on it; exactly one: it
+   opens by itself (kept for next time). Several: the screen says which, a number key or the phone picks one. None yet
+   (the PS5 off or resting): asked again when the TV sees a device come on, and every 10 s for 3 minutes. Asked only
+   while no game picture was ever chosen: nothing more runs while playing. */
+function hdmiAutoPick(why){
+  if(!packaged||!window.tizen||P.src||window.__apBusy) return; window.__apBusy=1;
+  try{ tizen.systeminfo.getPropertyValue('VIDEOSOURCE',function(vs){ window.__apBusy=0; if(P.src) return;
+      var con=((vs&&vs.connected)||[]).filter(function(x){ return x.type==='HDMI'&&+x.number>=1&&+x.number<=4; });
+      try{ if($('hAp')) $('hAp').hidden=true; }catch(e){}
+      if(con.length===1){ var m=+con[0].number; tlog('tự chọn HDMI '+m+' (cổng duy nhất có thiết bị, '+why+')'); P.src=m; save('src',m); setSource(m); return; }
+      var msg=con.length?'TV đang có thiết bị ở '+con.map(function(x){ return 'HDMI '+x.number; }).join(', ')+'. Bấm số cổng đang cắm PS5 trên remote (1, 2, 3, 4), hoặc chọn cổng HDMI trong Hóng Sub trên điện thoại.':'Chưa thấy thiết bị nào cắm ở cổng HDMI. Bật PS5 lên, Hóng Sub sẽ tự mở hình.';
+      if(window.__apMsg!==msg){ window.__apMsg=msg; tlog('tự tìm HDMI ('+why+'): '+(con.length?con.map(function(x){ return 'HDMI '+x.number; }).join(', ')+' có thiết bị, chờ chọn':'chưa cổng nào có thiết bị')); }
+      try{ var el=$('hAp'); if(!el){ var h=$('hState').parentNode; el=document.createElement('p'); el.id='hAp'; el.className='hst'; el.style.color='#FFD84D'; h.parentNode.insertBefore(el,h.nextSibling); } el.textContent=msg; el.hidden=false; }catch(e){}   /* its own line: the network line above keeps changing */
+    },function(e){ window.__apBusy=0; tlog('tự tìm HDMI: TV không trả lời ('+((e&&(e.message||e.name))||'lỗi')+')'); }); }catch(e){ window.__apBusy=0; tlog('tự tìm HDMI lỗi: '+((e&&(e.message||e.name))||'')); }
+}
+if(packaged&&window.tizen&&!P.src){
+  setTimeout(function(){ hdmiAutoPick('mở app'); },1500);
+  var apN=0, apT=setInterval(function(){ if(P.src||++apN>18){ clearInterval(apT); return; } if(!document.hidden) hdmiAutoPick('thử lại'); },10000);
+  try{ tizen.systeminfo.addPropertyValueChangeListener('VIDEOSOURCE',function(){ if(!P.src) setTimeout(function(){ hdmiAutoPick('TV thấy thiết bị đổi'); },1500); }); }catch(e){}
+}
+/* the remote, in the diary (19/12/2026): whether the page holds the keys when it opens, the first key that arrives, and a
+   note when none came in the first minute, so a report shows at once whether the remote reaches the app */
+(function(){ var n=0;
+  try{ tlog('nhận phím remote: trang '+(document.hasFocus&&document.hasFocus()?'đang':'chưa')+' giữ quyền nhận phím'); if(document.hasFocus&&!document.hasFocus()) window.focus(); }catch(e){}
+  document.addEventListener('keydown',function(e){ n++; if(n===1) tlog('remote: phím đầu tiên ('+e.keyCode+')'); else if(n===10) tlog('remote: đã nhận 10 phím'); },true);
+  try{ window.addEventListener('blur',function(){ tlog('app mất quyền nhận phím (blur)'); }); window.addEventListener('focus',function(){ tlog('app nhận phím lại (focus)'); }); }catch(e){}
+  setTimeout(function(){ if(!n) tlog('1 phút đầu chưa nhận phím remote nào'+(document.hasFocus&&!document.hasFocus()?', trang không giữ quyền nhận phím':'')); },60000);
+})();
 /* a press on the remote is the person choosing: no more automatic opening */
 document.addEventListener('keydown',function(){ window.__auto=0; },true); document.addEventListener('click',function(){ window.__auto=0; },true);
 setTimeout(function(){ var b=document.querySelector('#homeBtns .btn'); if(b&&!panelOn) try{ b.focus(); }catch(e){} },300);
