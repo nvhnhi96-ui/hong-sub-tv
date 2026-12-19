@@ -440,8 +440,10 @@ export async function sync(env, budgetMs = 45000) {
     }
     while (Date.now() - t0 < budgetMs && pages < 6) {
       if (pages++) await new Promise(ok => setTimeout(ok, 2500));
-      if (m.phase === 'full') {
-        const d = await wp(env, 'rows?after=' + (+m.rowid || 0) + '&n=8000&ex=1');
+      if (m.phase === 'full' || m.phase === 'full1') {
+        /* full1 (19/12/2026, before the move): only the website's machine translations (q 1) and labels waiting for a second
+           machine again, with every column; the change log carries on from where it was */
+        const d = await wp(env, 'rows?after=' + (+m.rowid || 0) + '&n=8000&ex=1' + (m.phase === 'full1' ? '&sel=q1' : ''));
         const st = upserts(env, d.rows || []); st.push(setMeta(env, 'rowid', d.last));
         if (!d.more) st.push(setMeta(env, 'phase', 'chg'));
         await env.DB.batch(st); log.full += (d.rows || []).length;
@@ -586,8 +588,9 @@ async function carry(env, b) {
   };
   let p = 0, h = 0;
   /* the games' names ([[g, name]]): a game whose lines all live here only has none from the copy */
-  const nm = (Array.isArray(b.names) ? b.names : []).filter(x => Array.isArray(x) && x[0] && x[1]).map(x => [String(x[0]), String(x[1]).slice(0, 120)]);
-  for (let i = 0; i < nm.length; i += 500) await env.DB.prepare("INSERT INTO gm(g,gn) SELECT value->>0, value->>1 FROM json_each(?1) WHERE true ON CONFLICT(g) DO UPDATE SET gn=CASE WHEN IFNULL(gm.gn,'')='' THEN excluded.gn ELSE gm.gn END").bind(JSON.stringify(nm.slice(i, i + 500))).run();
+  /* [[g, name, n, ns, s3, q3]]: the counts as the website had them (its table + the locked lines moved here), at the move */
+  const nm = (Array.isArray(b.names) ? b.names : []).filter(x => Array.isArray(x) && x[0]).map(x => [String(x[0]), String(x[1] || '').slice(0, 120), +x[2] || 0, +x[3] || 0, +x[4] || 0, +x[5] || 0]);
+  for (let i = 0; i < nm.length; i += 500) await env.DB.prepare("INSERT INTO gm(g,gn,n,ns,s3,q3) SELECT value->>0, value->>1, value->>2, value->>3, value->>4, value->>5 FROM json_each(?1) WHERE true ON CONFLICT(g) DO UPDATE SET gn=CASE WHEN IFNULL(gm.gn,'')='' THEN excluded.gn ELSE gm.gn END, n=excluded.n, ns=excluded.ns, s3=excluded.s3, q3=excluded.q3").bind(JSON.stringify(nm.slice(i, i + 500))).run();
   for (const r of (Array.isArray(b.prop) ? b.prop : []).slice(0, 3000)) {
     const [k, kind] = await one(r[0], r[1]);
     const x = await env.DB.prepare('INSERT INTO prop(g,hk,kind,h,en,vi_old,vi_new,n,t) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9) ON CONFLICT(g,hk,h) DO NOTHING').bind(r[0], k, kind, hmd5(r[3]), r[1], r[2], r[3], +r[4] || 1, r[5]).run(); p += x.meta.changes || 0;

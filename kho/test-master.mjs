@@ -39,6 +39,7 @@ globalThis.fetch = async (url, o) => {
   if (String(url).includes('/vip/kdev')) return new Response(JSON.stringify({ ok: true, d: [['vipdevice01', 0]] }));
   const u = new URL(url), p = u.pathname.split('/').pop(), after = +u.searchParams.get('after');
   assert(u.searchParams.get('ex') === '1' || p === 'head', 'website asked for every column');
+  if (u.searchParams.get('sel') === 'q1') assert(p === 'rows', 'targeted copy asks rows with sel=q1');
   const body = p === 'head' ? { db: true, maxid: 139, maxchg: 0 }
     : p === 'rows' ? (() => { const r = rows.filter(x => x[0] > after).slice(0, 20); return { rows: r, last: r.length ? r[r.length - 1][0] : after, more: rows.filter(x => x[0] > after).length > 20 }; })()
     : { up: chgs.filter(c => c.c > after && c.row).map(c => c.row), del: chgs.filter(c => c.c > after && !c.row).map(c => c.id), last: Math.max(after, ...chgs.map(c => c.c), 0), more: false };
@@ -51,7 +52,9 @@ assert(db.prepare('SELECT q,n,emo FROM l WHERE id=1').get().emo === 'giận' && 
 chgs = [{ c: 1, row: [3, 'grand theft auto vi', 's', 'An open line that players share here.', 'Câu mở (sửa).', '', '', 1, 0, 2, 9, T, '', 1, 'Grand Theft Auto VI', ''] }];
 
 const adm = async (r, b) => { const res = await W.fetch(new Request('https://x/admin/wp/' + r, { method: 'POST', body: JSON.stringify(b || {}), headers: { 'x-hgs-key': env.KEY } }), env, ctx); return [res.status, await res.json()]; };
-let [st, o] = await adm('kho/gm', {}); assert(o.done === 5 && !o.more, 'game counts made one game at a time');
+let [st, o] = await adm('kho/recopy', {}); await sync(env, 20000);
+assert(db.prepare("SELECT v FROM meta WHERE k='phase'").get().v === 'chg' && db.prepare('SELECT vi FROM l WHERE id=3').get().vi === 'Câu mở (sửa).', 'targeted copy again, then the change log');
+[st, o] = await adm('kho/gm', {}); assert(o.done === 5 && !o.more, 'game counts made one game at a time');
 [st, o] = await adm('kho/master', { hide: ['ai only game'] });
 assert(st === 200 && o.ok, 'the store moves here: ' + JSON.stringify(o));
 assert(db.prepare('SELECT vi FROM l WHERE id=3').get().vi === 'Câu mở (sửa).', 'the website\'s last change copied before the move');

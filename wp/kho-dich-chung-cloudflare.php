@@ -50,7 +50,9 @@ if (!function_exists('hgs_kcf_ok')) {
         global $wpdb; $t = hgs_tm_table();
         $after = max(0, (int) $req->get_param('after')); $n = min(8000, max(1, (int) $req->get_param('n') ?: 4000));
         if ($req->get_param('ex')) {
-            $rows = (array) $wpdb->get_results($wpdb->prepare("SELECT " . hgs_kcf_xcols('') . " FROM $t WHERE id>%d ORDER BY id LIMIT %d", $after, $n), ARRAY_A);
+            // sel=q1: chi cau may dich (q=1) va nhan chua du 2 may (ok=0) - phan may chu kho chua biet (cau con lai: q=2 hoac q=3 nhu da co)
+            $w = $req->get_param('sel') === 'q1' ? ' AND (q=1 OR ok=0)' : '';
+            $rows = (array) $wpdb->get_results($wpdb->prepare("SELECT " . hgs_kcf_xcols('') . " FROM $t WHERE id>%d$w ORDER BY id LIMIT %d", $after, $n), ARRAY_A);
             $out = array(); $last = $after;
             foreach ($rows as $r) { $last = (int) $r['id']; $out[] = hgs_kcf_rowx($r); }
             return array('rows' => $out, 'last' => $last, 'more' => count($rows) === $n);
@@ -203,8 +205,17 @@ add_action('rest_api_init', function () {
         global $wpdb; hgs_tm_table();
         $prop = (array) $wpdb->get_results("SELECT g, en, vi_old, vi_new, n, t FROM {$wpdb->prefix}hgs_tm_prop ORDER BY id LIMIT 3000", ARRAY_N);
         $hist = (array) $wpdb->get_results("SELECT g, en, vi_old, vi_new, who, net, why, t FROM {$wpdb->prefix}hgs_tm_hist ORDER BY id DESC LIMIT 1000", ARRAY_N);
-        $names = (array) $wpdb->get_results("SELECT g, MAX(gn) FROM " . hgs_tm_table() . " GROUP BY g", ARRAY_N);
-        if (function_exists('hgs_tm_gc_table')) $names = array_merge((array) $wpdb->get_results("SELECT g, gn FROM " . hgs_tm_gc_table() . " WHERE gn<>''", ARRAY_N), $names);
+        // ten va so cau tung game: bang hgs_tm (cau dang dung) + hgs_tm_gc (cau khoa da chuyen sang may chu kho)
+        @set_time_limit(180);
+        $gm = array();
+        foreach ((array) $wpdb->get_results("SELECT g, MAX(gn) gn, COUNT(*) n, SUM(kind='s') ns, SUM(kind='s' AND q>=3) s3, SUM(q>=3) q3 FROM " . hgs_tm_table() . " WHERE ok=1 GROUP BY g", ARRAY_A) as $r)
+            $gm[$r['g']] = array($r['g'], (string) $r['gn'], (int) $r['n'], (int) $r['ns'], (int) $r['s3'], (int) $r['q3']);
+        if (function_exists('hgs_tm_gc_table')) foreach ((array) $wpdb->get_results("SELECT g, gn, s FROM " . hgs_tm_gc_table() . " WHERE s>0", ARRAY_A) as $r) {
+            $x = isset($gm[$r['g']]) ? $gm[$r['g']] : array($r['g'], '', 0, 0, 0, 0); $k = (int) $r['s'];
+            if ($x[1] === '') $x[1] = (string) $r['gn'];
+            $x[2] += $k; $x[3] += $k; $x[4] += $k; $x[5] += $k; $gm[$r['g']] = $x;
+        }
+        $names = array_values($gm);
         $x = hgs_kcf_cf('kho/carry', array('prop' => $prop, 'hist' => array_reverse($hist), 'names' => $names), 170); if (is_wp_error($x)) return $x;
         return array('sent_prop' => count($prop), 'sent_hist' => count($hist), 'names' => count($names), 'kho' => $x[1]);
     }));

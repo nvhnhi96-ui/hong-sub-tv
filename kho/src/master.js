@@ -530,7 +530,7 @@ const H = {
   /* copy the website's store again with every column (before the move; the lines only here stay) */
   'kho/recopy': async env => {
     if ((await env.DB.prepare("SELECT v FROM meta WHERE k='master'").first('v')) === '1') return [403, { err: 'kho da chuyen han, khong chep lai' }];
-    await env.DB.prepare("DELETE FROM meta WHERE k IN ('phase','rowid','pause')").run();
+    await env.DB.batch([env.DB.prepare("DELETE FROM meta WHERE k IN ('rowid','pause')"), env.DB.prepare("INSERT INTO meta(k,v) VALUES('phase','full1') ON CONFLICT(k) DO UPDATE SET v='full1'")]);
     return [200, { ok: true }];
   },
   'kho/state': async env => {
