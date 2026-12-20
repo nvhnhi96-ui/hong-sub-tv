@@ -60,6 +60,7 @@ def kho_lines(game):
         return json.load(open(os.environ['KHO_FILE'], encoding='utf-8'))
     if os.environ.get('KHO_GH'):    # the kho worker, GitHub token of branch kho-long-tieng (16/12/2026)
         seen, out, after = set(), [], 0
+        raw = {'rows': 0, 'who': 0, 'gd': 0, 'who_no_gd': 0}
         while True:
             u = KHO_CF + '/gh/lines?n=10000&after=%d&game=%s' % (after, urllib.parse.quote(game))
             for k in range(6):
@@ -69,11 +70,13 @@ def kho_lines(game):
                     if k == 5: raise
                     print('  retry lines', str(e)[:100]); time.sleep(5 + 10 * k)
             for _id, en, vi, who, gd in b['r']:
+                raw['rows'] += 1; raw['who'] += bool(who); raw['gd'] += bool(gd); raw['who_no_gd'] += bool(who) and not gd
                 vi = norm(vi)
                 if len(vi) < 2 or vi in seen: continue
                 seen.add(vi); out.append({'en': norm(en), 'vi': vi, 'who': who or '', 'gd': gd or ''})
             after = b['last']
             if not b['more']: break
+        print('kho rows before merging same Vietnamese:', json.dumps(raw))
         return out
     m = json.loads(get(KHO + urllib.parse.quote(game)))
     rows = []
