@@ -1497,6 +1497,8 @@ app.whenReady().then(async () => {
   setupCapture();
   setupIpc();
   try { lgApi = lgModule.setup({ ipcMain, app, net, getWin: () => win, log: null }); } catch (e) { console.error('lg', e); }
+  /* 20/12/2026: the remote over the home network that unlocks the TV app's sound (pc/tvkey.js) */
+  try { require('./tvkey').setup({ ipcMain, getWin: () => win }); } catch (e) { console.error('tvkey', e); }
   try { tizenModule.setup({ ipcMain, net, getWin: () => win, cfgDir: app.getPath('userData'), lanAddr: async (tvIp) => pcAddr(tvIp || '') }); } catch (e) { console.error('samsung', e); }
   try { llm.setup({ ipcMain, app, net, getWin: () => win, get cfg() { return cfg; }, saveCfg }); } catch (e) { console.error('local ai', e); }
   try { tzRaw.setup({ ipcMain, BrowserWindow, getWin: () => win, lanAddr: async (tvIp) => pcAddr(tvIp || '') }); } catch (e) { console.error('samsung auto', e); }

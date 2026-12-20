@@ -131,6 +131,7 @@ function setup({ ipcMain, app, net, getWin, log }) {
   const boxes = new Map();            // code -> { seq, msg, waiters: [] }
   const seen = new Map();             // code -> time the TV last said it is open
   const vers = new Map();             // code -> build of the TV app
+  const addrs = new Map();            // code -> the TV's own address on the home network (20/12/2026: for the remote, pc/tvkey.js)
   const casts = new Set(); let castLast = null, castSeen = 0, lastCode = '';
   function castWrite(res, buf) {
     if (res.writableLength > 1500000) return;   /* this TV is behind: skip frames instead of piling them up */
@@ -184,6 +185,7 @@ function setup({ ipcMain, app, net, getWin, log }) {
     }
     if (!/^[A-Z0-9]{4,8}$/.test(code)) { reply(res, 400, { ok: false }); return; }
     const ver = String(u.searchParams.get('ver') || '').slice(0, 20); if (ver) vers.set(code, ver);   /* which build of the TV app is running */
+    { const a = String((req.socket && req.socket.remoteAddress) || '').replace(/^::ffff:/, ''); if (/^\d{1,3}(\.\d{1,3}){3}$/.test(a) && a !== '127.0.0.1') addrs.set(code, a); }
     if (u.pathname === '/alive') { seen.set(code, Date.now()); reply(res, 200, { ok: true }); return; }
     if (u.pathname === '/tts') { ttsServe(res, u.searchParams.get('q')); return; }
     if (u.pathname === '/sub') {
@@ -306,6 +308,7 @@ function setup({ ipcMain, app, net, getWin, log }) {
   /* 19/12/2026: the codes of the TV apps that asked in the last 30 s (Hóng Sub takes the TV's code when its own has no TV) */
   ipcMain.handle('lg-codes', () => { const t = Date.now(), out = []; for (const [c, at] of seen) if (t - at < 30000) out.push(c); return out; });
   ipcMain.handle('lg-addr', () => myAddr(cfg().ip));
+  ipcMain.handle('lg-tvaddr', (e, code) => addrs.get(String(code || '').toUpperCase()) || '');
   ipcMain.handle('cast-watch', () => castWatch());
   ipcMain.on('cast-frame', (e, ab) => { try { castFrame(Buffer.from(ab)); } catch (x) { /* ignore */ } });
   ipcMain.handle('cast-code', (e, code) => { code = String(code || '').toUpperCase(); if (/^[A-Z0-9]{4,8}$/.test(code)) lastCode = code; return true; });

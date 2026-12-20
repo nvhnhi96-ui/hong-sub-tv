@@ -196,6 +196,8 @@ final class MainViewController: UIViewController, WKScriptMessageHandler, WKNavi
                 PsnLogin.fromUrl(String(cmd.dropFirst(8))) { [weak self] res in self?.reply(id, res) }
             } else if cmd.hasPrefix("samsungLogin:") {
                 SamsungLogin.present(from: self, url: String(cmd.dropFirst(13))) { [weak self] res in self?.reply(id, res) }
+            } else if cmd.hasPrefix("tvkey:") {   /* 20/12/2026: press RED on a TV LG / Samsung so it lets the TV app's sound play (TvKey) */
+                TvKey.run(String(cmd.dropFirst(6))) { [weak self] res in self?.reply(id, res) }
             } else if cmd.hasPrefix("http:"), let data = String(cmd.dropFirst(5)).data(using: .utf8),
                       let a = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
                 NatHttp.run(a) { [weak self] res in self?.reply(id, res) }

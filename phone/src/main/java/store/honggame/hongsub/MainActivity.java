@@ -453,6 +453,15 @@ public class MainActivity extends Activity {
                 reply(id, r);
             }, "http").start();
         }
+        else if (cmd != null && cmd.startsWith("tvkey:")) {   /* 20/12/2026: press RED on a TV LG / Samsung so it lets the TV app's sound play (TvKey) */
+            final String a = cmd.substring(6);
+            new Thread(() -> {
+                String r;
+                try { r = TvKey.handle(new org.json.JSONObject(a)); }
+                catch (Throwable e) { r = "{\"ok\":false,\"err\":" + org.json.JSONObject.quote(String.valueOf(e.getMessage())) + "}"; }
+                reply(id, r);
+            }, "tvkey").start();
+        }
         else if (cmd != null && cmd.startsWith("lg:")) {   /* TV LG: install / open / update the TV app over the home network */
             final android.content.Context ctx = getApplicationContext();
             new Thread(() -> {

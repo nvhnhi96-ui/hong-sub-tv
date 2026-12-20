@@ -4400,6 +4400,80 @@ function tvTlNote(t){
     S.tvDiffN=(S.tvDiffN||0)+1;
     if(Date.now()-(S.tvDiffSaid||0)>60000){ S.tvDiffSaid=Date.now(); log('TV vẽ khác app: câu số '+w.sid+' app gửi màu '+w.col+', TV vẽ màu '+m[2]+' ('+S.tvType+')'); }
   }
+  tvkCheck(S.tvTl);
+}
+/* ---------- the remote over the home network (20/12/2026, shop: "khách báo k có giọng đọc" on TV Samsung / LG, then
+   "làm cách 1") ----------
+   The web engine of a TV LG / Samsung keeps the sound of the Hóng Sub TV app locked until someone presses a key on the
+   remote (the app was opened by Hóng Sub, nobody touched the remote): every line was fetched and not heard. The TV
+   writes it in its diary ("giọng đọc: TV khóa tiếng của app"); this app then presses the RED key on the TV for the
+   customer, over the home network, the way the TV makers' own phone remotes do (computer: pc/tvkey.js; Android:
+   TvKey.java; iPhone: TvKey.swift). The TV app takes that key without showing anything. The first time the TV asks
+   once "allow Hong Sub?"; the TV's answer (a key / token) is kept here, so it does not ask again. */
+var TVK={at:0,n:0,busy:false,err:'',deny:0,noip:0};
+function tvkCheck(tl){
+  if(!lanTv()||!tl) return;
+  var a=tl.lastIndexOf('khóa tiếng của app'), b=Math.max(tl.lastIndexOf('tiếng app running'),tl.lastIndexOf('TV phát được tiếng'));
+  if(a<0||b>a) return;
+  tvkPress();
+}
+function tvkCan(){ return !!((D&&D.tvKey)||(PH&&PH.nat)||(IOS&&window.webkit&&webkit.messageHandlers&&webkit.messageHandlers.hs)); }
+function tvkNat(cmd){
+  return new Promise(function(res){
+    var id='tk'+Date.now()+Math.random().toString(36).slice(2,6), cbs=window.hsNatCbs=window.hsNatCbs||{};
+    if(window.hsNat!==window.__tvkHook){ var prev=window.hsNat; window.hsNat=function(i,r){ var c=window.hsNatCbs||{}; if(c[i]){ var f=c[i]; delete c[i]; if(typeof r==='string'){ try{ r=JSON.parse(r); }catch(e){ r={ok:false,err:r}; } } f(r||{}); return; } if(prev) prev(i,r); }; window.__tvkHook=window.hsNat; }
+    cbs[id]=res;
+    try{ if(PH&&PH.nat) PH.nat(cmd,id); else webkit.messageHandlers.hs.postMessage({cmd:cmd,id:id}); }catch(e){ delete cbs[id]; res({ok:false,err:String(e)}); return; }
+    setTimeout(function(){ if(cbs[id]){ delete cbs[id]; res({ok:false,err:'timeout'}); } },80000);
+  });
+}
+function tvkCall(a){ return D&&D.tvKey?D.tvKey(a):tvkNat('tvkey:'+JSON.stringify(a)); }
+/* where the TV is on the home network: the address that worked last time, the one set when the app was put on the TV,
+   the TV app's own (it asks this computer for lines); none known: the TVs of that make found in the home */
+function tvkIps(kind){
+  var out=[], add=function(x){ x=String(x||'').trim(); if(/^\d{1,3}(\.\d{1,3}){3}$/.test(x)&&out.indexOf(x)<0) out.push(x); }, ps=[];
+  add(load('tvkIp_'+kind,'')); add(load(kind==='lg'?'mpLgIp':'mpTzIp',''));
+  if(D&&D.lg&&D.lg.tvAddr) ps.push(Promise.resolve(D.lg.tvAddr(tvCode())).then(add,function(){}));
+  if(D&&kind==='lg'&&D.lg&&D.lg.state) ps.push(Promise.resolve(D.lg.state()).then(function(s){ add(s&&s.ip); },function(){}));
+  if(D&&kind==='samsung'&&D.samsung&&D.samsung.state) ps.push(Promise.resolve(D.samsung.state()).then(function(s){ add(s&&s.ip); },function(){}));
+  return Promise.all(ps).then(function(){
+    var f=D&&(kind==='lg'?D.lg&&D.lg.find:D.samsung&&D.samsung.find);
+    if(out.length||!f) return out;
+    return Promise.resolve(f()).then(function(l){ (l||[]).forEach(function(t){ add(t&&t.ip); }); return out; },function(){ return out; });
+  });
+}
+function tvkPress(){
+  var kind=S.tvType, now=Date.now(), name=kind==='lg'?'TV LG':'TV Samsung';
+  if(kind!=='lg'&&kind!=='samsung') return;
+  if(TVK.busy||now-TVK.at<40000||now<TVK.deny) return;
+  if(!tvkCan()){ if(!TVK.said){ TVK.said=1; log('TV khóa tiếng của app Hóng Sub: trang web không bấm hộ được, khách bấm OK trên remote một lần'); } return; }
+  TVK.busy=true; TVK.at=now;
+  var toks=load('tvkTok',{});
+  tvkIps(kind).then(function(ips){
+    if(!ips.length){ TVK.err='chua biet IP TV'; if(now-TVK.noip>600000){ TVK.noip=now; log(name+' khóa tiếng của app: chưa biết địa chỉ TV trong nhà để bấm hộ (TV cần cùng wifi với '+(PH||IOS?'điện thoại':'máy tính')+'). Khách bấm OK trên remote một lần.'); } return null; }
+    var last='';
+    var one=function(i){
+      if(i>=ips.length) return {ok:false,err:last};
+      var ip=ips[i], tk=toks[kind+'@'+ip]||'';
+      if(!tk){ log(name+' khóa tiếng của app: Hóng Sub bấm hộ nút trên TV ('+ip+'). Lần đầu TV hỏi cho phép: bấm Cho phép trên remote một lần');
+        status('warn','TV đang khóa tiếng của app Hóng Sub. Nếu TV hỏi cho phép "Hong Sub" điều khiển TV, bấm Cho phép (Allow) trên remote: chỉ hỏi một lần, sau đó TV tự phát giọng đọc.'); }
+      return Promise.resolve(tvkCall({kind:kind,ip:ip,token:tk,key:'RED'})).then(function(r){ if(r&&r.ok){ r.ip=ip; return r; } last=(r&&r.err)||'?'; return one(i+1); },function(e){ last=String(e&&e.message||e); return one(i+1); });
+    };
+    return one(0);
+  }).then(function(r){
+    if(!r) return;
+    if(r.ok){
+      TVK.n++; TVK.err='';
+      if(r.token){ toks[kind+'@'+r.ip]=String(r.token).slice(0,200); save('tvkTok',toks); }
+      save('tvkIp_'+kind,r.ip);
+      log('đã bấm hộ nút đỏ trên '+name+' ('+r.ip+(r.asked?', TV đã cho phép':'')+') để TV cho phát giọng đọc');
+      if(r.asked) status('ok','Đã được TV cho phép. Từ giờ Hóng Sub tự mở tiếng trên TV, không cần bấm remote.');
+      return;
+    }
+    TVK.err=String(r.err||'').slice(0,60);
+    if(r.err==='denied'){ TVK.deny=Date.now()+30*60000; log(name+' không cho Hóng Sub điều khiển (bấm Từ chối): khách bấm OK trên remote một lần để có giọng đọc'); status('warn','TV chưa cho phép Hóng Sub điều khiển, nên TV vẫn khóa tiếng. Bấm OK trên remote một lần để TV đọc thuyết minh.'); }
+    else log('chưa bấm hộ được nút trên '+name+' ('+TVK.err+'): khách bấm OK trên remote một lần để có giọng đọc');
+  }).catch(function(){}).then(function(){ TVK.busy=false; });
 }
 function tvBack(j,first){
   var c=tvCode(), ip=tvIp(); if(j.crash) j.en='crash '+j.crash;
@@ -12642,7 +12716,7 @@ function reportText(){
     'Game: '+$('hsGame').value, 'App bị tắt ngang: '+(load('outN',0)?load('outN',0)+' lần, gần nhất '+load('outLast',''):'chưa lần nào'), 'Tốc độ dịch (từ lúc thấy chữ tới lúc hiện): '+speedSum(), 'Cỡ chữ trên màn hình: '+fsSizeSum(), 'Giọng đọc trễ (từ lúc câu hiện tới lúc bắt đầu đọc): '+voLagSum(),'Mã Gemini: '+gKeys().length+' mã'+(vipOn()?' + VIP':'')+', mã Groq: '+groqKeys().length+' mã (đã che)', 'Cách đọc: '+readMode()+(ocrOn()?' (bộ đọc chữ sẵn sàng, chạy '+(HsOcr.where?HsOcr.where():'?')+')':''),
     'Nguồn hình: '+(!S.stream?'chưa có':PS.stream&&S.stream===PS.stream?'PS chơi trong Hóng Sub':S.demo?'chạy thử':(S.stream.getVideoTracks()[0]||{}).label),
     'PS: '+(typeof PS==='undefined'||!DPS?'không có':JSON.stringify({psn:!!(PS.acc&&PS.acc.loggedIn),helper:PS.acc&&PS.acc.helper,may:(Array.isArray(PS.hosts)?PS.hosts:[]).map(function(h){return h.name+' '+h.addr+' '+h.state+(h.registered?' ghép':'');}),dang:PS.host?PS.host.name:'',goi:PS.pk||0,khung:PS.frames||0,hinhKhung:PS.stallN||0,tayCamAo:{bat:!!VP.on,cham:VP.taps||0,gui:PS.padN||0,coNut:PS.padOn||0,khongToi:PS.padDrop||0,chiXem:!!($('hsPsWatch')&&$('hsPsWatch').checked)},giai:PS.codec||'',lan:PS.retry||0,loi:PS.err||'',tuongLua:!!PS.fwNeed,tieng:{tatTieng:typeof gameMuted==='function'?gameMuted():!!load('gameMute',false),phat:PS.actx?PS.actx.state:'',goiRa:PS.aOut||0,kieu:(navigator.audioSession&&navigator.audioSession.type)||''}})), 'Giọng: '+voiceMode()+', số giọng Việt: '+viVoices().length+(D&&!MAC?', giọng Windows: '+((winVoices||[]).filter(function(v){ return /^win:/.test(v.id||''); }).map(function(v){ return v.name+' ('+(v.lang||'?')+')'; }).join('; ')||'không có'):'')+', đọc phụ đề: '+($('hsSpeak').checked?'bật':'TẮT')+', đọc ở: '+speakWhere()+', giọng dùng: '+(D?devPick(voiceMode()==='ai'?'auto':voiceMode(),'',''):'trình duyệt')+(D&&D.speakState?', lần đọc gần nhất: '+JSON.stringify(D.speakState()):''),
-    'TV: '+JSON.stringify({loai:S.tvType,ban:S.tvVer||'',lan:S.tvOk===true?'co':'khong',ma:tvCode(),ip:tvIp(),dt:S.lanPc||'',thayQuaMang:S.tvSeen?Math.round((Date.now()-S.tvSeen)/1000)+'s':'chua',thayThang:S.tvLanSeen?Math.round((Date.now()-S.tvLanSeen)/1000)+'s':'chua',relayLoi:S.relayBad?Math.round((Date.now()-S.relayBad)/1000)+'s':'khong',lgIp:load('mpLgIp',''),tzIp:load('mpTzIp',''),khacMau:S.tvDiffN||0,cauGui:S.tvSid||0,guiGanNhat:S.tvLookSent?S.tvLookSent.sid+' '+S.tvLookSent.col+' cỡ '+S.tvLookSent.size:'',quaMa10s:RB.t.filter(function(t){ return Date.now()-t<10000; }).length,dangCho:RQ.q.length,biTuChoi:Object.keys(RB.again).length,oChu:S.fsTvStat?S.fsTvStat.sent+'/'+S.fsTvStat.all:''}),
+    'TV: '+JSON.stringify({loai:S.tvType,ban:S.tvVer||'',lan:S.tvOk===true?'co':'khong',ma:tvCode(),ip:tvIp(),dt:S.lanPc||'',thayQuaMang:S.tvSeen?Math.round((Date.now()-S.tvSeen)/1000)+'s':'chua',thayThang:S.tvLanSeen?Math.round((Date.now()-S.tvLanSeen)/1000)+'s':'chua',relayLoi:S.relayBad?Math.round((Date.now()-S.relayBad)/1000)+'s':'khong',bamHo:TVK.n+(TVK.err?' ('+TVK.err+')':''),lgIp:load('mpLgIp',''),tzIp:load('mpTzIp',''),khacMau:S.tvDiffN||0,cauGui:S.tvSid||0,guiGanNhat:S.tvLookSent?S.tvLookSent.sid+' '+S.tvLookSent.col+' cỡ '+S.tvLookSent.size:'',quaMa10s:RB.t.filter(function(t){ return Date.now()-t<10000; }).length,dangCho:RQ.q.length,biTuChoi:Object.keys(RB.again).length,oChu:S.fsTvStat?S.fsTvStat.sent+'/'+S.fsTvStat.all:''}),
     'Lồng tiếng có sẵn: '+(typeof vkOn==='function'?(vkOn()?'bật':'tắt')+', game '+((S.tm&&S.tm.g)||'?')+(S.tm&&VK.has[S.tm.g]?' có kho':S.tm&&VK.has[S.tm.g]==null?' đang kiểm tra kho':' chưa có kho')+', đã đọc '+(VK.ok||0)+' câu bằng giọng có sẵn, '+(VK.fbN||0)+' câu bằng giọng đã chọn, đang chờ '+VK.q.length:'không có'),
     'Nhật ký TV'+(S.tvTl?' (nhận lúc '+new Date(S.tvTlAt).toLocaleTimeString('vi-VN')+'):\n  '+String(S.tvTl).split(' | ').join('\n  '):': chưa nhận được'),
     'Cài đặt: '+JSON.stringify({docTruocCauDau:S.partN||0,khopSomTuKho:S.earlyN||0,thuTuGame:seqOn()?{cau:SEQ.h.length,khopSom:SEQ.early,suaDocLech:SEQ.fix,doanDung:SEQ.ok,doanSai:SEQ.bad,tat:SEQ.off}:'không có',nhinNhanh:S.lookN||0,tuDichChuKhac:!!fsLiveOn(),cheDoChuManHinh:fsMode(),choiMuot:psSmoothOn(),lamNet:psSharpOn()&&!PS.gfail,hinhPs:(PS.hv?'H.265':(PS.want265?'H.264 (máy PS không gửi H.265)':'H.264'))+(load('noHevc',0)?', máy không giải được H.265':''),chuManHinhDocSom:(S.fl&&S.fl.eHits)||0,nhoChoHud:(function(){ try{ return hudMap().r.length; }catch(e){ return 0; } })(),chuManHinhChoPhuDe:(S.fl&&S.fl.subWaitN)||0,micDichMenu:micMenuOn(),tocDoChuManHinh:(function(){ var a=(S.fl&&S.fl.spd||[]).slice().sort(function(x,y){ return x-y; }); return a.length?'giữa '+(a[a.length>>1]/1000).toFixed(1)+'s, chậm nhất '+(a[a.length-1]/1000).toFixed(1)+'s ('+a.length+' lần)':'chưa có'; })(),dangChay:!!(S.fl&&S.fl.on),soLanDoc:(S.fl&&S.fl.reads)||0,choVi:(S.fl&&S.fl.why)||'',dichBanDo:!!mapTrOn(),deChuViet:!!coverOn(),khungOmSat:!!($('hsSubSpot')&&$('hsSubSpot').checked),phuDeNoi:!!($('dkOvl')&&$('dkOvl').checked),coChu:+($('hsSize')&&$('hsSize').value||0),chinhCauKho:!!tmFitOn(),gopKho:!!($('hsTmShare')&&$('hsTmShare').checked),docKipLoi:!!fitOn(),tocDoDoc:+($('hsRate')&&$('hsRate').value||1),giongTv:tvVoiceSel(),phongCach:styleKey(),luatRieng:(gameRules()||'').length+' chữ',ghiChu:($('hsNotes').value||'').length+' chữ'}),

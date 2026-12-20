@@ -285,6 +285,9 @@ const api = {
   openUrl: (u) => ipcRenderer.invoke('open-url', u),
   overlayReset: () => ipcRenderer.invoke('overlay-reset'),
   overlaySize: (pct, h, hgt) => ipcRenderer.invoke('overlay-size', pct, h, hgt),
+  /* 20/12/2026: press a key on TV LG / Samsung over the home network (pc/tvkey.js) */
+  tvKey: (a) => ipcRenderer.invoke('tv-key', a),
+  onTvKeyAsk: (cb) => ipcRenderer.on('tv-key-ask', (e, k) => cb(k)),
   samsung: {
     state: () => ipcRenderer.invoke('tz-state'),
     find: () => ipcRenderer.invoke('tz-find'),
@@ -296,6 +299,7 @@ const api = {
   lg: {
     find: () => ipcRenderer.invoke('lg-find'),
     state: () => ipcRenderer.invoke('lg-state'),
+    tvAddr: (code) => ipcRenderer.invoke('lg-tvaddr', code),
     install: (ip, pass, code) => ipcRenderer.invoke('lg-install', ip, pass, code),
     launch: (code) => ipcRenderer.invoke('lg-launch', code),
     auto: (on) => ipcRenderer.invoke('lg-auto', on),
