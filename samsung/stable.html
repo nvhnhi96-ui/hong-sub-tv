@@ -2,7 +2,7 @@
 <!-- Hóng Sub 1.0.393 exactly as served to Samsung TVs on 27/11/2026 (tv-live 853c6c3), for one test on the shop's TV 83T5XL: the same Tizen 6 TVs that stop now ran this for hours. Only change: it does not switch itself to a newer version. -->
 <html lang="vi">
 <head>
-<script>window.HS_STABLE={id:'2bed57fdcd',ver:'1.0.741',plat:'samsung'};</script>
+<script>window.HS_STABLE={id:'29943a5aea',ver:'1.0.742',plat:'samsung'};</script>
 <script>window.HS_NET3=(function(){ try{ var l=String(localStorage.getItem('hs.net3off')||'').split(/[\s,]+/), c=''; try{ c=String(JSON.parse(localStorage.getItem('hs.code'))||'').toUpperCase(); }catch(e){} for(var i=0;i<l.length;i++) if(l[i]==='*'||(c&&l[i].toUpperCase()===c)) return false; return true; }catch(e){ return true; } })();</script>
 
 <meta charset="utf-8">
@@ -291,6 +291,18 @@ var lc=launchCode(); if(lc){ P.code=lc; save('code',lc); }
 var lp=launchPc(); if(lp){ P.pc=lp; save('pc',lp); }
 if(P.read===true) P.read='auto'; else if(P.read===false) P.read='off';
 if(!/^[A-Z0-9]{4,8}$/.test(P.code)){ P.code=''; for(var i=0;i<6;i++) P.code+=ALPHA.charAt(Math.floor(Math.random()*ALPHA.length)); save('code',P.code); }
+/* 20/12/2026 (shop: "làm riêng bảng thử nhẹ cho máy 2VW226"): a Samsung TV (Tizen 6.0) closed the app each time the
+   HDMI picture opened behind the page, with all 4 ways; the picture came up, then the TV closed the app (short of
+   memory, it seems). On that TV only (LITE), the page asks for less memory and keeps every function:
+   - the voice waits until the picture has been on 20 s, and only the next 3 lines are fetched and made ready
+     (before: up to 60-80 lines at once), each line's sound let go once it is played;
+   - one volume / limiter chain for every line (before: a new pair each line, never let go);
+   - no fades (opacity transitions) and no mask on the band behind the text, over the TV's picture layer;
+   - the page's memory written in the diary every 15 s (it comes with the report when the TV closes the app). */
+var LITE=P.code==='2VW226', liteAt=0;
+if(LITE) try{ var lst=document.createElement('style'); lst.textContent='#sub,#gear,#panel,#pill{-webkit-transition:none!important;transition:none!important}'; document.head.appendChild(lst); }catch(e){}
+function liteMem(why){ try{ var m=window.performance&&performance.memory; if(!m) return; var mb=function(x){ return Math.round(x/1048576); }; tlog('bộ nhớ trang (nhẹ): '+mb(m.usedJSHeapSize)+'/'+mb(m.totalJSHeapSize)+' MB, giới hạn '+mb(m.jsHeapSizeLimit)+' MB'+(why?' ('+why+')':'')); }catch(e){} }
+if(LITE){ tlog('bản thử nhẹ cho TV 2VW226'); liteMem('mở app'); var liteLast=0; setInterval(function(){ try{ var m=window.performance&&performance.memory; if(!m) return; var u=m.usedJSHeapSize; if(Math.abs(u-liteLast)>=4194304||Date.now()%120000<15000){ liteLast=u; liteMem(''); } }catch(e){} },15000); }
 
 /* ---------- picture from the console: webOS lets an app show an HDMI input inside the page ---------- */
 var video=$('tvin'), srcOk=false;
@@ -402,7 +414,7 @@ function coverPlace(){
      bottom and at the left and right edges (one mask layer only, no blur: the TV's picture is under the page) */
   if(bx&&cov.band){ var ba=(P.bg/100).toFixed(2), bp=Math.max(8,bh*0.35); s.style.left='0px'; s.style.width=W+'px'; s.style.top=Math.max(0,cy-bh/2-bp)+'px'; s.style.height=(bh+bp*2)+'px';
     bx.style.background='linear-gradient(to bottom,rgba(0,0,0,0),rgba(0,0,0,'+ba+') 22%,rgba(0,0,0,'+ba+') 78%,rgba(0,0,0,0))'; bx.style.borderRadius='0';
-    bx.style.webkitMaskImage=bx.style.maskImage='linear-gradient(to right,transparent,#000 14%,#000 86%,transparent)';
+    bx.style.webkitMaskImage=bx.style.maskImage=LITE?'':'linear-gradient(to right,transparent,#000 14%,#000 86%,transparent)';
     $('vi').style.textShadow='0 1px 2px rgba(0,0,0,.9),0 0 .1em rgba(0,0,0,.6)'; }
   else if(bx){ bx.style.background='rgba(8,9,12,'+(P.bg/100)+')'; bx.style.borderRadius=''; bx.style.webkitMaskImage=bx.style.maskImage=''; }
   var px=cov.spot&&cov.fs?cov.fs*scale()*sk:P.size*1.6*scale(), v=$('vi'); v.style.fontSize=px+'px'; v.style.whiteSpace=P.lm||cov.spot?'nowrap':'';
@@ -559,6 +571,13 @@ function ttsUrl(t){
   return lanOk()&&P.pc?'http://'+P.pc+'/tts?code='+P.code+'&q='+q:RELAY+'tts?q='+q;
 }
 /* fetched as soon as it is queued, so the next line is ready when the one before ends */
+function aqLoad(it){ if(!LITE){ if(it.urls) drLoad(it); else ttsLoad(it); return; } it.lz=1; aqPump(); }
+function aqPump(){
+  if(!LITE) return;
+  var wait=liteAt?20000-(Date.now()-liteAt):0;
+  if(wait>0){ clearTimeout(aqPump.t); aqPump.t=setTimeout(aqPump,wait+50); return; }
+  for(var i=0;i<aq.length&&i<3;i++){ var it=aq[i]; if(it.lz&&!it.st){ it.st=1; if(it.urls) drLoad(it); else ttsLoad(it); } }
+}
 function ttsLoad(it){
   var c=ac(); if(!c){ it.done=true; return; }
   var x=new XMLHttpRequest(), fin=function(buf){ if(it.done) return; it.buf=buf||null; it.done=true; if(aq[0]===it) playNext(); };
@@ -585,13 +604,16 @@ function auNote(c,it){ try{
 document.addEventListener('keydown',function(){ try{ if(actx&&actx.state&&actx.state!=='running'&&actx.resume){ var p=actx.resume(); var done=function(){ tlog('giọng đọc: bấm remote, tiếng app '+actx.state); }; if(p&&p.then) p.then(done,done); else setTimeout(done,300); } }catch(e){} },true);
 function playNext(){
   if(audio||!aq.length||!aq[0].done) return;
-  var it=aq.shift(), c=ac(); auNote(c,it);
+  var it=aq.shift(), c=ac(); auNote(c,it); aqPump();
   if(!it.buf||!c){ playNext(); return; }
   var s=c.createBufferSource(), cur={src:s};
-  s.buffer=it.buf; if(s.playbackRate){ var pr=Math.min(3,(it.rate||1)*boost(it.at?Date.now()-it.at:0)); if(pr!==1) s.playbackRate.value=pr; }   /* the speed the computer set, also when lines wait (25/11/2026: no catching up, no line left out) */
+  s.buffer=it.buf; if(LITE) it.buf=null; if(s.playbackRate){ var pr=Math.min(3,(it.rate||1)*boost(it.at?Date.now()-it.at:0)); if(pr!==1) s.playbackRate.value=pr; }   /* the speed the computer set, also when lines wait (25/11/2026: no catching up, no line left out) */
   /* volume set on the computer: above 100% the voice is amplified, with a limiter so it does not crackle */
   var g=(P.vol||150)/100, out=c.destination;
-  if(g!==1&&c.createGain){ try{ var gn=c.createGain(); gn.gain.value=g; var lim=c.createDynamicsCompressor?c.createDynamicsCompressor():null;
+  if(LITE&&g!==1&&c.createGain){ try{ if(!playNext.ch){ var g1=c.createGain(), l1=c.createDynamicsCompressor?c.createDynamicsCompressor():null;
+      if(l1){ l1.threshold.value=-3; l1.knee.value=0; l1.ratio.value=20; l1.attack.value=0.002; l1.release.value=0.1; g1.connect(l1); l1.connect(c.destination); } else g1.connect(c.destination);
+      playNext.ch=g1; } playNext.ch.gain.value=g; out=playNext.ch; }catch(e){ out=c.destination; } }
+  else if(g!==1&&c.createGain){ try{ var gn=c.createGain(); gn.gain.value=g; var lim=c.createDynamicsCompressor?c.createDynamicsCompressor():null;
     if(lim){ lim.threshold.value=-3; lim.knee.value=0; lim.ratio.value=20; lim.attack.value=0.002; lim.release.value=0.1; gn.connect(lim); lim.connect(c.destination); } else gn.connect(c.destination);
     out=gn; }catch(e){ out=c.destination; } }
   s.connect(out);
@@ -615,7 +637,7 @@ function say(t){
   }
   var behind=!!audio||aq.length>0;                   /* every line read in full: waiting lines are read faster */
   if(aq.length>=80) aq.splice(0,aq.length-60);
-  var at=Date.now(); chunks(t).forEach(function(c){ var it={t:c,fast:behind,done:false,buf:null,at:at}; aq.push(it); ttsLoad(it); });
+  var at=Date.now(); chunks(t).forEach(function(c){ var it={t:c,fast:behind,done:false,buf:null,at:at}; aq.push(it); aqLoad(it); });
   playNext();
 }
 /* a line read by the voice chosen on the computer: the computer made the sound, the TV plays it */
@@ -624,7 +646,7 @@ function sayClip(id,rate){
   var behind=!!audio||aq.length>0;
   if(aq.length>=60) aq.shift();
   var it={url:'http://'+P.pc+'/voice?id='+encodeURIComponent(id),rate:+rate||1,fast:behind,done:false,buf:null,at:Date.now()};
-  aq.push(it); ttsLoad(it); playNext();
+  aq.push(it); aqLoad(it); playNext();
 }
 function sayStop(){
   try{ if(window.speechSynthesis) window.speechSynthesis.cancel(); }catch(e){}
@@ -795,7 +817,7 @@ function drSpeak(t,k){
     u.onend=function(){ if(!ss.pending) ssEnd=Date.now(); };
     ss.speak(u); return; }
   if(aq.length>=80) aq.splice(0,aq.length-60);
-  var at=Date.now(); chunks(t).forEach(function(c){ var it={t:c,rate:k,done:false,buf:null,at:at}; aq.push(it); ttsLoad(it); });
+  var at=Date.now(); chunks(t).forEach(function(c){ var it={t:c,rate:k,done:false,buf:null,at:at}; aq.push(it); aqLoad(it); });
   playNext(); }
 function drLoad(it){
   var c=ac(); if(!c){ it.done=true; return; }
@@ -814,7 +836,7 @@ function drSay(s){
   var vk=(s.vku instanceof Array)?s.vku.filter(function(v){ return /^https?:\/\//.test(String(v)); }).slice(0,3):[];
   if(vk.length){ var w=String(s.en||'').split(/\s+/).filter(function(x){ return /[A-Za-z0-9]/.test(x); }).length;
     var it={urls:vk,rate:k,fit:Math.max(1.2,w*0.36+0.4)+0.6,done:false,buf:null,at:Date.now(),fb:function(){ drSpeak(t,k); }};
-    if(aq.length>=80) aq.splice(0,aq.length-60); aq.push(it); drLoad(it); playNext(); return; }
+    if(aq.length>=80) aq.splice(0,aq.length-60); aq.push(it); aqLoad(it); playNext(); return; }
   drSpeak(t,k); }
 function drawTake(j){
   DR.at=Date.now();
@@ -1151,7 +1173,7 @@ function hopLine(t){ try{ var e=$('hAp'); if(!e){ var hh=$('hState').parentNode;
   var nv=hv+1; hopStop=nv>=TVW.length; save('picWay',hopStop?0:nv);
   tlog('lần trước TV đóng app lúc mở hình HDMI '+h.n+' (cách '+(hv+1)+'/'+TVW.length+')'+(hopStop?': đã thử hết các cách, không tự mở hình nữa':': lần này thử cách '+(nv+1)));
   hopWait=hopStop?0:7000;
-  try{ var k=load('hopRep',null), day=new Date().toDateString(); if(!k||k.d!==day) k={d:day,n:0}; if(k.n<8){ k.n++; save('hopRep',k);
+  try{ var rk=LITE?'hopRepL':'hopRep', k=load(rk,null), day=new Date().toDateString(); if(!k||k.d!==day) k={d:day,n:0}; if(k.n<8){ k.n++; save(rk,k);   /* the light test (2VW226) has its own 8 a day */
     var c=P.code||'';
     xhr('POST','https://hongsub-api.nvhnhi96.workers.dev/report',{kind:'tv-out',ver:('App TV Samsung '+VERSION).slice(0,60),head:('TV đóng app lúc mở hình HDMI '+h.n+', cách '+(hv+1)+'/'+TVW.length+(hopStop?', hết cách':'')+' | mã TV '+c).slice(0,200),
       text:'Hóng Sub - báo lỗi\nTV đóng app lúc mở hình HDMI\nBản: App TV Samsung '+VERSION+'\nTV: '+navigator.userAgent+'\nMã TV: '+c+'\nCách vừa thử: '+(hv+1)+'/'+TVW.length+' ('+TVW[hv].n+'), lần thứ '+died+'\n\nNhật ký:\n'+TL.join('\n')},function(){}); } }catch(e){}
@@ -1233,7 +1255,7 @@ function setSource(n){
     var open1=function(){ try{
       tizen.tvwindow.setSource(src,function(){
         /* BEHIND: the game picture goes under the page, so the Vietnamese subtitles stay on top (the default, FRONT, covers them) */
-        tizen.tvwindow.show(function(){ tlog('hình HDMI '+n+' đang hiện (tvwindow)');
+        tizen.tvwindow.show(function(){ tlog('hình HDMI '+n+' đang hiện (tvwindow)'); if(LITE){ liteAt=Date.now(); liteMem('vừa mở hình'); setTimeout(function(){ liteMem('hình đã mở 5 giây'); },5000); }
           if(W.relaunch){ try{ var me=tizen.application.getCurrentApplication(); tizen.application.launch(me.appInfo.id,function(){ tlog('đã gọi app lên lại'); },function(e){ tlog('gọi app lên lại không được: '+((e&&(e.message||e.name))||e)); }); }catch(e){ tlog('gọi app lên lại lỗi: '+((e&&e.message)||e)); } }
           if(P.src!==n) return; srcOk=true; hopOk(); window.srcTry=0; clearTimeout(window.srcT); window.srcAt=Date.now(); document.documentElement.className=W.z==='BEHIND'?'see':''; homeHide();
           /* the first times: what to do if the game picture turns black (the PS5's HDCP protection) */
