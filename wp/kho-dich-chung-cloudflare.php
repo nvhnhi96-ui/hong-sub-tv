@@ -209,6 +209,15 @@ add_action('rest_api_init', function () {
         if ($after === 0) { $out['all'] = (int) $wpdb->get_var("SELECT COUNT(*) FROM $t"); $out['games'] = $wpdb->get_results("SELECT g, MAX(gn) gn, COUNT(*) n FROM $t GROUP BY g", ARRAY_A); }
         return $out;
     }));
+    // 20/12/2026 (chu shop: "doi chieu" truoc khi xoa kho cu tren web): dem cau cua bang cu theo tung khoang so thu tu
+    // (100.000 so mot khoang), va so dong cac bang kho cu khac. Chi doc.
+    register_rest_route('hgs-sub/v1', '/tm/cf/wpcount', array('methods' => 'GET', 'permission_callback' => $adm, 'callback' => function () {
+        global $wpdb; $t = hgs_tm_table(); @set_time_limit(120);
+        $b = (array) $wpdb->get_results("SELECT FLOOR(id/100000) b, COUNT(*) n, SUM(ok=1) ok FROM $t GROUP BY b ORDER BY b", ARRAY_N);
+        $x = array('buckets' => $b, 'all' => (int) $wpdb->get_var("SELECT COUNT(*) FROM $t"), 'maxid' => (int) $wpdb->get_var("SELECT MAX(id) FROM $t"));
+        foreach (array('hgs_tm_prop', 'hgs_tm_hist', 'hgs_tm_vote', 'hgs_tm_line', 'hgs_tm_chg') as $n) { $tn = $wpdb->prefix . $n; $x[$n] = $wpdb->get_var("SHOW TABLES LIKE '$tn'") ? (int) $wpdb->get_var("SELECT COUNT(*) FROM $tn") : null; }
+        return $x;
+    }));
     // chuyen mot lan: cau de xuat cho duyet va cac lan thay cau cua website sang may chu kho
     register_rest_route('hgs-sub/v1', '/tm/cf/carry', array('methods' => 'POST', 'permission_callback' => $adm, 'callback' => function ($req) {
         global $wpdb; hgs_tm_table();

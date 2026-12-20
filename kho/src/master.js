@@ -527,6 +527,17 @@ const H = {
     if (!more) await env.DB.prepare('UPDATE gm SET n=0, ns=0, s3=0, q3=0 WHERE n>0 AND NOT EXISTS (SELECT 1 FROM l WHERE l.g=gm.g)').run();
     return [200, { ok: true, done, after, more: more ? 1 : 0 }];
   },
+  /* 20/12/2026: lines here per range of 100,000 numbers (l by id, and the labels waiting for a 2nd machine by the
+     website's number), to compare with the website's old table before it is deleted. {from, to}: the ranges asked */
+  'kho/idcount': async (env, b) => {
+    const t0 = Date.now(), out = [], from = Math.max(0, +b.from || 0), to = Math.min(2000, +b.to || 0);
+    for (let k = from; k <= to; k++) {
+      if (Date.now() - t0 > 20000) break;
+      const [l, p] = await env.DB.batch([env.DB.prepare('SELECT COUNT(*) n FROM l WHERE id>=?1 AND id<?2').bind(k * 100000, (k + 1) * 100000), env.DB.prepare('SELECT COUNT(*) n FROM lp WHERE wid>=?1 AND wid<?2').bind(k * 100000, (k + 1) * 100000)]);
+      out.push([k, l.results[0].n, p.results[0].n]);
+    }
+    return [200, { rows: out, next: out.length ? out[out.length - 1][0] + 1 : from }];
+  },
   /* copy the website's store again with every column (before the move; the lines only here stay) */
   'kho/recopy': async env => {
     if ((await env.DB.prepare("SELECT v FROM meta WHERE k='master'").first('v')) === '1') return [403, { err: 'kho da chuyen han, khong chep lai' }];
