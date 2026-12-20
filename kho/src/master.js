@@ -534,6 +534,12 @@ const H = {
        copied from the website (numbers under 100,000,000); some lines by number, every column */
     /* 20/12/2026 (shop: "kiểm tra vip hôm nay chơi những game nào mà dùng khá nhiều câu dịch"): the lines that came
        in since a time (stored here since the move: numbers from 100,000,000), per game, machine translation (q 1) or AI (q 2) */
+    /* 20/12/2026 (shop: "đo lại tiếp"): how many lines each machine / network got from the kho today (the daily caps: a
+       machine over 20,000 gets no lines ahead, over 40,000 nothing; a network over 150,000 / 300,000 the same). Masked:
+       the kind and the last 4 characters only */
+    if (b.usestat != null) { const day = String(b.usestat).slice(0, 10); const rs = (await env.DB.prepare("SELECT d, n FROM u WHERE d LIKE ?1 ORDER BY n DESC LIMIT 40").bind(day + '|%').all()).results || [];
+      const all = (await env.DB.prepare("SELECT SUBSTR(d,12,1) k, COUNT(*) c, SUM(n>20000) o1, SUM(n>40000) o2, SUM(n>150000) i1, SUM(n>300000) i2, MAX(n) mx FROM u WHERE d LIKE ?1 GROUP BY k").bind(day + '|%').all()).results || [];
+      return [200, { top: rs.map(r => [String(r.d).slice(11, 12), String(r.d).slice(-4), r.n]), all }]; }
     if (b.newstat != null) return [200, { rows: ((await env.DB.prepare("SELECT g, kind, IFNULL(q,2) q, COUNT(*) n FROM l WHERE id>=100000000 AND t>=?1 GROUP BY g, kind, q ORDER BY n DESC").bind(String(b.newstat)).all()).results || []), pend: ((await env.DB.prepare("SELECT g, COUNT(*) n FROM lp WHERE wid IS NULL AND t>=?1 GROUP BY g ORDER BY n DESC LIMIT 30").bind(String(b.newstat)).all()).results || []) }];
     if (b.sums != null) { const k = +b.sums || 0; const r = await env.DB.prepare('SELECT COUNT(*) n, SUM(length(en)) le, SUM(length(vi)) lv, SUM(lk) lk FROM l WHERE id>=?1 AND id<?2').bind(k * 100000, (k + 1) * 100000).first(); return [200, { b: k, n: r.n, le: r.le || 0, lv: r.lv || 0, lk: r.lk || 0 }]; }
     if (b.game != null) return [200, { g: String(b.game), n: await env.DB.prepare('SELECT COUNT(*) n FROM l WHERE g=?1 AND id<100000000').bind(String(b.game)).first('n') }];
