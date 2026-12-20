@@ -21,6 +21,9 @@ const SHARED = 'zz nhan chung';
 export const nowT = (ms = Date.now()) => new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
 
 export const MSCHEMA = [
+  /* 20/12/2026 (shop: "làm 1"): why lines went to the AI, per day and game: the app's reason (late: the store answered
+     after the AI was asked, cap: the machine's daily lines, none) and whether the store already had the line exactly */
+  "CREATE TABLE IF NOT EXISTS mstat (day TEXT NOT NULL, g TEXT NOT NULL, why TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, ex TEXT, PRIMARY KEY (day, g, why)) WITHOUT ROWID",
   "CREATE TABLE IF NOT EXISTS gm (g TEXT PRIMARY KEY, gn TEXT, n INTEGER NOT NULL DEFAULT 0, ns INTEGER NOT NULL DEFAULT 0, s3 INTEGER NOT NULL DEFAULT 0, q3 INTEGER NOT NULL DEFAULT 0, hide INTEGER NOT NULL DEFAULT 0)",
   "CREATE TABLE IF NOT EXISTS lp (g TEXT NOT NULL, hk INTEGER NOT NULL, kind TEXT, en TEXT, vi TEXT, q INTEGER, std INTEGER, n INTEGER, t TEXT, dv TEXT, wid INTEGER, PRIMARY KEY (g, hk)) WITHOUT ROWID",
   "CREATE INDEX IF NOT EXISTS lp_wid ON lp(wid) WHERE wid IS NOT NULL",
@@ -140,6 +143,19 @@ const histAdd = (env, g, h, kind, en, old, nw, who, why, now, nt) => env.DB.prep
   .bind(g, h, kind, en, String(old || ''), String(nw || ''), String(who || '').slice(0, 40), nt, why, now);
 const run = (env, st) => { st = st.filter(Boolean); return st.length ? env.DB.batch(st) : null; };
 
+const NAMEM = /^([A-Z][A-Za-z0-9' .\-]{1,24}):\s+([\s\S]{4,})$/;
+async function missStat(env, g, day, items) {
+  const A = items.filter(it => it && typeof it === 'object' && +it.q === 2 && it.kind !== 'z').map(it => {
+    const en = clean(it.en, 500), body = en.replace(NAMEM, '$2');
+    const ks = [trKey(en), trKey(body), ...en.split('\n').map(l => trKey(l.trim().replace(NAMEM, '$2')))].filter(k => k.length >= 2);
+    return { en, why: String(it.why || 'none').replace(/[^a-z]/g, '').slice(0, 8) || 'none', hs: [...new Set(ks.flatMap(k => [hk('s', k), hk('z', k)]))] };
+  });
+  if (!A.length) return;
+  const all = [...new Set(A.flatMap(a => a.hs))];
+  const got = new Set(((await env.DB.prepare('SELECT hk FROM l WHERE g=?1 AND hk IN (SELECT value FROM json_each(?2))').bind(g, JSON.stringify(all)).all()).results || []).map(r => Number(r.hk)));
+  const C = new Map(); A.forEach(a => { const k = a.why + ':' + (a.hs.some(h => got.has(h)) ? 'co' : 'khong'); const o = C.get(k) || { n: 0, ex: a.en }; o.n++; C.set(k, o); });
+  await env.DB.batch([...C].map(([k, o]) => env.DB.prepare('INSERT INTO mstat(day,g,why,n,ex) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(day,g,why) DO UPDATE SET n=n+excluded.n, ex=excluded.ex').bind(day, g, k, o.n, o.ex.slice(0, 160))));
+}
 /* items: [{en, vi, kind, who, gd, q, fx, std}] of one game; X: {ip, dv0, vdev} */
 export async function addLines(env, b, X) {
   await ensureM(env);
@@ -160,6 +176,7 @@ export async function addLines(env, b, X) {
     P.push({ en, vi, nm, kind, q, who: clean(it.who, 60), gd: it.gd === 'male' || it.gd === 'female' ? it.gd : '', fx: q === 2 && it.fx ? 1 : 0, std: q === 2 && it.std ? 1 : 0, h: hk(kind, nm), label: kind === 'z' && isLabel(en, q) });
   }
   if (!P.length) return [200, { ok: true, saved: 0 }];
+  try { await missStat(env, g, day, items); } catch (e) {}
   const hs = JSON.stringify([...new Set(P.map(p => p.h))]);
   const xs = [...new Set(P.filter(p => p.kind === 's' && p.q <= 2 && Array.from(p.nm).length >= 20).map(p => p.h))];
   const q = [
@@ -202,9 +219,23 @@ export async function addLines(env, b, X) {
   await env.DB.batch(st);
   return [200, { ok: true, saved: ok, ...(drop ? { other: drop } : {}) }];
 }
+const FULLVH = new Map();
+async function fullVh(env, g) {
+  const c = FULLVH.get(g); if (c && Date.now() - c.t < 600000) return c.v;
+  let v = false; try { v = ((await env.DB.prepare('SELECT s3 FROM gm WHERE g=?1').bind(g).first('s3')) || 0) >= 1000; } catch (e) {}
+  FULLVH.set(g, { v, t: Date.now() }); if (FULLVH.size > 2000) FULLVH.clear(); return v;
+}
 async function label(env, X, g, gn, p, key, L, LP, add, now) {
   const r = L.get(key), pd = LP.get(key), vh = md5(trKey(p.vi)).slice(0, 6);
   if (r && qOf(r) >= 3) { await run(env, [propose(env, g, p.h, 'z', p.en, r.vi, p.vi, now), env.DB.prepare('UPDATE l SET n=IFNULL(n,1)+1 WHERE id=?1').bind(r.id)]); return; }
+  /* 20/12/2026 (shop: "làm 1"): in a game with a full Việt hóa (1,000 locked sentences or more), a label a VIP machine
+     translated is shared at once: before, it waited for a second machine with the same words, and every machine that
+     met it meanwhile paid the AI for it again (742 labels waiting on 20/12, 574 of GTA VI) */
+  if (!r && await vipDev(env, X.dv0, X.vdev) && await fullVh(env, g)) {
+    const st = [env.DB.prepare('DELETE FROM lp WHERE g=?1 AND hk=?2').bind(g, p.h), ...writeRows(env, [], [row19(null, g, 'z', p.en, p.vi, '', '', p.std, p.q, 1, now, '', '')])];
+    await env.DB.batch(st); LP.delete(key); cntRow(add, 'z', 0);
+    L.set(key, { id: 0, kind: 'z', en: p.en, vi: p.vi, q: p.q, n: 1, lk: 0 }); return;
+  }
   if (!r && !pd) {
     const dv = vh + ':' + X.dev;
     await env.DB.prepare('INSERT INTO lp(g,hk,kind,en,vi,q,std,n,t,dv) VALUES(?1,?2,?3,?4,?5,?6,?7,1,?8,?9) ON CONFLICT(g,hk) DO NOTHING').bind(g, p.h, 'z', p.en, p.vi, p.q, p.std, now, dv).run();
@@ -537,6 +568,7 @@ const H = {
     /* 20/12/2026 (shop: "đo lại tiếp"): how many lines each machine / network got from the kho today (the daily caps: a
        machine over 20,000 gets no lines ahead, over 40,000 nothing; a network over 150,000 / 300,000 the same). Masked:
        the kind and the last 4 characters only */
+    if (b.missstat != null) return [200, { rows: ((await env.DB.prepare('SELECT g, why, n, ex FROM mstat WHERE day=?1 ORDER BY n DESC LIMIT 60').bind(String(b.missstat).slice(0, 10)).all()).results || []) }];
     if (b.usestat != null) { const day = String(b.usestat).slice(0, 10); const rs = (await env.DB.prepare("SELECT d, n FROM u WHERE d LIKE ?1 ORDER BY n DESC LIMIT 40").bind(day + '|%').all()).results || [];
       const all = (await env.DB.prepare("SELECT SUBSTR(d,12,1) k, COUNT(*) c, SUM(n>20000) o1, SUM(n>40000) o2, SUM(n>150000) i1, SUM(n>300000) i2, MAX(n) mx FROM u WHERE d LIKE ?1 GROUP BY k").bind(day + '|%').all()).results || [];
       return [200, { top: rs.map(r => [String(r.d).slice(11, 12), String(r.d).slice(-4), r.n]), all }]; }

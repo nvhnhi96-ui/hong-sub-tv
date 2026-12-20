@@ -64,6 +64,8 @@ const t1b = await t1.json(); assert(t1b.r.length === r.r.length && t1b.win.lengt
 assert(!r.r.some(x => x[2].includes('Khác')), 'never another game\'s line');
 r = await call('/q', { g: 'grand theft auto vi', dev: 'd1', t: [line(150).replace('before', 'befure')] });
 assert(r.r.some(x => x[0] === 150), 'a misread letter still finds the line');
+r = await call('/q', { g: 'grand theft auto vi', dev: 'd1', t: ['Lucia: ' + line(150).replace('before', 'befure') + '\nDrive somewhere nobody has gone before now'] });
+assert(r.r.some(x => x[0] === 150), 'a misread subtitle with another line under it (the objective): the subtitle line is still found');
 r = await call('/q', { g: 'grand theft auto vi', dev: 'd1', t: ["Hey, you ready to go?\nLet's move before the cops show up."], w: 0 });
 assert(r.r.length === 1 && r.r[0][0] === 203 && r.r[0][7] === 1, 'two screen lines = one stored line, locked, no window when w:0');
 r = await call('/q', { g: 'grand theft auto vi', dev: 'd1', t: ['Fast Travel', 'Continue'], w: 0 });

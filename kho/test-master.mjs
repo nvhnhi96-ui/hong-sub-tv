@@ -97,6 +97,18 @@ await add({ game: 'Game C', dev: 'cccccccc', items: [{ en: 'Continue', vi: 'Ti�
 assert(db.prepare("SELECT COUNT(*) n FROM lp WHERE g='game c'").get().n === 1, 'one machine only: the label waits');
 await add({ game: 'Game C', dev: 'dddddddd', items: [{ en: 'Continue', vi: 'Tiếp tục', kind: 'z', q: 2 }] });
 assert(db.prepare("SELECT vi FROM l WHERE g='zz nhan chung' AND en='Continue'").get().vi === 'Tiếp tục', 'the same label in 3 games: into the shared labels');
+/* 20/12/2026 ("làm 1"): a VIP machine's label in a game with a full Việt hóa is shared at once; a plain machine's waits */
+db.prepare("INSERT INTO gm(g,gn,s3) VALUES('full game','Full Game',1500) ON CONFLICT(g) DO UPDATE SET s3=1500").run();
+await add({ game: 'Full Game', dev: 'vipdevice01', items: [{ en: 'Burnout Scooters', vi: 'Xe máy Burnout', kind: 'z', q: 2 }] });
+assert(db.prepare("SELECT COUNT(*) n FROM l WHERE g='full game' AND en='Burnout Scooters'").get().n === 1 && db.prepare("SELECT COUNT(*) n FROM lp WHERE g='full game'").get().n === 0, 'VIP label, full Việt hóa game: shared at once');
+await add({ game: 'Full Game', dev: 'eeeeeeee', items: [{ en: 'Ocean Beach Pier', vi: 'Cầu tàu Ocean Beach', kind: 'z', q: 2 }] });
+assert(db.prepare("SELECT COUNT(*) n FROM lp WHERE g='full game'").get().n === 1, 'plain machine label, same game: waits for a second machine');
+await add({ game: 'Game C', dev: 'vipdevice01', items: [{ en: 'Garage Door', vi: 'Cửa gara', kind: 'z', q: 2 }] });
+assert(db.prepare("SELECT COUNT(*) n FROM lp WHERE g='game c' AND en='Garage Door'").get().n === 1, 'VIP label, game without a full Việt hóa: waits as before');
+/* why lines went to the AI (mstat): the app's reason, and whether the store had the line (also with a name in front) */
+await add({ game: G, dev: 'dev-one-1', items: [{ en: 'Jason: We need to find the car before the cops do.', vi: 'X.', q: 2, why: 'late' }, { en: 'A line nobody has stored before, really.', vi: 'Y.', q: 2 }] });
+const ms = Object.fromEntries(db.prepare('SELECT why, n FROM mstat WHERE g=?').all('grand theft auto vi').map(r => [r.why, r.n]));
+assert(ms['late:co'] === 1 && ms['none:khong'] >= 1, 'miss diary: late:co for a stored line, none:khong for a new one ' + JSON.stringify(ms));
 /* a long sentence the shop locked in another game */
 [st, o] = await add({ game: G, dev: 'dev-one-1', items: [{ en: 'The moon base is silent tonight, too silent.', vi: 'Sai game.', q: 2 }] });
 assert(o.other === 1 && !db.prepare("SELECT id FROM l WHERE g='grand theft auto vi' AND en LIKE 'The moon base%'").get(), 'another game\'s locked sentence is not stored under this game');
@@ -159,7 +171,7 @@ const hid = o.rows.find(x => x.why === 'vip' && x.en.startsWith('An open line'))
 [st, o] = await adm('kho/hist-restore', { id: hid });
 assert(o.ok && db.prepare('SELECT vi FROM l WHERE id=3').get().vi === 'Bản sửa của 3 máy.', 'replaced line put back');
 [st, o] = await adm('kho/state', {});
-assert(o.meta.master === '1' && o.rows > 10 && /^100000011$/.test(o.meta.nid), 'state');
+assert(o.meta.master === '1' && o.rows > 10 && /^100000014$/.test(o.meta.nid), 'state');
 const no = await W.fetch(new Request('https://x/admin/wp/tm/import', { method: 'POST', body: '{}' }), env, ctx);
 assert(no.status === 403, 'the shop tools need the key');
 [st, o] = await adm('tm/d1/import', { game: 'D1 Game', items: [{ en: 'Locked with a speaker here.', vi: 'Khóa có người nói.', who: 'Jason', gd: 'nam', emo: 'vui' }] });

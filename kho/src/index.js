@@ -282,14 +282,21 @@ async function lookup(env, ctx, req, b) {
     const inStore = k => { const h = hk('s', k), r = byHk.get(h); return (r && r.g === g) || alt.has(h); };
     keys.forEach(k => addWin(hitAt(k)));
     const near = [];
+    /* 20/12/2026 (shop: "làm 1"): a near line for up to 6 texts a question (was 3), and for each line of a text of 2-6
+       lines on its own (a subtitle with the mission's objective under it: the subtitle line is found near even when the
+       objective line is not in the store, and the other way round) */
+    const nearQ = (ck, c) => { const [a1, a2, a3] = anchors(c); if (a1 == null) return; near.push({ k: ck, i: q2.length }); q2.push(env.DB.prepare(`SELECT * FROM (SELECT ${COLS} FROM l WHERE g=?1 AND a1=?2 LIMIT 30) UNION ALL SELECT * FROM (SELECT ${COLS} FROM l WHERE g=?1 AND a2=?3 LIMIT 30) UNION ALL SELECT * FROM (SELECT ${COLS} FROM l WHERE g=?1 AND a3=?4 LIMIT 30)`).bind(g, a1, a2, a3)); };
     F.forEach((f, i) => {
       let at = null, found = false;
       for (const k of f.main.concat(f.more)) { if (inStore(k)) { found = true; at = hitAt(k); if (at) break; } }
-      if (found) { addWin(at); return; }
-      const main = f.main[f.main.length - 1]; if (!main || main.length < 10 || near.length >= 3) return;   // without "NAME:" when there is one
-      const [a1, a2, a3] = anchors(texts[i].replace(NAME, '$2')); if (a1 == null) return;
-      near.push({ k: main, i: q2.length });
-      q2.push(env.DB.prepare(`SELECT * FROM (SELECT ${COLS} FROM l WHERE g=?1 AND a1=?2 LIMIT 30) UNION ALL SELECT * FROM (SELECT ${COLS} FROM l WHERE g=?1 AND a2=?3 LIMIT 30) UNION ALL SELECT * FROM (SELECT ${COLS} FROM l WHERE g=?1 AND a3=?4 LIMIT 30)`).bind(g, a1, a2, a3));
+      if (found) addWin(at);
+      const L = String(texts[i]).split('\n').map(s => s.trim()).filter(Boolean);
+      const cands = L.length >= 2 && L.length <= 6 ? L.map(l => l.replace(NAME, '$2')) : found ? [] : [String(texts[i]).replace(NAME, '$2')];   // without "NAME:" when there is one
+      for (const c of cands) {
+        if (near.length >= 6) return;
+        const ck = trKey(c); if (ck.length < 10 || inStore(ck)) continue;
+        nearQ(ck, c);
+      }
     });
     const w0 = q2.length;
     wins.forEach(([id, wg]) => q2.push(env.DB.prepare(`SELECT ${COLS},g FROM l WHERE g=?1 AND id>?2 AND kind='s' ORDER BY id LIMIT ?3`).bind(wg, id, wn)));
