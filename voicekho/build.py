@@ -180,7 +180,7 @@ def main():
         if BLOCK:
             if wi * parts // nwin != part: continue
         elif wi % parts != part: continue
-        if SUB and (wi // parts) % SUB[1] != SUB[0]: continue   # a re-run split into smaller jobs (SUB="i/k")
+        if SUB and ((wi if BLOCK else wi // parts) % SUB[1]) != SUB[0]: continue   # a re-run split into smaller jobs (SUB="i/k")
         if wi in SKIPW: continue                                 # done by an earlier run that was stopped (17/12/2026)
         win = work[w0:w0 + W]
         ctx0 = max(0, start + w0 - 8)            # a few lines before, so the first lines of the window have context
