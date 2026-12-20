@@ -174,6 +174,21 @@ async function gate(env, req, b) {
 }
 function useOf(k) { const e = USE.get(k); return e && Date.now() - e.t < 600000 ? e : null; }
 function useAdd(k, n, base) { const e = useOf(k); USE.set(k, { t: base != null || !e ? Date.now() : e.t, n: (base != null ? base : e ? e.n : 0) + n }); if (USE.size > 20000) USE.clear(); }
+/* 20/12/2026 (shop: "làm đề xuất"): a machine's daily count is the number of DIFFERENT lines it got that day. Before,
+   every answer counted all its lines, and the lines sent ahead (40 after each line found) came again with the next
+   line and were counted again: a player who saw ~1,300 lines was counted 20,000-28,000 (26 machines of 52 over the
+   cap on 20/12), lost the lines ahead and the near matches, and went to the AI. Each (machine, day, line) is kept once
+   in us; only the new ones are added to the machine's and the network's count. VIP machines have no cap (gate.vip). */
+const countIds = (env, ctx, kd, ki, ids) => {
+  const L = [...new Set((ids || []).filter(x => Number.isFinite(+x)).map(x => +x))]; if (!L.length) return;
+  ctx.waitUntil((async () => {
+    await ensure(env);
+    const r = await env.DB.prepare('INSERT INTO us(d,id) SELECT ?1, value FROM json_each(?2) WHERE true ON CONFLICT DO NOTHING').bind(kd, JSON.stringify(L)).run();
+    const n = (r.meta && r.meta.changes) || 0; if (!n) return;
+    useAdd(kd, n); useAdd(ki, n);
+    await env.DB.batch([kd, ki].map(d => env.DB.prepare('INSERT INTO u(d,n) VALUES(?1,?2) ON CONFLICT(d) DO UPDATE SET n=n+excluded.n').bind(d, n)));
+  })().catch(e => { if (globalThis.HS_DEBUG) console.log('countIds', String(e)); }));
+};
 const count = (env, ctx, kd, ki, n) => { if (n) ctx.waitUntil(env.DB.batch([kd, ki].map(d => env.DB.prepare('INSERT INTO u(d,n) VALUES(?1,?2) ON CONFLICT(d) DO UPDATE SET n=n+excluded.n').bind(d, n))).catch(() => {})); };
 
 /* 9/12/2026 16:49 (shop, proposal D: "có trong kho dịch chung mà xuất hiện quá lâu"): the game's own menu labels the
@@ -181,7 +196,7 @@ const count = (env, ctx, kd, ki, n) => { if (n) ctx.waitUntil(env.DB.batch([kd, 
    label. Only those labels (GTA VI: about 500, a few tens of KB), never the story's lines; counted like other lines. */
 async function labels(env, ctx, req, b) {
   const g = gameOf(b.g); if (g.length < 2) return json({ r: [] });
-  if (!(await gate(env, req, b)).open(g)) return json({ r: [], lock: 1 });
+  const GL = await gate(env, req, b); if (!GL.open(g)) return json({ r: [], lock: 1 });
   const ip = req.headers.get('cf-connecting-ip') || '';
   const dev = String(b.dev || '').slice(0, 64) || ip, day = today(), kd = day + '|d|' + dev, ki = day + '|i|' + ip;
   const [uu, rr] = await env.DB.batch([
@@ -189,8 +204,8 @@ async function labels(env, ctx, req, b) {
     env.DB.prepare(`SELECT ${COLS} FROM l WHERE g=?1 AND kind='z' AND lk=1 ORDER BY id LIMIT 3000`).bind(g),
   ]);
   const used = {}; (uu.results || []).forEach(x => { used[x.d] = x.n; });
-  if ((used[kd] || 0) > CAP_DEV || (used[ki] || 0) > CAP_IP) return json({ r: [], cap: 1 });
-  const res = (rr.results || []).map(out); count(env, ctx, kd, ki, res.length);
+  if (!GL.vip && ((used[kd] || 0) > CAP_DEV || (used[ki] || 0) > CAP_IP)) return json({ r: [], cap: 1 });
+  const res = (rr.results || []).map(out); countIds(env, ctx, kd, ki, res.map(x => x[0]));
   return json({ r: res, n: res.length });
 }
 
@@ -209,8 +224,8 @@ async function lookup(env, ctx, req, b) {
   const mk = JSON.stringify([g, texts, keys, hs, wantWin ? wn : 0, G.vip ? 1 : 0]);
   if (texts.length || keys.length || hs.length) {
     const m = memGet(mk), ud = useOf(kd), ui = useOf(ki);
-    if (m && ud && ui && ud.n <= CAP_DEV && ui.n <= CAP_IP) {
-      const n = m.v.r.length; useAdd(kd, n); useAdd(ki, n); count(env, ctx, kd, ki, n);
+    if (m && ud && ui && (G.vip || (ud.n <= CAP_DEV && ui.n <= CAP_IP))) {
+      countIds(env, ctx, kd, ki, m.v.r.map(x => x[0]));
       return json({ ...m.v, cap: 0 }, 200, { 'Server-Timing': 'mem;dur=0' });
     }
   }
@@ -238,7 +253,7 @@ async function lookup(env, ctx, req, b) {
   let rows = r1[0].results || [];
   const used = {}; (r1[1].results || []).forEach(x => { used[x.d] = x.n; });
   useAdd(kd, 0, used[kd] || 0); useAdd(ki, 0, used[ki] || 0);
-  const over = (used[kd] || 0) > CAP_DEV || (used[ki] || 0) > CAP_IP, way = (used[kd] || 0) > 2 * CAP_DEV || (used[ki] || 0) > 2 * CAP_IP;
+  const over = !G.vip && ((used[kd] || 0) > CAP_DEV || (used[ki] || 0) > CAP_IP), way = !G.vip && ((used[kd] || 0) > 2 * CAP_DEV || (used[ki] || 0) > 2 * CAP_IP);
   if (way) return json({ r: [], cap: 2 });
   /* this game's own line first, the shared labels only where the game has none */
   const byHk = new Map(); rows.forEach(r => { const o = byHk.get(r.hk); if (!o || (o.g === SHARED && r.g !== SHARED) || (!o.lk && r.lk && r.g === g)) byHk.set(r.hk, r); });
@@ -291,7 +306,7 @@ async function lookup(env, ctx, req, b) {
   const res = [...got.values()], body = { r: res.map(r => r.g && r.g !== g && r.g !== SHARED ? [...out(r), many.has(r.id) ? '*' : r.g] : out(r)), win };
   const lg = []; for (const [h, r] of shut) if (!alt.has(h) && lg.length < 12) lg.push([trKey(r.en), altGs.get(h).size > 1 ? '*' : r.g]);
   if (lg.length) body.lg = lg;
-  useAdd(kd, res.length); useAdd(ki, res.length); count(env, ctx, kd, ki, res.length);
+  countIds(env, ctx, kd, ki, res.map(r => r.id));
   if (!over) memPut(mk, body);
   return json({ ...body, cap: over ? 1 : 0 }, 200, { 'Server-Timing': `d1a;dur=${T1}` + (T2 ? `, d1b;dur=${T2}` : '') + (alt.size ? `, alt;desc="${alt.size}"` : '') });
 }
@@ -371,7 +386,7 @@ async function gameNames(env, ctx) {
 
 /* ---------- copying the store from WordPress ---------- */
 /* the tables (kho/schema.sql), made on the first run */
-const SCHEMA = "CREATE TABLE IF NOT EXISTS l (id INTEGER PRIMARY KEY, g TEXT NOT NULL, kind TEXT NOT NULL, en TEXT, vi TEXT, who TEXT, gd TEXT, std INTEGER, lk INTEGER, hk INTEGER, a1 INTEGER, a2 INTEGER, a3 INTEGER, sh TEXT);\nCREATE INDEX IF NOT EXISTS l_hk ON l(hk);\nCREATE INDEX IF NOT EXISTS l_g ON l(g, id);\nCREATE INDEX IF NOT EXISTS l_a1 ON l(g, a1) WHERE a1 IS NOT NULL;\nCREATE INDEX IF NOT EXISTS l_a2 ON l(g, a2) WHERE a2 IS NOT NULL;\nCREATE INDEX IF NOT EXISTS l_a3 ON l(g, a3) WHERE a3 IS NOT NULL;\nCREATE INDEX IF NOT EXISTS l_sh ON l(g, sh) WHERE sh IS NOT NULL;\nCREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);\nCREATE TABLE IF NOT EXISTS u (d TEXT PRIMARY KEY, n INTEGER NOT NULL DEFAULT 0);\nCREATE TABLE IF NOT EXISTS wc (k TEXT PRIMARY KEY, t INTEGER, ct TEXT, b BLOB);";
+const SCHEMA = "CREATE TABLE IF NOT EXISTS l (id INTEGER PRIMARY KEY, g TEXT NOT NULL, kind TEXT NOT NULL, en TEXT, vi TEXT, who TEXT, gd TEXT, std INTEGER, lk INTEGER, hk INTEGER, a1 INTEGER, a2 INTEGER, a3 INTEGER, sh TEXT);\nCREATE INDEX IF NOT EXISTS l_hk ON l(hk);\nCREATE INDEX IF NOT EXISTS l_g ON l(g, id);\nCREATE INDEX IF NOT EXISTS l_a1 ON l(g, a1) WHERE a1 IS NOT NULL;\nCREATE INDEX IF NOT EXISTS l_a2 ON l(g, a2) WHERE a2 IS NOT NULL;\nCREATE INDEX IF NOT EXISTS l_a3 ON l(g, a3) WHERE a3 IS NOT NULL;\nCREATE INDEX IF NOT EXISTS l_sh ON l(g, sh) WHERE sh IS NOT NULL;\nCREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);\nCREATE TABLE IF NOT EXISTS u (d TEXT PRIMARY KEY, n INTEGER NOT NULL DEFAULT 0);\nCREATE TABLE IF NOT EXISTS wc (k TEXT PRIMARY KEY, t INTEGER, ct TEXT, b BLOB);\nCREATE TABLE IF NOT EXISTS us (d TEXT NOT NULL, id INTEGER NOT NULL, PRIMARY KEY (d, id)) WITHOUT ROWID;";
 async function ensure(env) { if (ensure.done) return; await env.DB.exec(SCHEMA); ensure.done = true; }
 async function meta(env) { const r = await env.DB.prepare('SELECT k,v FROM meta').all(); const m = {}; (r.results || []).forEach(x => { m[x.k] = x.v; }); return m; }
 const setMeta = (env, k, v) => env.DB.prepare('INSERT INTO meta(k,v) VALUES(?1,?2) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind(k, String(v));
@@ -773,6 +788,7 @@ export default {
       await sync(env, 45000);
       if (new Date().getUTCMinutes() === 7) {
         await env.DB.prepare('DELETE FROM u WHERE d < ?1').bind(new Date(Date.now() - 2 * 86400e3 + 7 * 3600e3).toISOString().slice(0, 10)).run();
+        await env.DB.prepare('DELETE FROM us WHERE d < ?1').bind(new Date(Date.now() - 86400e3 + 7 * 3600e3).toISOString().slice(0, 10)).run().catch(() => {});
         /* the cleaning's bin keeps 14 days (as on the website) */
         if (await isMaster(env)) await env.DB.prepare("DELETE FROM lb WHERE bt='trash' AND bdt < ?1").bind(nowT(Date.now() - 14 * 86400e3)).run().catch(() => {});
       }
