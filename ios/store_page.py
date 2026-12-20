@@ -362,11 +362,35 @@ rep(" RM.more=!!d.more; RM.pin=d.pin||''; RM.off=d.off?1:0;", " RM.more=!!d.more
 rep("  if(d.t==='rpin'){ RM.pin=d.pin||''; rmHead(); return true; }\n", "  if(d.t==='rpin') return true;\n")
 rep("more:false,pin:'',off:0", "more:false,off:0")
 
-# ---- A4. the light TV app: a hidden copy of the TV page, fetched from the repository at run time and run inside the
-# app's page. Code fetched after review does not belong in an App Store app. No TV runs the light app today (LG and
-# Samsung TVs are on the 1.0.393 page); when one does, its page has to come inside the app, not from the internet
-cut_js("/* ---------- App TV bản nhẹ (12/2026", "/* short messages to the TV (Hóng Sub opened, PS5 waking up...), shown there but not read aloud */")
-fold('liteTv', 'false', 2); fold('liteUse', 'false', 0); fold('liteFeed', 'void 0', 0); fold('liteBack', 'void 0', 2)
+# ---- A4. the ready drawing for the TV ("bản vẽ"): a hidden copy of the TV page lays out every line for the LG/Samsung
+# TV (place, letters, colours, line breaks) so the TV shows it exactly as on the phone. On Android and the computer that
+# copy is fetched from the repository at run time; code fetched after review does not belong in an App Store app, so
+# here the TV page (webos/index.html of this build) is put inside the iPhone page itself, as text, and never fetched.
+# Only its letter files (fonts, data, not code) still come from the repository, as the phone's own fonts come from
+# Google Fonts. 20/12/2026 (shop: "IOS còn làm cái này nữa"): before this, an iPhone sent the TV only the bare lines,
+# and the 1.0.393 TV page drew them the old way ("Hiện phía trên" etc. not followed on the TV)
+# the copy goes in without its notes (tools/shrink_page.cjs), and with every address of a page to load (the TV's own
+# loader: GitHub, jsDelivr) made empty: inside the hidden copy nothing is loaded anyway (no XHR, fetch, WebSocket)
+with tempfile.TemporaryDirectory() as _td:
+    _tmp = pathlib.Path(_td) / 'tv.html'
+    shutil.copy(ROOT / 'webos' / 'index.html', _tmp)
+    _r = subprocess.run(['node', str(ROOT / 'tools' / 'shrink_page.cjs'), str(_tmp)], capture_output=True, text=True)
+    if _r.returncode:
+        die('the TV page could not be shrunk for the iPhone page: ' + (_r.stderr or _r.stdout)[-400:])
+    _tvpage = _tmp.read_text(encoding='utf-8')
+if 'HS_VIRTUAL' not in _tvpage or len(_tvpage) > 600000:
+    die('webos/index.html is not the TV page the drawing needs (HS_VIRTUAL missing, or too big)')
+_tvpage = re.sub(r"https://(raw\.githubusercontent\.com|cdn\.jsdelivr\.net/gh)/nvhnhi96-ui/hong-sub-tv[^'\"\s)]*", 'about:blank', _tvpage)
+_tvjs = json.dumps(_tvpage, ensure_ascii=False).replace('</', '<\\/').replace('\u2028', '\\u2028').replace('\u2029', '\\u2029')
+rep("var LITE_SRC='https://raw.githubusercontent.com/nvhnhi96-ui/hong-sub-tv/main/webos/';",
+    "var LITE_FONTS='https://cdn.jsdelivr.net/gh/nvhnhi96-ui/hong-sub-tv@main/webos/';\n"
+    "/* the TV page of this build, inside the app (never fetched) */\nfunction liteTvPage(){ return " + _tvjs + "; }")
+rep("fetch(LITE_SRC+'index.html?t='+Date.now(),{cache:'no-store'}).then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.text(); }).then(function(h){",
+    "Promise.resolve().then(function(){ return liteTvPage(); }).then(function(h){")
+rep("var pre='<base href=\"'+LITE_SRC+'\">", "var pre='<base href=\"'+LITE_FONTS+'\">")
+rep("window.WebSocket=undefined;", "window.WebSocket=undefined;window.fetch=function(){return new Promise(function(){});};")
+# the hidden copy calls parent.liteHook(); on the iPhone page the code sits inside a closure, so it is put on window
+rep("function liteHook(){", "window.liteHook=function(){ return liteHook(); };\nfunction liteHook(){")
 
 # ---- A5. the text reader: the iPhone reads with Apple's own reader (NatOcr.swift). The other reader's program
 # (onnxruntime, fetched from a CDN) is never fetched: without Apple's reader, reading fails
@@ -646,7 +670,7 @@ GONE = [
     (r'tự tải, tự cài|updateInstall|hsUpdateNow|onUpdateProgress|UPDTXT', "the Windows app's updater"),
     (r'(?<![\w$])(?:khoLock|khoIsFree|khoBadge|khoNote|khoGoTx|khoAsk|khoPlanUi|khoOpen|khoGo|swLocked|swNag|aiPlanSub|aiPlanGo|gfTier\w*|gfBuy\w*|gfPlusUi'
      r'|readyLockHtml|lockSkip|noSell|meShopUi|goldTag|goldWord|tmVipSkip)(?![\w$])', 'a question about a paid plan, a lock or selling'),
-    (r'LITE_SRC|liteFrame|liteHook|HS_VIRTUAL|createElement\(\s*[\'"]iframe', 'a page fetched from the internet and run inside the app'),
+    (r'LITE_SRC|raw\.githubusercontent\.com/nvhnhi96-ui/hong-sub-tv/main/webos/', 'a page fetched from the internet and run inside the app'),
     (r'importScripts|onnxruntime|createElement\(\s*[\'"]script|HS_OCR_WASM|HS_OCR_BASE|HS_OCR_LANG', 'program code or reader files fetched from the internet'),
     (r"me-crown|classList\.toggle\(\s*'gold'|RM\.pin|rmPin|<b>Shop:</b>", "a paying customer's mark, or the shop's pinned note"),
     (r'dkBell|dkNoti(?![\w-])|dkUpdBtn', 'the bell and the update button'),
