@@ -94,7 +94,10 @@ def hint(x):
     w = (x.get('who') or '').lower()
     if re.search(r'\bjason\b', w): return 'J'
     if re.search(r'\blucia\b', w): return 'L'
-    return {'male': 'M', 'female': 'F'}.get(x.get('gd'), 'U')
+    g = (x.get('gd') or '').strip().lower()      # the kho writes nam / nu / nam/nu (19/12/2026); older files male / female
+    if g in ('male', 'nam', 'm'): return 'M'
+    if g in ('female', 'nu', 'nữ', 'f'): return 'F'
+    return 'U'
 
 class ZTVoice:
     """ZeroTTS (zeroweight-ai/ZeroTTS, MIT) with the same calls build.py makes of VieNeu."""
@@ -112,6 +115,13 @@ class ZTVoice:
     def infer(self, text, voice=None):
         import numpy as np
         return np.asarray(self.t.synthesize(text, voice=voice), dtype=np.float32).reshape(-1)
+
+def voice_of(x, L, cast, pool):
+    """A named speaker (the kho's who) keeps one voice in the whole game; others take the window's voice (20/12/2026)."""
+    w = (x.get('who') or '').strip().lower()
+    if w and L in ('M', 'F') and pool.get(L):
+        return pool[L][int(hashlib.sha256(w.encode('utf-8')).hexdigest()[:8], 16) % len(pool[L])]
+    return cast[L]
 
 class Slow(Exception): pass
 def _alarm(*a): raise Slow('took over 90 s')
@@ -134,6 +144,9 @@ def main():
         st = {'who': sum(1 for x in lines if x['who']), 'jason': sum(1 for x in lines if hint(x) == 'J'), 'lucia': sum(1 for x in lines if hint(x) == 'L'),
               'male': sum(1 for x in lines if hint(x) == 'M'), 'female': sum(1 for x in lines if hint(x) == 'F'), 'unknown': sum(1 for x in lines if hint(x) == 'U')}
         print('kho:', len(lines), 'lines saved', json.dumps(st))
+        from collections import Counter
+        print('gd values:', json.dumps(Counter(x['gd'] for x in lines).most_common(12), ensure_ascii=False))
+        print('speakers:', len({x['who'] for x in lines if x['who']}), 'with M/F:', json.dumps(Counter(hint(x) for x in lines if x['who']), ensure_ascii=False))
         print('sample who:', json.dumps(sorted({x['who'] for x in lines[:3000] if x['who']})[:60], ensure_ascii=False)); return
     global SUB
     SUB = tuple(int(v) for v in os.environ['SUB'].split('/')) if os.environ.get('SUB') else None
@@ -194,7 +207,7 @@ def main():
         cast = {k: v[(start // W + w0 // W) % len(v)] for k, v in pool.items()}
         for j, x in enumerate(win):
             L = lab.get(str(len(before) + j), 'U')
-            if L == 'U' and x['gd'] in ('male', 'female'): L = 'M' if x['gd'] == 'male' else 'F'
+            if L == 'U' and hint(x) in ('M', 'F'): L = hint(x)
             stats[L] += 1
             if L in ELEVEN:
                 prem.append({'h': lhash(x['vi']), 't': x['vi'], 'v': ELEVEN[L][0], 'w': ELEVEN[L][1]}); continue
@@ -203,7 +216,7 @@ def main():
             for p in parts_:
                 try:
                     signal.alarm(90)                 # one piece that never ends must not take the machine down (20/12/2026)
-                    audio.append(np.asarray(tts.infer(p, voice=cast[L]), dtype=np.float32)); audio.append(np.zeros(int(sr * 0.12), dtype=np.float32))
+                    audio.append(np.asarray(tts.infer(p, voice=voice_of(x, L, cast, pool)), dtype=np.float32)); audio.append(np.zeros(int(sr * 0.12), dtype=np.float32))
                 except Exception as e: print('  voice failed:', str(e)[:120], '| line', w0 + j, len(x['vi']), 'chars'); audio = []; break
                 finally: signal.alarm(0)
             if not audio: continue
