@@ -15,6 +15,7 @@
 heard Jason = Gia Huy, Lucia = Bảo Trang in the demo of 16/12). The lines come from the kho worker (/gh/lines, GitHub token
 of this branch only) since honggame.store closed the download on 9/12. TAG=hint: who says a line comes from the store's own
 speaker hint and gender (no paid AI). BLOCK=1: each job takes one stretch of the story, so the story is voiced from its start."""
+import signal
 import sys, os, json, gzip, io, time, hashlib, subprocess, unicodedata, re, urllib.request, urllib.parse, tempfile
 
 STORE = 'https://hongsub-voice.nvhnhi96.workers.dev'
@@ -112,7 +113,20 @@ class ZTVoice:
         import numpy as np
         return np.asarray(self.t.synthesize(text, voice=voice), dtype=np.float32).reshape(-1)
 
+class Slow(Exception): pass
+def _alarm(*a): raise Slow('took over 90 s')
+def hard_cut(p, n=160):
+    """A piece with no comma near the middle can stay hundreds of characters long; cut it at spaces."""
+    out = []
+    while len(p) > n:
+        c = p.rfind(' ', 0, n)
+        if c < 40: c = n
+        out.append(p[:c].strip()); p = p[c:].strip()
+    if p: out.append(p)
+    return out
+
 def main():
+    signal.signal(signal.SIGALRM, _alarm)
     if sys.argv[1] == '--dump':
         lines = kho_lines(sys.argv[2])
         if len(lines) < 100: raise SystemExit('the store gave only %d lines (store closed?)' % len(lines))
@@ -184,10 +198,14 @@ def main():
             stats[L] += 1
             if L in ELEVEN:
                 prem.append({'h': lhash(x['vi']), 't': x['vi'], 'v': ELEVEN[L][0], 'w': ELEVEN[L][1]}); continue
-            parts_ = split_text(x['vi']); audio = []
+            if len(x['vi']) > 1500: print('  line too long, skipped:', len(x['vi']), 'chars'); continue
+            parts_ = [q for p in split_text(x['vi']) for q in hard_cut(p)]; audio = []
             for p in parts_:
-                try: audio.append(np.asarray(tts.infer(p, voice=cast[L]), dtype=np.float32)); audio.append(np.zeros(int(sr * 0.12), dtype=np.float32))
-                except Exception as e: print('  voice failed:', str(e)[:120]); audio = []; break
+                try:
+                    signal.alarm(90)                 # one piece that never ends must not take the machine down (20/12/2026)
+                    audio.append(np.asarray(tts.infer(p, voice=cast[L]), dtype=np.float32)); audio.append(np.zeros(int(sr * 0.12), dtype=np.float32))
+                except Exception as e: print('  voice failed:', str(e)[:120], '| line', w0 + j, len(x['vi']), 'chars'); audio = []; break
+                finally: signal.alarm(0)
             if not audio: continue
             wav = np.concatenate(audio[:-1])
             with tempfile.TemporaryDirectory() as td:
