@@ -96,6 +96,21 @@ SCREENS = r"""async(want)=>{
       if(!sec.classList.contains('on')) out.push('screen '+p+' did not open');
     }
   }
+  /* 20/12/2026: 1.0.740 went out with the TV kinds map (TVK) overwritten by another variable of the same name: a tap
+     on Android TV / TV LG / TV Samsung did nothing, on every platform, and no script error said so. Each kind is
+     tapped here and must end up the one chosen */
+  var tk=document.getElementById('hsTvType');
+  if(tk){
+    try{ go('ketnoi'); }catch(e){}
+    await wait(300);
+    var kinds=[].map.call(tk.querySelectorAll('[data-k]'),function(b){ return b.getAttribute('data-k'); });
+    for(var j=0;j<kinds.length;j++){
+      var kb=tk.querySelector('[data-k="'+kinds[j]+'"]');
+      try{ kb.click(); }catch(e){ out.push('TV kind '+kinds[j]+': '+e); }
+      await wait(150);
+      if(kb.getAttribute('aria-checked')!=='true') out.push('TV kind '+kinds[j]+': a tap does not choose it (Kết nối TV)');
+    }
+  }
   try{ go('choi'); }catch(e){ out.push('hsGo choi: '+e); }
   await wait(500);
   var logs=[]; try{ logs=(window.hsApi&&window.hsApi.logs)?window.hsApi.logs().slice():[]; }catch(e){}   /* the whole diary (hsFitT.logs() gives its last 12 lines only) */
