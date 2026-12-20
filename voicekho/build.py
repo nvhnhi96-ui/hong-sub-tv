@@ -142,6 +142,8 @@ def main():
     signal.signal(signal.SIGALRM, _alarm)
     if sys.argv[1] == '--dump':
         lines = kho_lines(sys.argv[2])
+        if os.environ.get('WHO_ONLY') == '1':         # run.json "who_only": dialogue only, lines with a speaker (20/12/2026)
+            lines = [x for x in lines if x['who']]; print('dialogue only (with a speaker):', len(lines))
         if len(lines) < 100: raise SystemExit('the store gave only %d lines (store closed?)' % len(lines))
         json.dump(lines, open(sys.argv[3], 'w', encoding='utf-8'), ensure_ascii=False)
         st = {'who': sum(1 for x in lines if x['who']), 'jason': sum(1 for x in lines if hint(x) == 'J'), 'lucia': sum(1 for x in lines if hint(x) == 'L'),
