@@ -530,6 +530,11 @@ const H = {
   /* 20/12/2026: lines here per range of 100,000 numbers (l by id, and the labels waiting for a 2nd machine by the
      website's number), to compare with the website's old table before it is deleted. {from, to}: the ranges asked */
   'kho/idcount': async (env, b) => {
+    /* 20/12/2026, the second check: per range the lengths of English / Vietnamese and the locked lines; a game's lines
+       copied from the website (numbers under 100,000,000); some lines by number, every column */
+    if (b.sums != null) { const k = +b.sums || 0; const r = await env.DB.prepare('SELECT COUNT(*) n, SUM(length(en)) le, SUM(length(vi)) lv, SUM(lk) lk FROM l WHERE id>=?1 AND id<?2').bind(k * 100000, (k + 1) * 100000).first(); return [200, { b: k, n: r.n, le: r.le || 0, lv: r.lv || 0, lk: r.lk || 0 }]; }
+    if (b.game != null) return [200, { g: String(b.game), n: await env.DB.prepare('SELECT COUNT(*) n FROM l WHERE g=?1 AND id<100000000').bind(String(b.game)).first('n') }];
+    if (Array.isArray(b.ids)) return [200, { rows: ((await env.DB.prepare('SELECT id,g,kind,en,vi,who,gd,std,lk,t FROM l WHERE id IN (SELECT value FROM json_each(?1))').bind(JSON.stringify(b.ids.slice(0, 3000).map(Number))).raw()) || []) }];
     if (b.pend != null) { const k = +b.pend || 0; return [200, { wids: ((await env.DB.prepare('SELECT wid, g, hk FROM lp WHERE wid>=?1 AND wid<?2').bind(k * 100000, (k + 1) * 100000).all()).results || []).map(r => [r.wid, r.g, Number(r.hk)]) }]; }
     const t0 = Date.now(), out = [], from = Math.max(0, +b.from || 0), to = Math.min(2000, +b.to || 0);
     for (let k = from; k <= to; k++) {

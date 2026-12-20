@@ -215,6 +215,14 @@ add_action('rest_api_init', function () {
         global $wpdb; $t = hgs_tm_table(); @set_time_limit(120);
         $pb = $req->get_param('pend');   // ?pend=<khoang>: cac cau cho may thu 2 (ok=0) cua khoang do: so, game, loai, tieng Anh
         if ($pb !== null && $pb !== '') { $k = (int) $pb; return array('rows' => $wpdb->get_results($wpdb->prepare("SELECT id, g, kind, en, n, t FROM $t WHERE id>=%d AND id<%d AND ok=0 ORDER BY id", $k * 100000, ($k + 1) * 100000), ARRAY_N)); }
+        // ?sums=1: moi khoang (cau dang dung, ok=1): so cau, tong do dai tieng Anh, tieng Viet, so cau khoa
+        if ($req->get_param('sums')) return array('buckets' => $wpdb->get_results("SELECT FLOOR(id/100000) b, COUNT(*) n, SUM(CHAR_LENGTH(en)) le, SUM(CHAR_LENGTH(vi)) lv, SUM(q>=3) lk FROM $t WHERE ok=1 GROUP BY b ORDER BY b", ARRAY_N));
+        // ?games=1: so cau dang dung cua tung game
+        if ($req->get_param('games')) return array('games' => $wpdb->get_results("SELECT g, COUNT(*) n, SUM(q>=3) lk FROM $t WHERE ok=1 GROUP BY g", ARRAY_N));
+        // ?sample=N: N cau ngau nhien (so thu tu ngau nhien), du cac cot
+        $sm = (int) $req->get_param('sample');
+        if ($sm > 0) { $mx = (int) $wpdb->get_var("SELECT MAX(id) FROM $t"); $ids = array(); for ($i = 0; $i < min(4000, $sm * 2); $i++) $ids[] = mt_rand(1, $mx);
+            return array('rows' => $wpdb->get_results("SELECT id, g, kind, en, vi, who, gd, std, q, ok FROM $t WHERE ok=1 AND id IN (" . implode(',', array_unique($ids)) . ") LIMIT " . min(3000, $sm), ARRAY_N)); }
         $b = (array) $wpdb->get_results("SELECT FLOOR(id/100000) b, COUNT(*) n, SUM(ok=1) ok FROM $t GROUP BY b ORDER BY b", ARRAY_N);
         $x = array('buckets' => $b, 'all' => (int) $wpdb->get_var("SELECT COUNT(*) FROM $t"), 'maxid' => (int) $wpdb->get_var("SELECT MAX(id) FROM $t"));
         foreach (array('hgs_tm_prop', 'hgs_tm_hist', 'hgs_tm_vote', 'hgs_tm_line', 'hgs_tm_chg') as $n) { $tn = $wpdb->prefix . $n; $x[$n] = $wpdb->get_var("SHOW TABLES LIKE '$tn'") ? (int) $wpdb->get_var("SELECT COUNT(*) FROM $tn") : null; }
