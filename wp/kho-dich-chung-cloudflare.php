@@ -200,6 +200,15 @@ add_action('rest_api_init', function () {
         $x = hgs_kcf_cf($r, is_array($b) ? $b : array(), 170); if (is_wp_error($x)) return $x;
         return new WP_REST_Response($x[1], $x[0] ?: 200);
     }));
+    // 20/12/2026 (chu shop: bang "tung cau thoai" cung chuyen): doc bang hgs_tm_line cua website theo so thu tu de chep sang may chu kho
+    register_rest_route('hgs-sub/v1', '/tm/cf/tl', array('methods' => 'GET', 'permission_callback' => $adm, 'callback' => function ($req) {
+        global $wpdb; if (!function_exists('hgs_tl_table')) return array('rows' => array(), 'all' => 0, 'more' => false);
+        $t = hgs_tl_table(); $after = max(0, (int) $req->get_param('after')); $n = min(2000, max(1, (int) $req->get_param('n') ?: 1000));
+        $rows = (array) $wpdb->get_results($wpdb->prepare("SELECT id, g, gn, lid, v, sc, ord, en, vi, who, gd, emo, gs FROM $t WHERE id>%d ORDER BY id LIMIT %d", $after, $n), ARRAY_A);
+        $out = array('rows' => $rows, 'last' => $rows ? (int) $rows[count($rows) - 1]['id'] : $after, 'more' => count($rows) === $n);
+        if ($after === 0) { $out['all'] = (int) $wpdb->get_var("SELECT COUNT(*) FROM $t"); $out['games'] = $wpdb->get_results("SELECT g, MAX(gn) gn, COUNT(*) n FROM $t GROUP BY g", ARRAY_A); }
+        return $out;
+    }));
     // chuyen mot lan: cau de xuat cho duyet va cac lan thay cau cua website sang may chu kho
     register_rest_route('hgs-sub/v1', '/tm/cf/carry', array('methods' => 'POST', 'permission_callback' => $adm, 'callback' => function ($req) {
         global $wpdb; hgs_tm_table();
