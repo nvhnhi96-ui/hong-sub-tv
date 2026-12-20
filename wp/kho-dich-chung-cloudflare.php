@@ -201,9 +201,16 @@ add_action('rest_api_init', function () {
         return new WP_REST_Response($x[1], $x[0] ?: 200);
     }));
     // chuyen mot lan: cau de xuat cho duyet va cac lan thay cau cua website sang may chu kho
-    register_rest_route('hgs-sub/v1', '/tm/cf/carry', array('methods' => 'POST', 'permission_callback' => $adm, 'callback' => function () {
+    register_rest_route('hgs-sub/v1', '/tm/cf/carry', array('methods' => 'POST', 'permission_callback' => $adm, 'callback' => function ($req) {
         global $wpdb; hgs_tm_table();
-        $prop = (array) $wpdb->get_results("SELECT g, en, vi_old, vi_new, n, t FROM {$wpdb->prefix}hgs_tm_prop ORDER BY id LIMIT 3000", ARRAY_N);
+        // ?after=<so de xuat>: gui tiep cac de xuat sau so do (moi lan 3000), khong gui lai lich su va ten game
+        $after = (int) $req->get_param('after'); $lim = min(3000, max(1, (int) $req->get_param('n') ?: 3000));
+        $prop = (array) $wpdb->get_results($wpdb->prepare("SELECT g, en, vi_old, vi_new, n, t, id FROM {$wpdb->prefix}hgs_tm_prop WHERE id>%d ORDER BY id LIMIT %d", $after, $lim), ARRAY_N);
+        $last = $prop ? (int) $prop[count($prop) - 1][6] : $after;
+        if ($after > 0) {
+            $x = hgs_kcf_cf('kho/carry', array('prop' => $prop), 170); if (is_wp_error($x)) return $x;
+            return array('sent_prop' => count($prop), 'last' => $last, 'more' => count($prop) === $lim, 'kho' => $x[1]);
+        }
         $hist = (array) $wpdb->get_results("SELECT g, en, vi_old, vi_new, who, net, why, t FROM {$wpdb->prefix}hgs_tm_hist ORDER BY id DESC LIMIT 1000", ARRAY_N);
         // ten va so cau tung game: bang hgs_tm (cau dang dung) + hgs_tm_gc (cau khoa da chuyen sang may chu kho)
         @set_time_limit(180);
@@ -217,7 +224,7 @@ add_action('rest_api_init', function () {
         }
         $names = array_values($gm);
         $x = hgs_kcf_cf('kho/carry', array('prop' => $prop, 'hist' => array_reverse($hist), 'names' => $names), 170); if (is_wp_error($x)) return $x;
-        return array('sent_prop' => count($prop), 'sent_hist' => count($hist), 'names' => count($names), 'kho' => $x[1]);
+        return array('sent_prop' => count($prop), 'last' => $last, 'more' => count($prop) === 3000, 'sent_hist' => count($hist), 'names' => count($names), 'kho' => $x[1]);
     }));
 });
 // trang quan tri moi (doc va sua tren may chu kho)
