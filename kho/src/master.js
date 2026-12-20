@@ -530,6 +530,7 @@ const H = {
   /* 20/12/2026: lines here per range of 100,000 numbers (l by id, and the labels waiting for a 2nd machine by the
      website's number), to compare with the website's old table before it is deleted. {from, to}: the ranges asked */
   'kho/idcount': async (env, b) => {
+    if (b.pend != null) { const k = +b.pend || 0; return [200, { wids: ((await env.DB.prepare('SELECT wid, g, hk FROM lp WHERE wid>=?1 AND wid<?2').bind(k * 100000, (k + 1) * 100000).all()).results || []).map(r => [r.wid, r.g, Number(r.hk)]) }]; }
     const t0 = Date.now(), out = [], from = Math.max(0, +b.from || 0), to = Math.min(2000, +b.to || 0);
     for (let k = from; k <= to; k++) {
       if (Date.now() - t0 > 20000) break;

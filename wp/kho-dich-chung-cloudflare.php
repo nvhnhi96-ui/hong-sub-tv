@@ -211,8 +211,10 @@ add_action('rest_api_init', function () {
     }));
     // 20/12/2026 (chu shop: "doi chieu" truoc khi xoa kho cu tren web): dem cau cua bang cu theo tung khoang so thu tu
     // (100.000 so mot khoang), va so dong cac bang kho cu khac. Chi doc.
-    register_rest_route('hgs-sub/v1', '/tm/cf/wpcount', array('methods' => 'GET', 'permission_callback' => $adm, 'callback' => function () {
+    register_rest_route('hgs-sub/v1', '/tm/cf/wpcount', array('methods' => 'GET', 'permission_callback' => $adm, 'callback' => function ($req) {
         global $wpdb; $t = hgs_tm_table(); @set_time_limit(120);
+        $pb = $req->get_param('pend');   // ?pend=<khoang>: cac cau cho may thu 2 (ok=0) cua khoang do: so, game, loai, tieng Anh
+        if ($pb !== null && $pb !== '') { $k = (int) $pb; return array('rows' => $wpdb->get_results($wpdb->prepare("SELECT id, g, kind, en, n, t FROM $t WHERE id>=%d AND id<%d AND ok=0 ORDER BY id", $k * 100000, ($k + 1) * 100000), ARRAY_N)); }
         $b = (array) $wpdb->get_results("SELECT FLOOR(id/100000) b, COUNT(*) n, SUM(ok=1) ok FROM $t GROUP BY b ORDER BY b", ARRAY_N);
         $x = array('buckets' => $b, 'all' => (int) $wpdb->get_var("SELECT COUNT(*) FROM $t"), 'maxid' => (int) $wpdb->get_var("SELECT MAX(id) FROM $t"));
         foreach (array('hgs_tm_prop', 'hgs_tm_hist', 'hgs_tm_vote', 'hgs_tm_line', 'hgs_tm_chg') as $n) { $tn = $wpdb->prefix . $n; $x[$n] = $wpdb->get_var("SHOW TABLES LIKE '$tn'") ? (int) $wpdb->get_var("SELECT COUNT(*) FROM $tn") : null; }
