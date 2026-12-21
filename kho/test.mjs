@@ -222,6 +222,40 @@ assert(!q.lock, 'the shared labels stay open');
   assert(b.r.length === 2 && b.r.every(x => x[0] === 'Lucia'), 'admin/see-rows: one speaker');
   assert((await W.fetch(new Request('https://x/admin/see?g=x'), env, ctx)).status === 403, 'admin/see: no key, refused');
 }
+// 21/12/2026: the new search (fuzzy.js): a few letters read wrong, a piece of the line, a name or menu words stuck to it
+{
+  const { fzBuild, fzForget } = await import('./src/fuzzy.js');
+  const G = 'grand theft auto vi', L203 = "Hey, you ready to go? Let's move before the cops show up.";
+  const built = await fzBuild(env, 10000);
+  assert(built.lines >= 30, 'fz: the index is built from the locked lines (' + built.lines + ')');
+  const q = async (t, dev = 'vipdev01') => call('/q', { g: G, dev, t: [t], w: 0 }, '7.7.7.' + (Math.random() * 200 | 0));
+  const hit = (r, how) => (r.fm || []).some(m => m[2] === 203 && (!how || m[3].startsWith(how))) && r.r.some(x => x[0] === 203);
+  let r = await q("Hey, you raedy to go? Let's mvoe before the cops show up.");
+  assert(hit(r, 'w'), 'fz: letters read wrong, the line is found (' + JSON.stringify(r.fm) + ')');
+  r = await q("you ready to go? Let's move before the");
+  assert(hit(r, 'f'), 'fz: a piece of the line, found (' + JSON.stringify(r.fm) + ')');
+  r = await q("SELL BISON (+S Hey, you ready to go? Let's move before the cops show up. REPS 418");
+  assert(hit(r, 'i'), 'fz: the line with menu words around it, found (' + JSON.stringify(r.fm) + ')');
+  r = await q('Totally different words that no line of this game has at all.');
+  assert(!(r.fm || []).length, 'fz: a text no line is near, nothing found');
+  r = await q(L203);
+  assert(!(r.fm || []).length && r.r.some(x => x[0] === 203), 'fz: the exact line, found the old way (no fm)');
+  r = await call('/q', { g: G, dev: 'vipdev01', t: ['First line read badly\n' + "Hey, you raedy to go? Let's mvoe before the cops show up."], w: 0 });
+  assert((r.fm || []).some(m => m[0] === 0 && m[1] === 1 && m[2] === 203), 'fz: each line of a text of several lines, with its place');
+  // meta noai: the app is told, and what the AI translated there is not stored
+  assert(!(await q(L203 + ' ')).na, 'noai: not set, not told');
+  db.prepare("INSERT OR REPLACE INTO meta(k,v) VALUES('noai', ?)").run(JSON.stringify({ [G]: 's' }));
+  fzForget();
+  r = await q('Some other text for the na flag ' + Date.now());
+  assert(r.na === 's', 'noai: the app is told (na s)');
+  const n0 = db.prepare('SELECT COUNT(*) n FROM l WHERE g=?').get(G).n;
+  const add = async items => (await W.fetch(new Request('https://x/add', { method: 'POST', body: JSON.stringify({ game: 'Grand Theft Auto VI', dev: 'fzdev003', items }), headers: { 'cf-connecting-ip': '8.8.4.4' } }), env, ctx)).json();
+  let a = await add([{ en: 'Genna be comfortable read wrong by the reader.', vi: 'Sẽ thoải mái', kind: 's', q: 2 }, { en: 'Some Label', vi: 'Nhãn', kind: 'z', q: 2 }]);
+  assert(a.full === 1 && db.prepare('SELECT COUNT(*) n FROM l WHERE g=?').get(G).n === n0, 'noai: the AI line is not stored, the label (z not set) goes on (' + JSON.stringify(a) + ')');
+  a = await add([{ en: L203, vi: 'Một bản khác cho câu của shop', kind: 's', q: 2 }]);
+  assert(!a.full && db.prepare('SELECT COUNT(*) n FROM prop WHERE g=? AND vi_new=?').get(G, 'Một bản khác cho câu của shop').n === 1, 'noai: a new Vietnamese for the shop\'s own line is still a proposal');
+  db.prepare("DELETE FROM meta WHERE k='noai'").run(); fzForget();
+}
 // 19/12/2026: the shop's locked lines kept only here (WordPress no longer has them)
 {
   const call = async (p, b) => { const r = await W.fetch(new Request('https://x/admin/' + p, b === undefined ? { headers: { 'x-hgs-key': env.KEY } } : { method: 'POST', body: JSON.stringify(b), headers: { 'x-hgs-key': env.KEY } }), env, ctx); return [r.status, await r.json()]; };

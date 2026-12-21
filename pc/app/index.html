@@ -5285,6 +5285,7 @@ async function zTranslate0(z,text){
   /* the shared store: the whole area as one entry, or every line of it found (a menu, a list of items) */
   if(tmRemote()&&!tmZone(text)) await tmAskW([text],800,{w:0});
   var shared=tmZone(text); if(shared){ zCache(k,shared); return {vi:shared,via:'kho chung'}; }
+  if(khoNoAi('z')) return {vi:'',via:''};   /* 21/12/2026: a game with a whole Việt hóa, screen text too (meta noai z) */
   var r=await askText(zPrompt(z,text),text,{type:'OBJECT',properties:{vi:{type:'STRING'}},required:['vi']},'{"vi":""}',true);
   var vi=(r&&r.vi||'').trim(); if(vi){ zCache(k,vi); tmAdd('z',text,vi,'','',S.via); }
   return {vi:vi,via:S.via};
@@ -8806,7 +8807,7 @@ function kvDel(k){ return kvDb().then(function(db){ if(!db) return false; return
    The labels shared by 3 games or more ("Continue", "Back") are still kept here: they are the words of any game. */
 var KHO='https://hongsub-kho.nvhnhi96.workers.dev/';
 function tmRemote(){ return true; }
-S.ka={at:{},p:{},n:0,fly:0,cap:0,rem:{},tail:{},alt:{},altN:0,lockG:{},gotG:{},msL:[]};
+S.ka={at:{},p:{},n:0,fly:0,cap:0,rem:{},tail:{},alt:{},altN:0,lockG:{},gotG:{},msL:[],fz:{},fzN:0,na:{},hitAt:{}};
 /* does the game in play have a shared store? (the library's games, the games other players' AI lines are kept for, or
    a line already found for it). Not known yet (the list not loaded): it may have one */
 function khoHas(){
@@ -8935,6 +8936,31 @@ document.addEventListener('visibilitychange',function(){ if(document.hidden) try
 document.addEventListener('visibilitychange',function(){ if(document.hidden&&SEEN.t){ clearTimeout(SEEN.t); seenFlush(); } });
 /* ask the server for these texts (o.k: store keys, o.hs: fingerprints of the game's next lines, o.w:0 no next lines).
    A text asked in the last 10 minutes is not asked again (its answer, if any, is in memory). Resolves when answered. */
+/* 21/12/2026 (shop: "làm cái phương án dứt điểm này"): the server now also finds the shop's line for a text read with
+   a few letters wrong, read in part, or with a speaker's name or menu words stuck to it (kho/src/fuzzy.js). It says
+   which text (and which line of it) is which line of the store (fm: [text, line or -1, id, how, score]); the line came
+   in the same answer. Kept here as "this text is that line", for this game only. */
+function khoFzTake(g,t,d){
+  try{ (d.fm||[]).forEach(function(m){
+    var row=null; (d.r||[]).some(function(l){ if(l[0]===m[2]){ row=l; return true; } return false; }); if(!row) return;
+    var src=t[m[0]]; if(src==null) return;
+    if(m[1]>=0){ src=String(src).split('\n').map(function(s){ return s.trim(); }).filter(Boolean)[m[1]]; if(src==null) return; }
+    var rk=trKey(src); if(rk.length<2) return;
+    if(row[1]==='z'){ if(S.tm&&S.tm.zmap) S.tm.zmap[rk]=row[3]; return; }
+    if(S.ka.fzN++>4000){ S.ka.fz={}; S.ka.fzN=0; } S.ka.fz[(g||'')+'|'+rk]=trKey(row[2]);
+    if(S.ka.fzLog=(S.ka.fzLog||0)+1, S.ka.fzLog<=20||S.ka.fzLog%50===0) log('kho dịch chung: chữ đọc lệch/thiếu nhưng máy chủ nhận ra câu trong kho ('+({w:'gần giống',f:'một khúc câu',i:'câu nằm trong chữ đọc được'}[String(m[3]).charAt(0)]||m[3])+'): '+String(src).replace(/\s+/g,' ').slice(0,60));
+  }); }catch(e){}
+}
+function tmFzKey(t){ try{ return S.ka.fz[((S.tm&&S.tm.g)||'')+'|'+trKey(t)]||''; }catch(e){ return ''; } }
+/* a game with a whole Việt hóa where the shop said a text the store does not know is not sent to the AI (meta noai on
+   the server: s subtitles, z other screen text). Only once the game is sure: its lines were found in its own store a
+   moment ago (a wrong game chosen must never leave the player without any translation) */
+function khoNoAi(kind){
+  try{ var g=S.tm&&S.tm.g; if(!g) return false;
+    if(String(S.ka.na[g]||'').indexOf(kind)<0) return false;
+    return !!(S.ka.hitAt[g]&&Date.now()-S.ka.hitAt[g]<300000);
+  }catch(e){ return false; }
+}
 function tmAsk(texts,o){
   /* 9/12/2026 ("khỏi chọn game lúc đầu"): with no game chosen the lines read are still asked (the server looks in every
      game's store); each line found says its game, and gdSee chooses that game */
@@ -8955,6 +8981,8 @@ function tmAsk(texts,o){
     .then(function(d){
       if(!d||S.tm!==my) return false;
       var n0=my.n; (d.r||[]).forEach(function(l){ tmPutLocal(l[1],l[2],l[3],l[4],l[5],l[6],l[7]); if(l[8]&&l[1]==='s'){ if(S.ka.altN++>4000){ S.ka.alt={}; S.ka.altN=0; } S.ka.alt[trKey(l[2])]=l[8]; } }); (d.lg||[]).forEach(function(x){ if(x&&x[0]&&x[1]) S.ka.lockG[x[0]]=x[1]; }); tmRunTake(d);
+      khoFzTake(g,t,d);
+      if(g){ S.ka.na[g]=String(d.na||''); if((d.r||[]).some(function(l){ return l[1]==='s'&&!l[8]; })) S.ka.hitAt[g]=Date.now(); }
       S.ka.n++; S.ka.ms=Date.now()-t0; S.ka.msL=(S.ka.msL||[]).concat([S.ka.ms]).slice(-8); if(g&&(d.r||[]).some(function(l){ return l[1]==='s'; })) S.ka.gotG[g]=1; if(d.cap&&!S.ka.cap){ log('kho dịch chung: máy này đã dùng nhiều câu của kho hôm nay, ngày mai dùng tiếp đầy đủ'); } if(d.cap){ S.ka.cap=d.cap; S.ka.capAt=Date.now(); }
       if(my.n>n0){ try{ FSK.clear(); }catch(e){} if(S.ka.n<=3||S.ka.n%25===0) log('kho dịch chung (máy chủ): '+(my.n-n0)+' câu trong '+S.ka.ms+'ms'); }
       return true; })
@@ -9012,14 +9040,15 @@ function tmFind0(text,strict){
   /* 7/12/2026: the shop's own line (locked) for the words after "NAME:" wins over an older line players stored WITH the
      name in front ("Kingfishers: Yeah, that's them comin'." kept showing the old wording, name and all) */
   var exF=tmExact(text), exB=m?tmExact(m[2]):null, body=!!exB&&(!exF||(exB.lk&&!exF.lk)), ex=body?exB:exF;
+  if(!ex){ var fzk=tmFzKey(text); if(fzk){ var fze=tmE(S.tm,fzk); if(fze&&fze.vi&&!tmJunk(fze)) return tmHit({en:text,vi:fze.vi,speaker:m?m[1]:fze.who,gender:fze.gd,_tm:true,_k:fzk,_fz:0,_std:fze.std||0,_lk:fze.lk||0,_fzs:1}); } }   /* 21/12/2026: the line the server recognised */
   if(ex) return tmHit({en:text,vi:ex.vi,speaker:m?m[1]:ex.who,gender:ex.gd,_tm:true,_k:trKey(body?m[2]:text),_fz:0,_std:ex.std||0,_lk:ex.lk||0});
   /* a line and the mission's objective under it ("... I am not diving in there!" / "Collect the package"): each line is
      its own line in the store; found exactly, not as one near match that needs a fix */
   var L=String(text).split('\n').map(function(s){ return s.trim(); }).filter(Boolean);
-  if(L.length>=2&&L.length<=4){ var ev=[], ek='', ew='', eg='', lkAll=1;
+  if(L.length>=2&&L.length<=6){ var ev=[], ek='', ew='', eg='', lkAll=1, noAi=khoNoAi('s');
     var FF=tmFitOn()?tmFitStore().m:{};
-    for(var j=0;j<L.length;j++){ var e1=tmExact(L[j]); if(!e1){ var f1=trKey(L[j]).length>=10?tmFind1(L[j]):null; if(f1&&f1._fz>=(trKey(L[j]).length<15?0.85:0.8)) e1={vi:f1.vi,lk:0,who:f1.speaker,gd:f1.gender}; }   /* 20/12/2026: a line read a little wrong is still that line */ if(!e1){ ev=null; break; } if(!e1.lk) lkAll=0; ev.push(String((!e1.lk&&FF[trKey(L[j])])||e1.vi).replace(/\s*\n\s*/g,' '));   /* each line as already fixed for this player, if it was */ if(!ek){ ek=trKey(L[j]); ew=e1.who; eg=e1.gd; } }
-    if(ev) return tmHit({en:text,vi:ev.join('\n'),speaker:ew,gender:eg,_tm:true,_k:ek,_fz:0,_ml:1,_lk:lkAll}); }
+    for(var j=0;j<L.length;j++){ var e1=tmExact(L[j]); if(!e1){ var fk1=tmFzKey(L[j]), fe1=fk1?tmE(S.tm,fk1):null; if(fe1&&fe1.vi&&!tmJunk(fe1)) e1=fe1; }   /* 21/12/2026: the line the server recognised */ if(!e1){ var f1=trKey(L[j]).length>=10?tmFind1(L[j]):null; if(f1&&f1._fz>=(trKey(L[j]).length<15?0.85:0.8)) e1={vi:f1.vi,lk:0,who:f1.speaker,gd:f1.gender}; }   /* 20/12/2026: a line read a little wrong is still that line */ if(!e1&&noAi&&trKey(L[j]).length<8&&(ev.length||j<L.length-1)) continue;   /* 21/12/2026: a game with a whole Việt hóa: a few letters of a menu beside the subtitle are left out */ if(!e1){ ev=null; break; } if(!e1.lk) lkAll=0; ev.push(String((!e1.lk&&FF[trKey(L[j])])||e1.vi).replace(/\s*\n\s*/g,' '));   /* each line as already fixed for this player, if it was */ if(!ek){ ek=trKey(L[j]); ew=e1.who; eg=e1.gd; } }
+    if(ev&&ev.length) return tmHit({en:text,vi:ev.join('\n'),speaker:ew,gender:eg,_tm:true,_k:ek,_fz:0,_ml:1,_lk:lkAll}); }
   var r=tmFind1(text,strict); if(r){ if(m) r.speaker=m[1]; return tmHit(r); }
   if(m&&(r=tmFind1(m[2],strict))){ r.speaker=m[1]; r.en=text; return tmHit(r); }
   if(strict) return null;
@@ -10527,6 +10556,14 @@ async function translateText(j){
     else if((res=tmFind(j.text))){ S.via='tm'; log('có sẵn trong kho dịch chung, không tốn lượt AI (0ms)'); tmUi(); res=await tmFit(j,res); }
     else if((res=nearRecent(j.text))){ log('giống câu vừa dịch (chữ trên hình đọc lệch), không gửi AI'); }
     gdSee(j.text,S.via==='tm'||!!gx);
+    /* 21/12/2026 (shop: "làm cái phương án dứt điểm này"): a game with a whole Việt hóa (GTA VI): the store has every
+       line of the game, so a text it does not know is a text read wrong (measured: about 9 in 10). It is not sent to the
+       AI: the next reading, a moment later, is usually right and found. A late answer of the store is still waited for */
+    if(!res&&!gx&&khoNoAi('s')){
+      if(khoLate){ try{ await khoLate; }catch(e){} var rl=tmFind(j.text); if(rl){ S.via='tm'; res=await tmFit(j,rl); log('có trong kho dịch chung (máy chủ trả lời chậm), hiện ngay'); } }
+      if(!res){ S.noAiN=(S.noAiN||0)+1; if(S.noAiN<=20||S.noAiN%50===0) log('game Việt hóa hoàn chỉnh: chữ đọc được chưa khớp câu nào trong kho, không gửi AI, chờ lần đọc sau ('+S.noAiN+'): '+String(j.text).replace(/\s+/g,' ').slice(0,80));
+        S.lastOcr=''; coverBack(); return; }
+    }
     if(!res&&!gx){   /* not in the store, or a stored line that could not be brought to this machine's settings */
       S.via='';
       log('chưa có trong kho, gửi AI: '+String(j.text).replace(/\s+/g,' ').slice(0,120));
@@ -10584,7 +10621,16 @@ async function translateText(j){
    away while the reader looks once more to be sure, so when the line is confirmed the answer is already on its way.
    A game that types its lines out letter by letter makes these early guesses miss: after two misses it stops for a while. */
 S.spec=null; S.specOff=0; S.specMiss=0;
+/* 21/12/2026: in a game with a shared store, the early translation waited for nothing: the AI was asked for lines the
+   store had, a moment before its answer came (an AI call for nothing; VIP: a line counted). Now it starts only once
+   the store said it does not have the line, and never in a game with no AI (khoNoAi) */
 function specStart(t){
+  if(khoNoAi('s')) return;
+  try{ if(tmRemote()&&khoHas()&&S.tm&&S.tm.g){ var kp=S.ka.p[tmAskKey(S.tm.g,String(t||'').trim())];
+    if(kp){ kp.then(function(){ if(S.cand&&S.cand.t===t&&!tmFind(t)&&!khoNoAi('s')) specGo(t); },function(){}); return; } } }catch(e){}
+  specGo(t);
+}
+function specGo(t){
   if(!S.running||viMode()||Date.now()<S.specOff||S.qActive>=QMAX) return;
   t=String(t||'').trim(); if(wordsOf(t)<4||uiLike(t)||notiSub(t)||flOwns(t)) return;
   var ck=trKey(t); if(S.trCache[ck]||glossExact(t)||tmFind(t)||nearRecent(t)) return;
@@ -13341,6 +13387,7 @@ async function fsRun(){
       var need=[]; blocks.forEach(function(b){ var c=fsKnown(b); if(c!=null&&!fsDevWait(b)) b.vi=fsLinesLike(b.en,c); else need.push(b); });   /* lines in the shared store cost no AI call */
       if(need.length&&tmRemote()){ need.forEach(function(b){ FSK.delete(String(b.en||'')); }); await tmAskW(need.map(function(b){ return b.en; }),900,{w:0,must:1}); need=need.filter(function(b){ var c=fsKnown(b); if(c!=null){ b.vi=fsLinesLike(b.en,c); if(fsStore(b.en)) fsDevFix(b,b.vi); return false; } return true; }); }   /* the store is on the server (08/12/2026) */
       if(S.fs.on&&my===S.fs.seq&&blocks.some(function(b){return b.vi;})){ S.fs.items=blocks; fsDraw(); }
+      if(need.length&&khoNoAi('z')) need=[];   /* 21/12/2026: a game with a whole Việt hóa, screen text too (meta noai z) */
       if(need.length){
         var vis;
         if(keys().length||groqKeys().length||orKeys().length){
@@ -14959,6 +15006,7 @@ async function flRead0(my,first){
     while(((S.busyTexts&&S.busyTexts.length)||(S.q&&S.q.length))&&Date.now()-subW<1500&&my===S.fl.seq) await new Promise(function(r){ setTimeout(r,60); });
     if(Date.now()-subW>=60) S.fl.subWaitN=(S.fl.subWaitN||0)+1;
     if(my!==S.fl.seq) return;
+    if(khoNoAi('z')) return;   /* 21/12/2026: a game with a whole Việt hóa, screen text too (meta noai z) */
     var order=need.slice().sort(function(a,b){ return flPri(b)-flPri(a)||a.y-b.y; });
     var groups=order.length>5?[order.slice(0,4),order.slice(4)]:[order], fails=0;
     await Promise.all(groups.map(async function(G){

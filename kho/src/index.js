@@ -42,6 +42,7 @@
    Bodies are sent as text/plain so the browser sends them without an extra CORS round trip. */
 
 import { ensureM, addLines, ADMIN, gamesList, row19, UPSERT19, nowT, md5 } from './master.js';
+import { fuzzy, fzBuild, fzState, naOf, FZ_MS } from './fuzzy.js';
 
 const WIN = 40;                 // lines after a line found
 const WIN_MAX = 250;            // lines after a line, when the app asks for more (the player is going through the run: 9/12/2026)
@@ -229,7 +230,7 @@ async function lookup(env, ctx, req, b) {
       return json({ ...m.v, cap: 0 }, 200, { 'Server-Timing': 'mem;dur=0' });
     }
   }
-  const T0 = Date.now(); let T1 = 0, T2 = 0;
+  const T0 = Date.now(); let T1 = 0, T2 = 0, T3 = 0;
 
   const F = texts.map(forms);
   const sKeys = new Set(keys), zKeys = new Set();
@@ -272,6 +273,26 @@ async function lookup(env, ctx, req, b) {
   for (const r of alt.values()) take(r);
   if (!over && hs.length && r1[iH]) (r1[iH].results || []).forEach(take);
 
+  /* 21/12/2026 (shop: "làm cái phương án dứt điểm này"): the texts not found, searched the new way (fuzzy.js): a few
+     letters read wrong, a piece of the line, a speaker's name or menu words stuck to it. Runs beside the next lines'
+     question and never makes the answer later than FZ_MS; fm tells the app which line each text is */
+  let fzP = null;
+  if (!over && g) {
+    const tg = [];
+    texts.forEach((t, i) => {
+      const L = String(t).split('\n').map(s => s.trim()).filter(Boolean);
+      if (L.length >= 2 && L.length <= 6) L.forEach((l, j) => { const k = trKey(l.replace(NAME, '$2')); if (k.length >= 4 && !byHk.has(hk('s', k)) && !byHk.has(hk('z', k)) && !alt.has(hk('s', k))) tg.push({ ti: i, li: j, text: l }); });
+      else {
+        /* found when the whole text is in the store, or every sentence of it (as the app looks): one short sentence of
+           it in the store ("Bet.") does not make the rest found */
+        const has = k => byHk.has(hk('s', k)) || byHk.has(hk('z', k)) || alt.has(hk('s', k));
+        const one = String(t).replace(/\s*\n\s*/g, ' '), parts = one.split(/(?<=[.!?…。！？])\s+(?=[A-Z"'“(¿¡]|$)/).map(s => s.trim()).filter(s => s.length > 1);
+        const whole = F[i].main.some(has), allParts = parts.length >= 2 && parts.length <= 6 && parts.every(p => has(trKey(p)) || has(trKey(p.replace(NAME, '$2'))));
+        if (!whole && !allParts) tg.push({ ti: i, li: -1, text: t });
+      }
+    });
+    if (tg.length) { const t0 = Date.now(); fzP = Promise.race([fuzzy(env, g, tg).catch(() => []), new Promise(ok => setTimeout(() => ok(null), FZ_MS))]).then(v => { T3 = Date.now() - t0; return v; }); }
+  }
   const win = [];
   if (!over) {
     const q2 = [], wins = [];
@@ -310,12 +331,16 @@ async function lookup(env, ctx, req, b) {
     }
   }
   /* a line of another game than the one chosen carries that game's name: the app learns which game is being played */
+  const fm = [];
+  if (fzP) { const fz = await fzP; if (fz) fz.forEach(x => { take(x.row); fm.push([x.ti, x.li, x.row.id, x.how, x.sc]); }); else T3 = -1; }
   const res = [...got.values()], body = { r: res.map(r => r.g && r.g !== g && r.g !== SHARED ? [...out(r), many.has(r.id) ? '*' : r.g] : out(r)), win };
+  if (fm.length) body.fm = fm;
+  const na = await naOf(env, g); if (na) body.na = na;
   const lg = []; for (const [h, r] of shut) if (!alt.has(h) && lg.length < 12) lg.push([trKey(r.en), altGs.get(h).size > 1 ? '*' : r.g]);
   if (lg.length) body.lg = lg;
   countIds(env, ctx, kd, ki, res.map(r => r.id));
   if (!over) memPut(mk, body);
-  return json({ ...body, cap: over ? 1 : 0 }, 200, { 'Server-Timing': `d1a;dur=${T1}` + (T2 ? `, d1b;dur=${T2}` : '') + (alt.size ? `, alt;desc="${alt.size}"` : '') });
+  return json({ ...body, cap: over ? 1 : 0 }, 200, { 'Server-Timing': `d1a;dur=${T1}` + (T2 ? `, d1b;dur=${T2}` : '') + (T3 ? `, fz;dur=${T3}` : '') + (alt.size ? `, alt;desc="${alt.size}"` : '') });
 }
 
 /* which game these lines belong to: only how many lines each game has, never a line */
@@ -764,6 +789,8 @@ export default {
         if (u.pathname === '/admin/reset') return json({ err: 'gone: D1 keeps the only copy of the locked lines (19/12/2026)' }, 410);
         if (req.method === 'GET' && u.pathname === '/admin/rows') return json(await adminRows(env, u));
         if (req.method === 'GET' && u.pathname === '/admin/meta') return json(await meta(env));
+        if (req.method === 'GET' && u.pathname === '/admin/fz') return json(await fzState(env));
+        if (u.pathname === '/admin/fz-build') return json(await fzBuild(env, Math.min(25000, +u.searchParams.get('ms') || 20000)));
         if (req.method === 'GET' && u.pathname === '/admin/gcount') return json({ r: (await env.DB.prepare("SELECT g, SUM(kind='s') n, SUM(kind='s' AND lk=1) s FROM l GROUP BY g").all()).results || [] });
         if (req.method === 'POST') {
           let b = {}; try { b = JSON.parse(await req.text()); } catch (e) { return json({ err: 'bad' }, 400); }
@@ -793,6 +820,8 @@ export default {
   async scheduled(ev, env, ctx) {
     ctx.waitUntil((async () => {
       await sync(env, 45000);
+      /* 21/12/2026: the index of the new search, a few thousand lines a minute until every locked line is in */
+      try { await fzBuild(env, 20000); } catch (e) { if (globalThis.HS_DEBUG) console.log('fzBuild', String(e)); }
       if (new Date().getUTCMinutes() === 7) {
         await env.DB.prepare('DELETE FROM u WHERE d < ?1').bind(new Date(Date.now() - 2 * 86400e3 + 7 * 3600e3).toISOString().slice(0, 10)).run();
         await env.DB.prepare('DELETE FROM us WHERE d < ?1').bind(new Date(Date.now() - 86400e3 + 7 * 3600e3).toISOString().slice(0, 10)).run().catch(() => {});

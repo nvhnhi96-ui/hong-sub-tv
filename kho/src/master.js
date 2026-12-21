@@ -16,6 +16,7 @@
    WordPress gave), so the store's order (the next lines of a line) stays the order lines came in.
    gm: one row per game: its name and how many lines it has (for the game lists of the app), kept up to date by each write. */
 import { trKey, gameOf, hk, dbRow } from './index.js';
+import { naOf } from './fuzzy.js';
 
 const SHARED = 'zz nhan chung';
 export const nowT = (ms = Date.now()) => new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
@@ -188,9 +189,14 @@ export async function addLines(env, b, X) {
   const L = new Map((R[0].results || []).filter(r => r.kind !== undefined).map(r => [Number(r.hk) + '|' + r.kind, r]));
   const LP = new Map((R[1].results || []).map(r => [Number(r.hk) + '|' + r.kind, r]));
   const X3 = new Set(xs.length ? (R[2].results || []).map(r => Number(r.hk)) : []);
-  let ok = 0, drop = 0; const add = cnt();
+  let ok = 0, drop = 0, nad = 0; const add = cnt();
+  /* 21/12/2026 (shop: "làm cái phương án dứt điểm này"): a game with a whole Việt hóa (meta noai): what the AI translated
+     there is a text read wrong in nearly every case ("genna be comfortable": 24,000 such lines had piled up in GTA VI).
+     It is not stored; a new Vietnamese for one of the shop's own lines still becomes a proposal for the shop */
+  const na = await naOf(env, g);
   for (const p of P) {
     const key = p.h + '|' + p.kind;
+    if (na && na.includes(p.kind) && p.q <= 2) { const r0 = L.get(key); if (!(r0 && qOf(r0) >= 3)) { nad++; continue; } }
     /* a long sentence the shop locked in another game: not stored under this one */
     if (p.kind === 's' && p.q <= 2 && X3.has(p.h) && Array.from(p.nm).length >= 20) { drop++; continue; }
     const r = L.get(key);
@@ -216,8 +222,9 @@ export async function addLines(env, b, X) {
   const st = [env.DB.prepare('INSERT INTO u(d,n) VALUES(?1,?2) ON CONFLICT(d) DO UPDATE SET n=n+excluded.n').bind(rk, Math.max(1, ok))];
   if (add.n) st.push(gmAdd(env, g, gn, add));
   if (drop) st.push(env.DB.prepare("INSERT INTO meta(k,v) VALUES('xdrop',?1) ON CONFLICT(k) DO UPDATE SET v=CAST(CAST(v AS INTEGER)+?1 AS INTEGER)").bind(drop));
+  if (nad) st.push(env.DB.prepare("INSERT INTO meta(k,v) VALUES('nadrop',?1) ON CONFLICT(k) DO UPDATE SET v=CAST(CAST(v AS INTEGER)+?1 AS INTEGER)").bind(nad));
   await env.DB.batch(st);
-  return [200, { ok: true, saved: ok, ...(drop ? { other: drop } : {}) }];
+  return [200, { ok: true, saved: ok, ...(drop ? { other: drop } : {}), ...(nad ? { full: nad } : {}) }];
 }
 const FULLVH = new Map();
 async function fullVh(env, g) {
