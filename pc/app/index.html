@@ -8887,6 +8887,7 @@ function tmRunTake(d){
   }catch(e){} }
 function tmRoll(k){
   try{ var g=S.tm&&S.tm.g; if(!g||!k) return; var R=S.ka.rem[k];
+    if(!R&&goiAhead(S.tm,g,k)) return;
     if(!R){ if(SEEN.from[k]){ delete SEEN.from[k]; tmAsk([],{k:[k]}); } return; }   /* a line known from this device: its next lines */
     if(!R.tail||R.left>120||S.ka.tail[R.tail]) return;
     var t=R.tail; S.ka.tail[t]=1;
@@ -8899,6 +8900,7 @@ function seenPack(m,g){ var t=JSON.stringify(m), a=new Uint16Array(t.length); fo
 function seenOpen(b,g){ try{ var a=seenMix(new Uint16Array(b.slice(0)),g), t=''; for(var i=0;i<a.length;i+=8192) t+=String.fromCharCode.apply(null,a.subarray(i,i+8192)); return JSON.parse(t); }catch(e){ return null; } }
 function seenLoad(g){
   SEEN={g:g,m:{},from:{},t:0}; if(!g||g.length<2||khoLock(S.tm&&S.tm.name||g)) return;
+  if(goiOk()){ goiKey(g); goiKey(GOI_SH); }
   kvGet('seen|'+g).then(function(b){
     if(SEEN.g!==g||S.tm.g!==g||!b||!b.byteLength) return; var m=seenOpen(b,g); if(!m||typeof m!=='object') return;
     var old=Date.now()-30*86400e3, L=Object.keys(m).filter(function(k){ return m[k]&&m[k][6]>old; }).sort(function(a,c){ return m[a][6]-m[c][6]; }), n=0;
@@ -8979,6 +8981,140 @@ function khoNoAi(kind){
     return !!(S.ka.hitAt[g]&&Date.now()-S.ka.hitAt[g]<300000);
   }catch(e){ return false; }
 }
+/* GOI-BEGIN ---------- 21/12/2026 (shop: "làm đi", the Cloudflare bill): the shop's lines as ready files ----------
+   Each game's locked lines are also kept as files on hongsub-goi (goi/build.mjs, made again every few hours): a line
+   looked up there costs the shop nothing. The game's key comes from the server (/gk, only for a game open to this
+   machine) once every 10 minutes; each line in the files is locked with its own English text as well. A line is
+   looked up there first; when every text of a question is there, the server is not asked. A text not there, or the
+   files not ready in time (0.25 s, or 0.12 s while the files come slowly: measured 21/12, a file is 65 ms from Cloudflare once it
+   is near, 400 ms the first time), goes to the server as before (it also finds lines read with letters wrong, other games'
+   lines and the players' lines). A game the shop changed today is left to the server until its new files are made. */
+var GOI='https://hongsub-goi.nvhnhi96.workers.dev/', GOI_SH='zz nhan chung';
+function goiWait(){ var L=GS.ms.slice().sort(function(a,b){ return a-b; }); return L.length>=3&&L[L.length>>1]>300?120:250; }
+var GS={key:{},bk:{},ck:{},put:{},row:{},n:0,ms:[],off:0};
+var GOI_RX=null; try{ GOI_RX={name:/^([A-Z][A-Za-z0-9' .\-]{1,24}):\s+([\s\S]{4,})$/,sent:new RegExp('(?<=[.!?…。！？])\\s+(?=[A-Z"\'“(¿¡]|$)')}; }catch(e){ GOI_RX=null; }
+function goiOk(){ return !GS.off&&!!GOI_RX&&typeof DecompressionStream!=='undefined'&&typeof TextEncoder!=='undefined'&&typeof Blob!=='undefined'&&typeof Response!=='undefined'; }
+function goiH53(str){
+  var h1=0xdeadbeef, h2=0x41c6ce57;
+  for(var i=0;i<str.length;i++){ var ch=str.charCodeAt(i); h1=Math.imul(h1^ch,2654435761); h2=Math.imul(h2^ch,1597334677); }
+  h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);
+  h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);
+  return 4294967296*(2097151&h2)+(h1>>>0);
+}
+var GOI_K=[0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+function goiSha(m){   /* SHA-256 of the bytes m (Uint8Array) -> Uint8Array(32); crypto.subtle is not on every page this runs in */
+  var l=m.length, n=((l+9+63)>>6)<<6, b=new Uint8Array(n); b.set(m); b[l]=0x80; var bits=l*8;
+  b[n-4]=bits>>>24&255; b[n-3]=bits>>>16&255; b[n-2]=bits>>>8&255; b[n-1]=bits&255; b[n-5]=Math.floor(l/536870912)&255;
+  var H=[0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19], W=new Array(64);
+  for(var o=0;o<n;o+=64){
+    for(var t=0;t<16;t++) W[t]=(b[o+4*t]<<24)|(b[o+4*t+1]<<16)|(b[o+4*t+2]<<8)|b[o+4*t+3];
+    for(t=16;t<64;t++){ var x=W[t-15], y=W[t-2]; W[t]=(((x>>>7|x<<25)^(x>>>18|x<<14)^(x>>>3))+W[t-7]+((y>>>17|y<<15)^(y>>>19|y<<13)^(y>>>10))+W[t-16])|0; }
+    var a=H[0],c=H[1],d=H[2],e=H[3],f=H[4],g=H[5],h=H[6],k=H[7];
+    for(t=0;t<64;t++){
+      var t1=(k+((f>>>6|f<<26)^(f>>>11|f<<21)^(f>>>25|f<<7))+((f&g)^(~f&h))+GOI_K[t]+W[t])|0, t2=(((a>>>2|a<<30)^(a>>>13|a<<19)^(a>>>22|a<<10))+((a&c)^(a&d)^(c&d)))|0;
+      k=h; h=g; g=f; f=(e+t1)|0; e=d; d=c; c=a; a=(t1+t2)|0;
+    }
+    H[0]=(H[0]+a)|0; H[1]=(H[1]+c)|0; H[2]=(H[2]+d)|0; H[3]=(H[3]+e)|0; H[4]=(H[4]+f)|0; H[5]=(H[5]+g)|0; H[6]=(H[6]+h)|0; H[7]=(H[7]+k)|0;
+  }
+  var out=new Uint8Array(32); for(var i=0;i<8;i++){ out[4*i]=H[i]>>>24&255; out[4*i+1]=H[i]>>>16&255; out[4*i+2]=H[i]>>>8&255; out[4*i+3]=H[i]&255; } return out;
+}
+function goiU8(s){ return new TextEncoder().encode(s); }
+function goiHex(s){ var a=new Uint8Array(s.length>>1); for(var i=0;i<a.length;i++) a[i]=parseInt(s.substr(2*i,2),16); return a; }
+function goiStream(key,n){ var out=new Uint8Array(n), b=new Uint8Array(key.length+4); b.set(key);
+  for(var o=0,j=0;o<n;o+=32,j++){ var L=key.length; b[L]=j>>>24&255; b[L+1]=j>>>16&255; b[L+2]=j>>>8&255; b[L+3]=j&255; var h=goiSha(b); out.set(h.subarray(0,Math.min(32,n-o)),o); } return out; }
+function goiGet(u,j){ return fetch(u).then(function(r){ if(!r.ok) throw new Error('goi '+r.status); return j?r.json():r.arrayBuffer(); }); }
+/* the game's key and its files' place: {k, base, nb, nc} or null (not open to this machine, or no files yet) */
+function goiKey(g){
+  var e=GS.key[g]; if(e&&Date.now()-e.t<600000) return e.p;
+  var p=fetch(KHO+'gk',{method:'POST',body:JSON.stringify({g:g,dev:vipDev(),kt:khoKt()||undefined})}).then(function(r){ return r.ok?r.json():null; })
+    .then(function(d){ if(!d||!d.k||!d.p) return null; var base=GOI+d.p;
+      return goiGet(base+'i.json',1).then(function(ix){ return ix&&ix.nb?{k:d.k,base:base,nb:ix.nb,nc:ix.nc}:null; }); })
+    .catch(function(){ return null; });
+  GS.key[g]={t:Date.now(),p:p}; return p;
+}
+function goiBucket(P,i){ var u=P.base+'b/'+i+'.bin';
+  if(!GS.bk[u]){ if(Object.keys(GS.bk).length>3000) GS.bk={}; GS.bk[u]=goiGet(u).then(function(b){ return new Uint8Array(b); }).catch(function(e){ delete GS.bk[u]; throw e; }); }
+  return GS.bk[u]; }
+/* where the line (kind, key) is: {c: chunk, pos, key: the chunk's key} or null */
+function goiFind(P,kind,ck){
+  if(!P||!ck||ck.length<2) return Promise.resolve(null);
+  var h=goiH53(kind+'|'+ck), hb=[], x=h; for(var q=6;q>=0;q--){ hb[q]=x%256; x=Math.floor(x/256); }
+  return goiBucket(P,h%P.nb).then(function(B){
+    var lo=0, hi=B.length/31-1;
+    while(lo<=hi){ var m=(lo+hi)>>1, c=0; for(var q=0;q<7&&!c;q++) c=B[m*31+q]-hb[q];
+      if(c===0){ var lk=goiSha(goiU8(P.k+'|'+kind+'|'+ck)), pl=new Uint8Array(24); for(var j=0;j<24;j++) pl[j]=B[m*31+7+j]^lk[j];
+        if(pl[21]!==72||pl[22]!==83||pl[23]!==49) return null;
+        return {c:pl[0]*16777216+(pl[1]<<16)+(pl[2]<<8)+pl[3],pos:pl[4],key:pl.slice(5,21)}; }
+      if(c<0) lo=m+1; else hi=m-1; }
+    return null; });
+}
+function goiChunk(P,c,key){ var u=P.base+'c/'+c+'.bin';
+  if(!GS.ck[u]){ if(Object.keys(GS.ck).length>600){ GS.ck={}; GS.put={}; }
+    GS.ck[u]=goiGet(u).then(function(b){ var a=new Uint8Array(b), s=goiStream(key,a.length); for(var i=0;i<a.length;i++) a[i]^=s[i];
+      return new Response(new Blob([a]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text(); })
+      .then(function(t){ return JSON.parse(t); }).catch(function(e){ delete GS.ck[u]; throw e; }); }
+  return GS.ck[u]; }
+/* a chunk's lines go into this game's lines in memory, as the server's do (once a chunk) */
+function goiPut(my,g,P,c,d){
+  var u=P.base+'c/'+c; if(GS.put[u]===my||S.tm!==my) return 0; GS.put[u]=my; var n0=my.n;
+  (d.r||[]).forEach(function(r){ tmPutLocal(r[1],r[2],r[3],r[4],r[5],r[6],1); if(r[1]==='s') GS.row[g+'|'+trKey(r[2])]={P:P,nx:d.nx}; });
+  if(Object.keys(GS.row).length>60000) GS.row={};
+  return my.n-n0;
+}
+/* the lines after this line, when they are not here yet (the player goes through the story) */
+function goiAhead(my,g,k){
+  var e=GS.row[g+'|'+k]; if(!e) return false; if(!e.nx) return true;
+  var c=e.nx[0], key=goiHex(e.nx[1]); goiChunk(e.P,c,key).then(function(d){ if(goiPut(my,g,e.P,c,d)) try{ FSK.clear(); }catch(x){} }).catch(function(){}); return true;
+}
+function goiForms(text){   /* the server's forms() (kho/src/index.js): the keys a text may have in the store */
+  var t=String(text||'').trim(), main=[t], more=[], N=GOI_RX.name;
+  var m=N.exec(t); if(m) main.push(m[2]);
+  var L=t.split('\n').map(function(s){ return s.trim(); }).filter(Boolean);
+  if(L.length>=2&&L.length<=6) L.forEach(function(l){ more.push(l); var m2=N.exec(l); if(m2) more.push(m2[2]); });
+  var one=t.replace(/\s*\n\s*/g,' '); if(L.length>=2) more.push(one);
+  var parts=one.split(GOI_RX.sent).map(function(s){ return s.trim(); }).filter(function(s){ return s.length>1; });
+  if(parts.length>=2&&parts.length<=6) parts.forEach(function(p){ more.push(p); });
+  if(/\d/.test(t)&&!/\n/.test(t)&&t.split(/\s+/).length<=6&&!/[.!?]["”’)]*$/.test(t)){ var nn=(t.match(/\d[\d,.]*/g)||[]).length; if(nn&&nn<=3) more.push(t.replace(/\d[\d,.]*/g,'NUM')); }
+  var f=function(a){ return a.map(trKey).filter(function(k){ return k.length>=2; }); };
+  return {main:f(main),more:f(more),lines:L,parts:parts};
+}
+/* the texts (and next-lines keys) looked up in the files. true: every one is there (its lines are now in memory) */
+function goiLook(my,g,texts,keys){
+  var t0=Date.now();
+  return Promise.all([goiKey(g),goiKey(GOI_SH)]).then(function(PP){
+    var P=PP[0], Q=PP[1]; if(!P||S.tm!==my) return false;
+    var F=texts.map(goiForms), want={}, hits={};
+    F.forEach(function(f){ f.main.concat(f.more).forEach(function(k){ want[k]=1; }); });
+    keys.forEach(function(k){ want[k]=1; });
+    var ks=Object.keys(want).slice(0,60), loads=[];
+    return Promise.all(ks.map(function(k){
+      return Promise.all([goiFind(P,'s',k),goiFind(P,'z',k),Q?goiFind(Q,'s',k):null,Q?goiFind(Q,'z',k):null]).then(function(a){
+        [[P,a[0]],[P,a[1]],[Q,a[2]],[Q,a[3]]].forEach(function(x,i){ if(!x[1]) return; if(i>=2&&(i===2?a[0]:a[1])) return;   /* the game's own line before the shared labels */
+          hits[k]=1; loads.push({P:x[0],at:x[1],s:i===0}); });
+      });
+    })).then(function(){
+      var has=function(k){ return !!hits[k]||!!hits[trKey(String(k))]; };
+      var ok=keys.every(has)&&F.every(function(f,i){
+        if(f.lines.length>=2&&f.lines.length<=6) return f.lines.every(function(l){ var k=trKey(l.replace(GOI_RX.name,'$2')); return k.length<4||has(k)||has(trKey(l)); });
+        return f.main.some(has)||(f.parts.length>=2&&f.parts.length<=6&&f.parts.every(function(p){ return has(trKey(p))||has(trKey(p.replace(GOI_RX.name,'$2'))); }));
+      });
+      if(!loads.length) return false;
+      /* the chunks of the lines found, and (for a subtitle) the chunk after it */
+      var seen={};
+      return Promise.all(loads.map(function(L){ var u=L.P.base+L.at.c; if(seen[u]) return seen[u]; return seen[u]=goiChunk(L.P,L.at.c,L.at.key).then(function(d){ return {L:L,d:d}; }); })).then(function(R){
+        if(S.tm!==my) return false; var n=0;
+        R.forEach(function(x){ n+=goiPut(my,x.L.P===P?g:GOI_SH,x.L.P,x.L.at.c,x.d); });
+        R.forEach(function(x){ if(x.L.s&&x.d.nx){ var c=x.d.nx[0]; goiChunk(x.L.P,c,goiHex(x.d.nx[1])).then(function(d2){ if(goiPut(my,g,x.L.P,c,d2)) try{ FSK.clear(); }catch(e){} }).catch(function(){}); } });
+        if(n){ try{ FSK.clear(); }catch(e){} }
+        if(loads.some(function(L){ return L.s; })){ S.ka.gotG[g]=1; S.ka.hitAt[g]=Date.now(); }
+        GS.n++; GS.ms=GS.ms.concat([Date.now()-t0]).slice(-8);
+        if(ok&&(GS.n<=3||GS.n%25===0)) log('kho dịch chung (file sẵn, không tốn máy chủ): '+ks.filter(has).length+' câu trong '+(Date.now()-t0)+'ms');
+        return ok;
+      });
+    });
+  }).catch(function(e){ if(!GS.errAt||Date.now()-GS.errAt>300000){ GS.errAt=Date.now(); log('kho dịch chung: file sẵn chưa đọc được ('+String((e&&e.message)||e).slice(0,40)+'), hỏi máy chủ'); } return false; });
+}
+/* GOI-END */
 function tmAsk(texts,o){
   /* 9/12/2026 ("khỏi chọn game lúc đầu"): with no game chosen the lines read are still asked (the server looks in every
      game's store); each line found says its game, and gdSee chooses that game */
@@ -8992,9 +9128,10 @@ function tmAsk(texts,o){
   var kk=(o.k||[]).filter(function(k){ var q=g+'|k|'+k; if(S.ka.at[q]&&now-S.ka.at[q]<600000) return false; S.ka.at[q]=now; return true; }).slice(0,8);
   var hs=(o.hs||[]).filter(function(h){ var q=g+'|h|'+h; if(S.ka.at[q]&&now-S.ka.at[q]<600000) return false; S.ka.at[q]=now; return true; }).slice(0,16);
   if(!t.length&&!kk.length&&!hs.length) return wait.length?Promise.all(wait).then(function(){ return true; }):Promise.resolve(false);
-  if(S.ka.fly>=4&&!o.must) return wait.length?Promise.all(wait).then(function(){ return true; }):Promise.resolve(false);   /* many questions in flight: the line asks again when it is translated */
+  var srv=function(){
+  if(S.ka.fly>=4&&!o.must) return Promise.resolve(false).then(function(v){ ks.forEach(function(k){ delete S.ka.p[k]; }); return v; });   /* many questions in flight: the line asks again when it is translated */
   S.ka.fly++; var t0=Date.now(); S.ka.last=t0;
-  var p=fetch(KHO+'q',{method:'POST',body:JSON.stringify({g:g,dev:vipDev(),kt:khoKt()||undefined,t:t,k:kk,hs:hs,w:o.w===0?0:1,wn:o.wn||undefined})})   /* text/plain: no extra round trip for CORS */
+  return fetch(KHO+'q',{method:'POST',body:JSON.stringify({g:g,dev:vipDev(),kt:khoKt()||undefined,t:t,k:kk,hs:hs,w:o.w===0?0:1,wn:o.wn||undefined})})   /* text/plain: no extra round trip for CORS */
     .then(function(r){ return r.ok?r.json():null; })
     .then(function(d){
       if(!d||S.tm!==my) return false;
@@ -9006,6 +9143,16 @@ function tmAsk(texts,o){
       return true; })
     .catch(function(e){ if(!S.ka.errAt||Date.now()-S.ka.errAt>60000){ S.ka.errAt=Date.now(); log('kho dịch chung: chưa hỏi được máy chủ ('+String((e&&e.message)||e).slice(0,50)+'), câu này dịch bằng AI'); } return false; })
     .then(function(v){ S.ka.fly--; ks.forEach(function(k){ delete S.ka.p[k]; if(v) S.ka.at[k]=Date.now(); else delete S.ka.at[k]; }); return v; });   /* a question that failed may be asked again at once */
+  };
+  /* 21/12/2026: the ready files first (goiLook); the server only for what they do not have, or after goiWait() */
+  var p;
+  if(g&&!hs.length&&goiOk()){
+    var gp=goiLook(my,g,t,kk);
+    p=Promise.race([gp,new Promise(function(ok){ setTimeout(function(){ ok(null); },goiWait()); })]).then(function(v){
+      if(v!==true) return srv();
+      ks.forEach(function(k){ delete S.ka.p[k]; S.ka.at[k]=Date.now(); }); return true;
+    });
+  } else p=srv();
   ks.forEach(function(k){ S.ka.p[k]=p; });
   return wait.length?Promise.all(wait.concat([p])).then(function(){ return true; }):p;
 }
