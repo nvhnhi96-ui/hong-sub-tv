@@ -202,7 +202,7 @@ async function labels(env, ctx, req, b) {
   const dev = String(b.dev || '').slice(0, 64) || ip, day = today(), kd = day + '|d|' + dev, ki = day + '|i|' + ip;
   const [uu, rr] = await env.DB.batch([
     env.DB.prepare('SELECT d,n FROM u WHERE d IN (?1, ?2)').bind(kd, ki),
-    env.DB.prepare(`SELECT ${COLS} FROM l WHERE g=?1 AND kind='z' AND lk=1 ORDER BY id LIMIT 3000`).bind(g),
+    env.DB.prepare(`SELECT ${COLS} FROM l INDEXED BY l_gz WHERE g=?1 AND kind='z' AND lk=1 ORDER BY id LIMIT 3000`).bind(g),
   ]);
   const used = {}; (uu.results || []).forEach(x => { used[x.d] = x.n; });
   if (!GL.vip && ((used[kd] || 0) > CAP_DEV || (used[ki] || 0) > CAP_IP)) return json({ r: [], cap: 1 });
@@ -244,7 +244,7 @@ async function lookup(env, ctx, req, b) {
      more (short words and labels change with the game: those stay the game's own and the shared labels). */
   const xKeys = [...sKeys].filter(k => k.length >= XMIN);
   const q1 = [
-    env.DB.prepare(`SELECT ${COLS},hk,g FROM l WHERE hk IN (SELECT value FROM json_each(?1)) AND g IN (?2, ?3)`).bind(JSON.stringify(hks), g, SHARED),
+    env.DB.prepare(`SELECT ${COLS},hk,g FROM l INDEXED BY l_hk WHERE hk IN (SELECT value FROM json_each(?1)) AND g IN (?2, ?3)`).bind(JSON.stringify(hks), g, SHARED),
     env.DB.prepare('SELECT d,n FROM u WHERE d IN (?1, ?2)').bind(kd, ki),
     xKeys.length ? env.DB.prepare(`SELECT ${COLS},hk,g FROM l WHERE hk IN (SELECT value FROM json_each(?1)) AND kind='s' AND g NOT IN (?2, ?3) ORDER BY lk DESC, std DESC, id LIMIT 200`).bind(JSON.stringify(xKeys.map(k => hk('s', k))), g, SHARED) : null,
   ].filter(Boolean);
@@ -418,7 +418,11 @@ async function gameNames(env, ctx) {
 
 /* ---------- copying the store from WordPress ---------- */
 /* the tables (kho/schema.sql), made on the first run */
-const SCHEMA = "CREATE TABLE IF NOT EXISTS l (id INTEGER PRIMARY KEY, g TEXT NOT NULL, kind TEXT NOT NULL, en TEXT, vi TEXT, who TEXT, gd TEXT, std INTEGER, lk INTEGER, hk INTEGER, a1 INTEGER, a2 INTEGER, a3 INTEGER, sh TEXT);\nCREATE INDEX IF NOT EXISTS l_hk ON l(hk);\nCREATE INDEX IF NOT EXISTS l_g ON l(g, id);\nCREATE INDEX IF NOT EXISTS l_a1 ON l(g, a1) WHERE a1 IS NOT NULL;\nCREATE INDEX IF NOT EXISTS l_a2 ON l(g, a2) WHERE a2 IS NOT NULL;\nCREATE INDEX IF NOT EXISTS l_a3 ON l(g, a3) WHERE a3 IS NOT NULL;\nCREATE INDEX IF NOT EXISTS l_sh ON l(g, sh) WHERE sh IS NOT NULL;\nCREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);\nCREATE TABLE IF NOT EXISTS u (d TEXT PRIMARY KEY, n INTEGER NOT NULL DEFAULT 0);\nCREATE TABLE IF NOT EXISTS wc (k TEXT PRIMARY KEY, t INTEGER, ct TEXT, b BLOB);\nCREATE TABLE IF NOT EXISTS us (d TEXT NOT NULL, id INTEGER NOT NULL, PRIMARY KEY (d, id)) WITHOUT ROWID;";
+const SCHEMA = "CREATE TABLE IF NOT EXISTS l (id INTEGER PRIMARY KEY, g TEXT NOT NULL, kind TEXT NOT NULL, en TEXT, vi TEXT, who TEXT, gd TEXT, std INTEGER, lk INTEGER, hk INTEGER, a1 INTEGER, a2 INTEGER, a3 INTEGER, sh TEXT);\nCREATE INDEX IF NOT EXISTS l_hk ON l(hk);\nCREATE INDEX IF NOT EXISTS l_g ON l(g, id);\nCREATE INDEX IF NOT EXISTS l_a1 ON l(g, a1) WHERE a1 IS NOT NULL;\nCREATE INDEX IF NOT EXISTS l_a2 ON l(g, a2) WHERE a2 IS NOT NULL;\nCREATE INDEX IF NOT EXISTS l_a3 ON l(g, a3) WHERE a3 IS NOT NULL;\nCREATE INDEX IF NOT EXISTS l_sh ON l(g, sh) WHERE sh IS NOT NULL;\nCREATE INDEX IF NOT EXISTS l_gz ON l(g, id) WHERE kind='z' AND lk=1;\nCREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);\nCREATE TABLE IF NOT EXISTS u (d TEXT PRIMARY KEY, n INTEGER NOT NULL DEFAULT 0);\nCREATE TABLE IF NOT EXISTS wc (k TEXT PRIMARY KEY, t INTEGER, ct TEXT, b BLOB);\nCREATE TABLE IF NOT EXISTS us (d TEXT NOT NULL, id INTEGER NOT NULL, PRIMARY KEY (d, id)) WITHOUT ROWID;";
+/* 21/12/2026 (shop: the Cloudflare bill, $455 in a month, 43 billion rows read a day): D1 keeps no table statistics, so
+   for "hk IN (...) AND g IN (...)" SQLite took the index on g and read the whole game (GTA VI: about 400,000 rows) for
+   each question (95,000 a day). Every lookup by hk now names its index (INDEXED BY l_hk): a few rows each. The shop
+   labels of a game have an index of their own (l_gz). A new query on l that filters by hk must say INDEXED BY l_hk. */
 async function ensure(env) { if (ensure.done) return; await env.DB.exec(SCHEMA); ensure.done = true; }
 async function meta(env) { const r = await env.DB.prepare('SELECT k,v FROM meta').all(); const m = {}; (r.results || []).forEach(x => { m[x.k] = x.v; }); return m; }
 const setMeta = (env, k, v) => env.DB.prepare('INSERT INTO meta(k,v) VALUES(?1,?2) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind(k, String(v));
@@ -597,8 +601,8 @@ async function seeStat(env, g) {
 async function seeRows(env, g, who, aw, ak, n) {
   await ensureSee(env);
   const q = who
-    ? env.DB.prepare("SELECT sp.who, sp.k, sp.en, sp.n, sp.dv, sp.t1, sp.t2, l.id, l.vi FROM sp LEFT JOIN l ON l.hk=sp.h AND l.g=sp.g AND l.kind='s' WHERE sp.g=?1 AND sp.who=?2 AND sp.k>?3 ORDER BY sp.k LIMIT ?4").bind(g, who, ak, n)
-    : env.DB.prepare("SELECT sp.who, sp.k, sp.en, sp.n, sp.dv, sp.t1, sp.t2, l.id, l.vi FROM sp LEFT JOIN l ON l.hk=sp.h AND l.g=sp.g AND l.kind='s' WHERE sp.g=?1 AND (sp.who>?2 OR (sp.who=?2 AND sp.k>?3)) ORDER BY sp.who, sp.k LIMIT ?4").bind(g, aw, ak, n);
+    ? env.DB.prepare("SELECT sp.who, sp.k, sp.en, sp.n, sp.dv, sp.t1, sp.t2, l.id, l.vi FROM sp LEFT JOIN l INDEXED BY l_hk ON l.hk=sp.h AND l.g=sp.g AND l.kind='s' WHERE sp.g=?1 AND sp.who=?2 AND sp.k>?3 ORDER BY sp.k LIMIT ?4").bind(g, who, ak, n)
+    : env.DB.prepare("SELECT sp.who, sp.k, sp.en, sp.n, sp.dv, sp.t1, sp.t2, l.id, l.vi FROM sp LEFT JOIN l INDEXED BY l_hk ON l.hk=sp.h AND l.g=sp.g AND l.kind='s' WHERE sp.g=?1 AND (sp.who>?2 OR (sp.who=?2 AND sp.k>?3)) ORDER BY sp.who, sp.k LIMIT ?4").bind(g, aw, ak, n);
   const rs = (await q.all()).results || [], z = rs[rs.length - 1];
   return { r: rs.map(x => [x.who, x.en, x.n, x.dv, x.t1, x.t2, x.id || 0, x.vi || '']), aw: z ? z.who : aw, ak: z ? z.k : ak, more: rs.length === n ? 1 : 0 };
 }
@@ -630,7 +634,7 @@ async function goMaster(env, b) {
 /* the website's waiting proposals and its list of replaced lines, carried over once: {prop:[[g,en,vi_old,vi_new,n,t]], hist:[[g,en,vi_old,vi_new,who,net,why,t]]} */
 async function carry(env, b) {
   const one = async (g, en) => {
-    for (const kind of ['s', 'z']) { const h = hk(kind, trKey(en)); if (await env.DB.prepare('SELECT 1 x FROM l WHERE g=?1 AND hk=?2 AND kind=?3').bind(g, h, kind).first('x')) return [h, kind]; }
+    for (const kind of ['s', 'z']) { const h = hk(kind, trKey(en)); if (await env.DB.prepare('SELECT 1 x FROM l INDEXED BY l_hk WHERE g=?1 AND hk=?2 AND kind=?3').bind(g, h, kind).first('x')) return [h, kind]; }
     return [hk('s', trKey(en)), 's'];
   };
   let p = 0, h = 0;
@@ -687,7 +691,7 @@ async function adminImport(env, b) {
     byK.set(ck, { en, vi, who: s60(x.who, 60), gd: s60(x.gd, 8), emo: s60(x.emo, 40), h: hk('s', ck) });
   }
   const list = [...byK.values()]; if (!list.length) return { set: 0, added: 0, dropped: 0 };
-  const ex = (await env.DB.prepare("SELECT id,hk,lk FROM l WHERE g=?1 AND kind='s' AND hk IN (SELECT value FROM json_each(?2))").bind(g, JSON.stringify(list.map(x => x.h))).all()).results || [];
+  const ex = (await env.DB.prepare("SELECT id,hk,lk FROM l INDEXED BY l_hk WHERE g=?1 AND kind='s' AND hk IN (SELECT value FROM json_each(?2))").bind(g, JSON.stringify(list.map(x => x.h))).all()).results || [];
   const exM = new Map(); for (const r of ex) (exM.get(r.hk) || exM.set(r.hk, []).get(r.hk)).push(r);
   let nid = Math.max(NID0, +((await env.DB.prepare("SELECT v FROM meta WHERE k='nid'").first('v')) || 0));
   const st = [], drop = []; let set = 0, added = 0;
@@ -717,7 +721,7 @@ async function adminWho(env, b) {
   const st = [];
   for (const x of (Array.isArray(b.items) ? b.items : []).slice(0, 1000)) {
     if (!x) continue; const ck = trKey(x.en); if (ck.length < 2) continue;
-    st.push(env.DB.prepare("UPDATE l SET who=COALESCE(?3,who), gd=COALESCE(?4,gd), emo=COALESCE(?5,emo) WHERE g=?1 AND hk=?2 AND kind='s' AND lk=1").bind(g, hk('s', ck), s60(x.who, 60), s60(x.gd, 8), s60(x.emo, 40)));
+    st.push(env.DB.prepare("UPDATE l INDEXED BY l_hk SET who=COALESCE(?3,who), gd=COALESCE(?4,gd), emo=COALESCE(?5,emo) WHERE g=?1 AND hk=?2 AND kind='s' AND lk=1").bind(g, hk('s', ck), s60(x.who, 60), s60(x.gd, 8), s60(x.emo, 40)));
   }
   let set = 0;
   for (let i = 0; i < st.length; i += 200) (await env.DB.batch(st.slice(i, i + 200))).forEach(r => { set += (r.meta && r.meta.changes) || 0; });
@@ -807,7 +811,7 @@ export default {
           if (u.pathname === '/admin/rename') {
             const f = String(b.from || ''), t = String(b.to || ''); if (f.length < 2 || t.length < 2 || f === t) return json({ err: 'bad' }, 400);
             const [a, d] = await env.DB.batch([
-              env.DB.prepare("UPDATE l SET g=?2 WHERE g=?1 AND kind='s' AND lk=1 AND NOT EXISTS (SELECT 1 FROM l x WHERE x.g=?2 AND x.hk=l.hk AND x.kind='s' AND x.lk=1)").bind(f, t),
+              env.DB.prepare("UPDATE l SET g=?2 WHERE g=?1 AND kind='s' AND lk=1 AND NOT EXISTS (SELECT 1 FROM l x INDEXED BY l_hk WHERE x.g=?2 AND x.hk=l.hk AND x.kind='s' AND x.lk=1)").bind(f, t),
               env.DB.prepare("DELETE FROM l WHERE g=?1 AND kind='s' AND lk=1").bind(f)]);
             return json({ moved: (a.meta && a.meta.changes) || 0, dropped: (d.meta && d.meta.changes) || 0 });
           }

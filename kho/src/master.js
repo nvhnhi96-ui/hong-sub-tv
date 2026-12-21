@@ -153,7 +153,7 @@ async function missStat(env, g, day, items) {
   });
   if (!A.length) return;
   const all = [...new Set(A.flatMap(a => a.hs))];
-  const got = new Set(((await env.DB.prepare('SELECT hk FROM l WHERE g=?1 AND hk IN (SELECT value FROM json_each(?2))').bind(g, JSON.stringify(all)).all()).results || []).map(r => Number(r.hk)));
+  const got = new Set(((await env.DB.prepare('SELECT hk FROM l INDEXED BY l_hk WHERE g=?1 AND hk IN (SELECT value FROM json_each(?2))').bind(g, JSON.stringify(all)).all()).results || []).map(r => Number(r.hk)));
   const C = new Map(); A.forEach(a => { const k = a.why + ':' + (a.hs.some(h => got.has(h)) ? 'co' : 'khong'); const o = C.get(k) || { n: 0, ex: a.en }; o.n++; C.set(k, o); });
   await env.DB.batch([...C].map(([k, o]) => env.DB.prepare('INSERT INTO mstat(day,g,why,n,ex) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(day,g,why) DO UPDATE SET n=n+excluded.n, ex=excluded.ex').bind(day, g, k, o.n, o.ex.slice(0, 160))));
 }
@@ -181,7 +181,7 @@ export async function addLines(env, b, X) {
   const hs = JSON.stringify([...new Set(P.map(p => p.h))]);
   const xs = [...new Set(P.filter(p => p.kind === 's' && p.q <= 2 && Array.from(p.nm).length >= 20).map(p => p.h))];
   const q = [
-    env.DB.prepare('SELECT id,kind,en,vi,who,gd,std,lk,q,n,hk FROM l WHERE hk IN (SELECT value FROM json_each(?1)) AND g=?2').bind(hs, g),
+    env.DB.prepare('SELECT id,kind,en,vi,who,gd,std,lk,q,n,hk FROM l INDEXED BY l_hk WHERE hk IN (SELECT value FROM json_each(?1)) AND g=?2').bind(hs, g),
     env.DB.prepare('SELECT hk,kind,en,vi,q,std,n,dv FROM lp WHERE g=?2 AND hk IN (SELECT value FROM json_each(?1))').bind(hs, g),
   ];
   if (xs.length) q.push(env.DB.prepare("SELECT DISTINCT hk FROM l WHERE hk IN (SELECT value FROM json_each(?1)) AND kind='s' AND lk=1 AND g<>?2").bind(JSON.stringify(xs), g));
@@ -208,7 +208,7 @@ export async function addLines(env, b, X) {
     }
     if (!r) {
       const res = await env.DB.batch([...writeRows(env, [], [row19(null, g, p.kind, p.en, p.vi, p.who, p.gd, p.std, p.q, 1, now, '', '')]),
-        env.DB.prepare('SELECT id,kind,en,vi,who,gd,std,lk,q,n FROM l WHERE g=?1 AND hk=?2 AND kind=?3').bind(g, p.h, p.kind)]);
+        env.DB.prepare('SELECT id,kind,en,vi,who,gd,std,lk,q,n FROM l INDEXED BY l_hk WHERE g=?1 AND hk=?2 AND kind=?3').bind(g, p.h, p.kind)]);
       const nr = (res[res.length - 1].results || [])[0]; if (nr) L.set(key, nr);
       cntRow(add, p.kind, 0); ok++; continue;
     }
@@ -272,7 +272,7 @@ async function label(env, X, g, gn, p, key, L, LP, add, now) {
         env.DB.prepare("SELECT vi FROM l WHERE hk=?1 AND kind='z' AND g NOT LIKE 'zz %' GROUP BY vi ORDER BY COUNT(*) DESC LIMIT 1").bind(p.h),
       ]);
       const ng = (a.results[0] || {}).c || 0, cv = (b.results[0] || {}).vi;
-      if (ng >= 3 && cv && !(await env.DB.prepare("SELECT 1 x FROM l WHERE hk=?1 AND g=?2 AND kind='z'").bind(p.h, SHARED).first('x'))) {
+      if (ng >= 3 && cv && !(await env.DB.prepare("SELECT 1 x FROM l INDEXED BY l_hk WHERE hk=?1 AND g=?2 AND kind='z'").bind(p.h, SHARED).first('x'))) {
         await env.DB.batch([...writeRows(env, [], [row19(null, SHARED, 'z', p.en, cv, '', '', 0, 2, ng, now, '', '')]), gmAdd(env, SHARED, 'Nhan chung', { n: 1 })]);
       }
     }
@@ -312,7 +312,7 @@ async function load(env, b, mode) {
   }
   const hs = JSON.stringify([...new Set([...P.values()].map(p => p.h))]);
   const [rl, rp] = await env.DB.batch([
-    env.DB.prepare('SELECT id,kind,en,vi,who,gd,std,lk,q,n,t,dv,emo,hk FROM l WHERE hk IN (SELECT value FROM json_each(?1)) AND g=?2').bind(hs, g),
+    env.DB.prepare('SELECT id,kind,en,vi,who,gd,std,lk,q,n,t,dv,emo,hk FROM l INDEXED BY l_hk WHERE hk IN (SELECT value FROM json_each(?1)) AND g=?2').bind(hs, g),
     env.DB.prepare('SELECT hk,kind FROM lp WHERE g=?2 AND hk IN (SELECT value FROM json_each(?1))').bind(hs, g),
   ]);
   const L = new Map((rl.results || []).map(r => [Number(r.hk) + '|' + r.kind, r])), lpDel = (rp.results || []).filter(r => P.has(Number(r.hk) + '|' + r.kind)).map(r => Number(r.hk));
@@ -344,7 +344,7 @@ async function setWho(env, b, two) {
     if (!two && who === '') continue;
     W.set(hk('s', nm), { who, gd, emo });
   }
-  const rs = (await env.DB.prepare("SELECT id,hk,who,gd,emo FROM l WHERE hk IN (SELECT value FROM json_each(?1)) AND g=?2 AND kind='s'").bind(JSON.stringify([...W.keys()]), g).all()).results || [];
+  const rs = (await env.DB.prepare("SELECT id,hk,who,gd,emo FROM l INDEXED BY l_hk WHERE hk IN (SELECT value FROM json_each(?1)) AND g=?2 AND kind='s'").bind(JSON.stringify([...W.keys()]), g).all()).results || [];
   const have = new Set(), up = [];
   for (const r of rs) {
     const w = W.get(Number(r.hk)); if (!w) continue; have.add(Number(r.hk));
@@ -419,9 +419,9 @@ const H = {
       return [200, { ok: true, mode: 'name', to, updated: total, left: 0 }];
     }
     if (b.dry) return [200, { ok: true, mode: 'move', to, rows: total, target_rows: await env.DB.prepare('SELECT COUNT(*) n FROM l WHERE g=?1').bind(to).first('n') }];
-    const mv = await env.DB.prepare('UPDATE l SET g=?2 WHERE id IN (SELECT id FROM l WHERE g=?1 ORDER BY id LIMIT 5000) AND NOT EXISTS (SELECT 1 FROM l x WHERE x.g=?2 AND x.hk=l.hk AND x.kind=l.kind)').bind(from, to).run();
+    const mv = await env.DB.prepare('UPDATE l SET g=?2 WHERE id IN (SELECT id FROM l WHERE g=?1 ORDER BY id LIMIT 5000) AND NOT EXISTS (SELECT 1 FROM l x INDEXED BY l_hk WHERE x.g=?2 AND x.hk=l.hk AND x.kind=l.kind)').bind(from, to).run();
     const moved = mv.meta.changes || 0;
-    const kept = moved < 5000 ? await delRows(env, from, 'AND EXISTS (SELECT 1 FROM l x WHERE x.g=?2 AND x.hk=l.hk AND x.kind=l.kind)', [to], 5000) : 0;
+    const kept = moved < 5000 ? await delRows(env, from, 'AND EXISTS (SELECT 1 FROM l x INDEXED BY l_hk WHERE x.g=?2 AND x.hk=l.hk AND x.kind=l.kind)', [to], 5000) : 0;
     await env.DB.batch([gmCount(env, from), gmCount(env, to), env.DB.prepare('UPDATE gm SET gn=?2 WHERE g=?1').bind(to, gn)]);
     return [200, { ok: true, mode: 'move', to, moved, kept_existing: kept, left: await env.DB.prepare('SELECT COUNT(*) n FROM l WHERE g=?1').bind(from).first('n') }];
   },
@@ -474,7 +474,7 @@ const H = {
     const inb = await env.DB.prepare("SELECT COUNT(*) n FROM lb WHERE bt='purge' AND g=?1").bind(g).first('n');
     if (!inb) return [404, { err: 'khong co ban sao luu' }];
     const rows = (await env.DB.prepare(`SELECT ${BCOLS} FROM lb WHERE bt='purge' AND g=?1 AND NOT EXISTS (SELECT 1 FROM l x WHERE x.id=lb.id) ORDER BY id LIMIT 20000`).bind(g).all()).results || [];
-    const ex = new Set(((await env.DB.prepare('SELECT hk, kind FROM l WHERE g=?1 AND hk IN (SELECT value FROM json_each(?2))').bind(g, JSON.stringify(rows.map(r => hk(r.kind, trKey(r.en))))).all()).results || []).map(r => Number(r.hk) + '|' + r.kind));
+    const ex = new Set(((await env.DB.prepare('SELECT hk, kind FROM l INDEXED BY l_hk WHERE g=?1 AND hk IN (SELECT value FROM json_each(?2))').bind(g, JSON.stringify(rows.map(r => hk(r.kind, trKey(r.en))))).all()).results || []).map(r => Number(r.hk) + '|' + r.kind));
     const put = rows.filter(r => !ex.has(hk(r.kind, trKey(r.en)) + '|' + r.kind)).map(r => row19(r.id, g, r.kind, r.en, r.vi, r.who, r.gd, r.std, r.q, r.n, r.t, r.dv, r.emo));
     if (put.length) await env.DB.batch(writeRows(env, put, []));
     await gmCount(env, g).run();
@@ -485,7 +485,7 @@ const H = {
     const g = gameOf(b.game), items = Array.isArray(b.items) ? b.items.slice(0, 3000) : null;
     if (g.length < 2 || !items) return [400, { err: 'bad request' }];
     const ks = items.filter(it => it && Array.from(trKey(it.en)).length >= 2).map(it => hk(it.kind === 'z' ? 'z' : 's', trKey(it.en)));
-    const found = await env.DB.prepare('SELECT COUNT(*) n FROM l WHERE g=?1 AND lk=0 AND hk IN (SELECT value FROM json_each(?2))').bind(g, JSON.stringify(ks)).first('n');
+    const found = await env.DB.prepare('SELECT COUNT(*) n FROM l INDEXED BY l_hk WHERE g=?1 AND lk=0 AND hk IN (SELECT value FROM json_each(?2))').bind(g, JSON.stringify(ks)).first('n');
     const del = b.really ? await delRows(env, g, 'AND lk=0 AND hk IN (SELECT value FROM json_each(?2))', [JSON.stringify(ks)], 5000) : 0;
     return [200, { ok: true, sent: ks.length, found, deleted: del }];
   },
@@ -539,7 +539,7 @@ const H = {
     if (b.act === 'ok') {
       const vi = b.vi != null ? clean(b.vi, 800) : p.vi_new;
       const st = [env.DB.prepare('DELETE FROM prop WHERE g=?1 AND hk=?2').bind(p.g, p.hk)];
-      if (vi !== '') st.unshift(env.DB.prepare('UPDATE l SET vi=?3, std=1 WHERE g=?1 AND hk=?2 AND kind=?4').bind(p.g, p.hk, vi, p.kind || 's'));
+      if (vi !== '') st.unshift(env.DB.prepare('UPDATE l INDEXED BY l_hk SET vi=?3, std=1 WHERE g=?1 AND hk=?2 AND kind=?4').bind(p.g, p.hk, vi, p.kind || 's'));
       await env.DB.batch(st); return [200, { ok: true, msg: 'Đã duyệt.' }];
     }
     await env.DB.prepare('DELETE FROM prop WHERE id=?1').bind(p.id).run();
@@ -549,7 +549,7 @@ const H = {
   'kho/hist-restore': async (env, b) => {
     const h = await env.DB.prepare('SELECT * FROM hist WHERE id=?1').bind(+b.id || 0).first();
     if (!h) return [200, { ok: false, msg: 'Không tìm thấy lần thay này.' }];
-    const cur = await env.DB.prepare('SELECT id,q,lk,vi FROM l WHERE g=?1 AND hk=?2 AND kind=?3').bind(h.g, h.hk, h.kind || 's').first();
+    const cur = await env.DB.prepare('SELECT id,q,lk,vi FROM l INDEXED BY l_hk WHERE g=?1 AND hk=?2 AND kind=?3').bind(h.g, h.hk, h.kind || 's').first();
     if (!cur) return [200, { ok: false, msg: 'Câu này không còn trong kho.' }];
     if (qOf(cur) >= 3) return [200, { ok: false, msg: 'Câu này shop đã khóa, không khôi phục bản cũ.' }];
     if (cur.vi === h.vi_old) return [200, { ok: false, msg: 'Câu đang dùng đúng bản cũ rồi.' }];
