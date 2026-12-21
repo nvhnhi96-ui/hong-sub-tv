@@ -1,29 +1,38 @@
 name: Goi cau (file tinh tren Cloudflare)
 
-# 21/12/2026: gói câu hay gặp và đoạn kịch bản của kho dịch chung, dựng sẵn thành file tĩnh trên Cloudflare
-# (Workers static assets: tải không tính tiền). Lần này: chỉ thử mã CLOUDFLARE_API_TOKEN bằng một file nhỏ.
+# 21/12/2026: các câu đã khóa của kho dịch chung, dựng sẵn thành file tĩnh trên Cloudflare (hongsub-goi, Workers static
+# assets: tải không tính tiền). goi/build.mjs đọc kho qua hongsub-kho /gh/goi-* bằng mã OIDC của GitHub (không cất mật
+# khẩu ở đâu). Chạy 3 tiếng một lần: game nào shop sửa trong ngày thì app hỏi máy chủ cho tới lần dựng sau.
 on:
   workflow_dispatch:
-    inputs:
-      test:
-        description: 'chỉ thử mã'
-        default: '1'
+  schedule:
+    - cron: '17 */3 * * *'
 
 permissions:
   contents: read
+  id-token: write
+
+concurrency:
+  group: goi
+  cancel-in-progress: false
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Files
+        env:
+          CHECK: '1'
         run: |
-          mkdir -p goi/out
-          echo "hongsub-goi ok $(date -u +%FT%TZ)" > goi/out/ok.txt
+          node --no-warnings goi/test.mjs
+          node --no-warnings goi/build.mjs
+          printf '/*\n  Access-Control-Allow-Origin: *\n  Cache-Control: public, max-age=600\n' > goi/out/_headers
+          echo "files: $(find goi/out -type f | wc -l), $(du -sh goi/out | cut -f1)"
       - name: Deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -41,3 +50,4 @@ jobs:
         run: |
           sleep 10
           curl -s https://hongsub-goi.nvhnhi96.workers.dev/ok.txt
+          curl -s -D - -o /dev/null https://hongsub-goi.nvhnhi96.workers.dev/ok.txt | grep -i 'access-control\|cache-control\|HTTP/'

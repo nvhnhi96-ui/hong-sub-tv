@@ -193,6 +193,29 @@ assert(!q.lock, 'the shared labels stay open');
   assert((await gl(tok({ exp: Date.now() / 1000 - 5 })))[0] === 403, 'old token: refused');
   const bad = tok().split('.'); bad[1] = B({ iss: 'https://token.actions.githubusercontent.com', aud: 'hongsub-kho', repository: 'nvhnhi96-ui/hong-sub-tv', ref: 'refs/heads/kho-long-tieng', exp: Date.now() / 1000 + 300, x: 1 });
   assert((await gl(bad.join('.')))[0] === 403, 'changed token (signature no longer fits): refused');
+  // 21/12/2026: the ready files' job (main branch) reads every game's locked lines; /gk gives a game's key to an open machine
+  const gg = async (path, t) => { const r = await W.fetch(new Request('https://x' + path, { headers: t ? { Authorization: 'Bearer ' + t } : {} }), env, ctx); return [r.status, r.status === 200 ? await r.json() : null]; };
+  const tm = tok({ ref: 'refs/heads/main' });
+  let [s1, g1] = await gg('/gh/goi-games', tm);
+  const gta = s1 === 200 && g1.games.find(x => x.g === 'grand theft auto vi');
+  assert(gta && /^[0-9a-f]{32}$/.test(gta.k) && gta.v === '0', 'ready files: the games with locked lines, each with its key');
+  assert((await gg('/gh/goi-games', tok()))[0] === 403 && (await gg('/gh/goi-games', null))[0] === 403, 'ready files: only the main branch job');
+  const allR = []; let aft = 0;
+  for (;;) { const [, d] = await gg('/gh/goi-rows?game=Grand Theft Auto VI&n=50&after=' + aft, tm); allR.push(...d.r); aft = d.last; if (!d.more) break; }
+  const wantR = db.prepare("SELECT COUNT(*) n FROM l WHERE g='grand theft auto vi' AND lk=1").get().n;
+  assert(allR.length === wantR && allR.every(x => x.length === 7), 'ready files: every locked line of the game (' + allR.length + ')');
+  const gk = async (b) => { const r = await W.fetch(new Request('https://x/gk', { method: 'POST', body: JSON.stringify(b) }), env, ctx); return r.json(); };
+  let k1 = await gk({ g: 'zz nhan chung', dev: 'plainuser3' });
+  const shared = g1.games.find(x => x.g === 'zz nhan chung');
+  assert(!shared ? k1.none === 1 : k1.k === shared.k, 'ready files: the shared labels\' key for anyone');
+  k1 = await gk({ g: 'grand theft auto vi', dev: 'plainuser3' });
+  assert(k1.lock === 1 && !k1.k, 'ready files: a VIP game\'s key not given to a plain machine');
+  k1 = await gk({ g: 'grand theft auto vi', dev: 'vipdev01' });
+  assert(k1.k === gta.k && k1.p === (await import('./src/index.js')).h53('grand theft auto vi').toString(36) + '/0/', 'ready files: the key and the files\' place for a VIP machine');
+  const adm0 = await W.fetch(new Request('https://x/admin/wp/tm/who', { method: 'POST', headers: { 'x-hgs-key': env.KEY }, body: JSON.stringify({ game: 'Grand Theft Auto VI', rows: [] }) }), env, ctx);
+  await Promise.all(waits.splice(0));
+  k1 = await gk({ g: 'grand theft auto vi', dev: 'vipdev01' });
+  assert(k1.v !== '0' && k1.p.endsWith('/' + k1.v + '/'), 'ready files: a game the shop changed gets a new version (its old files are no longer used)');
 }
 // 17/12/2026: the lines players saw, with the speaker written on screen (who says what, how far each got)
 {

@@ -529,16 +529,62 @@ const GH_REPO = 'nvhnhi96-ui/hong-sub-tv', GH_AUD = 'hongsub-kho', GH_REF = 'ref
 let GH_JWKS = null, GH_JWKS_AT = 0;
 export function _setJwks(k) { GH_JWKS = k; GH_JWKS_AT = Date.now(); }    // tests
 function b64d(s) { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return Uint8Array.from(atob(s), c => c.charCodeAt(0)); }
-export async function fromActions(req) {
+export async function fromActions(req, refs) {
   const m = /^Bearer\s+(.+)$/.exec(req.headers.get('Authorization') || ''); if (!m) return false;
   const [h, p, sg] = m[1].split('.'); if (!sg) return false;
   let head, cl; try { head = JSON.parse(new TextDecoder().decode(b64d(h))); cl = JSON.parse(new TextDecoder().decode(b64d(p))); } catch (e) { return false; }
-  if (head.alg !== 'RS256' || cl.iss !== 'https://token.actions.githubusercontent.com' || cl.aud !== GH_AUD || cl.repository !== GH_REPO || cl.ref !== GH_REF) return false;
+  if (head.alg !== 'RS256' || cl.iss !== 'https://token.actions.githubusercontent.com' || cl.aud !== GH_AUD || cl.repository !== GH_REPO || !(refs || [GH_REF]).includes(cl.ref)) return false;
   const now = Date.now() / 1000; if (!(cl.exp > now) || (cl.nbf && cl.nbf > now + 60)) return false;
   if (!GH_JWKS || Date.now() - GH_JWKS_AT > 3600e3) { GH_JWKS = (await (await fetch('https://token.actions.githubusercontent.com/.well-known/jwks')).json()).keys; GH_JWKS_AT = Date.now(); }
   const jwk = GH_JWKS.find(k => k.kid === head.kid); if (!jwk) return false;
   const key = await crypto.subtle.importKey('jwk', { kty: jwk.kty, n: jwk.n, e: jwk.e }, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
   return crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, b64d(sg), new TextEncoder().encode(h + '.' + p));
+}
+/* ---------- 21/12/2026 (shop: "làm đi", Cloudflare costs): the shop's locked lines as ready files ----------
+   A GitHub Actions job of the main branch (.github/workflows/goi.yml, GitHub OIDC like /gh/lines) takes every game's
+   locked lines each night and makes them into files on hongsub-goi (Workers static assets: no charge per request).
+   Each game has a key (meta gk|<game>) the files are locked with; the app gets it from /gk, which says it only to a
+   machine the game is open to (VIP, a free game, the iPhone app): the files of a VIP game are no use without it. Every
+   line is also locked with its own English text: the files alone give nothing. When the shop changes a game's locked
+   lines (load, fix, speaker, purge, rename, a proposal accepted), the game's version moves (meta gv|<game>, gv|* for all)
+   and the app leaves that game's files aside until the next night's files carry the new version. */
+const GOI_REFS = ['refs/heads/main'];
+const GV_BUMP = new Set(['tm/import', 'tm/import2', 'tm/d1/import', 'tm/d1/who', 'tm/d1/purge', 'tm/who', 'tm/who2', 'tm/markall', 'tm/rename', 'tm/admin-delete', 'tm/purge', 'tm/restore', 'tm/purge-old', 'tm/clean', 'tm/clean-undo', 'kho/prop-act', 'kho/hist-restore']);
+async function gvBump(env, games) {
+  const gs = [...new Set((games || []).map(x => x === '*' ? '*' : gameOf(x)).filter(x => x === '*' || x.length >= 2))]; if (!gs.length) return;
+  try { await env.DB.batch(gs.map(g => env.DB.prepare('INSERT INTO meta(k,v) VALUES(?1,?2) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind('gv|' + g, String(Date.now())))); GOI.at = 0; } catch (e) {}
+}
+const GOI = { at: 0, m: new Map() };
+async function goiMeta(env) {
+  if (Date.now() - GOI.at < 60000) return GOI.m;
+  const rs = (await env.DB.prepare("SELECT k, v FROM meta WHERE k LIKE 'gk|%' OR k LIKE 'gv|%'").all()).results || [];
+  const m = new Map(); rs.forEach(x => m.set(x.k, x.v)); GOI.m = m; GOI.at = Date.now(); return m;
+}
+const gvOf = (m, g) => String(Math.max(+(m.get('gv|' + g) || 0), +(m.get('gv|*') || 0)));
+async function gkOf(env, g) {
+  const m = await goiMeta(env); let k = m.get('gk|' + g); if (k) return k;
+  const a = new Uint8Array(16); crypto.getRandomValues(a); k = [...a].map(x => x.toString(16).padStart(2, '0')).join('');
+  await env.DB.prepare('INSERT INTO meta(k,v) VALUES(?1,?2) ON CONFLICT(k) DO NOTHING').bind('gk|' + g, k).run();
+  GOI.at = 0; return (await goiMeta(env)).get('gk|' + g) || k;
+}
+async function goiGames(env) {
+  await ensure(env); await ensureM(env);
+  const gs = ((await env.DB.prepare('SELECT g, SUM(lk) n FROM l INDEXED BY l_g GROUP BY g HAVING SUM(lk) > 0 ORDER BY g').all()).results || []);
+  const out = []; for (const x of gs) { out.push({ g: x.g, n: x.n, k: await gkOf(env, x.g) }); }
+  const m = await goiMeta(env); out.forEach(x => { x.v = gvOf(m, x.g); });
+  return json({ games: out, at: Date.now() });
+}
+async function goiRows(env, u) {
+  const g = gameOf(u.searchParams.get('game')), after = Math.max(0, +u.searchParams.get('after') || 0), n = Math.min(20000, Math.max(1, +u.searchParams.get('n') || 10000));
+  if (!g) return json({ err: 'bad' }, 400);
+  const rs = (await env.DB.prepare('SELECT id,kind,en,vi,who,gd,std FROM l INDEXED BY l_g WHERE g=?1 AND id>?2 AND lk=1 ORDER BY id LIMIT ?3').bind(g, after, n).all()).results || [];
+  return json({ r: rs.map(x => [x.id, x.kind, x.en, x.vi, x.who || '', x.gd || '', x.std ? 1 : 0]), last: rs.length ? rs[rs.length - 1].id : after, more: rs.length === n ? 1 : 0 });
+}
+async function goiKey(env, req, b) {
+  const g = gameOf(b.g); if (g.length < 2) return json({ err: 'g' }, 400);
+  const G = await gate(env, req, b); if (!G.open(g)) return json({ lock: 1 });
+  const m = await goiMeta(env); if (!m.get('gk|' + g)) return json({ none: 1 });   // no ready files for this game yet
+  const v = gvOf(m, g); return json({ k: m.get('gk|' + g), v, p: h53(g).toString(36) + '/' + v + '/' }, 200, { 'Cache-Control': 'private, max-age=600' });
 }
 async function ghLines(env, u) {
   const g = gameOf(u.searchParams.get('game')), after = Math.max(0, +u.searchParams.get('after') || 0), n = Math.min(20000, Math.max(1, +u.searchParams.get('n') || 10000));
@@ -774,6 +820,8 @@ export default {
       if (req.method === 'GET' && u.pathname === '/pack') return await pack(env, u);
       if (req.method === 'GET' && u.pathname.startsWith('/wp/') && WPGET[u.pathname.slice(4)]) return await wpGet(env, ctx, u.pathname.slice(4));
       if (req.method === 'GET' && u.pathname === '/gh/lines') return (await fromActions(req)) ? await ghLines(env, u) : json({ err: 'no' }, 403);
+      if (req.method === 'GET' && (u.pathname === '/gh/goi-games' || u.pathname === '/gh/goi-rows')) return (await fromActions(req, GOI_REFS)) ? await (u.pathname === '/gh/goi-games' ? goiGames(env) : goiRows(env, u)) : json({ err: 'no' }, 403);
+      if (req.method === 'POST' && u.pathname === '/gk') { let b = {}; try { b = JSON.parse(await req.text()); } catch (e) { return json({ err: 'bad' }, 400); } return await goiKey(env, req, b); }
       if (u.pathname.startsWith('/admin/')) {
         if (!env.KEY || req.headers.get('x-hgs-key') !== env.KEY) return json({ err: 'no' }, 403);
         if (u.pathname === '/admin/sync') return json(await sync(env, Math.min(25000, +u.searchParams.get('ms') || 20000)));
@@ -789,6 +837,7 @@ export default {
           await ensure(env); await ensureM(env);
           let b = {}; try { b = JSON.parse(await req.text() || '{}'); } catch (e) { return json({ err: 'bad' }, 400); }
           const r = u.pathname.slice(10);
+          if (GV_BUMP.has(r)) ctx.waitUntil(gvBump(env, r === 'kho/prop-act' || r === 'kho/hist-restore' ? ['*'] : [b.game, b.g, b.from, b.to]));
           if (r === 'tm/add') { const [st, o] = await addLines(env, b.p || {}, { ip: String(b.ip || ''), vdev: vdevMap }); return json(o, st); }
           if (r === 'tm/add-many') {   // the website's minute batch of older apps' lines, in one call
             let n = 0; for (const x of (Array.isArray(b.list) ? b.list : []).slice(0, 400)) { try { const [st] = await addLines(env, x.p || {}, { ip: String(x.ip || ''), vdev: vdevMap }); if (st === 200) n++; } catch (e) {} }
@@ -809,6 +858,7 @@ export default {
         if (req.method === 'GET' && u.pathname === '/admin/gcount') return json({ r: (await env.DB.prepare("SELECT g, SUM(kind='s') n, SUM(kind='s' AND lk=1) s FROM l GROUP BY g").all()).results || [] });
         if (req.method === 'POST') {
           let b = {}; try { b = JSON.parse(await req.text()); } catch (e) { return json({ err: 'bad' }, 400); }
+          if (['/admin/lk', '/admin/import', '/admin/who', '/admin/emo', '/admin/purge', '/admin/rename'].includes(u.pathname)) ctx.waitUntil(gvBump(env, u.pathname === '/admin/lk' ? ['*'] : [b.game, b.g, b.from, b.to]));
           if (u.pathname === '/admin/lk') return json(await adminLk(env, b));
           if (u.pathname === '/admin/import') return json(await adminImport(env, b));
           if (u.pathname === '/admin/who') return json(await adminWho(env, b));

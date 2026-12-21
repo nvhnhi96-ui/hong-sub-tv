@@ -1,0 +1,74 @@
+// node --no-warnings goi/test.mjs: the ready files (build.mjs) read by the app's own code (pc/web.html, GOI-BEGIN..END)
+// give the same lines as the server's rule (the game's first locked line of each key), and the app's forms and hashes
+// are the server's.
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import { buildGame, gidOf } from './build.mjs';
+import { forms, trKey, norm, h53, hk } from '../kho/src/index.js';
+
+const page = readFileSync(new URL('../pc/web.html', import.meta.url), 'utf8');
+const code = page.slice(page.indexOf('/* GOI-BEGIN'), page.indexOf('/* GOI-END */'));
+let fails = 0; const ok = (c, m) => { if (!c) { fails++; console.log('FAIL ' + m); } };
+
+// a store: two games and the shared labels, with lines kept twice (never merged) and screen texts
+const rnd = (() => { let x = 7; return () => (x = (x * 1103515245 + 12345) % 2147483648) / 2147483648; })();
+const W = 'the a you we they going to need find get out of here now what is that where did go car money boss job house night dog gun police run stop wait come back tell me something about her him mission phone call later'.split(' ');
+const sent = () => { const n = 3 + Math.floor(rnd() * 9); let s = ''; for (let i = 0; i < n; i++) s += (i ? ' ' : '') + W[Math.floor(rnd() * W.length)]; return s[0].toUpperCase() + s.slice(1) + (rnd() < 0.5 ? '.' : '?'); };
+const mk = (n, base, zs) => { const r = []; let id = base; for (let i = 0; i < n; i++) { const kind = i % zs === 0 ? 'z' : 's'; const en = kind === 'z' ? W[i % W.length].toUpperCase() + ' ' + (i % 7) : (rnd() < 0.08 && r.length ? r[Math.floor(rnd() * r.length)][2] : sent()); r.push([id++, kind, en, 'VI ' + id + ' ' + en.toLowerCase(), rnd() < 0.3 ? 'Lucia' : '', rnd() < 0.3 ? 'f' : '', rnd() < 0.1 ? 1 : 0]); } return r; };
+const store = { 'gta vi': mk(3000, 1000, 11), 'zz nhan chung': mk(300, 900000, 2) };
+const K = { 'gta vi': 'k1a2b3c4d5e6f708192a3b4c5d6e7f80', 'zz nhan chung': 'ffeeddccbbaa99887766554433221100' };
+const site = {};
+for (const g of Object.keys(store)) { const f = buildGame(K[g], store[g]); for (const [p, b] of Object.entries(f)) site['https://hongsub-goi.nvhnhi96.workers.dev/' + gidOf(g) + '/7/' + p] = b; }
+
+// the app's surroundings
+const local = new Map(), logs = [];
+const S = { tm: { g: 'gta vi', n: 0 }, ka: { gotG: {}, hitAt: {} } };
+const ctx = {
+  S, KHO: 'https://hongsub-kho.nvhnhi96.workers.dev/', console, TextEncoder, TextDecoder, Blob, Response, DecompressionStream, Uint8Array, Promise, Math, JSON, Object, String, parseInt, setTimeout, RegExp, Error,
+  vipDev: () => 'dtest', khoKt: () => '', log: m => logs.push(m), FSK: { clear() {} },
+  trKey: t => norm(t).replace(/ /g, ''),
+  tmPutLocal: (kind, en, vi, who, gd, std, lk) => { const k = kind + '|' + trKey(en); if (!local.has(k)) { local.set(k, vi); S.tm.n++; } },
+  fetch: async (u, o) => {
+    if (u.endsWith('/gk')) { const g = JSON.parse(o.body).g; return { ok: true, json: async () => ({ k: K[g], v: '7', p: gidOf(g) + '/7/' }) }; }
+    const b = site[u]; if (!b) return { ok: false, status: 404 };
+    return { ok: true, json: async () => JSON.parse(b.toString()), arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.length) };
+  },
+};
+vm.createContext(ctx); vm.runInContext(code + ';this.goi={goiLook,goiForms,goiH53,goiSha,goiOk,goiKey,goiFind,goiChunk,GS};', ctx);
+const G = ctx.goi;
+ok(G.goiOk(), 'goiOk');
+
+// hashes and forms are the server's
+const { createHash } = await import('node:crypto');
+for (const s of ['', 'abc', 'Lucia: where are you?', 'tiếng Việt đây', 'x'.repeat(200)]) {
+  ok(G.goiH53(s) === h53(s), 'h53 ' + s);
+  ok(Buffer.from(G.goiSha(new TextEncoder().encode(s))).toString('hex') === createHash('sha256').update(s).digest('hex'), 'sha ' + s.length);
+}
+const tx = ['Lucia: You need to go now. Where is the car?', 'MISSION 3\nGet out of here', 'Money 1,200', 'Jason: Wait.\nLucia: Come back! Tell me something.', 'Plain line here'];
+for (const t of tx) { const a = forms(t), b = G.goiForms(t); ok(JSON.stringify(a.main) === JSON.stringify(b.main) && JSON.stringify(a.more) === JSON.stringify(b.more), 'forms ' + t); }
+
+// every line of the game found, with the server's row (the game's first of that key; the shared label only where the game has none)
+const first = new Map(); for (const g of ['gta vi', 'zz nhan chung']) for (const r of store[g]) { const k = r[1] + '|' + trKey(r[2]); if (!first.has(k) || (first.get(k).g !== 'gta vi' && g === 'gta vi')) first.set(k, { g, vi: r[3] }); }
+let found = 0, n = 0;
+for (const r of store['gta vi'].filter((_, i) => i % 3 === 0)) {
+  n++; const hit = await G.goiLook(S.tm, 'gta vi', [r[2]], []);
+  const k = r[1] + '|' + trKey(r[2]), P = await G.goiKey('gta vi'), at = await G.goiFind(P, r[1], trKey(r[2])), d = at && await G.goiChunk(P, at.c, at.key), row = d && d.r[at.pos];
+  if (hit && row && row[3] === first.get(k).vi) found++; else ok(false, 'line ' + r[0] + ' ' + r[2] + ' hit=' + hit + ' got=' + (row && row[3]) + ' want=' + first.get(k).vi);
+}
+ok(found === n, 'found ' + found + '/' + n);
+// a shared label
+const lab = store['zz nhan chung'].find(r => !store['gta vi'].some(x => trKey(x[2]) === trKey(r[2]) && x[1] === r[1]));
+ok(await G.goiLook(S.tm, 'gta vi', [lab[2]], []), 'shared label');
+// the lines after a line come with it (its chunk and the next one)
+const s0 = store['gta vi'].filter(r => r[1] === 's'); local.clear(); G.GS.put = {};
+await G.goiLook(S.tm, 'gta vi', [s0[5][2]], []); await new Promise(r => setTimeout(r, 300));
+ok(s0.slice(6, 200).every(r => local.has('s|' + trKey(r[2]))), 'next lines');
+// a line not in the store: the server is asked
+ok((await G.goiLook(S.tm, 'gta vi', ['This sentence is nowhere in the store at all'], [])) === false, 'miss');
+// two sentences, both in the store, read as one text
+ok(await G.goiLook(S.tm, 'gta vi', [s0[10][2] + ' ' + s0[20][2]], []), 'two sentences');
+// a game this machine may not have (no key): the server
+ctx.fetch = (f => async (u, o) => u.endsWith('/gk') ? { ok: true, json: async () => ({ lock: 1 }) } : f(u, o))(ctx.fetch);
+ctx.goi.GS.key = {}; ok((await G.goiLook(S.tm, 'other game', [s0[3][2]], [])) === false, 'locked');
+console.log(fails ? fails + ' failed' : 'all ok (' + n + ' lines)');
+process.exit(fails ? 1 : 0);
