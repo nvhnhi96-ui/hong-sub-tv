@@ -6748,6 +6748,15 @@ function tmFzKey(t){ try{ return S.ka.fz[((S.tm&&S.tm.g)||'')+'|'+trKey(t)]||'';
 /* a game with a whole Việt hóa where the shop said a text the store does not know is not sent to the AI (meta noai on
    the server: s subtitles, z other screen text). Only once the game is sure: its lines were found in its own store a
    moment ago (a wrong game chosen must never leave the player without any translation) */
+/* the texts waiting to be read again before the AI (khoNoAi): a text and the ones near it (the same line read a little
+   differently each time) share one clock */
+var NAWAIT=1200; S.naWait=[];
+function naWaitOf(t){
+  var now=Date.now(); S.naWait=S.naWait.filter(function(e){ return now-e.last<4000; });
+  for(var i=0;i<S.naWait.length;i++){ var e=S.naWait[i]; if(e.t===t||similar(e.t,t)){ e.last=now; e.t=t; return e; } }
+  var e2={t:t,at:now,last:now}; S.naWait.push(e2); if(S.naWait.length>30) S.naWait.shift(); return e2;
+}
+function naWaitDone(e){ var i=S.naWait.indexOf(e); if(i>=0) S.naWait.splice(i,1); }
 function khoNoAi(kind){
   try{ var g=S.tm&&S.tm.g; if(!g) return false;
     if(String(S.ka.na[g]||'').indexOf(kind)<0) return false;
@@ -8349,13 +8358,19 @@ async function translateText(j){
     else if((res=tmFind(j.text))){ S.via='tm'; log('có sẵn trong kho dịch chung, không tốn lượt AI (0ms)'); tmUi(); res=await tmFit(j,res); }
     else if((res=nearRecent(j.text))){ log('giống câu vừa dịch (chữ trên hình đọc lệch), không gửi AI'); }
     gdSee(j.text,S.via==='tm'||!!gx);
-    /* 21/12/2026 (shop: "làm cái phương án dứt điểm này"): a game with a whole Việt hóa (GTA VI): the store has every
-       line of the game, so a text it does not know is a text read wrong (measured: about 9 in 10). It is not sent to the
-       AI: the next reading, a moment later, is usually right and found. A late answer of the store is still waited for */
+    /* 21/12/2026 (shop: "làm cái phương án dứt điểm này", then "chờ rồi mới gọi AI"): a game with a whole Việt hóa
+       (GTA VI): the store has nearly every line of the game, so a text it does not know is most often a text read wrong
+       or read while it still comes up. It is not sent to the AI at once: it is read again for NAWAIT ms (a better
+       reading is usually found in the store). A line still on screen and still not found after that goes to the AI as
+       before, so the player is never left without a translation; that AI line is not stored for the game (server). */
     if(!res&&!gx&&khoNoAi('s')){
       if(khoLate){ try{ await khoLate; }catch(e){} var rl=tmFind(j.text); if(rl){ S.via='tm'; res=await tmFit(j,rl); log('có trong kho dịch chung (máy chủ trả lời chậm), hiện ngay'); } }
-      if(!res){ S.noAiN=(S.noAiN||0)+1; if(S.noAiN<=20||S.noAiN%50===0) log('game Việt hóa hoàn chỉnh: chữ đọc được chưa khớp câu nào trong kho, không gửi AI, chờ lần đọc sau ('+S.noAiN+'): '+String(j.text).replace(/\s+/g,' ').slice(0,80));
-        S.lastOcr=''; coverBack(); return; }
+      if(!res){
+        var nw=naWaitOf(j.text), waited=Date.now()-nw.at;
+        if(waited<NAWAIT){ S.noAiN=(S.noAiN||0)+1; if(S.noAiN<=20||S.noAiN%50===0) log('game Việt hóa hoàn chỉnh: chữ đọc được chưa khớp kho, chờ đọc lại (tối đa '+(NAWAIT/1000)+' giây) rồi mới gửi AI: '+String(j.text).replace(/\s+/g,' ').slice(0,80));
+          S.lastOcr=''; coverBack(); return; }
+        naWaitDone(nw); S.noAiAi=(S.noAiAi||0)+1; log('câu vẫn trên màn hình sau '+Math.round(waited/100)/10+' giây mà không khớp kho: gửi AI ('+S.noAiAi+')');
+      }
     }
     if(!res&&!gx){   /* not in the store, or a stored line that could not be brought to this machine's settings */
       S.via='';

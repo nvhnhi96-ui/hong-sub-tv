@@ -21,8 +21,9 @@
    Which games: meta 'fzgames' (JSON list of gameOf names; by default GTA VI). The index is built in the background by
    the minute cron (fzBuild), a few thousand lines a run, and follows new locked lines by their number (meta fzlast|g).
    meta 'noai' (JSON {game: 's' | 'z' | 'sz'}): a game with a whole Việt hóa, where a text read on screen that the store
-   does not know is NOT sent to the AI by the app (s: subtitles, z: other screen text); the lookup tells the app (na),
-   and lines the AI translated anyway are not stored for that game (master.js addLines). */
+   does not know is not sent to the AI at once by the app (s: subtitles, z: other screen text): it is read again for a
+   moment first, and goes to the AI only when it stays on screen still not found (shop: "chờ rồi mới gọi AI"). The lookup
+   tells the app (na); lines the AI translated there are not stored for that game (master.js addLines). */
 import { h53 } from './index.js';
 
 export const FZ_SCHEMA = [
