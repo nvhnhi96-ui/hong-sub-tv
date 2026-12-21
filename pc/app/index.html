@@ -11738,6 +11738,96 @@ function fsShare(c,k){
    - a lone letter between words, or a letter stuck to a word that is a word without it ("ALLO"), is a button icon:
      the line is cut there, the label before it ends at the icon;
    - letters that make no word at the end are left out. */
+/* ---------- a tab bar, cut at its bars in the picture (21/12/2026 11:49, shop "làm" proposal 1) ----------
+   GTA VI settings on Windows: the tab bar "CONTROL SCHEME | CONTROLLER | GAMEPLAY | DISPLAY | UI | CAMERA | AUDIO" was
+   read as one line; the three tabs DISPLAY, UI, CAMERA, close together with thin bars between them, stayed one label,
+   went to the AI and came back "HIỂN THỊ CAMERA" in one box over the three tabs (UI gone). The cut of "UI" by the
+   letters worked only at the very top of the picture. The picture tells the tabs apart wherever the bar is: a thin
+   upright bar between two tabs (or the edge of the chosen tab's box) runs the whole height of the line with no letter
+   beside it, where letters do not. The line is cut there, the words shared out to the pieces by the width of their
+   letters; each piece a tab of its own (tabRow: asked of the store only, never sent to the AI). Only a line of capitals,
+   in the upper part of the picture, on a panel mostly of one colour, cut into 3 pieces or more, none longer than 3 words */
+var FS_TABJ=/^(\||I|l|1|!|¦|\[|\])$/;
+var FS_TABC=null;
+function fsTabCut(b,cv){
+  try{
+    if(!b||!cv||b.inPh||b.ic&&b.ic.length||b.hbar||b.hint||b.tabRow) return [b];
+    var en=String(b.en||'').trim(); if(!en||en.indexOf('\n')>=0) return [b];
+    var tk=en.split(/\s+/).filter(function(w){ return w&&!FS_TABJ.test(w)&&/[A-Za-z0-9]/.test(w); }); if(tk.length<2||tk.length>14) return [b];   /* a button icon read as a sign ("心", "日") is no word */
+    var Lt=en.replace(/[^A-Za-z]/g,''); if(Lt.length<4||(Lt.match(/[A-Z]/g)||[]).length<Lt.length*0.8) return [b];
+    var cyB=b.y+b.h/2; if(cyB>0.4||b.h>0.08) return [b];
+    /* the line itself at the picture's full size (the thin bars fade in the small copy of the screen) */
+    var sw=cv.videoWidth||cv.naturalWidth||cv.width, sh=cv.videoHeight||cv.naturalHeight||cv.height; if(!sw||!sh) return [b];
+    var hp=Math.ceil(b.h*sh), pad=Math.ceil(hp*0.6), bx0=Math.max(0,Math.floor(b.x*sw)-pad), bx1=Math.min(sw,Math.ceil((b.x+b.w)*sw)+pad), by0=Math.max(0,Math.floor(b.y*sh)), by1=Math.min(sh,Math.ceil((b.y+b.h)*sh));
+    var zs=Math.min(1,2400/Math.max(1,bx1-bx0)), Wd=Math.max(1,Math.round((bx1-bx0)*zs)), Hd=Math.max(1,Math.round((by1-by0)*zs));
+    var tcv=FS_TABC||(FS_TABC=document.createElement('canvas')); tcv.width=Wd; tcv.height=Hd; var tcx=tcv.getContext('2d',{willReadFrequently:true});
+    tcx.drawImage(cv,bx0,by0,bx1-bx0,by1-by0,0,0,Wd,Hd); var d=tcx.getImageData(0,0,Wd,Hd).data;
+    var x0=Math.max(2,Math.round((b.x*sw-bx0)*zs)), x1=Math.min(Wd-3,Math.round(((b.x+b.w)*sw-bx0)*zs)), y0=0, y1=Hd-1;
+    var H=y1-y0+1; if(H<7||x1-x0<H*3) return [b];
+    var toN=function(px){ return (bx0+px/zs)/sw; };
+    var lum=function(x,y){ var i=(y*Wd+x)*4; return d[i]*0.3+d[i+1]*0.59+d[i+2]*0.11; };
+    var s=Math.max(2,Math.round(H*0.12)), mid0=y0+Math.floor(H*0.25), mid1=y1-Math.floor(H*0.25), x, y;
+    var ink=[], line=[];
+    var midMx=Math.max(1,Math.round((mid1-mid0+1)*0.1)), ym=(y0+y1)/2, KS=[0,0.1,-0.1,0.2,-0.2,0.3,-0.3,0.4,-0.4];
+    /* ink: a column with letters crosses two edges or more top to bottom (a stroke begins and ends); a bar, or the
+       slanted edge of the chosen tab's box, crosses one at most */
+    for(x=x0;x<=x1;x++){ var tr=0, inT=false;
+      for(y=y0;y+2<=y1;y++){ var dv=Math.abs(lum(x,y+2)-lum(x,y)); if(dv>40){ if(!inT){ tr++; inT=true; } } else inT=false; }
+      ink.push(tr>=2); }
+    /* GTA VI's tabs are slanted boxes: their edges lean; each slant is tried */
+    var lean=[];
+    for(x=x0;x<=x1;x++){ var ok=false, kBest=0;
+      for(var ki=0;ki<KS.length&&!ok;ki++){ var kq=KS[ki], up=0, dn=0, eu=0, ed=0, midMiss=0, cnt=0;
+        for(y=y0;y<=y1;y++){ var xx=Math.round(x+kq*(y-ym)); if(xx-s<0||xx+s>=Wd){ midMiss=99; break; } cnt++;
+          var v=lum(xx,y), a=lum(xx-s,y), c=lum(xx+s,y), m=v-(a+c)/2, hit=false;
+          if(m>12&&Math.abs(a-c)<m){ up++; hit=true; } else if(m<-12&&Math.abs(a-c)<-m){ dn++; hit=true; }
+          if(c-a>30){ eu++; hit=true; } else if(a-c>30){ ed++; hit=true; }
+          if(!hit&&y>=mid0&&y<=mid1&&++midMiss>midMx) break; }
+        if(midMiss<=midMx&&(Math.max(up,dn)>=cnt*0.7||Math.max(eu,ed)>=cnt*0.8)){ ok=true; kBest=kq; } }
+      line.push(ok); lean.push(kBest); }
+    /* a bar has no letter right beside it (a letter's own stroke does: the bowl of a D, the foot of an L) */
+    var gap=Math.max(2,Math.round(H*0.1)), cuts=[];
+    for(x=0;x<line.length;x++){ if(!line[x]) continue; var clean=true;
+      for(var q=2;q<=gap+1&&clean;q++){ [x-q,x+q].forEach(function(z){ if(z>=0&&z<ink.length&&ink[z]&&!line[z]) clean=false; }); }
+      if(clean){ var wd=Math.ceil(Math.abs(lean[x])*H/2); if(cuts.length&&x-cuts[cuts.length-1].b<=s*2+wd){ cuts[cuts.length-1].b=x; cuts[cuts.length-1].w=Math.max(cuts[cuts.length-1].w,wd); } else cuts.push({a:x,b:x,w:wd}); } }
+    if(!cuts.length) return [b];
+    /* a tab bar stands on a plain panel: between the letters the picture is mostly one colour (scenery is not) */
+    var bgL=[]; for(x=0;x<line.length;x++){ if(ink[x]||line[x]) continue; var sm=0, nm=0; for(y=mid0;y<=mid1;y++){ sm+=lum(x0+x,y); nm++; } bgL.push(sm/Math.max(1,nm)); }
+    if(bgL.length<H) return [b]; var srt=bgL.slice().sort(function(p,q){ return p-q; }), med=srt[srt.length>>1], near=bgL.filter(function(v){ return Math.abs(v-med)<=28; }).length;
+    if(near<bgL.length*0.5) return [b];   /* the chosen tab's white box or a notice over the bar may take some of it */
+    if(cuts.length<2) return [b];   /* three tabs or more */
+    /* the pieces between the bars, each from its first letter to its last */
+    var bd=[{m:-1,w:0}].concat(cuts.map(function(c){ return {m:(c.a+c.b)/2,h:(c.b-c.a)/2,w:c.w}; })).concat([{m:line.length,h:0,w:0}]), seg=[];
+    for(var k=0;k+1<bd.length;k++){ var lo=Math.ceil(bd[k].m+(bd[k].h||0)+bd[k].w+2), hi=Math.floor(bd[k+1].m-(bd[k+1].h||0)-bd[k+1].w-2), fa=-1, fb=-1;
+      for(x=Math.max(0,lo);x<=Math.min(ink.length-1,hi);x++) if(ink[x]&&!line[x]){ if(fa<0) fa=x; fb=x; }
+      if(fa>=0&&fb-fa+1>=H*0.25) seg.push({a:fa,b:fb}); }
+    var minP=3; if(seg.length<minP||seg.length>tk.length+2) return [b];
+    /* the words shared out to the pieces: the split whose widths of letters best match the pieces' widths */
+    var g=fsSplitG||(fsSplitG=document.createElement('canvas').getContext('2d')); g.font='700 40px Arial';
+    var sp=g.measureText(' ').width, Wt=tk.map(function(w){ return g.measureText(w).width; });
+    var totT=Wt.reduce(function(a,v){ return a+v; },0)+sp*Math.max(0,tk.length-seg.length), totI=seg.reduce(function(a,v){ return a+v.b-v.a+1; },0), kk=totI/Math.max(1,totT);
+    var gw=function(i,e){ var w=sp*(e-i-1); for(var j=i;j<e;j++) w+=Wt[j]; return w*kk; };
+    var GU=fsGlossUiK(), LK={}, lblK=function(i,e){ var q=i+','+e; if(LK[q]===undefined){ var t=tk.slice(i,e).join(' '); LK[q]=!!(fsLblVi(t)||GU[trKey(t)]||fsKeepWord({en:t})); } return LK[q]; };   /* a label known here: the store's, or a common menu word */
+    var NS=seg.length, NT=tk.length, F=[];   /* F[p][e]: best cost with the first p pieces holding words 0..e-1 */
+    for(var p=0;p<=NS;p++){ F.push([]); for(var e=0;e<=NT;e++) F[p].push(null); } F[0][0]={c:0,from:-1};
+    for(p=1;p<=NS;p++) for(e=0;e<=NT;e++){
+      if(seg[p-1].b-seg[p-1].a+1<H*2.5&&F[p-1][e]&&(!F[p][e]||F[p-1][e].c+1.2<F[p][e].c)) F[p][e]={c:F[p-1][e].c+1.2,from:e,skip:1};   /* a short tab the reader missed ("DISPLAY CAMERA" with "UI" not read) */
+      for(var i=0;i<e;i++){ var f=F[p-1][i]; if(!f) continue;
+        var r=Math.log(gw(i,e)/(seg[p-1].b-seg[p-1].a+1)); if(r<0&&(p===1||p===NS)) r*=0.5;   /* an end piece may hold an icon or a notice over it */
+        var c2=f.c+r*r-(lblK(i,e)?0.6:0); if(!F[p][e]||c2<F[p][e].c) F[p][e]={c:c2,from:i}; } }
+    if(!F[NS][NT]) return [b];
+    var grp=[], e2=NT; for(p=NS;p>=1;p--){ var f2=F[p][e2]; grp.unshift({i:f2.from,e:e2,skip:f2.skip,j:p-1}); e2=f2.from; }
+    grp=grp.filter(function(G){ return !G.skip; }); if(grp.length<minP) return [b];
+    var bad=grp.some(function(G,q){ var rr=gw(G.i,G.e)/(seg[G.j].b-seg[G.j].a+1), end=q===0||q===grp.length-1; return rr<(end?0.3:0.55)||rr>2||G.e-G.i>3; });   /* the first and last may hold a button icon or a tab half covered */
+    if(bad) return [b];
+    var out=grp.map(function(G){ var j=G.j, t=tk.slice(G.i,G.e).join(' ');
+      if(/^(U|u|ul|Ul|Ui|uI|lI|IJ|Il)$/.test(t)) t='UI';   /* the chosen tab "UI", dark letters on white, read "U" */
+      var o=Object.assign({},b,{en:t,x:toN(x0+seg[j].a),w:toN(x0+seg[j].b+1)-toN(x0+seg[j].a),lr:null,ls:null,lines:null,split:1,tabRow:1,al:'c'});
+      delete o.vi; delete o.et; delete o.ic; delete o.sig; delete o.fine; delete o.col; return o; });
+    if(!S.fl.tabCutLog||S.fl.tabCutLog!==en){ S.fl.tabCutLog=en; log('chữ trên màn hình: thanh tab "'+en.slice(0,60)+'" cắt theo vạch ngăn trong hình thành '+out.length+' tab: '+out.map(function(o){ return o.en; }).join(' | ')); }
+    return out;
+  }catch(e){ return [b]; }
+}
 var fsSplitG=null;
 function fsEnPieces(b){
   if(!b||!b.en||!DICT.common||String(b.en).indexOf('\n')>=0) return [b];
@@ -11745,7 +11835,7 @@ function fsEnPieces(b){
   var en0=tk.filter(function(t){ return !/^(u|ul|Ul|Ui|uI|9|lI|\|)$/.test(t); }).join(' '), caps=en0===en0.toUpperCase()&&/[A-Z]{2}/.test(en0);
   if(!caps) return [b];
   function word(t){ var w=String(t||'').toLowerCase().replace(/[^a-z']/g,''); return w.length>1&&!!(DICT.common[w]||DICT.rare&&DICT.rare[w]||DICT.common[w.replace(/s$/,'')]); }
-  var tabRow=b.y+b.h/2<0.16, E=[];   /* elements: {t, k: w word | tab | ic icon | j junk | amp} */
+  var tabRow=!!b.tabRow||b.y+b.h/2<0.16, E=[];   /* elements: {t, k: w word | tab | ic icon | j junk | amp} */
   tk.forEach(function(t,i){ var prev=i?tk[i-1]:'', next=tk[i+1]||'';
     if(/^(U|u|ul|Ul|UI|Ui|uI|5|9|lI|IJ|\|)$/.test(t)&&word(prev)&&word(next)){ E.push(tabRow?{t:'UI',k:'tab',src:t}:{t:'&',k:'w',src:t}); return; }
     if(/^[B-HJ-Z]$/.test(t)&&word(prev)&&word(next)){ E.push({t:t,k:'ic'}); return; }
@@ -11767,6 +11857,7 @@ function fsEnPieces(b){
   return P.filter(function(p){ return p.ws.join('').length; }).map(function(p){
     var o=Object.assign({},b,{en:p.ws.join(' '),x:b.x+p.a*sc,w:Math.max(0.004,(p.b-p.a)*sc),lr:null,ls:null,lines:null,split:1});
     if(P.length>1) o.al=tabRow?'c':'r';   /* a label of a hint bar ends at its button; a tab is centred in its tab */
+    if(tabRow&&E.some(function(e){ return e.k==='tab'; })) o.tabRow=1;   /* 21/12: a tab bar's pieces: the store only */
     return o; });
 }
 function fsViFix(it){
@@ -13587,7 +13678,7 @@ function fsPhSame(layer){ try{
     if(p.para){ var h0=p.el.offsetHeight, r=parseFloat(p.d.style.lineHeight)/p.f||1.25; p.d.style.fontSize=to+'px'; p.d.style.lineHeight=(to*r).toFixed(1)+'px'; p.d.style.minHeight=h0+'px'; p.el.style.height=Math.max(h0,p.d.scrollHeight)+'px'; }
     else p.d.style.fontSize=to+'px'; });
 }catch(e){} }
-if(/[?&]hstest\b/.test(location.search)) window.__hsT={psRtt:function(ms,rem){ PS.last={name:"PS5-330",remote:!!rem}; psRttSeen(ms); return {weak:psWeakNow(),msg:($("hsPsMsg")||{}).textContent||""}; },fsFlank:function(it){ return fsFlank(it); },alignGuess:function(l){ fsAlignGuess(l); },gfList:function(){ return gfList(); },gfArt:function(e){ return gfArt(e); },gfShow:function(p){ S.gfPage=p; fullGamesUi(); },gameName:function(b){ return fsGameName(b); },inkSlope:function(r){ return fsInkSlope(r); },tiltOf:function(it){ var b=videoBox(), G=fsLineGeom(it,b.w/b.h); return {G:G&&G.map(function(g){ return [g.rx,g.ry,g.rw,g.rh,g.lh]; }),t:fsTiltOf(it,G,b),turn:!!fsTurn(it)}; },tmJunk:function(k,e){ return tmShareJunk(k,e); },lblNear:function(t){ return fsLblNear(t); },lblRun:function(b){ return fsLblRun(b); },lblFix:function(n){ return fsLblFix(n); },lblAsk:function(n){ return fsLblAsk(n); },bubCut:function(a,c,t){ return fsBubCut(flc,a,c,t||0); },bubSpan:function(b){ fsBubSpan(b,flc); return b.bubB; },flcGrab:function(){ var sc=Math.min(1,960/video.videoWidth); flc.width=Math.round(video.videoWidth*sc); flc.height=Math.round(video.videoHeight*sc); flcx.drawImage(video,0,0,flc.width,flc.height); FLC_N++; return [flc.width,flc.height]; },viFix:function(it){ fsViFix(it); return it.vi; },dictLoad:function(){ dictLoad(); return !!DICT.common; },nameLn:function(t){ return fsNameLn(t); },picArea:function(){ return picArea(); },camRect:function(r){ return camRect(r); },jlPair:jlPair,jlRole:jlRole,jlVoice:jlVoice,jlVo:function(){ return S.jlVo; },ptPush:function(f,t){ PT.hist.push({t:t||Date.now(),f:f}); },ptClear:function(){ PT.hist.length=0; },sayEn:function(t){ return sayEn(t); },sayAsk:function(){ return sayAsk(); },sayQ:function(){ return SAYQ.slice(); },sameBox:function(a,b){ return fsSameBox(a,b); },noOverlap:function(l){ return fsNoOverlap(l); },hintPlace:function(i,l){ return fsHintPlace(i,l); },hintCut:function(t){ return fsHintCut(t); },hintRow:function(b){ return fsHintRow(b); },splitList:function(l){ return fsSplitList(l); },dropDist:function(l){ fsDropDist(l); return l; },mergePara:function(l){ var sc=Math.min(1,960/video.videoWidth); flc.width=Math.round(video.videoWidth*sc); flc.height=Math.round(video.videoHeight*sc); flcx.drawImage(video,0,0,flc.width,flc.height); return fsMergePara(l,flc); },fsKnown:fsKnown,fsCache:function(){ return S.fs.cache; },fsReset:fsKnownReset,phFind:function(){ return fsPhoneFind(fsSig()); },phKeep:function(b,P){ S.fph=P; return fsPhoneKeep(b); },phSplit:function(b,P){ S.fph=P; return fsPhoneSplit(b,flc); },phMerge:function(a,P){ S.fph=P; return fsPhoneMerge(a,flc); },flTick:function(){ flTick(S.fl.seq); },flSig:function(it){ return flPatch(fsSig(),it); },dict:function(){ dictLoad(); return !!DICT.common; },fsTabBand:function(b){ return fsTabBand(b); },fsHintSplit:function(b){ return fsHintSplit(b); },fsInk:function(r){ return fsInk(r); },fsEnPieces:function(b){ return fsEnPieces(b); },viAbbr:function(v,n){ return viAbbr(v,n); },fsLineGeom:function(it,k){ return fsLineGeom(it,k); },capsText:function(t){ return capsText(t); },tmLoad:function(n){ return tmLoad(n); },tmAsk:function(t,o){ return tmAsk(t,o); },tm:function(){ return {n:S.tm.n,total:S.tm.total,rows:S.tm.rows,loading:S.tm.loading,last:S.tm.last,seq:S.tm.n}; },tmE:function(k){ return tmE(S.tm,k)||null; },tmK:function(i){ return tmK(S.tm,i); },tmI:function(k){ var i=tmI(S.tm,k); return i==null?null:i; },tmFind:function(t){ var r=tmFind(t); return r?r.vi:null; },vbox:function(){ var b=videoBox(); return {l:b.r.left+b.l,t:b.r.top+b.t,w:b.w,h:b.h}; },st:function(){ return S; },shot:function(){ return reportShot(); },reportText:function(){ return reportText(); },fsSig:function(){ return fsSig(); },psGameSeen:function(l){ return psGameSeen(l); },PS:function(){ return PS; },fsShort:function(){ return S.fsShort; },flFine:function(it){ return flFine(it); },flFineCorr:function(a,b){ return flFineCorr(a,b); },flPatch:function(g,it){ return flPatch(g,it); },cover:function(h){ return coverShow(h); },vid:function(){ return video; },tlNote:function(t){ tvTlNote(t); },gtxMany:function(a){ return gtxMany(a); },gtx:function(t){ return gtx(t); },verWall:function(c,e){ return verWall(c,e); },verGate:function(){ return verGate(); },geminiOwn:function(p){ return geminiOwn(p,null,SCHEMA_SUB); },badKeys:function(){ return Object.keys(S.badKey).map(function(k){ return k.slice(-4); }); },logT:function(){ return LOG.slice(-60); },askText:function(){ return askText.apply(null,arguments); },translateText:function(j){ return translateText(j); },textPrompt:function(a,b,c){ return textPrompt(a,b,c); },viSame:viSame,viFitOff:viFitOff,lineMatch:lineMatch,tmEarly:function(t){ return tmEarly(t); },ocrTake:function(t,f,d){ return ocrTake(t,f,d); },dictFixT:function(t){ return dictFix(t); },viPlain:viPlain,micPressed:function(h,o){ micPressed(h,o); },guardKind:guardKind,guardSet:guardSet,voAhead:function(r){ voAhead(r); },voWarm:function(a,b,c,d){ voWarm(a,b,c,d); },S:S,GUARD:GUARD,flDraw:flDraw,fsNoOverlap:fsNoOverlap,fsUntangle:fsUntangle,flLayer:flLayer,videoBox:videoBox,flStart:flStart,flTick:flTick,flRead:flRead,flStill:flStill,fsRead:fsRead,ocrLoad:ocrLoad,video:video,flSkip:flSkip,dictJunk:dictJunk,fsWorth:fsWorth,flOwns:flOwns};   /* only for Hóng Sub's own layout test page */
+if(/[?&]hstest\b/.test(location.search)) window.__hsT={psRtt:function(ms,rem){ PS.last={name:"PS5-330",remote:!!rem}; psRttSeen(ms); return {weak:psWeakNow(),msg:($("hsPsMsg")||{}).textContent||""}; },fsFlank:function(it){ return fsFlank(it); },alignGuess:function(l){ fsAlignGuess(l); },gfList:function(){ return gfList(); },gfArt:function(e){ return gfArt(e); },gfShow:function(p){ S.gfPage=p; fullGamesUi(); },gameName:function(b){ return fsGameName(b); },inkSlope:function(r){ return fsInkSlope(r); },tiltOf:function(it){ var b=videoBox(), G=fsLineGeom(it,b.w/b.h); return {G:G&&G.map(function(g){ return [g.rx,g.ry,g.rw,g.rh,g.lh]; }),t:fsTiltOf(it,G,b),turn:!!fsTurn(it)}; },tmJunk:function(k,e){ return tmShareJunk(k,e); },lblNear:function(t,tab){ return fsLblNear(t,tab); },lblRun:function(b,lz){ return fsLblRun(b,lz); },tabCut:function(b,cv){ return fsTabCut(b,cv); },lblFix:function(n){ return fsLblFix(n); },lblAsk:function(n){ return fsLblAsk(n); },bubCut:function(a,c,t){ return fsBubCut(flc,a,c,t||0); },bubSpan:function(b){ fsBubSpan(b,flc); return b.bubB; },flcGrab:function(){ var sc=Math.min(1,960/video.videoWidth); flc.width=Math.round(video.videoWidth*sc); flc.height=Math.round(video.videoHeight*sc); flcx.drawImage(video,0,0,flc.width,flc.height); FLC_N++; return [flc.width,flc.height]; },viFix:function(it){ fsViFix(it); return it.vi; },dictLoad:function(){ dictLoad(); return !!DICT.common; },nameLn:function(t){ return fsNameLn(t); },picArea:function(){ return picArea(); },camRect:function(r){ return camRect(r); },jlPair:jlPair,jlRole:jlRole,jlVoice:jlVoice,jlVo:function(){ return S.jlVo; },ptPush:function(f,t){ PT.hist.push({t:t||Date.now(),f:f}); },ptClear:function(){ PT.hist.length=0; },sayEn:function(t){ return sayEn(t); },sayAsk:function(){ return sayAsk(); },sayQ:function(){ return SAYQ.slice(); },sameBox:function(a,b){ return fsSameBox(a,b); },noOverlap:function(l){ return fsNoOverlap(l); },hintPlace:function(i,l){ return fsHintPlace(i,l); },hintCut:function(t){ return fsHintCut(t); },hintRow:function(b){ return fsHintRow(b); },splitList:function(l){ return fsSplitList(l); },dropDist:function(l){ fsDropDist(l); return l; },mergePara:function(l){ var sc=Math.min(1,960/video.videoWidth); flc.width=Math.round(video.videoWidth*sc); flc.height=Math.round(video.videoHeight*sc); flcx.drawImage(video,0,0,flc.width,flc.height); return fsMergePara(l,flc); },fsKnown:fsKnown,fsCache:function(){ return S.fs.cache; },fsReset:fsKnownReset,phFind:function(){ return fsPhoneFind(fsSig()); },phKeep:function(b,P){ S.fph=P; return fsPhoneKeep(b); },phSplit:function(b,P){ S.fph=P; return fsPhoneSplit(b,flc); },phMerge:function(a,P){ S.fph=P; return fsPhoneMerge(a,flc); },flTick:function(){ flTick(S.fl.seq); },flSig:function(it){ return flPatch(fsSig(),it); },dict:function(){ dictLoad(); return !!DICT.common; },fsTabBand:function(b){ return fsTabBand(b); },fsHintSplit:function(b){ return fsHintSplit(b); },fsInk:function(r){ return fsInk(r); },fsEnPieces:function(b){ return fsEnPieces(b); },viAbbr:function(v,n){ return viAbbr(v,n); },fsLineGeom:function(it,k){ return fsLineGeom(it,k); },capsText:function(t){ return capsText(t); },tmLoad:function(n){ return tmLoad(n); },tmAsk:function(t,o){ return tmAsk(t,o); },tm:function(){ return {n:S.tm.n,total:S.tm.total,rows:S.tm.rows,loading:S.tm.loading,last:S.tm.last,seq:S.tm.n}; },tmE:function(k){ return tmE(S.tm,k)||null; },tmK:function(i){ return tmK(S.tm,i); },tmI:function(k){ var i=tmI(S.tm,k); return i==null?null:i; },tmFind:function(t){ var r=tmFind(t); return r?r.vi:null; },vbox:function(){ var b=videoBox(); return {l:b.r.left+b.l,t:b.r.top+b.t,w:b.w,h:b.h}; },st:function(){ return S; },shot:function(){ return reportShot(); },reportText:function(){ return reportText(); },fsSig:function(){ return fsSig(); },psGameSeen:function(l){ return psGameSeen(l); },PS:function(){ return PS; },fsShort:function(){ return S.fsShort; },flFine:function(it){ return flFine(it); },flFineCorr:function(a,b){ return flFineCorr(a,b); },flPatch:function(g,it){ return flPatch(g,it); },cover:function(h){ return coverShow(h); },vid:function(){ return video; },tlNote:function(t){ tvTlNote(t); },gtxMany:function(a){ return gtxMany(a); },gtx:function(t){ return gtx(t); },verWall:function(c,e){ return verWall(c,e); },verGate:function(){ return verGate(); },geminiOwn:function(p){ return geminiOwn(p,null,SCHEMA_SUB); },badKeys:function(){ return Object.keys(S.badKey).map(function(k){ return k.slice(-4); }); },logT:function(){ return LOG.slice(-60); },askText:function(){ return askText.apply(null,arguments); },translateText:function(j){ return translateText(j); },textPrompt:function(a,b,c){ return textPrompt(a,b,c); },viSame:viSame,viFitOff:viFitOff,lineMatch:lineMatch,tmEarly:function(t){ return tmEarly(t); },ocrTake:function(t,f,d){ return ocrTake(t,f,d); },dictFixT:function(t){ return dictFix(t); },viPlain:viPlain,micPressed:function(h,o){ micPressed(h,o); },guardKind:guardKind,guardSet:guardSet,voAhead:function(r){ voAhead(r); },voWarm:function(a,b,c,d){ voWarm(a,b,c,d); },S:S,GUARD:GUARD,flDraw:flDraw,fsNoOverlap:fsNoOverlap,fsUntangle:fsUntangle,flLayer:flLayer,videoBox:videoBox,flStart:flStart,flTick:flTick,flRead:flRead,flStill:flStill,fsRead:fsRead,ocrLoad:ocrLoad,video:video,flSkip:flSkip,dictJunk:dictJunk,fsWorth:fsWorth,flOwns:flOwns};   /* only for Hóng Sub's own layout test page */
 window.addEventListener('resize',function(){ if(S.fl.on) flDraw(); });
 /* the small picture points under a box (160x90 grey picture) */
 function flRect(it){ var x0=Math.max(0,Math.floor(it.x*160)), y0=Math.max(0,Math.floor(it.y*90)), x1=Math.min(160,Math.ceil((it.x+it.w)*160)), y1=Math.min(90,Math.ceil((it.y+it.h)*90)); return [x0,y0,Math.max(x0+1,x1),Math.max(y0+1,y1)]; }
@@ -13884,16 +13975,26 @@ function fsLev(a,b,mx){ var la=a.length, lb=b.length; if(Math.abs(la-lb)>mx) ret
   for(j=0;j<=lb;j++) p[j]=j;
   for(var i=1;i<=la;i++){ q[0]=i; var lo=q[0]; for(j=1;j<=lb;j++){ q[j]=Math.min(p[j]+1,q[j-1]+1,p[j-1]+(a.charCodeAt(i-1)===b.charCodeAt(j-1)?0:1)); if(q[j]<lo) lo=q[j]; } if(lo>mx) return -1; var t=p; p=q; q=t; }
   return p[lb]<=mx?p[lb]:-1; }
-function fsLblNear(en){
+/* 21/12/2026 (shop, "làm" proposal 3): on a tab bar a tab of 5 letters or more may be 2 letters off ("RUDIU" for a dim
+   "AUDIO"), when no other label is as close; the common menu words (GLOSS_UI) count there too */
+var FS_GUK=null;
+function fsGlossUiK(){ if(FS_GUK) return FS_GUK; FS_GUK={}; for(var e in GLOSS_UI) if(GLOSS_UI.hasOwnProperty(e)){ var k=trKey(e); if(k.length>=2) FS_GUK[k]=GLOSS_UI[e]; } return FS_GUK; }
+function fsLblNear(en,tab){
   var t=String(en||'').trim(); if(!t||t.indexOf('\n')>=0||/[.!?]$/.test(t)) return null; var ws=t.split(/\s+/); if(ws.length>4) return null;
   var k=trKey(t); if(k.length<5||k.length>32) return null;
   if(DICT.common&&ws.every(function(w){ var x=w.toLowerCase().replace(/[^a-z']/g,''); return !x||DICT.common[x]||DICT.rare&&DICT.rare[x]||DICT.common[x.replace(/s$/,'')]; })) return null;   /* real words ("Score"): another label, not a misreading */
-  var mx=Math.max(1,Math.floor(k.length*0.28)), best=null, bd=99, sd=99;
-  fsLblPool().forEach(function(c){ if(c===k) return; var d=fsLev(k,c,mx); if(d<0) return; if(d<bd){ sd=bd; bd=d; best=c; } else if(d<sd) sd=d; });
+  var mx=Math.max(1,Math.floor(k.length*0.28)), m0=mx; if(tab) mx=Math.max(mx,2);
+  var best=null, bd=99, sd=99, pool=fsLblPool(), GU=tab?fsGlossUiK():null;
+  if(GU){ pool=pool.slice(); for(var g in GU) if(pool.indexOf(g)<0) pool.push(g); }
+  pool.forEach(function(c){ if(c===k) return; var d=fsLev(k,c,mx); if(d<0) return; if(d<bd){ sd=bd; bd=d; best=c; } else if(d<sd) sd=d; });
   if(!best||sd<=bd) return null;
-  var vi=fsLblVi(best); return vi?{k:best,vi:vi}:null; }
+  if(bd>m0&&sd<=bd+1) return null;   /* the wider reach of a tab bar: only one label that close */
+  var vi=fsLblVi(best)||(GU&&GU[best])||''; return vi?{k:best,vi:vi}:null; }
 /* a line of labels run together: the cut into labels the store has that covers the most letters */
-function fsLblRun(b){
+/* loose (21/12/2026, shop "làm" proposal 2): a tab bar whose tabs are not all in the store is still cut into its tabs: a
+   tab the store has (or one a little misread, fsLblNear) gets the store's label, a word it does not have is left in
+   English (never the whole bar to the AI as one sentence) */
+function fsLblRun(b,loose){
   var t=String(b&&b.en||'').trim(); if(!t||t.indexOf('\n')>=0||b.inPh||b.ic&&b.ic.length) return null;
   var tk=t.split(/\s+/).filter(Boolean); if(tk.length<2||tk.length>10) return null;
   /* 9/12/2026 19:02 (shop: "DISPLAY CAMERA cũng là tab riêng, không phải chung"): players' machines put tab bars read as one
@@ -13907,11 +14008,13 @@ function fsLblRun(b){
   for(var i=0;i<n;i++){ if(!best[i]) continue;
     for(var e=i+1;e<=Math.min(n,i+4);e++){ var s=tk.slice(i,e).join(' '), key=trKey(s), vi=e-i<n?fsLblVi(s):'', kind=vi?'k':'';
       if(!kind&&e-i<n&&fsKeepWord({en:s})){ kind='k'; vi=s; }   /* "CAMERA", "UI": a label the game's list keeps in English */
+      if(!kind&&loose&&e-i===1){ var nr0=fsLblNear(s,1); if(nr0){ kind='k'; vi=nr0.vi; } else if(key.length>=1){ kind='u'; vi=''; } }   /* a tab of its own the store lacks: kept in English */
       if(!kind&&key.length>=3&&(i===0||e===n)&&pl().some(function(c){ return c!==key&&c.length>key.length&&(i===0?c.slice(-key.length)===key:c.slice(0,key.length)===key); })) kind='cut';   /* half out of the picture */
       if(!kind) continue;
-      var sc=best[i].s+(kind==='k'?key.length:key.length*0.5), o={s:sc,known:best[i].known+(kind==='k'?1:0),seg:best[i].seg.concat([{a:i,b:e,t:s,vi:vi,cut:kind==='cut'}])};
+      var sc=best[i].s+(kind==='k'?key.length:kind==='u'?0:key.length*0.5), o={s:sc,known:best[i].known+(kind==='k'?1:0),seg:best[i].seg.concat([{a:i,b:e,t:s,vi:vi,cut:kind==='cut'||kind==='u'}])};
       if(!best[e]||o.s>best[e].s) best[e]=o; } }
   var r=best[n]; if(!r||r.seg.length<2||r.known<2) return null;
+  if(loose&&r.known<r.seg.length*0.5) return null;   /* mostly words the store does not know: not a tab bar */
   if(whole&&r.known<r.seg.length) return null;   /* the whole line is in the store: cut only into labels, nothing half */
   var g=fsSplitG||(fsSplitG=document.createElement('canvas').getContext('2d')); g.font='700 40px Arial';
   var sp=g.measureText(' ').width, xs=0, W=tk.map(function(w){ return g.measureText(w).width; });
@@ -13928,12 +14031,14 @@ function fsLblFix(need){
   var n=0, rest=[];
   need.forEach(function(b){
     if(b.inPh||b.vi){ rest.push(b); return; }
-    var nr=fsLblNear(b.en);
+    var tabish=!!(b.tabRow||b.tab||fsTabBand(b)), nr=fsLblNear(b.en,tabish);
+    if(nr&&norm(nr.vi)===norm(nr.k)){ b.lblSkip=1; n++; log('chữ trên màn hình: "'+String(b.en).slice(0,30)+'" đọc lệch chữ, là nhãn "'+nr.k+'" giữ nguyên tiếng Anh'); return; }
     if(nr){ b.vi=hasTok(nr.vi)?nr.vi:caseFix(b.en,nr.vi); n++; log('chữ trên màn hình: "'+String(b.en).slice(0,30)+'" đọc lệch chữ, là nhãn "'+nr.k+'" có trong kho dịch chung, dùng bản của kho'); return; }
-    var P=fsLblRun(b);
-    if(P){ var i=S.fl.items.indexOf(b), pcs=P.filter(function(p){ return !p.cut; }).map(function(p){ var o=Object.assign({},b,{en:p.en,x:p.x,w:p.w,lr:null,ls:null,lines:null,split:1,vi:hasTok(p.vi)?p.vi:caseFix(p.en,p.vi)}); delete o.ic; delete o.et; delete o.sig; delete o.fine; if(o.tab) o.al='c'; o.sig=flPatch(S.fl.prev,o); return o; });
+    var P=fsLblRun(b), lz=false;
+    if(!P&&tabish){ P=fsLblRun(b,1); lz=!!P; }
+    if(P){ var i=S.fl.items.indexOf(b), pcs=P.filter(function(p){ return !p.cut; }).map(function(p){ var o=Object.assign({},b,{en:p.en,x:p.x,w:p.w,lr:null,ls:null,lines:null,split:1,vi:hasTok(p.vi)?p.vi:caseFix(p.en,p.vi)}); if(lz||b.tabRow) o.tabRow=1; delete o.ic; delete o.et; delete o.sig; delete o.fine; if(o.tab) o.al='c'; o.sig=flPatch(S.fl.prev,o); return o; });
       if(i>=0) S.fl.items.splice.apply(S.fl.items,[i,1].concat(pcs)); n++;
-      log('chữ trên màn hình: "'+String(b.en).slice(0,40)+'" là '+P.length+' nhãn liền nhau ('+P.map(function(p){ return p.en+(p.cut?' (bị che một phần, giữ nguyên)':''); }).join(' | ')+'), lấy từng nhãn trong kho'); return; }
+      log('chữ trên màn hình: "'+String(b.en).slice(0,40)+'" là '+P.length+' '+(lz?'tab':'nhãn liền nhau')+' ('+P.map(function(p){ return p.en+(p.cut?(lz&&!p.vi?' (kho chưa có, giữ tiếng Anh)':' (bị che một phần, giữ nguyên)'):''); }).join(' | ')+'), lấy từng nhãn trong kho'); return; }
     rest.push(b); });
   return {need:rest,n:n}; }
 /* ---------- the bubbles of a phone, seen in the picture (9/12/2026 18:09) ----------
@@ -14663,6 +14768,7 @@ async function flRead0(my,first){
   blocks=blocks.filter(function(b){ return !blocks.some(function(k){ if(k===b||norm(k.en).length<=norm(b.en).length||!fsNear(k,b)) return false;
     if(!fsSamePlace(k,b)&&!(sameRow(k,b)&&Math.min(k.x+k.w,b.x+b.w)-Math.max(k.x,b.x)>0)) return false;   /* 9/12 07:45: another place is another text */
     return fsSameText(b.en,k.en); }); });
+  blocks=[].concat.apply([],blocks.map(function(b){ return fsTabCut(b,video); }));   /* 21/12: a tab bar cut at its bars */
   blocks=[].concat.apply([],blocks.map(fsEnPieces));
   fsDropDist(blocks);
   blocks=fsSplitList(blocks);
@@ -14687,7 +14793,7 @@ async function flRead0(my,first){
   fsRowsAlign(blocks); fsLowCol(blocks);
   fsInkAll(blocks);
   blocks=[].concat.apply([],blocks.map(fsHintSplit));
-  blocks.forEach(function(o){ if(fsTabBand(o)&&wordsOf(o.en)<=4) o.tab='tab'+Math.round((o.y+o.h/2)*60); });
+  blocks.forEach(function(o){ if((o.tabRow||fsTabBand(o))&&wordsOf(o.en)<=4) o.tab='tab'+Math.round((o.y+o.h/2)*60); });
   blocks=[].concat.apply([],blocks.map(function(b){ try{ if(b.inPh||!(b.tab||b.y+b.h/2<0.16)||!fsLblVi(b.en)) return [b]; var P=fsLblRun(b); if(!P) return [b];   /* 9/12 19:02: tabs read as one line, the line in the store (see below) */
     var nI=S.fl.items.length; S.fl.items=S.fl.items.filter(function(it){ return !(fsSamePlace(it,b)&&norm(it.en)===norm(b.en)); }); if(S.fl.items.length!==nI) flDraw();
     if(!S.fl.tabLog||S.fl.tabLog!==b.en){ S.fl.tabLog=b.en; log('chữ trên màn hình: "'+String(b.en).slice(0,40)+'" là '+P.length+' tab riêng ('+P.map(function(p){ return p.en; }).join(' | ')+'), không dùng dòng gộp trong kho'); }
@@ -14826,6 +14932,11 @@ async function flRead0(my,first){
   if(need.length&&tmRemote()&&S.tm.g){ need.forEach(function(b){ FSK.delete(String(b.en||'')); }); var lbAsk=fsLblAsk(need); await tmAskW(need.map(function(b){ return b.en; }).concat(lbAsk),900,{w:0,must:1}); if(my!==S.fl.seq) return;
     var kHit=0, dHit=0; need=need.filter(function(b){ var c=fsKnown(b); if(c!=null){ b.vi=fsLinesLike(b.en,c); var st=fsStore(b.en); if(st){ kHit++; fsDevFix(b,b.vi); } else dHit++; return false; } return true; }); if(kHit||dHit){ log('chữ trên màn hình: '+(kHit?kHit+' khối có trong kho dịch chung (máy chủ)':'')+(kHit&&dHit?', ':'')+(dHit?dHit+' khối kho không có, dùng bản đã dịch trên máy':'')); flDraw(); } }
   if(need.length&&S.tm&&S.tm.g){ var lbF=fsLblFix(need); if(lbF.n){ need=lbF.need; flDraw(); } }   /* 9/12 18:09: the shop's proposals 1 and 2 */
+  /* 21/12/2026 (shop "làm" proposal 2): a tab of a tab bar the store does not have is left in English: the AI is never
+     asked for a tab (a whole bar went there as one sentence and came back as one box over several tabs) */
+  if(need.length){ var tbK=need.filter(function(b){ return b.tabRow&&!b.vi; });
+    if(tbK.length){ tbK.forEach(function(b){ b.lblSkip=1; }); need=need.filter(function(b){ return tbK.indexOf(b)<0; }); flDraw();
+      log('chữ trên màn hình: tab kho chưa có, giữ nguyên tiếng Anh (không gửi AI): '+tbK.map(function(b){ return b.en; }).join(' | ').slice(0,120)); } }
   if(!need.length){   /* all of it already translated (this machine or the shared store): the time it took, for reports */
     if(add.some(function(b){ return b.vi&&!b.lblSkip; })){ var tN0=Date.now(), sc0=function(a){ return (Math.max(0,a)/1000).toFixed(1); }, tot0=tN0-tm.ch;
       (S.fl.spd=S.fl.spd||[]).push(tot0); if(S.fl.spd.length>30) S.fl.spd.shift();
