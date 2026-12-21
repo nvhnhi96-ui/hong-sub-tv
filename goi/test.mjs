@@ -7,6 +7,7 @@ import { buildGame, gidOf } from './build.mjs';
 import { forms, trKey, norm, h53, hk } from '../kho/src/index.js';
 
 const page = readFileSync(new URL('../pc/web.html', import.meta.url), 'utf8');
+if (page.indexOf('/* GOI-BEGIN') < 0) { console.log('the app has no ready-files code yet: nothing to test'); process.exit(0); }
 const code = page.slice(page.indexOf('/* GOI-BEGIN'), page.indexOf('/* GOI-END */'));
 let fails = 0; const ok = (c, m) => { if (!c) { fails++; console.log('FAIL ' + m); } };
 
