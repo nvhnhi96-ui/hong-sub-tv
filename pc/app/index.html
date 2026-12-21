@@ -3185,6 +3185,11 @@ function pixelsRot(src,r,dw,dh){
 }
 
 /* ---- recognition ---- */
+/* 21/12/2026 (the v6 reader on the computer and the web knows accented letters; 18/12 test: on a rainy or grainy picture
+   a speck over a letter came out as an accent, "Peóple", "Arügula", and the English word fixes no longer found the word):
+   an English line with only one or two such letters gets them plain again; a line with many (Vietnamese) keeps them */
+function deSpeck(t){ if(recLang) return t; var acc=t.match(/[À-ÖØ-öø-ÿĀ-ž]/g); if(!acc||acc.length>2) return t; var L=(t.match(/[A-Za-z]/g)||[]).length; if(L<6) return t;
+  return t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').normalize('NFC'); }
 async function recognize(src,b,icons){
   var IH=48, IW=Math.min(1600,Math.max(48,Math.ceil(IH*b.w/b.h/8)*8));
   if(b.rot) icons=false;   /* a turned line: the words only */
@@ -3225,7 +3230,7 @@ async function recognize(src,b,icons){
     for(var qi=ins.length-1;qi>=0;qi--){ var q=ins[qi]; s=s.slice(0,q.i)+'\uE000'+(q.len?'':' ')+s.slice(q.i+q.len); }
     slots=ins.map(function(q){ var side=Math.min(b.h*0.92,q.gw?q.gw-b.h*0.55:b.h*0.92); return {x:q.cx-side/2,y:b.y+b.h/2-side/2,w:side,h:side,why:q.why}; });
   }
-  return {text:s.slice(cut).trim(), conf:m?conf/m:0, x0:x0, x1:x1, slots:slots};
+  return {text:deSpeck(s.slice(cut).trim()), conf:m?conf/m:0, x0:x0, x1:x1, slots:slots};
 }
 /* where a button icon sits in a line read by the recogniser: a sign read in its place ("Press @ to", "Hold ® to"), a
    single O/X after "press", "hold"..., or a wide empty stretch between two words (the icon not read at all) */
@@ -8089,7 +8094,11 @@ setInterval(tvVoiceUi,3000);
 
 /* ---------- đọc chữ ngay trên máy (PaddleOCR chạy trong trình duyệt) ---------- */
 var OCR={fails:0,loading:false,miss:0};
-var OCR_BASE=window.HS_OCR_BASE||(D?'ocr/':'https://cdn.jsdelivr.net/gh/nvhnhi96-ui/hong-sub-tv@bc35c65f6bbe936a8a425be6c45c8ebb1399c4e4/web/ocr/');
+/* 21/12/2026 (shop: "đưa bộ đọc v6 small lên máy tính và web"): the web page reads with web/ocr6 (PP-OCRv6 small words,
+   PP-OCRv3 line finder; 16/12 test: words right 97.1% against 67.0%, about 1.6x the time); the computer app has the same
+   files in ocr/ (sync_web.py); the Android app keeps PP-OCRv3 (lighter for phones) */
+var OCR_V6=!PH&&!window.HSIOS;
+var OCR_BASE=window.HS_OCR_BASE||(D?'ocr/':PH?'https://cdn.jsdelivr.net/gh/nvhnhi96-ui/hong-sub-tv@bc35c65f6bbe936a8a425be6c45c8ebb1399c4e4/web/ocr/':'https://cdn.jsdelivr.net/gh/nvhnhi96-ui/hong-sub-tv@bd6f406845ea3bc14ae9b1892ca21cd223f0bb1a/web/ocr6/');
 var ORT_BASE=window.HS_OCR_BASE||(D?'ocr/':'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/');
 function readMode(){return ($('hsRead')&&$('hsRead').value)||'local';}
 /* "Gửi ảnh cho AI đọc" with the AI out of requests (or no AI that reads pictures): the reader on this device takes
@@ -8137,7 +8146,7 @@ function ocrLoad(any){
   dictLoad();
   if(!window.HsOcr||HsOcr.ready()||OCR.loading||(readMode()!=='local'&&any!==true)||OCR.fails>=5) return;
   OCR.loading=true; var t0=Date.now(); if(!D) $('hsReadNote').textContent='Đang tải bộ đọc chữ (khoảng 13 MB, chỉ lần đầu)...';
-  HsOcr.init(OCR_BASE,ORT_BASE).then(function(){ log('bộ đọc chữ sẵn sàng sau '+(Date.now()-t0)+'ms'); $('hsReadNote').textContent='Bộ đọc chữ đã sẵn sàng.'; steps(); return ocrWarm(); }).then(function(){ return ocrLang(); })
+  HsOcr.init(OCR_BASE,ORT_BASE).then(function(){ log('bộ đọc chữ sẵn sàng sau '+(Date.now()-t0)+'ms ('+(OCR_V6?'v6 small':'v3')+')'); $('hsReadNote').textContent='Bộ đọc chữ đã sẵn sàng.'; steps(); return ocrWarm(); }).then(function(){ return ocrLang(); })
     .catch(function(e){ OCR.fails=9; log('không tải được bộ đọc chữ: '+e.message); $('hsReadNote').textContent='Không tải được bộ đọc chữ, Hóng Sub gửi ảnh cho AI đọc.'; if(/SIMD|WebAssembly|backend/i.test(String(e&&e.message))) oldWebNote(); })
     .then(function(){ OCR.loading=false; });
 }

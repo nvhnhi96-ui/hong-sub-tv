@@ -396,7 +396,7 @@ rep("function liteHook(){", "window.liteHook=function(){ return liteHook(); };\n
 # (onnxruntime, fetched from a CDN) is never fetched: without Apple's reader, reading fails
 rep("&&window.webkit.messageHandlers.hs&&!window.HS_OCR_WASM);", "&&window.webkit.messageHandlers.hs);")
 rep("    if(!window.ort) await script(ORT+'ort.wasm.min.js');\n", "    throw new Error('bộ đọc chữ của iPhone chưa sẵn sàng');\n")
-cut_js("var OCR_BASE=window.HS_OCR_BASE||(D?'ocr/':'https://cdn.jsdelivr.net/gh/", "function readMode(){return ($('hsRead')&&$('hsRead').value)||'local';}", "var OCR_BASE='', ORT_BASE='';\n")
+cut_js("var OCR_BASE=window.HS_OCR_BASE||(D?'ocr/':PH?'https://cdn.jsdelivr.net/gh/", "function readMode(){return ($('hsRead')&&$('hsRead').value)||'local';}", "var OCR_BASE='', ORT_BASE='';\n")
 cut_js("var OCR_LANG=window.HS_OCR_LANG||'https://cdn.jsdelivr.net/gh/", "/* ---------- English dictionary: letters the reader often mixes up", "var OCR_LANG='';\n")
 
 # ---- B1. VIP: the engine no longer asks. (The block itself, the page, the buttons: steps 1 and 4.)
