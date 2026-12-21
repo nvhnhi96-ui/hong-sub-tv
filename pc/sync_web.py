@@ -31,8 +31,10 @@ if missing:
     raise SystemExit('desktop layout is missing ids: ' + ', '.join(missing))
 ocr = root / 'app' / 'ocr'
 ocr.mkdir(exist_ok=True)
-for f in ['det.onnx', 'rec.onnx', 'keys.txt', 'LICENSE-Apache-2.0.txt']:
-    shutil.copy(root.parent / 'web' / 'ocr' / f, ocr / f)
+# 21/12/2026 (shop: "đưa bộ đọc v6 small lên máy tính và web"): the computer app reads with web/ocr6 (PP-OCRv6 small
+# words, PP-OCRv3 line finder); the phones keep web/ocr (PP-OCRv3)
+for f in ['det.onnx', 'rec.onnx', 'keys.txt', 'LICENSE-Apache-2.0.txt', 'README.txt']:
+    shutil.copy(root.parent / 'web' / 'ocr6' / f, ocr / f)
 ort = root / 'node_modules' / 'onnxruntime-web' / 'dist'
 for f in ['ort.wasm.min.js', 'ort-wasm-simd-threaded.wasm', 'ort-wasm-simd-threaded.mjs']:
     if (ort / f).exists():
