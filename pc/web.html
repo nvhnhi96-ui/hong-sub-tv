@@ -4148,7 +4148,7 @@ function relayUnpack(j){
   return j;
 }
 function tvRelayNow(o){ var c=tvCode(); if(c.length<4) return Promise.reject(new Error('code'));
-  nrSync(); var raw=Object.assign({},o,{room:c}); if(nrTv()&&NR.tx.send(relayPack(Object.assign({},raw),1500))){ o=raw; S.relayBad=0; return Promise.resolve({ok:true,nr:true}); }   /* a newer TV app: straight through the new relay */
+  nrSync(); var raw=Object.assign({},o,{room:c}); if(NR.tx&&NR.tx.open&&NR.tx.send(relayPack(Object.assign({},raw),1500))){ o=raw; S.relayBad=0; return Promise.resolve({ok:true,nr:true}); }   /* through the open WebSocket of the relay (21/12/2026: also when no TV listens there: the room keeps the line for a TV that asks /pull), not one request per line */
   o=relayPack(raw);
   if(D&&D.tv&&D.tv.relay) return D.tv.relay(o).then(function(r){ if(r&&+r.status===429) relaySlow(o.mid); if(!r||!r.ok){ var e='gửi qua mã TV lỗi '+((r&&(r.status||r.err))||'')+' '+((r&&r.body)||''); if(e!==S.tvRelayErr){ S.tvRelayErr=e; log(e); } throw new Error(e); } S.tvRelayErr=''; return r; });
   return fetch(RELAY,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(o)}).then(function(r){ if(r.status===429) relaySlow(o.mid); if(!r.ok) throw new Error('HTTP '+r.status); S.relayBad=0; return r; }).catch(function(e){ S.relayBad=Date.now(); log('gửi qua mã TV lỗi: '+e.message); throw e; }); }
@@ -4164,6 +4164,7 @@ function tvSend(o){
        there, no text copy goes through the internet: it often came first, and the TV then drew that one itself
        (other letters and lines, no button icons), not like on the computer */
     if(o.kind==='zone'&&o.zimg&&Date.now()-(S.tvLanSeen||0)<15000) return Promise.resolve({ok:true});
+    if(Date.now()-(S.tvLanSeen||0)<15000) return Promise.resolve({ok:true,lan:true});   /* 21/12/2026: the TV asked here in the last 15 s: no internet copy */
     return tvRelay(o).catch(function(e){ if(Date.now()-S.tvLanSeen<15000) return {ok:true}; throw e; });
   }
   /* Android TV with its code known: both ways at once (the TV shows a line once, by its mid), so a TV whose address
@@ -4173,6 +4174,11 @@ function tvSend(o){
      no picture fits there) often came first and the TV drew that one: other letters, blank holes for the icons */
   if(ip&&o.kind==='zone'&&S.tvOk===true){
     return TVD().send(ip,o).then(function(r){ if(r&&r.ok){ tvLan(true); if(r.tl) tvTlNote(r.tl); return r; } tvLan(false); throw new Error((r&&r.err)||'TV không trả lời'); }).catch(function(){ return tvCode().length>=4?tvRelay(o):Promise.reject(new Error('TV không trả lời')); });
+  }
+  /* 21/12/2026: the TV answered on the home network lately: that way only, the internet copy only if this send fails
+     (both at once doubled every line through Cloudflare) */
+  if(ip&&tvCode().length>=4&&S.tvOk===true&&Date.now()-(S.tvLanOkAt||0)<30000){
+    return TVD().send(ip,o).then(function(r){ if(r&&r.ok){ tvLan(true); if(r.tl) tvTlNote(r.tl); return r; } tvLan(false); throw new Error((r&&r.err)||'TV không trả lời'); }).catch(function(){ return tvRelay(o); });
   }
   if(ip&&tvCode().length>=4){
     var lan=TVD().send(ip,o).then(function(r){ if(r&&r.ok){ tvLan(true); if(r.tl) tvTlNote(r.tl); return r; } tvLan(false); throw new Error((r&&r.err)||'TV không trả lời'); },function(e){ tvLan(false); throw e; });
@@ -4364,6 +4370,7 @@ function tvWhyText(ip){
 /* connection state shown under the IP box */
 S.tvOk=null;
 function tvLan(ok,name){
+  if(ok) S.tvLanOkAt=Date.now();
   S.tvOk=ok; if(name) S.tvName=name; tvState();
   var n=$('hsTvLanNote'); if(!n) return;
   n.className='hs-note '+(ok?'ok':'');
@@ -4527,7 +4534,9 @@ function tvListen(){
   /* the TV's own room (code + T): the TV app says hello when it starts and "alive" every 30 s (newer builds), with its
      home-network address and the last crash of the app, if any */
   nrSync();
-  if(c.length>=4&&(!ip||S.tvOk!==true)&&!nrTv()) fetch(RELAY.replace('/push','/pull')+'?room='+c+'T&t='+Date.now(),{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){
+  /* 21/12/2026 (Cloudflare bill: 108,000 of these a day, every app with a TV code asking every 4 s): the TV's hello /
+     alive already come over NR.rx (the WebSocket on the TV's room); asked only while that WebSocket is down */
+  if(c.length>=4&&(!ip||S.tvOk!==true)&&!nrTv()&&!(NR.rx&&NR.rx.open)) fetch(RELAY.replace('/push','/pull')+'?room='+c+'T&t='+Date.now(),{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){
     j=relayUnpack(j);
     var seq=+j.seq||0, fresh=j.t&&Math.abs(Date.now()/1000-j.t)<65, tv=j.kind==='hello'||j.kind==='alive';
     var news=S.tvHello<0?(fresh&&tv):(seq!==S.tvHello&&tv), first=S.tvHello<0; S.tvHello=seq;
