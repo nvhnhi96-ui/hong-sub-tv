@@ -569,9 +569,13 @@ async function gkOf(env, g) {
 }
 async function goiGames(env) {
   await ensure(env); await ensureM(env);
-  const gs = ((await env.DB.prepare('SELECT g, SUM(lk) n FROM l INDEXED BY l_g GROUP BY g HAVING SUM(lk) > 0 ORDER BY g').all()).results || []);
-  const out = []; for (const x of gs) { out.push({ g: x.g, n: x.n, k: await gkOf(env, x.g) }); }
-  const m = await goiMeta(env); out.forEach(x => { x.v = gvOf(m, x.g); });
+  /* the games' list (gm, kept by master.js): a whole count of the lines (4 million rows) failed now and then */
+  const gs = ((await env.DB.prepare('SELECT g, q3 n FROM gm WHERE q3 > 0 ORDER BY g').all()).results || []);
+  if (!gs.some(x => x.g === SHARED)) gs.push({ g: SHARED, n: 0 });
+  await goiMeta(env); const want = gs.filter(x => !GOI.m.get('gk|' + x.g));
+  for (const x of want) await gkOf(env, x.g);
+  const m = await goiMeta(env), out = gs.map(x => ({ g: x.g, n: x.n, k: m.get('gk|' + x.g) })).filter(x => x.k);
+  out.forEach(x => { x.v = gvOf(m, x.g); });
   return json({ games: out, at: Date.now() });
 }
 async function goiRows(env, u) {

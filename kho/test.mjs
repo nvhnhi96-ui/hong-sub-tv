@@ -196,6 +196,8 @@ assert(!q.lock, 'the shared labels stay open');
   // 21/12/2026: the ready files' job (main branch) reads every game's locked lines; /gk gives a game's key to an open machine
   const gg = async (path, t) => { const r = await W.fetch(new Request('https://x' + path, { headers: t ? { Authorization: 'Bearer ' + t } : {} }), env, ctx); return [r.status, r.status === 200 ? await r.json() : null]; };
   const tm = tok({ ref: 'refs/heads/main' });
+  db.exec("CREATE TABLE IF NOT EXISTS gm (g TEXT PRIMARY KEY, gn TEXT, n INTEGER NOT NULL DEFAULT 0, ns INTEGER NOT NULL DEFAULT 0, s3 INTEGER NOT NULL DEFAULT 0, q3 INTEGER NOT NULL DEFAULT 0, hide INTEGER NOT NULL DEFAULT 0)");
+  db.exec("INSERT OR REPLACE INTO gm(g,gn,n,ns,s3,q3) SELECT g,'',COUNT(*),0,0,SUM(lk) FROM l GROUP BY g");   // as master.js keeps it
   let [s1, g1] = await gg('/gh/goi-games', tm);
   const gta = s1 === 200 && g1.games.find(x => x.g === 'grand theft auto vi');
   assert(gta && /^[0-9a-f]{32}$/.test(gta.k) && gta.v === '0', 'ready files: the games with locked lines, each with its key');
