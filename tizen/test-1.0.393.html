@@ -233,15 +233,25 @@ function save(k,v){ try{ localStorage.setItem('hs.'+k,JSON.stringify(v)); }catch
    HDMI-CEC, the Home key), or the app was cut off with no warning (the TV short of memory). */
 var TL=load('tlog',[]); if(!Array.isArray(TL)) TL=[];
 function tlog(m){ try{ var d=new Date(), p=function(x){ return ('0'+x).slice(-2); }; TL.push(p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds())+' '+String(m).slice(0,160)); if(TL.length>60) TL=TL.slice(-60); save('tlog',TL); }catch(e){} }
-function tlEnd(why){ try{ var s0=load('sess',null)||{}; s0.quit=true; save('sess',s0); }catch(e){} tlog('đóng app: '+why); }
+function tlEnd(why){ try{ var s0=load('sess',null)||{}; s0.quit=true; save('sess',s0); save('hop',null); }catch(e){} tlog('đóng app: '+why); }
+/* 21/12/2026 (shop "làm"; reports 3685/3796: a TV that ran well, Tizen 9 / 10, was taken for one that closes the app at the
+   picture and pushed to the next way): the app's own relaunch reloads the page on newer TVs; the mark left while the
+   picture opens goes first, so that reload is not counted as the TV closing the app */
+function selfLaunch(why){ try{ save('hop',null); save('selfL',Date.now()); tlog('tự quay lại app: '+why); tizen.application.launch(tizen.application.getCurrentApplication().appInfo.id,function(){},function(e){ tlog('chưa tự quay lại được: '+((e&&e.message)||e)); }); }catch(e){ tlog('chưa tự quay lại được: '+((e&&e.message)||e)); } }
+/* the TV's model (Samsung's own name for it, e.g. UA55AU7200), for the reports: which models close the app */
+function tvModel(){ try{ var pi=window.webapis&&webapis.productinfo; if(!pi) return ''; var m=''; try{ m=pi.getRealModel(); }catch(e){} if(!m) try{ m=pi.getModel(); }catch(e){} var c=''; try{ c=pi.getModelCode(); }catch(e){} return String(m||'')+(c&&c!==m?' ('+c+')':''); }catch(e){ return ''; } }
+function tvSrcNow(){ try{ var c=tizen.tvwindow.getSource('MAIN'); return c?c.type+' '+c.number:''; }catch(e){ return ''; } }
+/* a report that could not be sent (no network yet, the server busy) is kept (at most 4) and sent at the next start */
+function repSend(body){ try{ xhr('POST','https://hongsub-api.nvhnhi96.workers.dev/report',body,function(j){ if(j) return; try{ var q=load('repQ',[]); if(!Array.isArray(q)) q=[]; var b2={}; for(var k in body) b2[k]=body[k]; if(b2.text) b2.text=String(b2.text).slice(-20000); q.push(b2); save('repQ',q.slice(-4)); }catch(e){} }); }catch(e){} }
+setTimeout(function(){ try{ var q=load('repQ',[]); if(!Array.isArray(q)||!q.length) return; save('repQ',[]); for(var i=0;i<q.length;i++) (function(b,t){ setTimeout(function(){ repSend(b); },t); })(q[i],i*1500); }catch(e){} },9000);
 (function(){
   var prev=load('sess',null), now=Date.now();
   if((packaged||window.tizen||window.PalmSystem)&&prev&&!prev.quit&&prev.at&&now-prev.at<6*3600e3&&TL.length&&now-(+load('tlogRep',0))>20*60e3){   /* the installed app only: closing a browser tab is normal */
     save('tlogRep',now);
     var tail=TL.slice(-4).join(' | '), bg=/TV ẩn app/.test(TL.slice(-3).join(' ')), ran=Math.max(0,Math.round(((prev.at||now)-(prev.start||now))/1000));
-    var text='Hóng Sub - báo lỗi\nApp TV tự thoát\nBản: App TV '+(window.tizen?'Samsung':'LG')+' '+VERSION+'\nTV: '+navigator.userAgent+'\nLần trước chạy khoảng '+ran+' giây, còn chạy lúc '+new Date(prev.at).toLocaleString()+'\nMã TV: '+load('code','')+'\n\nNhật ký:\n'+TL.join('\n');
+    var text='Hóng Sub - báo lỗi\nApp TV tự thoát\nBản: App TV '+(window.tizen?'Samsung':'LG')+' '+VERSION+'\nTV: '+navigator.userAgent+(window.tizen?'\nĐời TV: '+(tvModel()||'không rõ'):'')+'\nLần trước chạy khoảng '+ran+' giây, còn chạy lúc '+new Date(prev.at).toLocaleString()+'\nMã TV: '+load('code','')+'\n\nNhật ký:\n'+TL.join('\n');
     var body={kind:'tv-out',ver:('App TV '+(window.tizen?'Samsung':'LG')+' '+VERSION).slice(0,60),head:((bg?'TV đưa app ra nền rồi đóng':'App TV bị tắt ngang, không báo trước')+' | '+tail).slice(0,200),text:text.slice(-60000)};
-    setTimeout(function(){ try{ xhr('POST','https://hongsub-api.nvhnhi96.workers.dev/report',body,function(){}); }catch(e){} },6000);
+    setTimeout(function(){ repSend(body); },6000);
   }
   /* the TV closed the app last time without Back: tell the customer the usual cause and what to switch off on the TV
      and the PS5 (HDMI-CEC makes the TV jump to the console's input and close the app) */
@@ -255,6 +265,7 @@ function tlEnd(why){ try{ var s0=load('sess',null)||{}; s0.quit=true; save('sess
     setTimeout(function(){ var e=document.getElementById('hOut'); if(e){ e.textContent=tip; e.hidden=false; } },0);
   }
   TL=TL.slice(-25); tlog('--- mở app, bản '+VERSION);
+  if(packaged&&window.tizen) try{ tlog('TV: đời '+(tvModel()||'không rõ')+', '+((navigator.userAgent.match(/Tizen [\d.]+/)||[''])[0])+', gói '+(window.HS_PKG?'mới '+window.HS_PKG.v:'cũ')+', nguồn TV đang ở: '+(tvSrcNow()||'không rõ')); }catch(e){}
   var s0={start:now,at:now,quit:false}; save('sess',s0);
   setInterval(function(){ var c=load('sess',null)||s0; if(c.quit) return; c.at=Date.now(); save('sess',c); },10000);
   window.addEventListener('error',function(e){ tlog('lỗi trang: '+(e&&e.message)+' dòng '+(e&&e.lineno)); });
@@ -899,8 +910,7 @@ if(window.tizen){
      or just after the app was put behind) brings the app back even right after a press on the remote */
   var kaBack=function(why){ var n=Date.now(); KA.back=KA.back.filter(function(t){ return n-t<600000; });
     if(KA.back.length>=3){ tlog('TV ẩn app lần thứ 4 trong 10 phút: không tự quay lại nữa'); return; }
-    KA.back.push(n); KA.hid=0; tlog('tự quay lại app: '+why);
-    try{ tizen.application.launch(tizen.application.getCurrentApplication().appInfo.id,function(){},function(e){ tlog('chưa tự quay lại được: '+((e&&e.message)||e)); }); }catch(e){ tlog('chưa tự quay lại được: '+((e&&e.message)||e)); } };
+    KA.back.push(n); KA.hid=0; selfLaunch(why); };
   KA.src=0; KA.hid=0;
   try{ tizen.systeminfo.addPropertyValueChangeListener('VIDEOSOURCE',function(){ KA.src=Date.now();
     if(document.hidden&&KA.hid&&Date.now()-KA.hid<15000) setTimeout(function(){ if(document.hidden&&KA.hid) kaBack('TV tự đổi cổng HDMI lúc đang chơi'); },800); }); }catch(e){}
@@ -1141,7 +1151,7 @@ function srcBack(why){
 /* back in front: open the HDMI picture again only if it is not open or opening. LG TVs say "visible" right as the app
    starts: opening the picture a second time in the same second cut the first one off (abort, emptied) and the TV then
    closed the app (diaries 25-26/11/2026: "mở hình HDMI 2, emptied, app hiện lại, mở hình HDMI 2, abort, pagehide") */
-document.addEventListener('visibilitychange',function(){ if(!document.hidden){ hello(); srcBack('hiện lại'); window.hidAt=0; } else { window.hidAt=Date.now(); sayStop(); } });
+document.addEventListener('visibilitychange',function(){ if(!document.hidden){ hello(); srcBack('hiện lại'); window.hidAt=0; } else { window.hidAt=Date.now(); sayStop(); try{ var hm=load('hop',null); if(hm&&hm.at&&!hm.hid){ hm.hid=Date.now(); save('hop',hm); } }catch(e){} } });
 
 function codeDraw(){ $('code').innerHTML=P.code.split('').map(function(c){ return '<span>'+c+'</span>'; }).join(''); $('pCode').textContent='Mã '+P.code; }
 codeDraw(); applyLook(); hello(); poll(); lanPoll();
@@ -1158,24 +1168,35 @@ setTimeout(function(){ try{ var m=performance&&performance.memory; tlog('sau 20 
    Each such close is sent to the shop's reports at once (before anything else runs), with the diary. */
 var TVW=[
   {n:'toàn màn hình, phía sau trang',rect:['0px','0px','100%','100%'],z:'BEHIND'},
+  {n:'không đổi nguồn TV, chỉ hiện hình cổng TV đang ở',rect:['0px','0px','100%','100%'],z:'BEHIND',noSet:1},
   {n:'hình nhỏ hơn màn hình 1 điểm',rect:['1px','1px','1918px','1078px'],z:'BEHIND'},
-  {n:'toàn màn hình, gọi app lên lại ngay',rect:['0px','0px','100%','100%'],z:'BEHIND',relaunch:1},
   {n:'đổi sang nguồn khác rồi quay lại',rect:['0px','0px','100%','100%'],z:'BEHIND',dance:1}
 ];   /* 19/12/2026 16:20 (shop: "các cách này thì nó thu màn hình thì k hợp lý", "làm"): every way keeps the game full screen
-        (the two ways with the picture at 80% are gone), the two last ones as in the newest app (app.html PV) */
+        (the two ways with the picture at 80% are gone), the two last ones as in the newest app (app.html PV)
+        21/12/2026 (shop "làm"; TV 2VW226 Samsung Tizen 6.0, D44VYR AU7200: the TV closes the app the moment the picture
+        shows, every way): Samsung's 2021 non-premium TVs have no multitasking, and a Tizen 6.0 app is known to be cut off
+        when the input is changed from inside it (tvwindow.setSource). Way 2 changes nothing: when the TV already shows the
+        PS5's HDMI (the customer opened Hóng Sub from that input) the picture is only shown; else the customer is asked to
+        switch the TV to that HDMI first. The way "gọi app lên lại" is gone (it reloaded the page on Tizen 9 / 10 TVs, which
+        then counted as the TV closing the app). */
 var hopWait=0, hopStop=false;
 function hopLine(t){ try{ var e=$('hAp'); if(!e){ var hh=$('hState').parentNode; e=document.createElement('p'); e.id='hAp'; e.className='hst'; e.style.color='#FFD84D'; hh.parentNode.insertBefore(e,hh.nextSibling); } e.textContent=t; e.hidden=false; }catch(x){} }
+if(packaged&&+load('picFix',0)!==1){ save('picFix',1); if(+load('picWay',0)||+load('hopN',0)){ tlog('đặt lại cách mở hình về cách 1 (bản sửa 21/12: các lần tính nhầm trước đây bỏ qua)'); save('picWay',0); save('hopN',0); } }
 (function hopCheck(){ if(!packaged) return; var h=load('hop',null); if(!h||!h.at) return; save('hop',null);
   if(Date.now()-h.at>20*60e3) return;   /* an old mark: not this */
+  if(h.hid&&h.hid-h.at>=3000){ tlog('lần trước TV đưa app ra sau '+Math.round((h.hid-h.at)/1000)+' giây sau khi mở hình rồi mới đóng: không phải lỗi mở hình, giữ cách '+((+h.v||0)+1)); return; }
   var hv=+h.v||0, died=(+load('hopN',0)||0)+1; save('hopN',died);
   var nv=hv+1; hopStop=nv>=TVW.length; save('picWay',hopStop?0:nv);
   tlog('lần trước TV đóng app lúc mở hình HDMI '+h.n+' (cách '+(hv+1)+'/'+TVW.length+')'+(hopStop?': đã thử hết các cách, không tự mở hình nữa':': lần này thử cách '+(nv+1)));
   hopWait=hopStop?0:7000;
   try{ var rk=LITE?'hopRepL':'hopRep', k=load(rk,null), day=new Date().toDateString(); if(!k||k.d!==day) k={d:day,n:0}; if(k.n<8){ k.n++; save(rk,k);   /* the light test (2VW226) has its own 8 a day */
     var c=P.code||'';
-    xhr('POST','https://hongsub-api.nvhnhi96.workers.dev/report',{kind:'tv-out',ver:('App TV Samsung '+VERSION).slice(0,60),head:('TV đóng app lúc mở hình HDMI '+h.n+', cách '+(hv+1)+'/'+TVW.length+(hopStop?', hết cách':'')+' | mã TV '+c).slice(0,200),
-      text:'Hóng Sub - báo lỗi\nTV đóng app lúc mở hình HDMI\nBản: App TV Samsung '+VERSION+'\nTV: '+navigator.userAgent+'\nMã TV: '+c+'\nCách vừa thử: '+(hv+1)+'/'+TVW.length+' ('+TVW[hv].n+'), lần thứ '+died+'\n\nNhật ký:\n'+TL.join('\n')},function(){}); } }catch(e){}
-  setTimeout(function(){ hopLine(hopStop?'TV này tắt Hóng Sub mỗi lần mở hình game. Hóng Sub không tự mở hình nữa, cửa hàng đã nhận báo lỗi.':'Lần trước TV tắt Hóng Sub lúc mở hình game. Hóng Sub đang thử cách '+(nv+1)+'/'+TVW.length+'. Nếu app lại tắt: mở lại Hóng Sub, app tự thử cách tiếp theo.'); },300);
+    var md=tvModel();
+    repSend({kind:'tv-out',ver:('App TV Samsung '+VERSION).slice(0,60),head:('TV đóng app lúc mở hình HDMI '+h.n+', cách '+(hv+1)+'/'+TVW.length+(hopStop?', hết cách':'')+' | mã TV '+c+(md?' | đời '+md:'')).slice(0,200),
+      text:'Hóng Sub - báo lỗi\nTV đóng app lúc mở hình HDMI\nBản: App TV Samsung '+VERSION+'\nTV: '+navigator.userAgent+'\nĐời TV: '+(md||'không rõ')+'\nMã TV: '+c+'\nCách vừa thử: '+(hv+1)+'/'+TVW.length+' ('+TVW[hv].n+'), lần thứ '+died+'\n\nNhật ký:\n'+TL.join('\n')}); } }catch(e){}
+  /* 21/12/2026 (shop "làm" 4): every way closed the app: said plainly, with what to use instead */
+  if(hopStop) setTimeout(function(){ try{ $('hState').textContent='TV này không cho mở hình game bên trong Hóng Sub (TV tắt app mỗi lần mở hình).'; }catch(e){} },400);
+  setTimeout(function(){ hopLine(hopStop?'TV này ('+(tvModel()||'Samsung')+') tắt Hóng Sub mỗi lần mở hình game, đã thử đủ '+TVW.length+' cách. Bạn vẫn chơi có phụ đề tiếng Việt bằng Hóng Sub trên điện thoại hoặc máy tính. Cửa hàng đã nhận báo lỗi. Muốn thử lại trên TV: bấm số cổng HDMI của PS5 (1-4) trên điều khiển.':'Lần trước TV tắt Hóng Sub lúc mở hình game. Hóng Sub đang thử cách '+(nv+1)+'/'+TVW.length+'. Nếu app lại tắt: mở lại Hóng Sub, app tự thử cách tiếp theo.'); },300);
 })();
 var webOk=packaged?0:+load('webOk',0);
 if(packaged&&P.src&&hopStop){ /* every way closed the app: stays on its first screen */ }
@@ -1250,17 +1271,22 @@ function setSource(n){
     var v=Math.max(0,Math.min(TVW.length-1,+load('picWay',0)||0)), W=TVW[v];
     save('hop',{n:n,v:v,at:Date.now()}); if(v||load('hopN',0)) tlog('mở hình HDMI '+n+', cách '+(v+1)+'/'+TVW.length+': '+W.n);
     var hopOk=function(){ setTimeout(function(){ var h=load('hop',null); if(h&&h.v===v&&srcOk){ save('hop',null); if(load('hopN',0)){ tlog('cách '+(v+1)+' giữ được app: dùng từ nay'); save('hopN',0); } } },10000); };
-    var open1=function(){ try{
-      tizen.tvwindow.setSource(src,function(){
+    var doShow=function(){ try{
         /* BEHIND: the game picture goes under the page, so the Vietnamese subtitles stay on top (the default, FRONT, covers them) */
         tizen.tvwindow.show(function(){ tlog('hình HDMI '+n+' đang hiện (tvwindow)'); if(LITE){ liteAt=Date.now(); liteMem('vừa mở hình'); setTimeout(function(){ liteMem('hình đã mở 5 giây'); },5000); }
-          if(W.relaunch){ try{ var me=tizen.application.getCurrentApplication(); tizen.application.launch(me.appInfo.id,function(){ tlog('đã gọi app lên lại'); },function(e){ tlog('gọi app lên lại không được: '+((e&&(e.message||e.name))||e)); }); }catch(e){ tlog('gọi app lên lại lỗi: '+((e&&e.message)||e)); } }
           if(P.src!==n) return; srcOk=true; hopOk(); window.srcTry=0; clearTimeout(window.srcT); window.srcAt=Date.now(); document.documentElement.className=W.z==='BEHIND'?'see':''; homeHide();
           /* the first times: what to do if the game picture turns black (the PS5's HDCP protection) */
           var nb=+load('hdcpTip',0); if(nb<3){ save('hdcpTip',nb+1); setTimeout(function(){ pill('Hình game bị đen? Trên PS5: Cài đặt › Hệ thống › HDMI › tắt "Bật HDCP"',false); },2500); } },
           function(e){ save('hop',null); fail(e); },W.rect,'MAIN',W.z);
-      },function(e){ save('hop',null); fail(e); },'MAIN');
     }catch(e){ save('hop',null); fail(e); } };
+    var open1=function(){ try{ tizen.tvwindow.setSource(src,doShow,function(e){ save('hop',null); fail(e); },'MAIN'); }catch(e){ save('hop',null); fail(e); } };
+    if(W.noSet){   /* way 2: the input is not changed from the app; only the picture the TV already shows */
+      var cur=null; try{ cur=tizen.tvwindow.getSource('MAIN'); }catch(e){}
+      tlog('nguồn TV đang ở: '+(cur?cur.type+' '+cur.number:'không rõ'));
+      if(cur&&cur.type==='HDMI'&&+cur.number===n){ doShow(); return; }
+      save('hop',null); srcOk=false; homeShow();
+      try{ $('hState').textContent='TV đời này cần mở Hóng Sub từ cổng của PS5: bấm nút Nguồn (Source) trên điều khiển TV, chọn HDMI '+n+' (cổng cắm PS5), rồi mở lại Hóng Sub.'; }catch(e){}
+      hopLine('Hóng Sub không tự chuyển cổng trên TV này để TV không tắt app.'); return; }
     if(!W.dance){ open1(); return; }
     /* the TV sent to another input first (not HDMI, else another HDMI), then back to the PS5's port */
     try{ tizen.systeminfo.getPropertyValue('VIDEOSOURCE',function(vs){ var all=((vs&&vs.connected)||[]).concat((vs&&vs.disconnected)||[]), alt=null, q;
