@@ -12,7 +12,7 @@ class St { constructor(sql) { this.sql = sql; this.p = []; } bind(...a) { this.p
   async first(c) { const r = this._run().results[0]; return r == null ? null : c ? r[c] : r; } }
 const DB = { prepare: s => new St(s), batch: async a => a.map(s => s._run()), exec: async q => { db.exec(q); } };
 const waits = [];
-const env = { DB, KEY: 'k'.repeat(30), WP: 'https://wp.test/tm/cf/' };
+const env = { DB, KEY: 'k'.repeat(30), WP: 'https://wp.test/tm/cf/', CNT_MS: 0 };
 const ctx = { waitUntil: p => waits.push(p) };
 
 // a store of 200 GTA lines + labels, as WordPress gives it
@@ -160,7 +160,8 @@ const askD = async (dev, i) => (await W.fetch(new Request('https://x/q', { metho
 for (const i of [30, 31, 32, 33, 34]) await askD('countonce1', i);
 await Promise.all(waits);
 const c5 = cnt('countonce1'), seenN = db.prepare('SELECT COUNT(*) n FROM us WHERE d=?').get(today0 + '|d|countonce1').n;
-assert(c5 > 0 && c5 === seenN && c5 < 60, 'five lines in a row with their lines ahead: each line counted once (' + c5 + ', before ~205)');
+assert(seenN === 0, 'no row per line written any more (21/12/2026)');
+assert(c5 > 0 && c5 < 60, 'five lines in a row with their lines ahead: each line counted once (' + c5 + ', before ~205)');
 await askD('countonce1', 31); await Promise.all(waits);
 assert(cnt('countonce1') === c5, 'the same lines again: not counted again');
 q = await ask({ dev: 'other game player', g: 'other game', t: ['The storm is coming over the old harbour tonight, stay inside.'] });

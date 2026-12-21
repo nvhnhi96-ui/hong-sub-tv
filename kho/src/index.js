@@ -180,15 +180,25 @@ function useAdd(k, n, base) { const e = useOf(k); USE.set(k, { t: base != null |
    line and were counted again: a player who saw ~1,300 lines was counted 20,000-28,000 (26 machines of 52 over the
    cap on 20/12), lost the lines ahead and the near matches, and went to the AI. Each (machine, day, line) is kept once
    in us; only the new ones are added to the machine's and the network's count. VIP machines have no cap (gate.vip). */
+/* 21/12/2026 (shop: "làm", the Cloudflare bill): the lines a machine got are no longer written one row each (table us:
+   ~600,000 rows written a day for 55 machines, the 50 million a month of the plan would go at ~150 machines). Each
+   isolate keeps the lines it already counted for a machine today (in memory) and adds only the new ones to the
+   machine's and the network's count; the counts go to D1 together, at most every 30 s (env.CNT_MS), one row per
+   machine. A count still waiting when an isolate ends is lost (at most 30 s of lines: the cap only gets kinder). */
+const CNT = { p: new Map(), at: 0, seen: new Map() };
 const countIds = (env, ctx, kd, ki, ids) => {
-  const L = [...new Set((ids || []).filter(x => Number.isFinite(+x)).map(x => +x))]; if (!L.length) return;
-  ctx.waitUntil((async () => {
-    await ensure(env);
-    const r = await env.DB.prepare('INSERT INTO us(d,id) SELECT ?1, value FROM json_each(?2) WHERE true ON CONFLICT DO NOTHING').bind(kd, JSON.stringify(L)).run();
-    const n = (r.meta && r.meta.changes) || 0; if (!n) return;
-    useAdd(kd, n); useAdd(ki, n);
-    await env.DB.batch([kd, ki].map(d => env.DB.prepare('INSERT INTO u(d,n) VALUES(?1,?2) ON CONFLICT(d) DO UPDATE SET n=n+excluded.n').bind(d, n)));
-  })().catch(e => { if (globalThis.HS_DEBUG) console.log('countIds', String(e)); }));
+  let S = CNT.seen.get(kd); if (!S) { if (CNT.seen.size > 5000) CNT.seen.clear(); S = new Set(); CNT.seen.set(kd, S); }
+  let n = 0; for (const x of ids || []) { const v = +x; if (!Number.isFinite(v) || S.has(v)) continue; S.add(v); n++; }
+  if (S.size > 30000) S.clear();
+  if (!n) return;
+  useAdd(kd, n); useAdd(ki, n);
+  CNT.p.set(kd, (CNT.p.get(kd) || 0) + n); CNT.p.set(ki, (CNT.p.get(ki) || 0) + n);
+  const ms = env.CNT_MS != null ? +env.CNT_MS : 30000;
+  if (Date.now() - CNT.at < ms && CNT.p.size < 400) return;
+  CNT.at = Date.now(); const P = [...CNT.p]; CNT.p.clear();
+  ctx.waitUntil((async () => { await ensure(env);
+    await env.DB.batch(P.map(([d, k]) => env.DB.prepare('INSERT INTO u(d,n) VALUES(?1,?2) ON CONFLICT(d) DO UPDATE SET n=n+excluded.n').bind(d, k)));
+  })().catch(e => { for (const [d, k] of P) CNT.p.set(d, (CNT.p.get(d) || 0) + k); if (globalThis.HS_DEBUG) console.log('countIds', String(e)); }));
 };
 const count = (env, ctx, kd, ki, n) => { if (n) ctx.waitUntil(env.DB.batch([kd, ki].map(d => env.DB.prepare('INSERT INTO u(d,n) VALUES(?1,?2) ON CONFLICT(d) DO UPDATE SET n=n+excluded.n').bind(d, n))).catch(() => {})); };
 
