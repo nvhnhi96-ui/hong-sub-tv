@@ -422,7 +422,8 @@ const SCHEMA = "CREATE TABLE IF NOT EXISTS l (id INTEGER PRIMARY KEY, g TEXT NOT
 /* 21/12/2026 (shop: the Cloudflare bill, $455 in a month, 43 billion rows read a day): D1 keeps no table statistics, so
    for "hk IN (...) AND g IN (...)" SQLite took the index on g and read the whole game (GTA VI: about 400,000 rows) for
    each question (95,000 a day). Every lookup by hk now names its index (INDEXED BY l_hk): a few rows each. The shop
-   labels of a game have an index of their own (l_gz). A new query on l that filters by hk must say INDEXED BY l_hk. */
+   labels of a game have an index of their own (l_gz). A new query on l that filters by hk must say INDEXED BY l_hk.
+   (A commit with "[skip ci]" in its message is not deployed by Workers Builds: kho changes go without it.) */
 async function ensure(env) { if (ensure.done) return; await env.DB.exec(SCHEMA); ensure.done = true; }
 async function meta(env) { const r = await env.DB.prepare('SELECT k,v FROM meta').all(); const m = {}; (r.results || []).forEach(x => { m[x.k] = x.v; }); return m; }
 const setMeta = (env, k, v) => env.DB.prepare('INSERT INTO meta(k,v) VALUES(?1,?2) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind(k, String(v));
