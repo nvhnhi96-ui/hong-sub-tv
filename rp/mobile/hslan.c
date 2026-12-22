@@ -35,7 +35,11 @@
 #define ITEMS 12
 #define MAXCONN 24
 
-typedef struct { char code[12]; unsigned seq; char *item[ITEMS]; unsigned iseq[ITEMS]; int n; uint64_t seen; char ver[24]; } Box;
+/* claim: when this phone last said it sends to that TV (a line pushed, or the app asking whether the TV is there,
+   every 4 s). 22/12/2026: a TV answered by a Hóng Sub that does not send to it (another phone, the computer) took the
+   home network as working, left the Cloudflare relay, and then got the lines only the old slow way */
+typedef struct { char code[12]; unsigned seq; char *item[ITEMS]; unsigned iseq[ITEMS]; int n; uint64_t seen; char ver[24]; uint64_t claim; } Box;
+#define CLAIM_MS 90000
 static Box boxes[BOXES];
 static pthread_mutex_t mx = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t cv = PTHREAD_COND_INITIALIZER;
@@ -144,6 +148,7 @@ static void *conn(void *arg)
 	{
 		pthread_mutex_lock(&mx);
 		Box *b = box(code, true); b->seen = ms_now(); if(ver[0]) snprintf(b->ver, sizeof(b->ver), "%s", ver);
+		if(!b->claim || ms_now() - b->claim > CLAIM_MS) { pthread_mutex_unlock(&mx); reply(fd, "404 Not Found", NULL, "{\"ok\":false,\"mine\":false}"); goto out; }   /* not this phone's TV: the TV keeps its Cloudflare way */
 		if(!strcmp(path, "/alive")) { pthread_mutex_unlock(&mx); reply(fd, "200 OK", NULL, "{\"ok\":true}"); goto out; }
 		char sb[24]; qget(q, "since", sb, sizeof(sb)); long since = sb[0] ? strtol(sb, NULL, 10) : -1;
 		if(since >= 0 && b->seq == (unsigned long)since)
@@ -290,6 +295,7 @@ void hslan_push(const char *rawcode, const char *json)
 	if(jl < 2 || json[0] != '{' || json[jl - 1] != '}') return;
 	pthread_mutex_lock(&mx);
 	Box *b = box(code, true);
+	b->claim = ms_now();
 	b->seq++;
 	char *it = (char *)malloc(jl + 32);
 	if(it)
@@ -310,7 +316,8 @@ long long hslan_seen(const char *rawcode, char *ver, size_t vn)
 	if(ver && vn) ver[0] = 0;
 	if(!code_ok(rawcode, code)) return -1;
 	pthread_mutex_lock(&mx);
-	Box *b = box(code, false);
+	Box *b = box(code, strcmp(code, "XXXX") != 0);   /* the app asks about its own TV: that TV is this phone's (XXXX: only the list of codes) */
+	if(b && strcmp(code, "XXXX")) b->claim = ms_now();
 	if(b && b->seen) { r = (long long)(ms_now() - b->seen); if(ver && vn) snprintf(ver, vn, "%s", b->ver); }
 	pthread_mutex_unlock(&mx);
 	return r;

@@ -130,6 +130,10 @@ function setup({ ipcMain, app, net, getWin, log }) {
   let lanPort = 0;
   const boxes = new Map();            // code -> { seq, msg, waiters: [] }
   const seen = new Map();             // code -> time the TV last said it is open
+  /* code -> when this computer last said it sends to that TV (a line pushed, or the app asking whether the TV is there,
+     every 3-4 s). 22/12/2026: a TV answered by a Hóng Sub that does not send to it (this computer, while a phone
+     translated) took the home network as working, left the Cloudflare relay, and got the lines only the old slow way */
+  const mine = new Map(); const MINE_MS = 90000;
   const vers = new Map();             // code -> build of the TV app
   const addrs = new Map();            // code -> the TV's own address on the home network (20/12/2026: for the remote, pc/tvkey.js)
   const casts = new Set(); let castLast = null, castSeen = 0, lastCode = '';
@@ -186,6 +190,7 @@ function setup({ ipcMain, app, net, getWin, log }) {
     if (!/^[A-Z0-9]{4,8}$/.test(code)) { reply(res, 400, { ok: false }); return; }
     const ver = String(u.searchParams.get('ver') || '').slice(0, 20); if (ver) vers.set(code, ver);   /* which build of the TV app is running */
     { const a = String((req.socket && req.socket.remoteAddress) || '').replace(/^::ffff:/, ''); if (/^\d{1,3}(\.\d{1,3}){3}$/.test(a) && a !== '127.0.0.1') addrs.set(code, a); }
+    if ((u.pathname === '/alive' || u.pathname === '/sub') && !(Date.now() - (mine.get(code) || 0) < MINE_MS)) { seen.set(code, Date.now()); reply(res, 404, { ok: false, mine: false }); return; }   /* not this computer's TV: the TV keeps its Cloudflare way */
     if (u.pathname === '/alive') { seen.set(code, Date.now()); reply(res, 200, { ok: true }); return; }
     if (u.pathname === '/tts') { ttsServe(res, u.searchParams.get('q')); return; }
     if (u.pathname === '/sub') {
@@ -233,7 +238,7 @@ function setup({ ipcMain, app, net, getWin, log }) {
   lanPort = LAN_PORT; try { server.listen(lanPort, '0.0.0.0'); } catch (e) { /* ignore */ }
   function push(code, msg) {
     code = String(code || '').toUpperCase(); if (!/^[A-Z0-9]{4,8}$/.test(code)) return false;
-    lastCode = code;
+    lastCode = code; mine.set(code, Date.now());
     const b = box(code); b.seq++; b.msg = Object.assign({}, msg, { seq: b.seq });
     b.items.push(b.msg); if (b.items.length > 48) b.items.shift();   /* a menu of thirty boxes sent at once: none lost before the TV asks */
     const ws = b.waiters; b.waiters = [];
@@ -304,7 +309,7 @@ function setup({ ipcMain, app, net, getWin, log }) {
   ipcMain.handle('lg-push', (e, code, msg) => push(code, msg));
   ipcMain.handle('lg-ver', (e, code) => vers.get(String(code || '').toUpperCase()) || '');
   ipcMain.handle('lg-update', (e, code) => install('', '', code, true));
-  ipcMain.handle('lg-seen', (e, code) => seen.get(String(code || '').toUpperCase()) || 0);
+  ipcMain.handle('lg-seen', (e, code) => { const c = String(code || '').toUpperCase(); if (/^[A-Z0-9]{4,8}$/.test(c) && c !== 'XXXX') mine.set(c, Date.now()); return seen.get(c) || 0; });
   /* 19/12/2026: the codes of the TV apps that asked in the last 30 s (Hóng Sub takes the TV's code when its own has no TV) */
   ipcMain.handle('lg-codes', () => { const t = Date.now(), out = []; for (const [c, at] of seen) if (t - at < 30000) out.push(c); return out; });
   ipcMain.handle('lg-addr', () => myAddr(cfg().ip));
