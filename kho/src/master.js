@@ -25,6 +25,7 @@ export const MSCHEMA = [
   /* 20/12/2026 (shop: "làm 1"): why lines went to the AI, per day and game: the app's reason (late: the store answered
      after the AI was asked, cap: the machine's daily lines, none) and whether the store already had the line exactly */
   "CREATE TABLE IF NOT EXISTS mstat (day TEXT NOT NULL, g TEXT NOT NULL, why TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, ex TEXT, PRIMARY KEY (day, g, why)) WITHOUT ROWID",
+  "CREATE TABLE IF NOT EXISTS msamp (day TEXT NOT NULL, g TEXT NOT NULL, en TEXT NOT NULL, why TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 1, t TEXT, PRIMARY KEY (day, g, en)) WITHOUT ROWID",
   "CREATE TABLE IF NOT EXISTS gm (g TEXT PRIMARY KEY, gn TEXT, n INTEGER NOT NULL DEFAULT 0, ns INTEGER NOT NULL DEFAULT 0, s3 INTEGER NOT NULL DEFAULT 0, q3 INTEGER NOT NULL DEFAULT 0, hide INTEGER NOT NULL DEFAULT 0)",
   "CREATE TABLE IF NOT EXISTS lp (g TEXT NOT NULL, hk INTEGER NOT NULL, kind TEXT, en TEXT, vi TEXT, q INTEGER, std INTEGER, n INTEGER, t TEXT, dv TEXT, wid INTEGER, PRIMARY KEY (g, hk)) WITHOUT ROWID",
   "CREATE INDEX IF NOT EXISTS lp_wid ON lp(wid) WHERE wid IS NOT NULL",
@@ -145,6 +146,7 @@ const histAdd = (env, g, h, kind, en, old, nw, who, why, now, nt) => env.DB.prep
 const run = (env, st) => { st = st.filter(Boolean); return st.length ? env.DB.batch(st) : null; };
 
 const NAMEM = /^([A-Z][A-Za-z0-9' .\-]{1,24}):\s+([\s\S]{4,})$/;
+const MSP = { day: '', n: new Map() };
 async function missStat(env, g, day, items) {
   const A = items.filter(it => it && typeof it === 'object' && +it.q === 2 && it.kind !== 'z').map(it => {
     const en = clean(it.en, 500), body = en.replace(NAMEM, '$2');
@@ -154,7 +156,12 @@ async function missStat(env, g, day, items) {
   if (!A.length) return;
   const all = [...new Set(A.flatMap(a => a.hs))];
   const got = new Set(((await env.DB.prepare('SELECT hk FROM l INDEXED BY l_hk WHERE g=?1 AND hk IN (SELECT value FROM json_each(?2))').bind(g, JSON.stringify(all)).all()).results || []).map(r => Number(r.hk)));
-  const C = new Map(); A.forEach(a => { const k = a.why + ':' + (a.hs.some(h => got.has(h)) ? 'co' : 'khong'); const o = C.get(k) || { n: 0, ex: a.en }; o.n++; C.set(k, o); });
+  const C = new Map(); A.forEach(a => { const k = a.why + ':' + (a.hs.some(h => got.has(h)) ? 'co' : 'khong'); a.k = k; const o = C.get(k) || { n: 0, ex: a.en }; o.n++; C.set(k, o); });
+  /* 22/12/2026 (shop: "tỷ lệ gọi AI quá cao" → "làm" the measuring step): the texts themselves, at most ~400 a game a day
+     per isolate (each text once a day), so the reasons a line the store has still went to the AI can be counted */
+  if (MSP.day !== day) { MSP.day = day; MSP.n = new Map(); }
+  const ms = A.filter(a => (MSP.n.get(g) || 0) < 400 && MSP.n.set(g, (MSP.n.get(g) || 0) + 1));
+  if (ms.length) await env.DB.batch(ms.map(a => env.DB.prepare('INSERT INTO msamp(day,g,en,why,n,t) VALUES(?1,?2,?3,?4,1,?5) ON CONFLICT(day,g,en) DO UPDATE SET n=n+1').bind(day, g, a.en.slice(0, 400), a.k, nowT())));
   await env.DB.batch([...C].map(([k, o]) => env.DB.prepare('INSERT INTO mstat(day,g,why,n,ex) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(day,g,why) DO UPDATE SET n=n+excluded.n, ex=excluded.ex').bind(day, g, k, o.n, o.ex.slice(0, 160))));
 }
 /* items: [{en, vi, kind, who, gd, q, fx, std}] of one game; X: {ip, dv0, vdev} */
@@ -575,6 +582,7 @@ const H = {
     /* 20/12/2026 (shop: "đo lại tiếp"): how many lines each machine / network got from the kho today (the daily caps: a
        machine over 20,000 gets no lines ahead, over 40,000 nothing; a network over 150,000 / 300,000 the same). Masked:
        the kind and the last 4 characters only */
+    if (b.misssamp != null) return [200, { rows: ((await env.DB.prepare('SELECT en, why, n, t FROM msamp WHERE day=?1 AND g=?2 ORDER BY t DESC LIMIT ?3').bind(String(b.misssamp).slice(0, 10), gameOf(String(b.g || '')), Math.min(5000, +b.n || 2000)).all()).results || []) }];
     if (b.missstat != null) return [200, { rows: ((await env.DB.prepare('SELECT g, why, n, ex FROM mstat WHERE day=?1 ORDER BY n DESC LIMIT 60').bind(String(b.missstat).slice(0, 10)).all()).results || []) }];
     if (b.usestat != null) { const day = String(b.usestat).slice(0, 10); const rs = (await env.DB.prepare("SELECT d, n FROM u WHERE d LIKE ?1 ORDER BY n DESC LIMIT 40").bind(day + '|%').all()).results || [];
       const all = (await env.DB.prepare("SELECT SUBSTR(d,12,1) k, COUNT(*) c, SUM(n>20000) o1, SUM(n>40000) o2, SUM(n>150000) i1, SUM(n>300000) i2, MAX(n) mx FROM u WHERE d LIKE ?1 GROUP BY k").bind(day + '|%').all()).results || [];
