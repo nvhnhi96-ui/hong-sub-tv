@@ -23,10 +23,10 @@ for (const g of Object.keys(store)) { const f = buildGame(K[g], store[g]); for (
 
 // the app's surroundings
 const local = new Map(), logs = [];
-const S = { tm: { g: 'gta vi', n: 0 }, ka: { gotG: {}, hitAt: {} } };
+const S = { tm: { g: 'gta vi', n: 0 }, ka: { gotG: {}, hitAt: {}, hitL: {} } };
 const ctx = {
   S, KHO: 'https://hongsub-kho.nvhnhi96.workers.dev/', console, TextEncoder, TextDecoder, Blob, Response, DecompressionStream, Uint8Array, Promise, Math, JSON, Object, String, parseInt, setTimeout, RegExp, Error,
-  vipDev: () => 'dtest', khoKt: () => '', log: m => logs.push(m), FSK: { clear() {} },
+  vipDev: () => 'dtest', khoKt: () => '', log: m => logs.push(m), FSK: { clear() {} }, khoHit: () => {},   // khoHit: the app's 'real lines seen' count (17778d11)
   trKey: t => norm(t).replace(/ /g, ''),
   tmPutLocal: (kind, en, vi, who, gd, std, lk) => { const k = kind + '|' + trKey(en); if (!local.has(k)) { local.set(k, vi); S.tm.n++; } },
   fetch: async (u, o) => {
@@ -71,5 +71,6 @@ ok(await G.goiLook(S.tm, 'gta vi', [s0[10][2] + ' ' + s0[20][2]], []), 'two sent
 // a game this machine may not have (no key): the server
 ctx.fetch = (f => async (u, o) => u.endsWith('/gk') ? { ok: true, json: async () => ({ lock: 1 }) } : f(u, o))(ctx.fetch);
 ctx.goi.GS.key = {}; ok((await G.goiLook(S.tm, 'other game', [s0[3][2]], [])) === false, 'locked');
+if (fails) console.log('app log: ' + JSON.stringify(logs.slice(0, 3)));
 console.log(fails ? fails + ' failed' : 'all ok (' + n + ' lines)');
 process.exit(fails ? 1 : 0);
