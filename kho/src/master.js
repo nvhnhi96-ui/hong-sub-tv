@@ -147,7 +147,7 @@ const run = (env, st) => { st = st.filter(Boolean); return st.length ? env.DB.ba
 
 const NAMEM = /^([A-Z][A-Za-z0-9' .\-]{1,24}):\s+([\s\S]{4,})$/;
 const MSP = { day: '', n: new Map() };
-async function missStat(env, g, day, items) {
+async function missStat(env, g, day, items, vip) {
   const A = items.filter(it => it && typeof it === 'object' && +it.q === 2 && it.kind !== 'z').map(it => {
     const en = clean(it.en, 500), body = en.replace(NAMEM, '$2');
     const ks = [trKey(en), trKey(body), ...en.split('\n').map(l => trKey(l.trim().replace(NAMEM, '$2')))].filter(k => k.length >= 2);
@@ -161,7 +161,7 @@ async function missStat(env, g, day, items) {
      per isolate (each text once a day), so the reasons a line the store has still went to the AI can be counted */
   if (MSP.day !== day) { MSP.day = day; MSP.n = new Map(); }
   const ms = A.filter(a => (MSP.n.get(g) || 0) < 400 && MSP.n.set(g, (MSP.n.get(g) || 0) + 1));
-  if (ms.length) await env.DB.batch(ms.map(a => env.DB.prepare('INSERT INTO msamp(day,g,en,why,n,t) VALUES(?1,?2,?3,?4,1,?5) ON CONFLICT(day,g,en) DO UPDATE SET n=n+1').bind(day, g, a.en.slice(0, 400), a.k, nowT())));
+  if (ms.length) await env.DB.batch(ms.map(a => env.DB.prepare('INSERT INTO msamp(day,g,en,why,n,t) VALUES(?1,?2,?3,?4,1,?5) ON CONFLICT(day,g,en) DO UPDATE SET n=n+1').bind(day, g, a.en.slice(0, 400), (vip ? 'vip|' : 'free|') + a.k, nowT())));   /* vip|: a VIP machine (the shop pays its AI); free|: the player's own AI key */
   await env.DB.batch([...C].map(([k, o]) => env.DB.prepare('INSERT INTO mstat(day,g,why,n,ex) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(day,g,why) DO UPDATE SET n=n+excluded.n, ex=excluded.ex').bind(day, g, k, o.n, o.ex.slice(0, 160))));
 }
 /* items: [{en, vi, kind, who, gd, q, fx, std}] of one game; X: {ip, dv0, vdev} */
@@ -184,7 +184,7 @@ export async function addLines(env, b, X) {
     P.push({ en, vi, nm, kind, q, who: clean(it.who, 60), gd: it.gd === 'male' || it.gd === 'female' ? it.gd : '', fx: q === 2 && it.fx ? 1 : 0, std: q === 2 && it.std ? 1 : 0, h: hk(kind, nm), label: kind === 'z' && isLabel(en, q) });
   }
   if (!P.length) return [200, { ok: true, saved: 0 }];
-  try { await missStat(env, g, day, items); } catch (e) {}
+  try { await missStat(env, g, day, items, await vipDev(env, X.dv0, X.vdev).catch(() => false)); } catch (e) {}
   const hs = JSON.stringify([...new Set(P.map(p => p.h))]);
   const xs = [...new Set(P.filter(p => p.kind === 's' && p.q <= 2 && Array.from(p.nm).length >= 20).map(p => p.h))];
   const q = [
