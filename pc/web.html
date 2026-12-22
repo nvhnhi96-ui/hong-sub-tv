@@ -7389,7 +7389,7 @@ function tmAdd(kind,en,vi,who,gd,via){
   var oa=S.ka.alt[gdKey(en)]||S.ka.alt[trKey(en)]||S.ka.lockG[gdKey(en)]||S.ka.lockG[trKey(en)]||'';
   if(kind==='s'&&oa&&oa!=='*'&&oa!==S.tm.g){ if((S.tmOthN=(S.tmOthN||0)+1)<=8) log('không góp vào kho dịch chung (câu này có trong kho của '+(gdName(oa)||oa)+'): '+String(en).replace(/\s+/g,' ').slice(0,70)); return; }
   if(tmShareJunk(kind,en)){ if((S.tmJunkN=(S.tmJunkN||0)+1)<=8) log('không góp vào kho dịch chung (chữ điện thoại đọc dính tên người gửi, nút hoặc bị cắt dở): '+String(en).replace(/\s+/g,' ').slice(0,70)); return; }
-  S.tm.out.push({g:S.tm.g,name:S.tm.name,it:{en:String(en).slice(0,500),vi:String(vi).slice(0,800),who:who||'',gd:gd||'',kind:kind,q:2,why:(S.missWhy&&S.missWhy[trKey(en)])||'',fx:(via==='fix'||via==='redo')?1:0,std:tmDiffers()?0:1}});   /* fx: a stored line checked and fixed, it replaces the old one */
+  S.tm.out.push({g:S.tm.g,name:S.tm.name,it:{en:String(en).slice(0,500),vi:String(vi).slice(0,800),who:who||'',gd:gd||'',kind:kind,q:2,why:(S.missWhy&&S.missWhy[trKey(en)])||'',dg:(S.missDg&&S.missDg[trKey(en)])||'',fx:(via==='fix'||via==='redo')?1:0,std:tmDiffers()?0:1}});   /* fx: a stored line checked and fixed, it replaces the old one */
   if(S.tm.out.length>200) S.tm.out.splice(0,S.tm.out.length-200);
   clearTimeout(S.tm.outT); S.tm.outT=setTimeout(tmFlush,S.tm.out.length>=20?500:6000);
 }
@@ -8537,10 +8537,10 @@ async function translateText(j){
        with no shared store does not wait for the server at all (asked in the background for next time); a slow network
        waits longer (up to 2.5 s, its own usual answer time) and a failed question is asked once more, so a line that is
        in the store is not sent to the AI only because the answer came late */
-    var khoLate=null;
+    var khoLate=null, dgA='', dgAt=S.ka&&S.ka.at?S.ka.at[tmAskKey((S.tm&&S.tm.g)||'',j.text)]:0;
     if(tmRemote()&&!glossExact(j.text)&&!tmNowExact(j.text)&&!tmFind(j.text,true)){
       var kw=khoWait();
-      if(kw>0){ var ka0=Date.now(), w1=Math.min(kw,1500), okA=await khoAskBest(j,w1);
+      if(kw>0){ var ka0=Date.now(), w1=Math.min(kw,1500), okA=await khoAskBest(j,w1); dgA='a'+(okA?1:0)+'/'+(Date.now()-ka0);
         if(!okA&&!tmFind(j.text,true)&&Date.now()-ka0<w1-250) okA=await tmAskW([j.text],w1-(Date.now()-ka0),{must:1});   /* failed at once: asked again */
         /* 15/12/2026 (shop: "nếu bị vấn đề này thì dịch AI nó sẽ khá chậm"): no line waits more than 0.9 s before it is
            translated. On a slow network the AI starts then, and the store's answer is still taken when it comes: first
@@ -8575,7 +8575,13 @@ async function translateText(j){
     if(!res&&!gx){   /* not in the store, or a stored line that could not be brought to this machine's settings */
       S.via='';
       log('chưa có trong kho, gửi AI: '+String(j.text).replace(/\s+/g,' ').slice(0,120));
-      try{ S.missWhy=S.missWhy||{}; var mw=khoLate?'late':S.ka&&S.ka.cap?'cap':!tmRemote()?'off':'none'; S.missWhy[trKey(j.text)]=mw; var mk0=Object.keys(S.missWhy); if(mk0.length>300) delete S.missWhy[mk0[0]]; }catch(e){}
+      try{ S.missWhy=S.missWhy||{}; var mw=khoLate?'late':S.ka&&S.ka.cap?'cap':!tmRemote()?'off':'none'; S.missWhy[trKey(j.text)]=mw; var mk0=Object.keys(S.missWhy); if(mk0.length>300) delete S.missWhy[mk0[0]];
+        /* 22/12/2026 (shop: "tỷ lệ gọi AI quá cao" → "làm"): why this line went to the AI, sent with it (kho/msamp): VIP or
+           not, the game locked here, asked (and the answer, ms) or skipped as asked before, found after all, the "NAME:"
+           body found, the ready files used, the app's version */
+        var nm0=/^([A-Z][A-Za-z0-9' .\-]{1,24}):\s+([\s\S]{4,})$/.exec(String(j.text).trim());
+        S.missDg=S.missDg||{}; S.missDg[trKey(j.text)]=[vipOn()?'V':'F', khoLock()?'L':'', dgA||(kw>0?'a-':'w0'), dgAt?('at'+Math.round((Date.now()-dgAt)/1000)):'', tmFind(j.text)?'f1':'f0', nm0?(tmExact(nm0[2])?'b1':'b0'):'', 'n'+(S.tm?S.tm.n:0), 'g'+GS.n, S.appVer||PH&&'ph'||IOS&&'ios'||'web'].filter(Boolean).join(' ').slice(0,90);
+        var mk1=Object.keys(S.missDg); if(mk1.length>300) delete S.missDg[mk1[0]]; }catch(e){}
       tmMiss(j.text);
       var othP=(S.tm&&S.tm.g&&!khoLock())?tmAskOther(j.text,1500):null;
       var lateP=khoLate?khoLate.then(function(){ var r0=tmFind(j.text); return r0?tmFit(j,r0):null; }).catch(function(){ return null; }):null;
