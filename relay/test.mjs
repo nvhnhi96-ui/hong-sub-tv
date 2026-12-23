@@ -90,10 +90,12 @@ if (Date.now() < Date.parse('2026-12-26T00:00:00+07:00')) {
     await fetch(base + '/pull?room=' + code, { headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 12; BRAVIA 4K VH2 Build/STT1; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0 Mobile Safari/537.36' } });
     await fetch(base + '/ws?room=' + code, { headers: { 'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148' } });
     await fetch(base + '/no-such-path');
+    await fetch(base + '/push', { method: 'POST', headers: { 'User-Agent': 'Dalvik/2.1.0 (Linux; U; Android 12; BRAVIA 4K VH2 Build/STT1.211129.001)' }, body: JSON.stringify({ room: code + 'T', kind: 'alive', vi: '' }) });
+    await fetch(base + '/pull?room=' + code, { headers: { 'User-Agent': 'HongSub/1244 CFNetwork/1568.200.51 Darwin/24.1.0' } });
     const b = await read();
     const d = (k) => (b[k] || 0) - (a[k] || 0), ds = (name) => sum(b, name) - sum(a, name);
     ok(ds('ws.L.back') === 1 && ds('ws.S.back') === 1 && ds('ws.L.code') === 1 && ds('ws.S.code') === 0, 'route count: listening / sending, the TV code / its back room (' + [ds('ws.L.back'), ds('ws.S.back'), ds('ws.L.code'), ds('ws.S.code')] + ')');
-    ok(d('push|pc-main') === 1 && d('push-wp|server') === 1 && d('pull|tv-lg') === 1 && d('pull|android-tv') === 1 && d('ws-bad|ios-app') === 1 && ds('other') === 1, 'route count: the kind of caller (' + [d('push|pc-main'), d('push-wp|server'), d('pull|tv-lg'), d('pull|android-tv'), d('ws-bad|ios-app'), ds('other')] + ')');
+    ok(d('push|pc-main') === 1 && d('push-wp|server') === 1 && d('pull|tv-lg') === 1 && d('pull|tv-android') === 1 && d('ws-bad|ios-app') === 1 && ds('other') === 1 && d('push|tv-android') === 1 && d('pull|ios-native') === 1, 'route count: the kind of caller (' + [d('push|pc-main'), d('push-wp|server'), d('pull|tv-lg'), d('pull|tv-android'), d('ws-bad|ios-app'), ds('other'), d('push|tv-android'), d('pull|ios-native')] + ')');
     ok(d('flush') >= 1 && Object.keys(b).every((k) => !k.includes(code)), 'route count: no TV code is kept');
     ok((await fetch(base + '/stats?day=today')).status === 400, 'route count: a bad day is refused');
     s3.send(JSON.stringify({ vi: 'x' })); await sleep(200);

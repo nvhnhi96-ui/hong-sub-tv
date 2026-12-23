@@ -327,6 +327,7 @@ if (Date.now() < Date.parse('2026-12-26T00:00:00+07:00')) {
     ['Mozilla/5.0 (SMART-TV; LINUX; Tizen 6.5) AppleWebKit/537.36 (KHTML, like Gecko) 85.0.4183.93/6.5 TV Safari/537.36', 'tv-samsung'],
     ['Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0.5359.211 Safari/537.36 WebAppManager', 'tv-lg'],
     ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', 'web'],
+    ['Dalvik/2.1.0 (Linux; U; Android 14; SM-S918B Build/UP1A.231005.007)', 'android-native'], ['okhttp/4.12.0', 'android-native'], ['HongSub/1244 CFNetwork/1568.200.51 Darwin/24.1.0', 'ios-native'],
     ['WordPress/6.7; https://honggame.store', 'server'], ['', 'none'],
   ];
   assert(kinds.every(([ua, k]) => uaClass(ua) === k), 'route count: the kind of caller is told from its browser part (' + kinds.filter(([ua, k]) => uaClass(ua) !== k).map(x => x[1] + '=' + uaClass(x[0])).join() + ')');
@@ -340,7 +341,7 @@ if (Date.now() < Date.parse('2026-12-26T00:00:00+07:00')) {
   const r1 = await (await ask()).json();
   assert(Array.isArray(r1.r), 'route count: /q still answers');
   await ask();   // the same question again: from memory
-  await W.fetch(new Request('https://x/q', { method: 'OPTIONS', headers: { 'user-agent': kinds[9][0] } }), env, ctx);
+  await W.fetch(new Request('https://x/q', { method: 'OPTIONS', headers: { 'user-agent': kinds.find(x => x[1] === 'web')[0] } }), env, ctx);
   await W.fetch(new Request('https://x/nothing-here'), env, ctx);
   await home(); await Promise.all(waits);
   assert(got('c|q|win') === a0 + 2 && got('v|win|1.0.765') === v0 + 2, 'route count: 2 calls of /q from the Windows app 1.0.765 (' + [got('c|q|win') - a0, got('v|win|1.0.765') - v0] + ')');

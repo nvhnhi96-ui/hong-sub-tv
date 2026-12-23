@@ -238,6 +238,8 @@ export function uaClass(ua) {
   ua = String(ua || '');
   if (!ua) return 'none';
   if (/Electron\//.test(ua)) return /Macintosh/.test(ua) ? 'mac' : 'win';
+  if (/CFNetwork|Darwin\//.test(ua)) return 'ios-native';
+  if (/^okhttp\/|^Dalvik\//i.test(ua)) return 'android-native';
   if (/Tizen/i.test(ua)) return 'tv-samsung';
   if (/Web0S|webOS/i.test(ua)) return 'tv-lg';
   if (/iPhone|iPad|iPod/.test(ua)) return /Safari\//.test(ua) ? 'ios-web' : 'ios-app';

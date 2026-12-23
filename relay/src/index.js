@@ -106,12 +106,14 @@ function stFlush(env, ctx) {
 export function uaClass(ua) {
   ua = String(ua || '');
   if (!ua) return 'none';
+  if (/CFNetwork|Darwin\//.test(ua)) return 'ios-native';
   if (/^HongSub\//.test(ua)) return 'pc-main';   /* the Windows / Mac app's own sender (not its page) */
+  if (/^okhttp\/|^Dalvik\//i.test(ua)) return 'tv-android';   /* the Android TV app: its sockets (okhttp) and its hello / alive by /push (Dalvik) */
   if (/Electron\//.test(ua)) return /Macintosh/.test(ua) ? 'mac' : 'win';
   if (/Tizen/i.test(ua)) return 'tv-samsung';
   if (/Web0S|webOS/i.test(ua)) return 'tv-lg';
   if (/iPhone|iPad|iPod/.test(ua)) return /Safari\//.test(ua) ? 'ios-web' : 'ios-app';
-  if (/Android/.test(ua)) return /; wv\)/.test(ua) ? (/\bTV\b|BRAVIA|AFT[A-Z]|SHIELD|Chromecast|MiTV|MIBOX|SmartTV/i.test(ua) ? 'android-tv' : 'android-app') : 'android-web';
+  if (/Android/.test(ua)) return /; wv\)/.test(ua) ? (/\bTV\b|BRAVIA|AFT[A-Z]|SHIELD|Chromecast|MiTV|MIBOX|SmartTV/i.test(ua) ? 'tv-android' : 'android-app') : 'android-web';
   if (/^Mozilla\//.test(ua)) return /Macintosh/.test(ua) && !/Chrome\/|Safari\//.test(ua) ? 'ios-app' : 'web';   /* an iPad's app page says "Macintosh" */
   return 'server';   /* honggame.store passing on an older app's line, tools */
 }
