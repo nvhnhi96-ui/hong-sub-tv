@@ -208,6 +208,7 @@ const count = (env, ctx, kd, ki, n) => { if (n) ctx.waitUntil(env.DB.batch([kd, 
    website's server), and for /q what each call did (answered from memory, second round, the near search, lines
    returned, rows D1 read). Counted in memory, written to u together at most once in 2 minutes per isolate under
    "<day>|r|<name>" (the hourly cleaning of u removes them after 2 days), read with kho/idcount {routestat:'<day>'}.
+   The relay (relay/src/index.js) writes its own count into the same table, as "<day>|r|relay|<name>".
    No code, no address, no text of a line is kept: names and numbers only. Stops by itself at the end of 25/12/2026
    (Vietnam time); nothing here may ever fail a call (every step is in a try). Remove once the numbers are reported. */
 const RT_END = Date.parse('2026-12-26T00:00:00+07:00');
@@ -228,7 +229,7 @@ export function rtFlush(env, ctx) {
     if (Date.now() - RT.at < ms) return;
     RT.at = Date.now(); const P = [...RT.p], day = today(); RT.p.clear();
     ctx.waitUntil((async () => { await ensure(env);
-      await env.DB.batch(P.map(([k, n]) => env.DB.prepare('INSERT INTO u(d,n) VALUES(?1,?2) ON CONFLICT(d) DO UPDATE SET n=n+excluded.n').bind(day + '|r|' + k, n)));
+      await env.DB.batch(P.concat([['f|flush', 1]]).map(([k, n]) => env.DB.prepare('INSERT INTO u(d,n) VALUES(?1,?2) ON CONFLICT(d) DO UPDATE SET n=n+excluded.n').bind(day + '|r|' + k, n)));
     })().catch(() => { try { for (const [k, n] of P) RT.p.set(k, (RT.p.get(k) || 0) + n); } catch (e) {} }));
   } catch (e) {}
 }

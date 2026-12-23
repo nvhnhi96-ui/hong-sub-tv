@@ -69,10 +69,13 @@ const pre = await fetch(base + '/push', { method: 'OPTIONS' });
 ok(pre.status === 204 && pre.headers.get('access-control-allow-origin') === '*', 'CORS preflight');
 
 /* 23/12/2026 (shop: "LÀM 5, 1"): the calls per route and kind of caller, counted for 2 days (src/index.js, ST).
-   Start the relay for this with: npx wrangler dev --var ST_MS:0   (the counts are then given at each call) */
+   The counts go to the store's database (binding DB). To test here, make its table in the local copy once:
+     npx wrangler d1 execute hongsub-kho --local --command "CREATE TABLE IF NOT EXISTS u (d TEXT PRIMARY KEY, n INTEGER NOT NULL DEFAULT 0)"
+   and start the relay with: npx wrangler dev --var ST_MS:0   (the counts are then written at each call, and
+   /stats, which does not exist at Cloudflare, reads them) */
 if (Date.now() < Date.parse('2026-12-26T00:00:00+07:00')) {
   const day = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
-  const read = async () => { await fetch(base + '/'); await sleep(400); const j = await (await fetch(base + '/stats?day=' + day)).json(); const m = {}; (j.rows || []).forEach((r) => { m[r[0]] = r[1]; }); m.ok = j.ok; return m; };
+  const read = async () => { await fetch(base + '/'); await sleep(400); const r = await fetch(base + '/stats?day=' + day); if (r.status !== 200) return {}; const j = await r.json(); const m = {}; (j.rows || []).forEach((x) => { m[x[0]] = x[1]; }); m.ok = j.ok; return m; };
   const sum = (m, name) => Object.keys(m).filter((k) => k.split('|')[0] === name).reduce((a, k) => a + m[k], 0);
   const a = await read();
   if (a.flush === undefined) console.log('SKIP route count: start the relay with --var ST_MS:0 to test it');
@@ -93,8 +96,6 @@ if (Date.now() < Date.parse('2026-12-26T00:00:00+07:00')) {
     ok(d('push|pc-main') === 1 && d('push-wp|server') === 1 && d('pull|tv-lg') === 1 && d('pull|android-tv') === 1 && d('ws-bad|ios-app') === 1 && ds('other') === 1, 'route count: the kind of caller (' + [d('push|pc-main'), d('push-wp|server'), d('pull|tv-lg'), d('pull|android-tv'), d('ws-bad|ios-app'), ds('other')] + ')');
     ok(d('flush') >= 1 && Object.keys(b).every((k) => !k.includes(code)), 'route count: no TV code is kept');
     ok((await fetch(base + '/stats?day=today')).status === 400, 'route count: a bad day is refused');
-    const sp = await (await fetch(base + '/pull?room=' + encodeURIComponent('~STATS'))).json();
-    ok(sp.seq === 0 && sp.rows === undefined, 'route count: the counting object cannot be reached as a room');
     s3.send(JSON.stringify({ vi: 'x' })); await sleep(200);
     ok(!s1.msgs.some((m) => { try { return JSON.parse(m).vi === 'x'; } catch (e) { return false; } }), 'the TV code and its back room stay apart');
     s1.close(); s2.close(); s3.close();

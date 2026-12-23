@@ -66,13 +66,18 @@ export function cleanMsg(p) {
    và đường truyền TV, để biết chính xác phần còn lại"). Cloudflare's pages give one number for the whole relay; this
    counts the calls per route and kind of caller: a WebSocket opened to listen (L) or to send (S), into a TV code or
    into the TV's own back room (code + T), /push, /pull, the Google voice (kept / asked from Google), preflights.
-   Counted in memory and given at most once in 3 minutes per isolate to one Durable Object of its own (named with a
-   character no TV code can have), which keeps "<day>, <name>, <count>" in its storage. Read with GET /stats?day=.
+   Counted in memory and written at most once in 3 minutes per isolate to the store's database (binding DB in
+   wrangler.toml, table u, "<day>|r|relay|<name>": beside the store's own count, cleaned with it after 2 days), read
+   with the store's kho/idcount {routestat:'<day>'}. The first hour (23/12 22:56) gave the counts to a Durable Object
+   of the relay instead: each isolate that had counted a few calls made one more Durable Object request, about 1 for
+   every 4 calls counted, and those requests are the very thing being measured against the free plan. D1 has no
+   charge per query, and the rows written are a few thousand a day.
    No TV code, no address, no line is kept: names and numbers only. Stops by itself at the end of 25/12/2026 (Vietnam
-   time); nothing here may ever fail a call (every step is in a try). Remove once the numbers are reported.
-   The messages that go through an open WebSocket never pass here: Cloudflare's Durable Objects page counts those. */
+   time); nothing here may ever fail a call (every step is in a try). Remove once the numbers are reported (the
+   binding DB too). The messages that go through an open WebSocket never pass here: Cloudflare's Durable Objects page
+   counts those. */
 const ST_END = Date.parse('2026-12-26T00:00:00+07:00');
-const ST_NAME = '~STATS';   /* roomOf keeps letters and digits only: no caller can reach this object as a room */
+const ST_SQL = 'INSERT INTO u(d,n) VALUES(?1,?2) ON CONFLICT(d) DO UPDATE SET n=n+excluded.n';
 const ST = { p: new Map(), at: 0 };
 const vnDay = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
 const stOn = () => Date.now() < ST_END;
@@ -91,9 +96,10 @@ function stFlush(env, ctx) {
     const ms = env.ST_MS != null ? +env.ST_MS : 180000;
     if (Date.now() - ST.at < ms) return;
     ST.at = Date.now();
-    const P = [...ST.p]; ST.p.clear();
+    if (!env.DB) { ST.p.clear(); return; }   /* no database bound: nothing is kept */
+    const P = [...ST.p], day = vnDay(); ST.p.clear();
     const back = () => { try { for (const [k, n] of P) ST.p.set(k, (ST.p.get(k) || 0) + n); } catch (e) { /* lost */ } };
-    ctx.waitUntil((async () => { await env.ROOM.get(env.ROOM.idFromName(ST_NAME)).statAdd(vnDay(), P.concat([['flush', 1]])); })().catch(back));
+    ctx.waitUntil((async () => { await env.DB.batch(P.concat([['flush', 1]]).map(([k, n]) => env.DB.prepare(ST_SQL).bind(day + '|r|relay|' + k, n))); })().catch(back));
   } catch (e) { /* never fails a call */ }
 }
 /* the kind of caller, from what its browser part says about itself */
@@ -137,21 +143,13 @@ export default {
       return env.ROOM.get(env.ROOM.idFromName(room)).fetch(req);
     }
 
-    /* 23/12/2026: the counts of a day (names and numbers only), kept a minute at Cloudflare so that asking again and
-       again cannot wake the counting object each time */
-    if (path === '/stats' && req.method === 'GET') {
-      if (Date.now() > ST_END + 5 * 86400e3) return json({ ok: false, error: 'gone' }, 410);
+    /* 23/12/2026: the counts of a day, for the relay's own test only (test.mjs starts it with --var ST_MS:0; at
+       Cloudflare ST_MS is not set and this path does not exist: the shop reads the counts through the store) */
+    if (path === '/stats' && req.method === 'GET' && env.DB && env.ST_MS != null && +env.ST_MS === 0) {
       const day = String(url.searchParams.get('day') || vnDay()).slice(0, 10);
       if (!/^\d{4}-\d\d-\d\d$/.test(day)) return json({ ok: false, error: 'day' }, 400);
-      const key = new Request('https://stats.hongsub.invalid/' + day);
-      const keep = !(env.ST_MS != null && +env.ST_MS === 0);   /* the relay's own test (test.mjs) reads at once */
-      let res = null; try { if (keep) res = await caches.default.match(key); } catch (e) { res = null; }
-      if (!res) {
-        const rows = await env.ROOM.get(env.ROOM.idFromName(ST_NAME)).statGet(day);
-        res = new Response(JSON.stringify({ ok: true, day, rows }), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=60', ...CORS } });
-        try { if (keep) ctx.waitUntil(caches.default.put(key, res.clone())); } catch (e) { /* not kept: still answered */ }
-      }
-      return res;
+      const rs = (await env.DB.prepare('SELECT d, n FROM u WHERE d >= ?1 AND d < ?2 ORDER BY n DESC LIMIT 600').bind(day + '|r|relay|', day + '|r|relay}').all()).results || [];
+      return json({ ok: true, day, rows: rs.map((r) => [String(r.d).slice(19), r.n]) });
     }
 
     if (path === '/push' && req.method === 'POST') {
@@ -259,26 +257,6 @@ export class Room extends DurableObject {
     const out = Object.assign({}, last);
     if (since !== null) out.items = this.items.filter((it) => it.seq > since);
     return out;
-  }
-
-  /* 23/12/2026: the calls per route (see ST). Only the object named ST_NAME is ever asked these two. */
-  statAdd(day, pairs) {
-    const sql = this.ctx.storage.sql;
-    if (!this.stReady) { sql.exec('CREATE TABLE IF NOT EXISTS st (d TEXT NOT NULL, k TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (d, k))'); this.stReady = true; }
-    day = String(day || '').slice(0, 10);
-    let n = 0;
-    for (const x of (Array.isArray(pairs) ? pairs : []).slice(0, 400)) {
-      const k = String((x && x[0]) || '').slice(0, 80), v = Math.floor(+(x && x[1])) || 0;
-      if (!k || v <= 0) continue;
-      sql.exec('INSERT INTO st (d, k, n) VALUES (?, ?, ?) ON CONFLICT (d, k) DO UPDATE SET n = n + excluded.n', day, k, v); n++;
-    }
-    return { ok: true, n };
-  }
-
-  statGet(day) {
-    const sql = this.ctx.storage.sql;
-    if (!this.stReady) { sql.exec('CREATE TABLE IF NOT EXISTS st (d TEXT NOT NULL, k TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (d, k))'); this.stReady = true; }
-    return sql.exec('SELECT k, n FROM st WHERE d = ? ORDER BY n DESC LIMIT 600', String(day || '').slice(0, 10)).toArray().map((r) => [r.k, r.n]);
   }
 
   async webSocketMessage(ws, msg) {
