@@ -213,7 +213,7 @@ rep("(IOS?'Cập nhật trong app TestFlight. Mở TestFlight › Hóng Sub, b�
 
 # ---------------------------------------------------------------- 4. the markup: the VIP page and every way into it
 # Hồ sơ game thủ (12/12/2026): đổi Hóng Xu ra ngày VIP không có trên iPhone; điểm danh, danh hiệu, báo câu dịch sai vẫn giữ
-cut_js("/* ---------- Hóng Xu: đổi xu ra quà", "/* ---------- end of Hóng Xu đổi ---------- */")
+cut_js("/* ---------- Hóng Xu: đổi xu ra ngày VIP", "/* ---------- end of Hóng Xu đổi ---------- */")
 # 15/12/2026: chữ "Khách VIP" cạnh tên game thủ: iPhone không hiện
 cut_js("/* ---------- chữ Khách VIP cạnh tên", "/* ---------- end of chữ Khách VIP ---------- */")
 for el in ('p-vip', 'dkVipNav', 'dkVipChip', 'hsVipEmpty', 'hsVipNudge', 'hsVipHint', 'hsVipPromo', 'hsTmRedoRow', 'hsSwTv', 'hsPsPlus', 'hsXuShop', 'hsKhoPlan'):
@@ -515,7 +515,7 @@ def css_clean(css):
         body = css[j + 1:k - 1]
         s = sel.strip()
         lead = sel[:len(sel) - len(sel.lstrip())]
-        if s.startswith('@media') or s.startswith('@supports') or s.startswith('@container'):   # @container: the plans page (23/12/2026)
+        if s.startswith('@media') or s.startswith('@supports'):
             inner = css_clean(body)
             if inner.strip():
                 out.append(sel + '{' + inner + '}')
