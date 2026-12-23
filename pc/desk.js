@@ -909,23 +909,18 @@ function draw(m){
   meV4(m);
 }
 
-/* ---------- Hóng Xu: đổi xu ra ngày VIP (không có trên iPhone: bản iPhone cắt nguyên đoạn này) ---------- */
+/* ---------- Hóng Xu: đổi xu ra quà (không có trên iPhone: bản iPhone cắt nguyên đoạn này) ----------
+   23/12/2026 (shop: "Bỏ đổi xu qua VIP, xu đổi thêm quà khác"): xu không còn đổi ra ngày VIP. Máy chủ vẫn gửi danh sách
+   m.shop (các bản cũ còn đọc nó, bấm đổi thì máy chủ từ chối); ở đây không bày ra nữa. Quà đang có: phiếu giảm giá ở shop. */
 function meShopUi(m){
   var box=$('meShop'); if(!box) return;
-  box.innerHTML=(m.shop||[]).map(function(o){ var ok=m.xu>=o.xu;
-    return '<div class="me-opt"><div><b>'+o.days+' ngày VIP</b><span><i class="me-coin"></i>'+num(o.xu)+' xu</span></div><button type="button" class="hs-btn'+(ok?' pri':'')+'" data-o="'+esc(o.id)+'"'+(ok?'':' disabled')+'>'+(ok?'Đổi':'Còn thiếu '+num(o.xu-m.xu))+'</button></div>'; }).join('');
-  box.querySelectorAll('button[data-o]').forEach(function(bt){ bt.addEventListener('click',function(){
-    if(!bt.dataset.sure){ bt.dataset.sure='1'; bt.textContent='Bấm lần nữa để đổi'; setTimeout(function(){ if(bt.isConnected&&!bt.disabled){ delete bt.dataset.sure; bt.textContent='Đổi'; } },4000); return; }
-    bt.disabled=true; bt.textContent='Đang đổi...';
-    call('/redeem',{opt:bt.dataset.o}).then(function(r){
-      draw(r); toast('Đã cộng '+r.days+' ngày VIP vào máy này');
-      var el=$('hsVip'), go=$('hsVipGo'); if(el&&go&&r.code){ el.value=r.code; go.click(); }
-    }).catch(function(e){ msg(e.message); bt.disabled=false; bt.textContent='Đổi'; delete bt.dataset.sure; });
-  }); });
+  box.innerHTML=''; box.hidden=true;
   /* phiếu giảm giá ở shop Hóng Game (13/12/2026): xu đổi ra mã giảm giá dùng 1 lần ở honggame.store */
   var cb=$('meCpBox'), cp=m.cp;
   if(!cb) return;
-  cb.hidden=!(cp&&cp.opts&&cp.opts.length); if(cb.hidden) return;
+  cb.hidden=!(cp&&cp.opts&&cp.opts.length);
+  var em=$('meShopEmpty'); if(em) em.hidden=!cb.hidden;
+  if(cb.hidden) return;
   $('meCp').innerHTML=cp.opts.map(function(o){ var ok=m.xu>=o.xu;
     return '<div class="me-opt"><div><b>Giảm '+num(o.vnd)+'đ</b><span><i class="me-coin"></i>'+num(o.xu)+' xu'+(o.min?' · đơn từ '+num(o.min)+'đ':'')+'</span></div><button type="button" class="hs-btn'+(ok?' pri':'')+'" data-c="'+esc(o.id)+'"'+(ok?'':' disabled')+'>'+(ok?'Đổi':'Còn thiếu '+num(o.xu-m.xu))+'</button></div>'; }).join('');
   $('meCp').querySelectorAll('button[data-c]').forEach(function(bt){ bt.addEventListener('click',function(){

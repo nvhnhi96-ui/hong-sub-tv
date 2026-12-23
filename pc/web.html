@@ -1465,6 +1465,7 @@ function vipUi(){
   set('hsVipEmpty',function(x){ x.hidden=on; });
   set('hsVipSec',function(x){ x.classList.toggle('on',on); });
   set('dkVipChip',function(x){ x.classList.toggle('on',on); });
+  voiceUi();
   vipChipTx();
   set('dkVipNavTx',function(x){ x.textContent=on?'VIP của bạn':'Gói VIP'; });
   vipNudge(); try{ khoPlanUi(); fullGamesUi(); }catch(e){}
@@ -1474,7 +1475,9 @@ function vipUi(){
    While the shop has not turned automatic buying on (or a plan has no price), the same box is a sign-up form:
    the shop calls back and presses "Cấp mã", and VIP turns on here by itself too. ---------- */
 S.vipPlans=load('vipplans',[]); S.vipPlan=load('vipplan',0); S.vipReg=load('vipreg',null); S.vipOrder=load('viporder',null); S.vipCanBuy=load('vipcanbuy',false);
-function vipRegMsg(cls,t){ var m=$('hsVipRegMsg'); if(!m) return; m.hidden=!t; m.className='hs-msg '+cls; m.textContent=t||''; }
+function vipRegMsg(cls,t){ var m=$('hsVipRegMsg'); if(!m) return; m.hidden=!t; m.className='hs-msg '+cls; m.textContent=t||'';
+  /* 23/12/2026: the message sits under the three plan cards now, so bring it into view when it is off the screen (a page that is not shown has no size: nothing moves) */
+  if(t) try{ var r=m.getBoundingClientRect(); if(r.height&&(r.top<0||r.bottom>window.innerHeight)) m.scrollIntoView({block:'nearest',behavior:'smooth'}); }catch(e){} }
 function vipMoney(n){ return (n||0).toString().replace(/\B(?=(\d{3})+(?!\d))/g,'.')+'đ'; }
 function vipPlanList(){ return S.vipPlans.length?S.vipPlans:[{id:0,name:'VIP Cơ bản',days:30,price:'',amount:0},{id:1,name:'VIP Nâng cao',days:30,price:'',amount:0},{id:2,name:'VIP Cao cấp',days:30,price:'',amount:0}]; }
 function vipSplit(n){ n=String(n||''); var i=n.indexOf(' · '); return i>0&&n.slice(i+3).trim()?[n.slice(0,i).trim(),n.slice(i+3).trim()]:null; }
@@ -1524,10 +1527,32 @@ function khoAsk(n){
    app reads aloud only with VIP (a trial VIP counts). Without it the switch stays off and the subtitles show as usual; the
    choice the person saved is kept, so reading comes back by itself once VIP is on. ---------- */
 function voiceLock(){ if(IOS) return false; try{ if(!GPLAY&&window.HSPhone&&HSPhone.store&&HSPhone.store()==='play') return false; }catch(e){} return vipShop()&&!vipOn(); }   /* IOS and the Play mark are checked here too: the page marks them (hs-ios, hs-play) only after the switch is restored */
+/* the mark "VIP" on the Thuyết minh button of the top bar while reading aloud is locked (shell.html: html.hs-vipvoice) */
+function voiceUi(){ try{ document.documentElement.classList.toggle('hs-vipvoice',voiceLock()); }catch(e){} }
+/* 23/12/2026 (the shop, on the picture of the top bar: "thiết kế cho đẹp hơn"): before, pressing Thuyết minh without VIP put
+   a long line in the status pill, which cut it ("... chỉ có ở gói VIP. Chư"), and jumped to the VIP page. Now a small
+   window says it in full, with the price and one button to the plans; the person stays where they are until they choose. */
 function voiceAsk(){
   if(!voiceLock()) return false;
-  status('warn','Thuyết minh và lồng tiếng chỉ có ở gói VIP. Chưa có VIP thì Hóng Sub vẫn hiện phụ đề tiếng Việt như bình thường.');
-  if(!S.voiceAskAt||Date.now()-S.voiceAskAt>60000){ S.voiceAskAt=Date.now(); log('thuyết minh: cần VIP'); if(window.hsGo) hsGo('vip'); else { var t=document.querySelector('[data-p=vip],[data-go=vip]'); if(t) t.click(); } }
+  log('thuyết minh: cần VIP');
+  var o=document.querySelector('.vip-ask'); if(o) o.remove();
+  var pl=vipPlanList().filter(function(x){ return x.amount>0; }).sort(function(a,b){ return a.amount-b.amount; })[0], cb=comboList()[0];
+  o=document.createElement('div'); o.className='vip-yay vip-ask'; o.setAttribute('role','dialog'); o.setAttribute('aria-modal','true'); o.setAttribute('aria-label','Thuyết minh và lồng tiếng có trong Gói VIP');
+  o.innerHTML='<div class="vip-yay-box"><div class="vip-ask-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg></div>'
+    +'<h3>Thuyết minh và lồng tiếng có trong Gói VIP</h3>'
+    +'<p>Hóng Sub đọc câu thoại bằng tiếng Việt khi bạn chơi. Chưa có VIP, phụ đề tiếng Việt vẫn hiện như bình thường.</p>'
+    +(pl?'<p class="vip-ask-pr">Gói VIP '+esc(pvDur(pl.days))+' <b>'+vipMoney(pl.amount)+'</b>'+(cb?'<br>Combo kèm Gói phần mềm <b>'+vipMoney(cb.amount)+'</b>':'')+'</p>':'')
+    +'<div class="vip-ask-acts"><button class="hs-btn pri" type="button" data-va="go">Xem Gói VIP</button><button class="vip-ask-no" type="button" data-va="no">Để sau</button></div></div>';
+  var shut=function(){ o.remove(); document.removeEventListener('keydown',key,true); }, key=function(e){ if(e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); shut(); } };
+  o.addEventListener('click',function(e){
+    var b=e.target.closest('[data-va]'); if(!b&&e.target!==o) return;
+    shut(); if(!b||b.dataset.va!=='go') return;
+    try{ if(document.fullscreenElement) document.exitFullscreen(); }catch(er){}
+    try{ if(document.documentElement.classList.contains('hs-pfs')) phoneFull(false); }catch(er){}
+    if(window.hsGo) hsGo('vip'); else { var t=document.querySelector('[data-p="vip"]'); if(t) t.click(); }
+  });
+  document.addEventListener('keydown',key,true);
+  (document.fullscreenElement||document.querySelector('.hs')||document.body).appendChild(o); try{ o.querySelector('button').focus(); }catch(e){}
   return true; }
 function voiceGate(){ var c=$('hsSpeak'); if(c&&c.checked&&voiceLock()){ c.checked=false; try{ stopSpeak(); }catch(e){} return true; } return false; }
 function khoBadge(n){ if(!vipShop()) return ''; return khoIsFree(n)?'<em class="gf-lock free">Miễn phí</em>':'<em class="gf-lock vip" title="Game cần gói VIP"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M7 10V8a5 5 0 0 1 10 0v2h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zm2.2 0h5.6V8a2.8 2.8 0 0 0-5.6 0z"/></svg>VIP</em>'; }
@@ -1598,9 +1623,62 @@ function gpEvt(d){
 }
 /* the answers from Google Play come in through hsPhoneEvt('gplay'): hooked in the phone set-up below */
 function vipBuyMode(){ var pl=vipPlanList()[S.vipPlan]; return !!(S.vipCanBuy&&pl&&pl.amount>0); }
+/* ---------- trang Gói VIP 23/12/2026 (the shop: "thiết kế lại trang gói VIP Hóng sub cho đẹp, chuyên nghiệp, dễ hiểu hơn"):
+   the plans stand side by side as the same kind of card (Gói phần mềm, Gói VIP, Combo): name, what it is for, price, one
+   button, what is in it. Prices, lengths and the lists come from the shop's website (/vip/plans), nothing is written
+   in here. These write the parts every card has. ---------- */
+var PV_CK='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>', PV_NO='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg>';
+function pvDur(d){ return d>=36500?'vĩnh viễn':d>=360&&d<=370?'1 năm':d>=88&&d<=92?'3 tháng':d>=28&&d<=31?'1 tháng':d===7?'1 tuần':d+' ngày'; }
+function pvMonth(x){ if(!x||!(x.amount>0)||!(x.days>=60)||x.days>=36500) return ''; return '≈ '+vipMoney(Math.round(x.amount/(x.days>=360&&x.days<=370?12:x.days/30.4)/500)*500)+' / tháng'; }
+function pvPrice(amount,per,sub){ return '<div class="pv-price"><b>'+(amount?vipMoney(amount):'Đang cập nhật giá')+'</b>'+(amount&&per?'<small>'+esc(per)+'</small>':'')+'</div><div class="pv-sub">'+(sub||'')+'</div>'; }
+function pvTicks(el,yes,no){ if(!el) return; el.innerHTML=yes.map(function(p){ return '<li>'+PV_CK+'<span>'+esc(p)+'</span></li>'; }).join('')+(no||[]).map(function(p){ return '<li class="no">'+PV_NO+'<span>'+esc(p)+'</span></li>'; }).join(''); }
+/* what changes round the cards: the table "So sánh các gói" (the columns of what is on sale, their prices) and how to pay */
+function pvPageUi(){
+  var pg=document.getElementById('p-vip'); if(!pg) return;
+  var sw=vipShop()&&!!S.swPlan, cl=comboList(), cc=document.getElementById('hsComboCard'), cbOn=!!cl.length&&!(cc&&cc.hidden);
+  pg.classList.toggle('pv-nosw',!sw); pg.classList.toggle('pv-nocmb',!cbOn);
+  var set=function(id,t){ var e=document.getElementById(id); if(e) e.textContent=t; };
+  set('pvCmpSw',sw&&S.swPlan.amount?vipMoney(S.swPlan.amount)+(swForever()?', mua 1 lần':' / '+swPer()):'');
+  var am=vipPlanList().filter(function(y){ return y.amount>0; }).sort(function(a,b){ return a.amount-b.amount; });
+  set('pvCmpVip',am.length?(am.length>1?'từ ':'')+vipMoney(am[0].amount)+(am.length===1&&am[0].days&&!(am[0].cau>0)?' / '+pvDur(am[0].days):''):'');
+  var cx=cl[S.comboSel>=cl.length?0:S.comboSel];
+  set('pvCmpCb',cbOn&&cx?vipMoney(cx.amount)+' / '+pvDur(cx.days):'');
+  set('pvPayNote',GPLAY?'Thanh toán qua Google Play, gói tự bật ngay sau khi thanh toán. Đang dùng mà mua thêm thì thời gian được cộng dồn.':'Thanh toán bằng mã QR ngân hàng, gói tự bật sau vài giây. Đang dùng mà mua thêm thì thời gian được cộng dồn.');
+}
+/* the Gói VIP card when VIP is sold by length of time (1 năm; or a few lengths to pick from): price, button, the list */
+function vipPlansCard(pl,tk){
+  var box=$('hsVipPlans'), on=vipOn(), x=pl[S.vipPlan]||pl[0]||{}, buy=!!pl.length&&vipBuyMode(), set=function(id,f){ var e=document.getElementById(id); if(e) f(e); };
+  var cbox=$('hsVipCommon'); if(cbox){ cbox.innerHTML=''; cbox.hidden=true; }
+  box.classList.remove('vt','vq'); box.classList.add('pv');
+  if(pl.length<=1) box.innerHTML=pvPrice(x.amount,x.days?'/ '+pvDur(x.days):'',esc(pvMonth(x)));
+  else { box.innerHTML='<div class="pv-opts">'+pl.map(function(y,i){ var o=i===S.vipPlan;
+      return '<button type="button" class="pv-opt'+(o?' on':'')+'" role="radio" aria-checked="'+o+'" data-i="'+i+'"><span class="pv-dot"></span><span class="pv-otx"><b>'+esc(pvDur(y.days))+'</b><small>'+esc(pvMonth(y))+'</small></span><strong>'+(y.amount?vipMoney(y.amount):'Đang cập nhật')+'</strong></button>'; }).join('')+'</div>';
+    box.querySelectorAll('.pv-opt').forEach(function(b){ b.addEventListener('click',function(){ S.vipPlan=+b.dataset.i; save('vipplan',S.vipPlan); vipPlansUi(); }); }); }
+  var perks=(Array.isArray(x.perks)?x.perks:[]).filter(function(q){ return !vipPayPerk(q); });
+  if(!perks.length) perks=['Thuyết minh và lồng tiếng câu thoại','Thư viện Việt hóa: mọi game, không giới hạn','Dịch bằng máy chủ riêng của shop, không cần mã AI','Trợ lý chơi game: gợi ý nhiệm vụ, giải đố','Được hỗ trợ trước trong nhóm Telegram Hóng Sub'];
+  pvTicks(tk,perks,vipShop()&&S.swPlan?['Chưa gồm phụ đề lên TV (có ở Gói phần mềm'+(comboList().length?' và Combo':'')+')']:[]);
+  vipTrialUi();
+  set('hsVipBuyH',function(e){ e.textContent='Gói VIP'; });
+  set('hsVipBuyNote',function(e){ e.textContent='Thuyết minh, lồng tiếng và toàn bộ thư viện Việt hóa'; });
+  set('pvVipState',function(e){ e.textContent=on?(S.vip.trial?'Đang dùng thử':'Đang dùng')+(S.vip.until?', còn '+vipLeft()+' ngày (đến '+new Date(S.vip.until).toLocaleDateString('vi-VN')+')':''):''; });
+  set('hsVipHow',function(e){ e.textContent=''; });
+  set('hsVipReg',function(e){ e.textContent=(on?'Gia hạn Gói VIP':'Mua Gói VIP')+(pl.length>1&&x.amount?' · '+vipMoney(x.amount):''); e.disabled=!buy; e.title=buy?'':'Tạm thời chưa mua được, quay lại sau ít phút'; });
+  pvPageUi();
+}
 function vipPlansUi(){
   var box=$('hsVipPlans'); if(!box) return;
   var pl=vipPlanList(); if(S.vipPlan>=pl.length) S.vipPlan=0;
+  /* 23/12/2026: sold by length of time (how the shop sells it now): the card of the new page. Sold by the line, or as
+     "Gói · thời gian", or without a price yet: the layout below, in a card across the whole row */
+  var tk=document.getElementById('pvVipTicks'), vc=document.getElementById('hsVipCard');
+  var none=!S.vipPlans.length;   /* the shop's list has not come yet (first start, or no network): the card waits, with no price */
+  var card=!!tk&&(none||(pl.length<=4&&pl.every(function(x){ return x.amount>0&&x.days>0&&!(x.cau>0)&&!vipSplit(x.name); })));
+  if(vc) vc.classList.toggle('pv-wide',!card);
+  var pgd=document.getElementById('pvGrid'); if(pgd) pgd.classList.toggle('pv-stack',!card);
+  if(card){ vipPlansCard(none?[]:pl,tk); return; }
+  if(tk) tk.innerHTML='';
+  var vs=document.getElementById('pvVipState'); if(vs) vs.textContent='';
+  pvPageUi();
   /* Plans named "Gói · thời gian" (VD "Tiêu chuẩn · 4 giờ") are shown as one card per gói with its quyền lợi listed once,
      then a row of thời gian with prices. "Thanh toán tự động" is how you pay, not a quyền lợi: it is taken out of the
      lists and shown once under the plans. Other names fall back to one card per plan. */
@@ -1677,9 +1755,8 @@ function vipPlansUi(){
   }
   var pt=payTx||'Thanh toán tự động: quét mã QR chuyển khoản, VIP tự kích hoạt ngay', pc=pt.indexOf(':');
   if(groups.length>=2||!(document.querySelector('.vq-steps')||$('hsVipHow'))) h+='<div class="vt-pay"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg><span>'+(pc>0?'<b>'+esc(pt.slice(0,pc))+'</b>'+esc(pt.slice(pc)):esc(pt))+'</span></div>';
-  box.classList.toggle('vt',groups.length>=2); box.classList.toggle('vq',groups.length<2);
+  box.classList.remove('pv'); box.classList.toggle('vt',groups.length>=2); box.classList.toggle('vq',groups.length<2);
   box.innerHTML=h;
-  var pk=$('hsVipPerks'); if(pk) pk.hidden=pl.some(function(x){ return Array.isArray(x.perks)&&x.perks.length; });
   vipTrialUi();
   box.querySelectorAll('.vip-plan,.vq-card,.vt-dur').forEach(function(b){ b.addEventListener('click',function(){ S.vipPlan=+b.dataset.i; save('vipplan',S.vipPlan); vipPlansUi(); }); });
   box.querySelectorAll('.vt-tier').forEach(function(b){ b.addEventListener('click',function(){
@@ -1767,18 +1844,27 @@ S.combo=load('combo',[]); S.comboSel=load('combosel',0);
 function comboList(){ return !vipShop()||!S.vipCanBuy||!S.swPlan?[]:(S.combo||[]).filter(function(x){ return x&&x.amount>0&&(!GPLAY||!!GP_COMBO[x.days]); }); }
 function comboUi(){
   var card=$('hsComboCard'); if(!card) return;
-  var cl=comboList(), owned=swOn()&&!S.sw.trial;
-  card.hidden=!cl.length||owned; if(card.hidden) return;
+  /* 23/12/2026: the Gói phần mềm is sold by the year now, so a machine that has it can still take the combo (it adds a
+     year to both). Only a machine whose Gói phần mềm was bought for good (no end date) is not offered it again. Before,
+     every machine with the Gói phần mềm lost the combo, and the shop looked for it on its own machine: "thiếu cái này" */
+  var cl=comboList(), kept=swOn()&&!S.sw.trial&&!S.sw.old&&!S.sw.until;
+  card.hidden=!cl.length||kept;
+  var grid=document.getElementById('pvGrid'); if(grid) grid.classList.toggle('pv-nocb',card.hidden);
+  pvPageUi();
+  if(card.hidden) return;
   if(S.comboSel>=cl.length) S.comboSel=0;
-  var box=$('hsComboOpts');
-  if(box) box.innerHTML=cl.map(function(x,i){
-    var sv=Math.max(0,(x.was||0)-x.amount), d=x.days>=360&&x.days<=370?'1 năm':x.days>=28&&x.days<=31?'1 tháng':x.days===7?'1 tuần':x.days+' ngày';
-    return '<button type="button" class="vq-cb-opt'+(i===S.comboSel?' on':'')+'" role="radio" aria-checked="'+(i===S.comboSel)+'" data-cb="'+i+'">'
-      +'<span class="vq-cb-dot"></span><span class="vq-cb-tx"><b>Gói phần mềm + '+esc(x.vip||('VIP '+d))+'</b><small>Lên TV '+swCbTx()+', máy chủ shop dịch '+d+'</small></span>'
-      +'<span class="vq-cb-pr">'+(sv?'<s>'+vipMoney(x.was)+'</s>':'')+'<strong>'+vipMoney(x.amount)+'</strong>'+(sv?'<em>Tiết kiệm '+vipMoney(sv)+'</em>':'')+'</span></button>';
-  }).join('');
-  var b=$('hsComboBuy'); if(b){ b.textContent='Mua combo · '+vipMoney(cl[S.comboSel].amount); b.disabled=false; }
-  var hw=$('hsComboHow'); if(hw&&GPLAY) hw.textContent='Thanh toán qua Google Play, combo tự bật ngay.';
+  var box=$('hsComboOpts'), x=cl[S.comboSel], sv=Math.max(0,(x.was||0)-x.amount);
+  if(box){
+    if(cl.length===1) box.innerHTML=pvPrice(x.amount,'/ '+pvDur(x.days),sv?'<s>'+vipMoney(x.was)+'</s><em>Tiết kiệm '+vipMoney(sv)+'</em>':'');
+    else box.innerHTML='<div class="pv-opts">'+cl.map(function(y,i){ var o=i===S.comboSel, ys=Math.max(0,(y.was||0)-y.amount);
+      return '<button type="button" class="pv-opt'+(o?' on':'')+'" role="radio" aria-checked="'+o+'" data-cb="'+i+'"><span class="pv-dot"></span><span class="pv-otx"><b>'+esc(pvDur(y.days))+'</b><small>'+(ys?'<em>Tiết kiệm '+vipMoney(ys)+'</em>':'')+'</small></span><strong>'+vipMoney(y.amount)+'</strong></button>'; }).join('')+'</div>';
+  }
+  var bd=document.getElementById('pvCbBadge'); if(bd) bd.textContent=sv?'Tiết kiệm '+vipMoney(sv):'Tiết kiệm nhất';
+  /* what is in it: the TV line of the Gói phần mềm, then the list of the VIP plan it carries, so this card reads complete by itself */
+  var vp=vipPlanList().filter(function(y){ return y.name===x.vip; })[0]||vipPlanList().filter(function(y){ return y.days===x.days; })[0];
+  var pk=vp&&Array.isArray(vp.perks)?vp.perks.filter(function(q){ return !vipPayPerk(q); }):[];
+  pvTicks(document.getElementById('pvCbTicks'),['Phụ đề tiếng Việt hiện lên TV'].concat(pk.length?pk:['Thuyết minh và lồng tiếng câu thoại','Thư viện Việt hóa không giới hạn','Dịch bằng máy chủ riêng của shop, không cần mã AI']).concat(sv?['Rẻ hơn '+vipMoney(sv)+' so với mua riêng từng gói']:[]));
+  var b=$('hsComboBuy'); if(b){ b.textContent='Mua Combo'+(cl.length>1?' · '+vipMoney(x.amount):''); b.disabled=false; }
 }
 function comboBuy(){
   var cl=comboList(), x=cl[S.comboSel]; if(!x) return;
@@ -1798,15 +1884,21 @@ function swOn2(code,until){
 /* the TV refused for want of the plan: say it once a minute where the TV is set up */
 function swNag(){ if(Date.now()-S.swNagAt<60e3) return; S.swNagAt=Date.now(); swUi(); try{ tvMsg('warn','Chưa gửi phụ đề lên TV: dịch lên TV cần Gói phần mềm ('+(S.swPlan&&S.swPlan.amount?vipMoney(S.swPlan.amount)+', ':'')+swPer()+'). Trên màn hình máy tính vẫn dịch bình thường.'); }catch(e){} }
 function swUi(){ setTimeout(function(){ try{ comboUi(); }catch(e){} },0);
-  var sell=vipShop()&&!!S.swPlan, on=swOn(), pr=S.swPlan&&S.swPlan.amount?vipMoney(S.swPlan.amount):'';
-  var st=on?(S.sw.old?'Bạn đang được dịch lên TV kèm gói VIP đã mua trước đây.':(S.sw.trial?'Đang dùng thử: ':'Đang dùng: ')+'dịch lên TV '+swLeftTx()+'.')
-    :'Gửi lên Android TV, LG, Samsung. Dịch trên màn hình '+(PH?'điện thoại':'máy tính')+' vẫn miễn phí.';
-  var sp=$('hsSwPrice'); if(sp) sp.innerHTML=pr?esc(pr)+' <small>'+(swForever()?'dùng vĩnh viễn':'/ '+swPer())+'</small>':'';
+  var sell=vipShop()&&!!S.swPlan, on=swOn(), pr=S.swPlan&&S.swPlan.amount?vipMoney(S.swPlan.amount):'', fe=swForever();
+  /* 23/12/2026 (the shop, on the card "Gói phần mềm vĩnh viễn ... 450.000đ / 1 năm": "Bỏ chữ vĩnh viễn"): the card is named
+     Gói phần mềm, and its length is what the plan on sale says (1 năm). A machine that bought it for good before still
+     reads "vĩnh viễn" in its own status line, because that is what it has. */
+  var st=on?(S.sw.old?'Đang dùng: dịch lên TV kèm gói VIP đã mua trước đây.':(S.sw.trial?'Đang dùng thử: ':'Đang dùng: ')+'dịch lên TV '+swLeftTx()+'.'):'';
+  var sp=$('hsSwPrice'); if(sp) sp.innerHTML=pr?'<b>'+esc(pr)+'</b><small>'+(fe?'mua 1 lần':'/ '+swPer())+'</small>':'';
+  var ss=document.getElementById('pvSwSub'); if(ss) ss.textContent=fe?'Dùng vĩnh viễn trên 1 máy':pvMonth(S.swPlan);
   var c=$('hsSwCard'); if(c) c.hidden=!sell;
   var t=$('hsSwState'); if(t) t.textContent=st;
+  pvTicks(document.getElementById('pvSwTicks'),['Phụ đề tiếng Việt hiện lên TV','Dùng với Android TV, LG và Samsung',fe?'Mua 1 lần, dùng mãi trên 1 máy':'Dùng '+swPer()+' trên 1 máy','Dịch trên màn hình '+(PH?'điện thoại':'máy tính')+' vẫn miễn phí'],
+    ['Chưa gồm thuyết minh, lồng tiếng và thư viện Việt hóa đầy đủ (có ở Gói VIP'+(comboList().length?' và Combo':'')+')']);
   var b=$('hsSwTv'); if(b){ b.hidden=!sell||(on&&!S.sw.trial); var bt=$('hsSwTvT'); if(bt) bt.textContent=on?'Đang dùng thử Gói phần mềm, '+swLeftTx()+'. Mua gói để dịch lên TV '+(swForever()?'mãi mãi':'lâu dài')+'.':'Dịch lên TV cần Gói phần mềm'+(pr?' ('+pr+', '+swPer()+')':'')+'. Dùng thử 1 ngày miễn phí.'; }
   [].forEach.call(document.querySelectorAll('[data-sw="trial"]'),function(x){ x.hidden=on||!!S.swTrialUsed; });
-  [].forEach.call(document.querySelectorAll('[data-sw="buy"]'),function(x){ x.hidden=on&&!S.sw.trial&&!(S.sw.until&&S.sw.until-Date.now()<30*864e5); x.textContent=(on&&!S.sw.trial&&!S.sw.old&&!swForever()?'Gia hạn':'Mua gói')+(pr&&!x.hasAttribute('data-noprice')?' · '+pr:''); x.disabled=!S.vipCanBuy||!pr; });
+  [].forEach.call(document.querySelectorAll('[data-sw="buy"]'),function(x){ var np=x.hasAttribute('data-noprice'); x.hidden=on&&!S.sw.trial&&!(S.sw.until&&S.sw.until-Date.now()<30*864e5); x.textContent=(on&&!S.sw.trial&&!S.sw.old&&!swForever()?(np?'Gia hạn Gói phần mềm':'Gia hạn'):(np?'Mua Gói phần mềm':'Mua gói'))+(pr&&!np?' · '+pr:''); x.disabled=!S.vipCanBuy||!pr; });
+  pvPageUi();
 }
 /* combo paid: both plans on, one message and one congratulations */
 function comboOn2(j){
