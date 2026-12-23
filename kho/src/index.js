@@ -265,7 +265,7 @@ function rtCall(req, u) {
     if (Date.now() >= RT_END) return;
     const name = rtName(req, u), ua = req.headers.get('user-agent') || '', c = uaClass(ua);
     rt('c|' + name + '|' + c);
-    if (name === 'q' && (c === 'win' || c === 'mac')) { const v = /(?:HongSub|hong-sub[\w-]*)\/(\d{1,2}\.\d{1,3}\.\d{1,5})\b/i.exec(ua); rt('v|' + c + '|' + (v ? v[1] : '?')); }
+    if (name === 'q' && (c === 'win' || c === 'mac')) { const v = /\) [^\s\/]+\/(\d{1,2}\.\d{1,3}\.\d{1,5}) Chrome\//.exec(ua);   /* "... like Gecko) HóngSub/1.0.765 Chrome/...": the app's name comes with its accent, as bytes */ rt('v|' + c + '|' + (v ? v[1] : '?')); }
   } catch (e) {}
 }
 const rrOf = a => { let n = 0; try { for (const r of a || []) n += (r && r.meta && +r.meta.rows_read) || 0; } catch (e) {} return n; };

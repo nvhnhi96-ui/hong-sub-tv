@@ -315,7 +315,7 @@ assert(!q.lock, 'the shared labels stay open');
 /* 23/12/2026 (shop: "LÀM 5, 1"): the calls per route and kind of caller, counted for 2 days (index.js, RT) */
 if (Date.now() < Date.parse('2026-12-26T00:00:00+07:00')) {
   const { uaClass } = await import('./src/index.js');
-  const WIN = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) hong-sub-pc/1.0.765 Chrome/130.0.0.0 Electron/33.2.0 Safari/537.36';
+  const WIN = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) H\u00c3\u00b3ngSub/1.0.765 Chrome/130.0.0.0 Electron/33.2.0 Safari/537.36';   // "HóngSub" as the header's bytes read it
   const kinds = [
     [WIN, 'win'],
     ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HongSub/1.0.763 Chrome/130.0.0.0 Electron/33.2.0 Safari/537.36', 'mac'],
