@@ -420,6 +420,9 @@ for name, value, least in (('khoLock', 'false', 5), ('khoIsFree', 'true', 0), ('
                            ('gfBuyWire', 'void 0', 1), ('gfPlusUi', 'void 0', 1), ('meShopUi', 'void 0', 1),
                            ('goldTag', "''", 5), ('goldWord', "''", 1), ('noSell', 'true', 2)):
     fold(name, value, least)
+# reading aloud is VIP-only where VIP is sold (23/12/2026); the iPhone keeps it as before ("iPhone giữ như cũ")
+for name, value, least in (('voiceLock', 'false', 2), ('voiceAsk', 'false', 2), ('voiceGate', 'false', 2)):
+    fold(name, value, least)
 fold('aiPlanSub', "(k?'Mã AI riêng ('+gKeys().length+' mã)':'Đang dùng máy dịch miễn phí. Thêm mã AI để dịch hay hơn')", 1)
 drop_fn('noSell')
 # the "Miễn phí / VIP" filter of the library
@@ -669,7 +672,7 @@ GONE = [
     (r'play\.google\.com|(?i:billing)|gpEvt|gPlay(?![\w$])|HSPhone\.gp', 'Google Play payment'),
     (r'tự tải, tự cài|updateInstall|hsUpdateNow|onUpdateProgress|UPDTXT', "the Windows app's updater"),
     (r'(?<![\w$])(?:khoLock|khoIsFree|khoBadge|khoNote|khoGoTx|khoAsk|khoPlanUi|khoOpen|khoGo|swLocked|swNag|aiPlanSub|aiPlanGo|gfTier\w*|gfBuy\w*|gfPlusUi'
-     r'|readyLockHtml|lockSkip|noSell|meShopUi|goldTag|goldWord|tmVipSkip)(?![\w$])', 'a question about a paid plan, a lock or selling'),
+     r'|readyLockHtml|lockSkip|noSell|meShopUi|goldTag|goldWord|tmVipSkip|voiceLock|voiceAsk|voiceGate)(?![\w$])', 'a question about a paid plan, a lock or selling'),
     (r'LITE_SRC|raw\.githubusercontent\.com/nvhnhi96-ui/hong-sub-tv/main/webos/', 'a page fetched from the internet and run inside the app'),
     (r'importScripts|onnxruntime|createElement\(\s*[\'"]script|HS_OCR_WASM|HS_OCR_BASE|HS_OCR_LANG', 'program code or reader files fetched from the internet'),
     (r"me-crown|classList\.toggle\(\s*'gold'|RM\.pin|rmPin|<b>Shop:</b>", "a paying customer's mark, or the shop's pinned note"),

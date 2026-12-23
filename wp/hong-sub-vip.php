@@ -600,7 +600,7 @@ if (!function_exists('hgs_vip_table')) {
         $hgs_combo = null; $hgs_swc = '';
         if (hgs_combo_is($row->plan)) {   // Combo: bat Goi phan mem vinh vien truoc, roi cap VIP nhu don VIP thuong
             $hgs_combo = hgs_combo_of($row);
-            $hgs_sr = clone $row; $hgs_sr->days = HGS_SW_FOREVER;
+            $hgs_sr = clone $row; $hgs_sr->days = max(1, (int) hgs_sw_plan()['days']);   // shop 23/12/2026 "Combo goi Phan mem 1 nam + VIP 1 nam": Goi phan mem theo so ngay cua goi
             list($hgs_swc, ) = hgs_sw_fulfil($hgs_sr, $now);
             $row = clone $row; $row->plan = $hgs_combo['vip']; $row->lim = isset($hgs_combo['lim']) ? (int) $hgs_combo['lim'] : (int) $row->lim; $row->hint = isset($hgs_combo['hint']) ? (int) $hgs_combo['hint'] : (int) $row->hint; $row->quota = 0;
         }
@@ -640,7 +640,7 @@ if ($wpdb->insert($t, array('code' => $c, 'note' => 'Mua tự động ' . $row->
         }
 $wpdb->update($o, array('status' => 1, 'paid' => gmdate('Y-m-d H:i:s', $now), 'got' => (int) $got, 'ref' => substr((string) $ref, 0, 80), 'code' => $code), array('id' => $row->id));
         hgs_vip_zalo("💎 ĐƠN VIP HÓNG SUB – ĐÃ THANH TOÁN\n"
-            . "Gói: " . ($hgs_combo ? $hgs_combo['name'] . " (VIP " . $hgs_dur . ", Gói phần mềm vĩnh viễn)" : $row->plan . " (" . $hgs_dur . ")") . "\n"
+            . "Gói: " . ($hgs_combo ? $hgs_combo['name'] . " (VIP " . $hgs_dur . ", Gói phần mềm " . ((int) hgs_sw_plan()['days'] >= HGS_SW_FOREVER ? "vĩnh viễn" : (int) hgs_sw_plan()['days'] . " ngày") . ")" : $row->plan . " (" . $hgs_dur . ")") . "\n"
             . ($hgs_combo ? "Mã Gói phần mềm: " . ($hgs_swc !== '' ? $hgs_swc : '(chưa tạo được, kiểm tra trang Gói phần mềm)') . "\n" : "")
             . "Đã nhận: " . hgs_vip_zalo_tien($got) . "\n"
             . "SĐT khách: " . ($row->phone ? $row->phone : '(không có)') . "\n"

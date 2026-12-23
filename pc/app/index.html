@@ -3726,6 +3726,17 @@ function khoAsk(n){
   status('warn',n+': thư viện Việt hóa của game này dành cho VIP. Lên VIP để dùng.'); log('thư viện Việt hóa: '+n+' cần VIP');
   if(window.hsGo) hsGo('vip'); else { var t=document.querySelector('[data-p=vip],[data-go=vip]'); if(t) t.click(); }
   return true; }
+/* ---------- Thuyết minh, lồng tiếng: VIP only (23/12/2026, the shop: "Gói VIP: Thuyết minh + Lồng tiếng chỉ có ở VIP, không có
+   gói VIP thì chỉ có phụ đề", "iPhone giữ như cũ"). Where VIP is sold (vipShop: not the iPhone, not the old CH Play copy) the
+   app reads aloud only with VIP (a trial VIP counts). Without it the switch stays off and the subtitles show as usual; the
+   choice the person saved is kept, so reading comes back by itself once VIP is on. ---------- */
+function voiceLock(){ if(IOS) return false; try{ if(!GPLAY&&window.HSPhone&&HSPhone.store&&HSPhone.store()==='play') return false; }catch(e){} return vipShop()&&!vipOn(); }   /* IOS and the Play mark are checked here too: the page marks them (hs-ios, hs-play) only after the switch is restored */
+function voiceAsk(){
+  if(!voiceLock()) return false;
+  status('warn','Thuyết minh và lồng tiếng chỉ có ở gói VIP. Chưa có VIP thì Hóng Sub vẫn hiện phụ đề tiếng Việt như bình thường.');
+  if(!S.voiceAskAt||Date.now()-S.voiceAskAt>60000){ S.voiceAskAt=Date.now(); log('thuyết minh: cần VIP'); if(window.hsGo) hsGo('vip'); else { var t=document.querySelector('[data-p=vip],[data-go=vip]'); if(t) t.click(); } }
+  return true; }
+function voiceGate(){ var c=$('hsSpeak'); if(c&&c.checked&&voiceLock()){ c.checked=false; try{ stopSpeak(); }catch(e){} return true; } return false; }
 function khoBadge(n){ if(!vipShop()) return ''; return khoIsFree(n)?'<em class="gf-lock free">Miễn phí</em>':'<em class="gf-lock vip" title="Game cần gói VIP"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M7 10V8a5 5 0 0 1 10 0v2h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zm2.2 0h5.6V8a2.8 2.8 0 0 0-5.6 0z"/></svg>VIP</em>'; }
 function khoNote(n){ return khoLock(n)?'Thư viện game này dành cho VIP':''; }
 /* VIP just turned on: the game in play gets its library lines from now on (asked again, its labels and seen lines too) */
@@ -3919,6 +3930,8 @@ S.sw=load('sw',{ok:false,code:'',until:0,trial:0,old:0}); S.swPlan=load('swplan'
 function swOn(){ return !!(S.sw&&S.sw.ok&&(!S.sw.until||S.sw.until>Date.now())); }
 function swLocked(){ return vipShop()&&!!S.swPlan&&!swOn(); }
 function swForever(){ var d=S.swPlan&&S.swPlan.days; return !d||d>=36500; }   /* the shop, 10/12/2026: "gói phần mềm 200k dùng vĩnh viễn" (36500 days = forever) */
+/* the combo's Gói phần mềm lasts as long as the plan (23/12/2026, the shop: "Combo gói Phần mềm 1 năm + VIP 1 năm") */
+function swCbTx(){ return swForever()?'vĩnh viễn':swPer(); }
 function swPer(){ var d=S.swPlan&&S.swPlan.days; return swForever()?'dùng vĩnh viễn':(d>=360&&d<=370?'1 năm':d+' ngày'); }
 function swLeftTx(){ var ms=(S.sw.until||0)-Date.now(); if(!S.sw.until) return S.sw.ok&&!S.sw.old?'vĩnh viễn':''; if(ms<36e5*24) return 'còn '+Math.max(1,Math.ceil(ms/36e5))+' giờ'; return 'còn '+Math.ceil(ms/864e5)+' ngày (đến '+new Date(S.sw.until).toLocaleDateString('vi-VN')+')'; }
 function swMsg(cls,t){ [].forEach.call(document.querySelectorAll('[data-swmsg]'),function(m){ m.hidden=!t; m.className='hs-msg '+(cls||''); m.textContent=t||''; }); }
@@ -3968,7 +3981,7 @@ function comboUi(){
   if(box) box.innerHTML=cl.map(function(x,i){
     var sv=Math.max(0,(x.was||0)-x.amount), d=x.days>=360&&x.days<=370?'1 năm':x.days>=28&&x.days<=31?'1 tháng':x.days===7?'1 tuần':x.days+' ngày';
     return '<button type="button" class="vq-cb-opt'+(i===S.comboSel?' on':'')+'" role="radio" aria-checked="'+(i===S.comboSel)+'" data-cb="'+i+'">'
-      +'<span class="vq-cb-dot"></span><span class="vq-cb-tx"><b>Gói phần mềm + '+esc(x.vip||('VIP '+d))+'</b><small>Lên TV vĩnh viễn, máy chủ shop dịch '+d+'</small></span>'
+      +'<span class="vq-cb-dot"></span><span class="vq-cb-tx"><b>Gói phần mềm + '+esc(x.vip||('VIP '+d))+'</b><small>Lên TV '+swCbTx()+', máy chủ shop dịch '+d+'</small></span>'
       +'<span class="vq-cb-pr">'+(sv?'<s>'+vipMoney(x.was)+'</s>':'')+'<strong>'+vipMoney(x.amount)+'</strong>'+(sv?'<em>Tiết kiệm '+vipMoney(sv)+'</em>':'')+'</span></button>';
   }).join('');
   var b=$('hsComboBuy'); if(b){ b.textContent='Mua combo · '+vipMoney(cl[S.comboSel].amount); b.disabled=false; }
@@ -4005,9 +4018,9 @@ function swUi(){ setTimeout(function(){ try{ comboUi(); }catch(e){} },0);
 /* combo paid: both plans on, one message and one congratulations */
 function comboOn2(j){
   if(j.swcode){ S.sw={ok:true,code:j.swcode,until:(j.swuntil||0)*1000,trial:0,old:0}; save('sw',S.sw); swMsg('',''); }
-  vipOn2(j.code,j.until,'Đã nhận tiền, combo đã bật: Gói phần mềm (dịch lên TV vĩnh viễn) và VIP.'+(j.swcode?' Mã Gói phần mềm: '+j.swcode+'.':''));
+  vipOn2(j.code,j.until,'Đã nhận tiền, combo đã bật: Gói phần mềm (dịch lên TV '+swCbTx()+') và VIP.'+(j.swcode?' Mã Gói phần mềm: '+j.swcode+'.':''));
   swUi(); vipTrialUi(); comboUi();
-  vipYay('Chúc mừng! Combo đã bật',['Phụ đề tiếng Việt hiện lên TV, dùng vĩnh viễn.','VIP: dịch bằng máy chủ của shop, mở toàn bộ thư viện Việt hóa'+(j.until?', dùng đến '+new Date(j.until*1000).toLocaleDateString('vi-VN'):'')+'.']);
+  vipYay('Chúc mừng! Combo đã bật',['Phụ đề tiếng Việt hiện lên TV, dùng '+swCbTx()+'.','VIP: dịch bằng máy chủ của shop, mở toàn bộ thư viện Việt hóa'+(j.until?', dùng đến '+new Date(j.until*1000).toLocaleDateString('vi-VN'):'')+'.']);
 }
 function vipOn2(code,until,msg){
   S.vip={code:code,ok:true,until:(until||0)*1000,err:''}; save('vip',S.vip);
@@ -6271,7 +6284,7 @@ function tvBody(o){ o=tvIcons(o); o.snd=TV_SND; o.dw=1;   /* this Hóng Sub can 
   /* not over the English: the Vietnamese sits right above the game's own subtitle (like on the computer), not at the
      TV's fixed place where the two lines ran over each other */
   if(!o.cov){ var ar=S.region&&S.stream?subAbove():null; o.abv=ar?camRect(ar):null; var sb=S.subBox; if(o.abv&&sb&&sb.xb>0&&Date.now()-sb.at<60000){ o.axb=+(sb.xb*S.region.h*(o.abv.h/ar.h)).toFixed(5); o.acap=sb.caps?1:0; } }   /* above the English: as tall as the English letters too */
-  if(o.cov){ if(coverBand()){ o.cband=1; } else { o.bg=Math.max(o.bg,88); var gcb=coverBg(); if(gcb) o.cbg=gcb; } } o.pos=$('hsTvPos').value; o.sen=!!($('hsTvEn')&&$('hsTvEn').checked); if(lanTv()&&$('hsTvHdmi')&&+$('hsTvHdmi').value>0) o.hdmi=+$('hsTvHdmi').value;   /* 0: the TV finds the port the PS5 is on itself (every message used to force HDMI 1) */ if(!o.sen&&o.kind!=='notice') o.en=''; var clipV=tvClipOn(); if(o.speak===undefined) o.speak=$('hsSpeak').checked&&speakWhere()!=='pc'&&!clipV&&!(typeof o.spk==='string'&&!o.spk)&&!spDup(typeof o.spk==='string'?o.spk:o.vi,'tv'); if(clipV){ o.speak=false; o.pcv=1; }   /* this computer's voice plays on the TV: the TV's own voice stays quiet */ o.rd=!!$('hsSpeak').checked; if(!o.rd) o.speak=false; if(o.speak){ var rt0=parseFloat($('hsRate').value)||1.1; o.rt=Math.round(Math.max(0.8,Math.min(3,rt0))*100)/100; }   /* the speed set in the app, for the TV's own voice (7/12/2026: the TVs read at a fixed speed whatever "Tốc độ đọc" said; from a phone the TV's voice is the only one, so the speed could not be changed at all) */ o.mid=Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+  if(o.cov){ if(coverBand()){ o.cband=1; } else { o.bg=Math.max(o.bg,88); var gcb=coverBg(); if(gcb) o.cbg=gcb; } } o.pos=$('hsTvPos').value; o.sen=!!($('hsTvEn')&&$('hsTvEn').checked); if(lanTv()&&$('hsTvHdmi')&&+$('hsTvHdmi').value>0) o.hdmi=+$('hsTvHdmi').value;   /* 0: the TV finds the port the PS5 is on itself (every message used to force HDMI 1) */ if(!o.sen&&o.kind!=='notice') o.en=''; var clipV=tvClipOn(); if(o.speak===undefined) o.speak=!voiceLock()&&$('hsSpeak').checked&&speakWhere()!=='pc'&&!clipV&&!(typeof o.spk==='string'&&!o.spk)&&!spDup(typeof o.spk==='string'?o.spk:o.vi,'tv'); if(clipV){ o.speak=false; o.pcv=1; }   /* this computer's voice plays on the TV: the TV's own voice stays quiet */ o.rd=!!$('hsSpeak').checked; if(!o.rd) o.speak=false; if(o.speak){ var rt0=parseFloat($('hsRate').value)||1.1; o.rt=Math.round(Math.max(0.8,Math.min(3,rt0))*100)/100; }   /* the speed set in the app, for the TV's own voice (7/12/2026: the TVs read at a fixed speed whatever "Tốc độ đọc" said; from a phone the TV's voice is the only one, so the speed could not be changed at all) */ o.mid=Date.now().toString(36)+Math.random().toString(36).slice(2,6);
   if(o.vo){ var v=o.vo; o.size=Math.max(10,Math.min(90,Math.round(v.size*30/28))); o.col=v.color; o.bg=v.bg; o.font=v.font; o.cov=null; delete o.cbg; delete o.cband; delete o.cspot; delete o.cal; delete o.cfs; delete o.cn; delete o.creg; o.pos=v.pos==='top'?'top':'bottom'; o.voice=1; }   /* a spoken line: its own look, at the top or bottom of the TV */
   if(o.mcol) o.col=o.mcol; delete o.mcol;   /* a line of the main character: its own colour */
   delete o.vo; return o; }   /* mid: the TV shows a line once even if it arrives both ways */
@@ -7815,7 +7828,7 @@ function sample(){
   stopSpeak(); devSpeak(SAMPLE,mode,'');
 }
 $('hsVoiceTest').addEventListener('click',sample);
-function setSpeak(on){ log((on?'bật':'tắt')+' đọc phụ đề'+(new Error().stack.indexOf('hotkey')>=0?' (phím R)':'')); var c=$('hsSpeak'); c.checked=!!on; save('hsSpeak',c.checked); if(!on) stopSpeak(); if(tvIp()||tvCode().length>=4) tvSend({kind:'ctl',vi:''}).catch(function(){}); c.dispatchEvent(new Event('hs-speak')); status(S.running?'run':'idle',on?'Đã bật đọc phụ đề':'Đã tắt đọc phụ đề'); }
+function setSpeak(on){ if(on&&voiceAsk()){ voiceGate(); return; } log((on?'bật':'tắt')+' đọc phụ đề'+(new Error().stack.indexOf('hotkey')>=0?' (phím R)':'')); var c=$('hsSpeak'); c.checked=!!on; save('hsSpeak',c.checked); if(!on) stopSpeak(); if(tvIp()||tvCode().length>=4) tvSend({kind:'ctl',vi:''}).catch(function(){}); c.dispatchEvent(new Event('hs-speak')); status(S.running?'run':'idle',on?'Đã bật đọc phụ đề':'Đã tắt đọc phụ đề'); }
 function speakWhere(){ var w=$('hsSpeakWhere'); return (w&&w.value)||'pc'; }   /* where the person chose ("Đọc ở"): the game's sound playing on the TV does not take the reading away from this computer */
 /* since when the subtitle on screen has been there (its voice started about then) */
 function subSince(){ var L=S.subLines&&S.subLines[S.subLines.length-1]; return L&&Date.now()-L.from<9000?L.from-600:Date.now()-3500; }
@@ -7969,6 +7982,7 @@ function vkUi(){ var n=$('hsVoiceKhoNote'); if(!n) return; var g=S.tm&&S.tm.g;
 (function(){ var c=$('hsVoiceKho'); if(!c) return; c.checked=load('vkOn',true)!==false; c.addEventListener('change',function(){ save('vkOn',c.checked); if(!c.checked) vkStop(); log((c.checked?'bật':'tắt')+' lồng tiếng có sẵn'); vkUi(); }); vkUi(); setInterval(function(){ vkGame(); vkUi(); },5000); })();
 function speak(t,res){
   if(!t) return;
+  if(voiceGate()){ log('không đọc: thuyết minh đang khóa (cần gói)'); return; }
   if(SEQ.pred&&!SEQ.pred.say&&res&&trKey(seqBody(res.en||''))===trKey(SEQ.pred.en)){ SEQ.pred.say=[t,res]; return; }   /* a guessed line: read aloud once the reading confirms it */
   if($('hsSpeak').checked&&spDup(t,'dev')){ log('không đọc lại: câu giống câu vừa đọc'); return; }
   if(!$('hsSpeak').checked){ if(!S.speakOffLog||Date.now()-S.speakOffLog>60000){ S.speakOffLog=Date.now(); log('không đọc: mục Đọc phụ đề đang tắt'); } return; }
@@ -15382,7 +15396,8 @@ function toastOnce(m){ status('warn',m); }
 (function(){ var g=$('hsGuard'); if(!g) return; g.checked=load('guard',true);
   g.addEventListener('change',function(){ save('guard',g.checked); if(!g.checked&&GUARD.kind){ GUARD.kind=''; GUARD.neg=0; S.forceOcr=true; if(S.running) runStatus(); } status(S.running?'run':'idle',g.checked?'Chỉ dịch khi đang chơi: tự ngừng ở màn hình PS5 và bản đồ':'Dịch cả màn hình PS5 và bản đồ'); });
 })();
-['hsSpeak','hsShowEn'].forEach(function(id){var v=load(id,null); if(v!==null) $(id).checked=v; $(id).addEventListener('change',function(){save(id,this.checked); if(id==='hsSpeak'){ if(!this.checked) stopSpeak(); if(tvIp()||tvCode().length>=4) tvSend({kind:'ctl',vi:''}).catch(function(){}); }});});
+$('hsSpeak').addEventListener('click',function(ev){ if(this.checked&&voiceAsk()){ ev.preventDefault(); this.checked=false; } });
+['hsSpeak','hsShowEn'].forEach(function(id){var v=load(id,null); if(v!==null) $(id).checked=v&&!(id==='hsSpeak'&&voiceLock()); $(id).addEventListener('change',function(){save(id,this.checked); if(id==='hsSpeak'){ if(!this.checked) stopSpeak(); if(tvIp()||tvCode().length>=4) tvSend({kind:'ctl',vi:''}).catch(function(){}); }});});
 $('hsRead').value='local'; if(load('read','local')!=='local') save('read','local');   /* "Gửi ảnh cho AI đọc" is gone (7/12/2026: nobody among the machines that sent reports used it, and every changed line cost a request): the subtitles are read on the device. Only when the reader cannot be loaded at all does the picture still go to the AI */
 $('hsPsWatch').checked=load('psWatch',null)===null?!!(load('tvip','')||load('tv','')):load('psWatch',false);
 $('hsPsWatch').addEventListener('change',function(){ save('psWatch',this.checked); });
