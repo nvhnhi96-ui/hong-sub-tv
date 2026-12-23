@@ -68,5 +68,38 @@ pc.close();
 const pre = await fetch(base + '/push', { method: 'OPTIONS' });
 ok(pre.status === 204 && pre.headers.get('access-control-allow-origin') === '*', 'CORS preflight');
 
+/* 23/12/2026 (shop: "LÀM 5, 1"): the calls per route and kind of caller, counted for 2 days (src/index.js, ST).
+   Start the relay for this with: npx wrangler dev --var ST_MS:0   (the counts are then given at each call) */
+if (Date.now() < Date.parse('2026-12-26T00:00:00+07:00')) {
+  const day = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
+  const read = async () => { await fetch(base + '/'); await sleep(400); const j = await (await fetch(base + '/stats?day=' + day)).json(); const m = {}; (j.rows || []).forEach((r) => { m[r[0]] = r[1]; }); m.ok = j.ok; return m; };
+  const sum = (m, name) => Object.keys(m).filter((k) => k.split('|')[0] === name).reduce((a, k) => a + m[k], 0);
+  const a = await read();
+  if (a.flush === undefined) console.log('SKIP route count: start the relay with --var ST_MS:0 to test it');
+  else {
+    ok(a.ok === true && sum(a, 'ws.L.code') >= 1 && sum(a, 'ws.S.code') >= 1 && sum(a, 'push') >= 100 && sum(a, 'pull') >= 4 && sum(a, 'push-slow') >= 1 && sum(a, 'push-bad') >= 1 && sum(a, 'options') >= 1,
+      'route count: the calls made above are there (' + ['ws.L.code', 'ws.S.code', 'push', 'pull', 'push-slow', 'push-bad', 'options'].map((k) => k + ' ' + sum(a, k)).join(', ') + ')');
+    const code = 'K' + Math.random().toString(36).slice(2, 7).toUpperCase().replace(/[^A-Z0-9]/g, '7').padEnd(5, '7');
+    const s1 = await open('room=' + code + 'T'), s2 = await open('room=' + code + 'T&listen=0'), s3 = await open('room=' + code);
+    await fetch(base + '/push', { method: 'POST', headers: { 'User-Agent': 'HongSub/1.0.765' }, body: JSON.stringify({ room: code, vi: 'Đếm' }) });
+    await fetch(base + '/push', { method: 'POST', headers: { 'User-Agent': 'WordPress/6.7; https://honggame.store' }, body: JSON.stringify({ room: code, vi: 'Đếm', via: 'wp' }) });
+    await fetch(base + '/pull?room=' + code, { headers: { 'User-Agent': 'Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0 Safari/537.36 WebAppManager' } });
+    await fetch(base + '/pull?room=' + code, { headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 12; BRAVIA 4K VH2 Build/STT1; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0 Mobile Safari/537.36' } });
+    await fetch(base + '/ws?room=' + code, { headers: { 'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148' } });
+    await fetch(base + '/no-such-path');
+    const b = await read();
+    const d = (k) => (b[k] || 0) - (a[k] || 0), ds = (name) => sum(b, name) - sum(a, name);
+    ok(ds('ws.L.back') === 1 && ds('ws.S.back') === 1 && ds('ws.L.code') === 1 && ds('ws.S.code') === 0, 'route count: listening / sending, the TV code / its back room (' + [ds('ws.L.back'), ds('ws.S.back'), ds('ws.L.code'), ds('ws.S.code')] + ')');
+    ok(d('push|pc-main') === 1 && d('push-wp|server') === 1 && d('pull|tv-lg') === 1 && d('pull|android-tv') === 1 && d('ws-bad|ios-app') === 1 && ds('other') === 1, 'route count: the kind of caller (' + [d('push|pc-main'), d('push-wp|server'), d('pull|tv-lg'), d('pull|android-tv'), d('ws-bad|ios-app'), ds('other')] + ')');
+    ok(d('flush') >= 1 && Object.keys(b).every((k) => !k.includes(code)), 'route count: no TV code is kept');
+    ok((await fetch(base + '/stats?day=today')).status === 400, 'route count: a bad day is refused');
+    const sp = await (await fetch(base + '/pull?room=' + encodeURIComponent('~STATS'))).json();
+    ok(sp.seq === 0 && sp.rows === undefined, 'route count: the counting object cannot be reached as a room');
+    s3.send(JSON.stringify({ vi: 'x' })); await sleep(200);
+    ok(!s1.msgs.some((m) => { try { return JSON.parse(m).vi === 'x'; } catch (e) { return false; } }), 'the TV code and its back room stay apart');
+    s1.close(); s2.close(); s3.close();
+  }
+}
+
 console.log(fails ? fails + ' FAILED' : 'ALL PASSED');
 process.exit(fails ? 1 : 0);

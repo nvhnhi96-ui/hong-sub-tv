@@ -311,4 +311,53 @@ assert(!q.lock, 'the shared labels stay open');
   assert((await W.fetch(new Request('https://x/admin/reset', { method: 'POST', headers: { 'x-hgs-key': env.KEY } }), env, ctx)).status === 410, 'admin/reset is gone');
   assert((await W.fetch(new Request('https://x/admin/lk', { method: 'POST', body: '{}' }), env, ctx)).status === 403, 'admin/lk: no key, refused');
 }
+
+/* 23/12/2026 (shop: "LÀM 5, 1"): the calls per route and kind of caller, counted for 2 days (index.js, RT) */
+if (Date.now() < Date.parse('2026-12-26T00:00:00+07:00')) {
+  const { uaClass } = await import('./src/index.js');
+  const WIN = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) hong-sub-pc/1.0.765 Chrome/130.0.0.0 Electron/33.2.0 Safari/537.36';
+  const kinds = [
+    [WIN, 'win'],
+    ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HongSub/1.0.763 Chrome/130.0.0.0 Electron/33.2.0 Safari/537.36', 'mac'],
+    ['Mozilla/5.0 (Linux; Android 14; SM-S918B Build/UP1A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36', 'android-app'],
+    ['Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36', 'android-web'],
+    ['Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148', 'ios-app'],
+    ['Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1', 'ios-web'],
+    ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)', 'ios-app'],
+    ['Mozilla/5.0 (SMART-TV; LINUX; Tizen 6.5) AppleWebKit/537.36 (KHTML, like Gecko) 85.0.4183.93/6.5 TV Safari/537.36', 'tv-samsung'],
+    ['Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0.5359.211 Safari/537.36 WebAppManager', 'tv-lg'],
+    ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', 'web'],
+    ['WordPress/6.7; https://honggame.store', 'server'], ['', 'none'],
+  ];
+  assert(kinds.every(([ua, k]) => uaClass(ua) === k), 'route count: the kind of caller is told from its browser part (' + kinds.filter(([ua, k]) => uaClass(ua) !== k).map(x => x[1] + '=' + uaClass(x[0])).join() + ')');
+  const day = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
+  const got = n => (db.prepare('SELECT n FROM u WHERE d=?').get(day + '|r|' + n) || { n: 0 }).n;
+  const home = () => W.fetch(new Request('https://x/'), env, ctx);
+  env.RT_MS = 0;
+  await home(); await home(); await Promise.all(waits);   // what the tests above left waiting is written
+  const a0 = got('c|q|win'), v0 = got('v|win|1.0.765'), d0 = got('x|q.d1'), t0 = got('x|q.texts'), o0 = got('c|options|web'), n0 = got('c|other|none');
+  const ask = () => W.fetch(new Request('https://x/q', { method: 'POST', body: JSON.stringify({ g: 'game three', dev: 'vipdev01', t: ['We need to get out of here right now.', 'A line nobody has in any store at all, friend.'], w: 0 }), headers: { 'cf-connecting-ip': '9.9.9.9', 'user-agent': WIN } }), env, ctx);
+  const r1 = await (await ask()).json();
+  assert(Array.isArray(r1.r), 'route count: /q still answers');
+  await ask();   // the same question again: from memory
+  await W.fetch(new Request('https://x/q', { method: 'OPTIONS', headers: { 'user-agent': kinds[9][0] } }), env, ctx);
+  await W.fetch(new Request('https://x/nothing-here'), env, ctx);
+  await home(); await Promise.all(waits);
+  assert(got('c|q|win') === a0 + 2 && got('v|win|1.0.765') === v0 + 2, 'route count: 2 calls of /q from the Windows app 1.0.765 (' + [got('c|q|win') - a0, got('v|win|1.0.765') - v0] + ')');
+  assert(got('x|q.d1') === d0 + 1 && got('x|q.texts') === t0 + 2 && got('x|q.mem') >= 1, 'route count: the second /q came from memory, the first read D1 with 2 texts (' + [got('x|q.d1') - d0, got('x|q.texts') - t0, got('x|q.mem')] + ')');
+  assert(got('c|options|web') === o0 + 1 && got('c|other|none') === n0 + 1, 'route count: a preflight and an unknown path are counted');
+  const rd = await W.fetch(new Request('https://x/admin/wp/kho/idcount', { method: 'POST', headers: { 'x-hgs-key': env.KEY }, body: JSON.stringify({ routestat: day }) }), env, ctx), ro = await rd.json();
+  assert(rd.status === 200 && ro.day === day && ro.rows.some(x => x[0] === 'c|q|win' && x[1] === a0 + 2) && ro.rows.every(x => !String(x[0]).includes(day)), 'route count: read with kho/idcount {routestat}');
+  const us = await (await W.fetch(new Request('https://x/admin/wp/kho/idcount', { method: 'POST', headers: { 'x-hgs-key': env.KEY }, body: JSON.stringify({ usestat: day }) }), env, ctx)).json();
+  assert(us.top.every(x => x[0] !== 'r') && us.all.every(x => x.k !== 'r'), 'route count: the machines\' daily counts (usestat) do not show the route rows');
+  assert((await (await W.fetch(new Request('https://x/admin/wp/kho/idcount', { method: 'POST', headers: { 'x-hgs-key': env.KEY }, body: JSON.stringify({ routestat: 'x' }) }), env, ctx)).json()).err === 'day', 'route count: a bad day is refused');
+  /* a failing write keeps the counts for the next try, and never fails the call */
+  const batch = DB.batch; let broke = 0; DB.batch = async a => { if (a.some(s => /\|r\|/.test(String(s.p[0])))) { broke++; throw new Error('D1 down'); } return batch(a); };
+  const b0 = got('c|home|none');
+  const h1 = await home(); await home(); await Promise.all(waits.map(p => Promise.resolve(p).catch(() => {})));
+  DB.batch = batch;
+  await home(); await Promise.all(waits.map(p => Promise.resolve(p).catch(() => {})));
+  assert(h1.status === 200 && broke >= 1 && got('c|home|none') >= b0 + 2, 'route count: a failed write is tried again, the call is answered (' + [broke, got('c|home|none') - b0] + ')');
+  delete env.RT_MS;
+}
 console.log('all passed');

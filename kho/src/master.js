@@ -584,8 +584,12 @@ const H = {
        the kind and the last 4 characters only */
     if (b.misssamp != null) return [200, { rows: ((await env.DB.prepare('SELECT en, why, n, t FROM msamp WHERE day=?1 AND g=?2 ORDER BY t DESC LIMIT ?3').bind(String(b.misssamp).slice(0, 10), gameOf(String(b.g || '')), Math.min(5000, +b.n || 2000)).all()).results || []) }];
     if (b.missstat != null) return [200, { rows: ((await env.DB.prepare('SELECT g, why, n, ex FROM mstat WHERE day=?1 ORDER BY n DESC LIMIT 60').bind(String(b.missstat).slice(0, 10)).all()).results || []) }];
-    if (b.usestat != null) { const day = String(b.usestat).slice(0, 10); const rs = (await env.DB.prepare("SELECT d, n FROM u WHERE d LIKE ?1 ORDER BY n DESC LIMIT 40").bind(day + '|%').all()).results || [];
-      const all = (await env.DB.prepare("SELECT SUBSTR(d,12,1) k, COUNT(*) c, SUM(n>20000) o1, SUM(n>40000) o2, SUM(n>150000) i1, SUM(n>300000) i2, MAX(n) mx FROM u WHERE d LIKE ?1 GROUP BY k").bind(day + '|%').all()).results || [];
+    /* 23/12/2026 (shop: "LÀM 5, 1"): the calls per route and kind of caller of a day (index.js, RT): [name, count] */
+    if (b.routestat != null) { const day = String(b.routestat).slice(0, 10); if (!/^\d{4}-\d\d-\d\d$/.test(day)) return [400, { err: 'day' }];
+      const rs = (await env.DB.prepare("SELECT d, n FROM u WHERE d >= ?1 AND d < ?2 ORDER BY n DESC LIMIT 600").bind(day + '|r|', day + '|r}').all()).results || [];
+      return [200, { day, rows: rs.map(r => [String(r.d).slice(13), r.n]) }]; }
+    if (b.usestat != null) { const day = String(b.usestat).slice(0, 10); const rs = (await env.DB.prepare("SELECT d, n FROM u WHERE d LIKE ?1 AND SUBSTR(d,12,1)<>'r' ORDER BY n DESC LIMIT 40").bind(day + '|%').all()).results || [];
+      const all = (await env.DB.prepare("SELECT SUBSTR(d,12,1) k, COUNT(*) c, SUM(n>20000) o1, SUM(n>40000) o2, SUM(n>150000) i1, SUM(n>300000) i2, MAX(n) mx FROM u WHERE d LIKE ?1 AND SUBSTR(d,12,1)<>'r' GROUP BY k").bind(day + '|%').all()).results || [];
       return [200, { top: rs.map(r => [String(r.d).slice(11, 12), String(r.d).slice(-4), r.n]), all }]; }
     if (b.newstat != null) return [200, { rows: ((await env.DB.prepare("SELECT g, kind, IFNULL(q,2) q, COUNT(*) n FROM l WHERE id>=100000000 AND t>=?1 GROUP BY g, kind, q ORDER BY n DESC").bind(String(b.newstat)).all()).results || []), pend: ((await env.DB.prepare("SELECT g, COUNT(*) n FROM lp WHERE wid IS NULL AND t>=?1 GROUP BY g ORDER BY n DESC LIMIT 30").bind(String(b.newstat)).all()).results || []) }];
     if (b.sums != null) { const k = +b.sums || 0; const r = await env.DB.prepare('SELECT COUNT(*) n, SUM(length(en)) le, SUM(length(vi)) lv, SUM(lk) lk FROM l WHERE id>=?1 AND id<?2').bind(k * 100000, (k + 1) * 100000).first(); return [200, { b: k, n: r.n, le: r.le || 0, lv: r.lv || 0, lk: r.lk || 0 }]; }

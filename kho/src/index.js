@@ -202,6 +202,71 @@ const countIds = (env, ctx, kd, ki, ids) => {
 };
 const count = (env, ctx, kd, ki, n) => { if (n) ctx.waitUntil(env.DB.batch([kd, ki].map(d => env.DB.prepare('INSERT INTO u(d,n) VALUES(?1,?2) ON CONFLICT(d) DO UPDATE SET n=n+excluded.n').bind(d, n))).catch(() => {})); };
 
+/* 23/12/2026 (shop 22:32: "LÀM 5, 1"; item 5 of the Cloudflare cost list: "đo theo từng đường gọi trong 1 ngày cho kho
+   và đường truyền TV, để biết chính xác phần còn lại"). Cloudflare's own pages give one number per Worker; this
+   counts the calls per route and per kind of caller (Android app, iPhone app, Windows / Mac app, TV, browser, the
+   website's server), and for /q what each call did (answered from memory, second round, the near search, lines
+   returned, rows D1 read). Counted in memory, written to u together at most once in 2 minutes per isolate under
+   "<day>|r|<name>" (the hourly cleaning of u removes them after 2 days), read with kho/idcount {routestat:'<day>'}.
+   No code, no address, no text of a line is kept: names and numbers only. Stops by itself at the end of 25/12/2026
+   (Vietnam time); nothing here may ever fail a call (every step is in a try). Remove once the numbers are reported. */
+const RT_END = Date.parse('2026-12-26T00:00:00+07:00');
+const RT = { p: new Map(), at: 0 };
+export function rt(k, n) {
+  try {
+    if (Date.now() >= RT_END) return;
+    if (n == null) n = 1; if (!n) return;
+    if (!RT.p.has(k) && RT.p.size >= 300) return;
+    if (!RT.at) RT.at = Date.now();
+    RT.p.set(k, (RT.p.get(k) || 0) + n);
+  } catch (e) {}
+}
+export function rtFlush(env, ctx) {
+  try {
+    if (!RT.p.size) return;
+    const ms = env.RT_MS != null ? +env.RT_MS : 120000;
+    if (Date.now() - RT.at < ms) return;
+    RT.at = Date.now(); const P = [...RT.p], day = today(); RT.p.clear();
+    ctx.waitUntil((async () => { await ensure(env);
+      await env.DB.batch(P.map(([k, n]) => env.DB.prepare('INSERT INTO u(d,n) VALUES(?1,?2) ON CONFLICT(d) DO UPDATE SET n=n+excluded.n').bind(day + '|r|' + k, n)));
+    })().catch(() => { try { for (const [k, n] of P) RT.p.set(k, (RT.p.get(k) || 0) + n); } catch (e) {} }));
+  } catch (e) {}
+}
+/* the kind of caller, from what its browser part says about itself (the Windows / Mac app also says its version) */
+export function uaClass(ua) {
+  ua = String(ua || '');
+  if (!ua) return 'none';
+  if (/Electron\//.test(ua)) return /Macintosh/.test(ua) ? 'mac' : 'win';
+  if (/Tizen/i.test(ua)) return 'tv-samsung';
+  if (/Web0S|webOS/i.test(ua)) return 'tv-lg';
+  if (/iPhone|iPad|iPod/.test(ua)) return /Safari\//.test(ua) ? 'ios-web' : 'ios-app';
+  if (/Android/.test(ua)) return /; wv\)/.test(ua) ? 'android-app' : 'android-web';
+  if (/^Mozilla\//.test(ua)) return /Macintosh/.test(ua) && !/Chrome\/|Safari\//.test(ua) ? 'ios-app' : 'web';   // an iPad's app page says "Macintosh"
+  return 'server';   // honggame.store, GitHub Actions, the shop's tools
+}
+const RT_WP = new Set(['tm/add', 'tm/add-many', 'tm/pack', 'tm/which']);
+function rtName(req, u) {
+  const p = u.pathname, m = req.method;
+  if (m === 'OPTIONS') return 'options';
+  if (m === 'POST' && (p === '/q' || p === '/which' || p === '/labels' || p === '/add' || p === '/see' || p === '/gk')) return p.slice(1);
+  if (m === 'GET' && p === '/pack') return 'pack';
+  if (m === 'GET' && p.startsWith('/wp/')) return WPGET[p.slice(4)] ? 'wp/' + p.slice(4) : 'other';
+  if (p === '/gh/lines' || p === '/gh/goi-games' || p === '/gh/goi-rows') return p.slice(1);
+  if (p.startsWith('/admin/wp/')) return RT_WP.has(p.slice(10)) ? 'admin/wp/' + p.slice(10) : 'admin/wp';
+  if (p.startsWith('/admin/')) return 'admin';
+  if (p === '/') return 'home';
+  return 'other';
+}
+function rtCall(req, u) {
+  try {
+    if (Date.now() >= RT_END) return;
+    const name = rtName(req, u), ua = req.headers.get('user-agent') || '', c = uaClass(ua);
+    rt('c|' + name + '|' + c);
+    if (name === 'q' && (c === 'win' || c === 'mac')) { const v = /(?:HongSub|hong-sub[\w-]*)\/(\d{1,2}\.\d{1,3}\.\d{1,5})\b/i.exec(ua); rt('v|' + c + '|' + (v ? v[1] : '?')); }
+  } catch (e) {}
+}
+const rrOf = a => { let n = 0; try { for (const r of a || []) n += (r && r.meta && +r.meta.rows_read) || 0; } catch (e) {} return n; };
+
 /* 9/12/2026 16:49 (shop, proposal D: "có trong kho dịch chung mà xuất hiện quá lâu"): the game's own menu labels the
    shop locked (kind 'z', lk) are sent once when the game is chosen, so the first menu shows them with no question per
    label. Only those labels (GTA VI: about 500, a few tens of KB), never the story's lines; counted like other lines. */
@@ -225,7 +290,8 @@ async function lookup(env, ctx, req, b) {
      each line found says its game (the 9th column), so the app chooses the game by itself after 2 lines */
   const g = gameOf(b.g); if (g.length === 1) return json({ r: [] });
   const G = await gate(env, req, b);
-  if (g && !G.open(g)) return json({ r: [], win: [], lock: 1 });   // a VIP game chosen, no VIP: none of its lines
+  if (G.vip) rt('x|q.vip'); if (!g) rt('x|q.nogame');
+  if (g && !G.open(g)) { rt('x|q.lock'); return json({ r: [], win: [], lock: 1 }); }   // a VIP game chosen, no VIP: none of its lines
   const texts = (Array.isArray(b.t) ? b.t : []).slice(0, 12).map(x => String(x || '').slice(0, 1500));
   const keys = (Array.isArray(b.k) ? b.k : []).slice(0, 8).map(x => trKey(x)).filter(k => k.length >= 2);
   const hs = (Array.isArray(b.hs) ? b.hs : []).slice(0, 16).map(x => String(x).slice(0, 30));
@@ -236,6 +302,7 @@ async function lookup(env, ctx, req, b) {
   if (texts.length || keys.length || hs.length) {
     const m = memGet(mk), ud = useOf(kd), ui = useOf(ki);
     if (m && ud && ui && (G.vip || (ud.n <= CAP_DEV && ui.n <= CAP_IP))) {
+      rt('x|q.mem');
       countIds(env, ctx, kd, ki, m.v.r.map(x => x[0]));
       return json({ ...m.v, cap: 0 }, 200, { 'Server-Timing': 'mem;dur=0' });
     }
@@ -261,10 +328,12 @@ async function lookup(env, ctx, req, b) {
   const iX = xKeys.length ? 2 : -1, iH = q1.length;
   if (hs.length) q1.push(env.DB.prepare(`SELECT ${COLS},hk FROM l WHERE g=?1 AND sh IN (SELECT value FROM json_each(?2))`).bind(g, JSON.stringify(hs)));
   const r1 = await env.DB.batch(q1); T1 = Date.now() - T0;
+  rt('x|q.d1'); rt('x|q.rows-read', rrOf(r1)); rt('x|q.texts', texts.length); if (!texts.length) rt('x|q.notext');
   let rows = r1[0].results || [];
   const used = {}; (r1[1].results || []).forEach(x => { used[x.d] = x.n; });
   useAdd(kd, 0, used[kd] || 0); useAdd(ki, 0, used[ki] || 0);
   const over = !G.vip && ((used[kd] || 0) > CAP_DEV || (used[ki] || 0) > CAP_IP), way = !G.vip && ((used[kd] || 0) > 2 * CAP_DEV || (used[ki] || 0) > 2 * CAP_IP);
+  if (over) rt(way ? 'x|q.cap2' : 'x|q.cap1');
   if (way) return json({ r: [], cap: 2 });
   /* this game's own line first, the shared labels only where the game has none */
   const byHk = new Map(); rows.forEach(r => { const o = byHk.get(r.hk); if (!o || (o.g === SHARED && r.g !== SHARED) || (!o.lk && r.lk && r.g === g)) byHk.set(r.hk, r); });
@@ -301,7 +370,8 @@ async function lookup(env, ctx, req, b) {
         if (!whole && !allParts) tg.push({ ti: i, li: -1, text: t });
       }
     });
-    if (tg.length) { const t0 = Date.now(); fzP = Promise.race([fuzzy(env, g, tg).catch(() => []), new Promise(ok => setTimeout(() => ok(null), FZ_MS))]).then(v => { T3 = Date.now() - t0; return v; }); }
+    rt('x|q.texts-checked', texts.length); rt('x|q.texts-miss', new Set(tg.map(x => x.ti)).size);
+    if (tg.length) { rt('x|q.fz'); const t0 = Date.now(); fzP = Promise.race([fuzzy(env, g, tg).catch(() => []), new Promise(ok => setTimeout(() => ok(null), FZ_MS))]).then(v => { T3 = Date.now() - t0; return v; }); }
   }
   const win = [];
   if (!over) {
@@ -333,6 +403,7 @@ async function lookup(env, ctx, req, b) {
     wins.forEach(([id, wg]) => q2.push(env.DB.prepare(`SELECT ${COLS},g FROM l WHERE g=?1 AND id>?2 AND kind='s' ORDER BY id LIMIT ?3`).bind(wg, id, wn)));
     if (q2.length) {
       const t2 = Date.now(), r2 = await env.DB.batch(q2); T2 = Date.now() - t2;
+      rt('x|q.d1b'); rt('x|q.rows-read', rrOf(r2));
       near.forEach(n => {
         const c = (r2[n.i].results || []).map(r => ({ r, s: dice(n.k, trKey(r.en)) })).filter(x => x.s >= 0.7).sort((x, y) => y.s - x.s).slice(0, 4);
         c.forEach(x => take(x.r));
@@ -342,12 +413,14 @@ async function lookup(env, ctx, req, b) {
   }
   /* a line of another game than the one chosen carries that game's name: the app learns which game is being played */
   const fm = [];
-  if (fzP) { const fz = await fzP; if (fz) fz.forEach(x => { take(x.row); fm.push([x.ti, x.li, x.row.id, x.how, x.sc]); }); else T3 = -1; }
+  if (fzP) { const fz = await fzP; if (fz) fz.forEach(x => { take(x.row); fm.push([x.ti, x.li, x.row.id, x.how, x.sc]); }); else T3 = -1;
+    if (!fz) rt('x|q.fz-late'); else if (fm.length) rt('x|q.texts-fz', new Set(fm.map(x => x[0])).size); }
   const res = [...got.values()], body = { r: res.map(r => r.g && r.g !== g && r.g !== SHARED ? [...out(r), many.has(r.id) ? '*' : r.g] : out(r)), win };
   if (fm.length) body.fm = fm;
   const na = await naOf(env, g); if (na) body.na = na;
   const lg = []; for (const [h, r] of shut) if (!alt.has(h) && lg.length < 12) lg.push([trKey(r.en), altGs.get(h).size > 1 ? '*' : r.g]);
   if (lg.length) body.lg = lg;
+  rt('x|q.lines', res.length); if (!res.length) rt('x|q.empty');
   countIds(env, ctx, kd, ki, res.map(r => r.id));
   if (!over) memPut(mk, body);
   return json({ ...body, cap: over ? 1 : 0 }, 200, { 'Server-Timing': `d1a;dur=${T1}` + (T2 ? `, d1b;dur=${T2}` : '') + (T3 ? `, fz;dur=${T3}` : '') + (alt.size ? `, alt;desc="${alt.size}"` : '') });
@@ -807,6 +880,7 @@ async function adminRows(env, u) {
 export default {
   async fetch(req, env, ctx) {
     const u = new URL(req.url);
+    rtCall(req, u); rtFlush(env, ctx);   // 23/12/2026: the calls per route, for 2 days (see RT)
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     try {
       if (req.method === 'POST' && (u.pathname === '/q' || u.pathname === '/which' || u.pathname === '/labels')) {
