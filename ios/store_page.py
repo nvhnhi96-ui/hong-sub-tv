@@ -389,8 +389,7 @@ rep("fetch(LITE_SRC+'index.html?t='+Date.now(),{cache:'no-store'}).then(function
     "Promise.resolve().then(function(){ return liteTvPage(); }).then(function(h){")
 rep("var pre='<base href=\"'+LITE_SRC+'\">", "var pre='<base href=\"'+LITE_FONTS+'\">")
 rep("window.WebSocket=undefined;", "window.WebSocket=undefined;window.fetch=function(){return new Promise(function(){});};")
-# the hidden copy calls parent.liteHook(); on the iPhone page the code sits inside a closure, so it is put on window
-rep("function liteHook(){", "window.liteHook=function(){ return liteHook(); };\nfunction liteHook(){")
+# the hidden copy calls parent.liteHook(): pc/web.html puts it on window itself since 24/12/2026 (every page needs it)
 
 # ---- A5. the text reader: the iPhone reads with Apple's own reader (NatOcr.swift). The other reader's program
 # (onnxruntime, fetched from a CDN) is never fetched: without Apple's reader, reading fails
