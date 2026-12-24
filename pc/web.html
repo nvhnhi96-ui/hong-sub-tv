@@ -4169,7 +4169,7 @@ function tvBody(o){ o=tvIcons(o); o.snd=TV_SND; o.dw=1;   /* this Hóng Sub can 
   /* not over the English: the Vietnamese sits right above the game's own subtitle (like on the computer), not at the
      TV's fixed place where the two lines ran over each other */
   if(!o.cov){ var ar=S.region&&S.stream?subAbove():null; o.abv=ar?camRect(ar):null; var sb=S.subBox; if(o.abv&&sb&&sb.xb>0&&Date.now()-sb.at<60000){ o.axb=+(sb.xb*S.region.h*(o.abv.h/ar.h)).toFixed(5); o.acap=sb.caps?1:0; } }   /* above the English: as tall as the English letters too */
-  if(o.cov){ if(coverBand()){ o.cband=1; o.bg=100; } else { o.bg=Math.max(o.bg,88); var gcb=coverBg(); if(gcb) o.cbg=gcb; } } o.pos=$('hsTvPos').value; o.sen=!!($('hsTvEn')&&$('hsTvEn').checked); if(lanTv()&&$('hsTvHdmi')&&+$('hsTvHdmi').value>0) o.hdmi=+$('hsTvHdmi').value;   /* 0: the TV finds the port the PS5 is on itself (every message used to force HDMI 1) */ if(!o.sen&&o.kind!=='notice') o.en=''; var clipV=tvClipOn(); if(o.speak===undefined) o.speak=!voiceLock()&&$('hsSpeak').checked&&speakWhere()!=='pc'&&!clipV&&!(typeof o.spk==='string'&&!o.spk)&&!spDup(typeof o.spk==='string'?o.spk:o.vi,'tv'); if(clipV){ o.speak=false; o.pcv=1; }   /* this computer's voice plays on the TV: the TV's own voice stays quiet */ o.rd=!!$('hsSpeak').checked; if(!o.rd) o.speak=false; if(o.speak){ var rt0=parseFloat($('hsRate').value)||1.1; o.rt=Math.round(Math.max(0.8,Math.min(3,rt0))*100)/100; }   /* the speed set in the app, for the TV's own voice (7/12/2026: the TVs read at a fixed speed whatever "Tốc độ đọc" said; from a phone the TV's voice is the only one, so the speed could not be changed at all) */ o.mid=Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+  if(o.cov){ if(coverBand()){ o.cband=1; o.bg=100; } else { o.bg=Math.max(o.bg,88); var gcb=coverBg(); if(gcb) o.cbg=gcb; } } o.pos=$('hsTvPos').value; if(o.abv&&o.kind!=='notice') o.pos='bottom';   /* 24/12/2026: the app shows the line right above the English, so the TV does too ("Trên màn hình" sent it to the top of the TV, away from where the app shows it); the setting is for when the place is not known */ o.sen=!!($('hsTvEn')&&$('hsTvEn').checked); if(lanTv()&&$('hsTvHdmi')&&+$('hsTvHdmi').value>0) o.hdmi=+$('hsTvHdmi').value;   /* 0: the TV finds the port the PS5 is on itself (every message used to force HDMI 1) */ if(!o.sen&&o.kind!=='notice') o.en=''; var clipV=tvClipOn(); if(o.speak===undefined) o.speak=!voiceLock()&&$('hsSpeak').checked&&speakWhere()!=='pc'&&!clipV&&!(typeof o.spk==='string'&&!o.spk)&&!spDup(typeof o.spk==='string'?o.spk:o.vi,'tv'); if(clipV){ o.speak=false; o.pcv=1; }   /* this computer's voice plays on the TV: the TV's own voice stays quiet */ o.rd=!!$('hsSpeak').checked; if(!o.rd) o.speak=false; if(o.speak){ var rt0=parseFloat($('hsRate').value)||1.1; o.rt=Math.round(Math.max(0.8,Math.min(3,rt0))*100)/100; }   /* the speed set in the app, for the TV's own voice (7/12/2026: the TVs read at a fixed speed whatever "Tốc độ đọc" said; from a phone the TV's voice is the only one, so the speed could not be changed at all) */ o.mid=Date.now().toString(36)+Math.random().toString(36).slice(2,6);
   if(o.vo){ var v=o.vo; o.size=Math.max(10,Math.min(90,Math.round(v.size*30/28))); o.col=v.color; o.bg=v.bg; o.font=v.font; o.cov=null; delete o.cbg; delete o.cband; delete o.cspot; delete o.cal; delete o.cfs; delete o.cn; delete o.creg; o.pos=v.pos==='top'?'top':'bottom'; o.voice=1; }   /* a spoken line: its own look, at the top or bottom of the TV */
   if(o.mcol) o.col=o.mcol; delete o.mcol;   /* a line of the main character: its own colour */
   delete o.vo; return o; }   /* mid: the TV shows a line once even if it arrives both ways */
@@ -5070,6 +5070,16 @@ function viFit(d,maxW){
   return best.cut.length+1;
 }
 /* the lines viFit left in a box, as plain text */
+/* the lines as the browser itself wrapped them (no <br> in the text): every word goes to the line its box is on.
+   24/12/2026: a line too long for "Độ rộng khung phụ đề" was put on two lines here by the browser, the TV was not told
+   and drew it on one line with smaller letters */
+function domLines(d){ var out=[], cur='', lt=null;
+  try{ var rg=document.createRange(), w=document.createTreeWalker(d,NodeFilter.SHOW_TEXT,null,false), n;
+    while((n=w.nextNode())){ var s=n.nodeValue, re=/\S+/g, m;
+      while((m=re.exec(s))){ rg.setStart(n,m.index); rg.setEnd(n,m.index+m[0].length); var q=rg.getClientRects(); if(!q.length) continue;
+        if(lt!==null&&q[0].top>lt+q[0].height*0.5){ out.push(cur); cur=''; } lt=q[0].top; cur+=(cur?' ':'')+m[0]; } }
+  }catch(e){ return []; }
+  if(cur) out.push(cur); return out; }
 function fitTextLines(d){ var t=document.createElement('div'); return String(d.innerHTML).split(/<br\s*\/?>/i).map(function(h){ t.innerHTML=h; return t.textContent.replace(/\s+/g,' ').trim(); }).filter(Boolean); }
 /* viFit away from the screen, when the play screen did not draw this line (no game picture): the same rule on a
    1920x1080 picture, "Cỡ chữ" as the play screen draws it, the translation area's width */
@@ -5083,8 +5093,9 @@ function viFitOff(html){
 /* the TV, the phone's floating subtitle and the Windows floating window get the lines the play screen chose, so all
    of them break the Vietnamese at the same words (11/2026). The original's lines when that is what the switch says. */
 function viSame(vi,who,html0){
-  if(lineMatch()||S.keepLines||!vi||/class="hs-part|<div/i.test(html0||'')) return vi;
+  if(S.keepLines||!vi||/class="hs-part|<div/i.test(html0||'')) return vi;
   var L=S.fitOut&&S.fitOut.html===html0?S.fitOut.lines:null;
+  if(lineMatch()&&!(L&&S.fitOut.re)) return vi;   /* the original's lines, unless the play screen had to wrap them again */
   if(!L) L=viFitOff(html0);
   if(!L||!L.length) return vi;
   if(who){ var pre=String(who)+':'; if(L[0].indexOf(pre)===0) L=[L[0].slice(pre.length).trim()].concat(L.slice(1)).filter(Boolean); }
@@ -5128,6 +5139,7 @@ function coverUp(c,html,b,st,ox,oy){
   if(fitU<=0){ d.style.whiteSpace=lineMatch()?'nowrap':'';
     if(lineMatch()&&d.scrollWidth>w-48*u){ d.style.whiteSpace=''; d.innerHTML=String(html).replace(/<br\s*\/?>/gi,' '); } }   /* too long for the original's lines: one more line */
   for(var i=0;i<12&&c.offsetHeight>b.h*0.42&&fs>9*u;i++){ fs*=0.9; d.style.fontSize=fs+'px'; }   /* smaller only when it would cover almost half the picture */
+  if(S.fitOut&&!S.fitOut.lines&&d.style.whiteSpace!=='nowrap'&&!/class="hs-part|<div/i.test(html)){ var DL=domLines(d); if(DL.length>1){ S.fitOut.lines=DL; S.fitOut.re=true; } }   /* wrapped by the browser: the TV gets these very lines (24/12/2026) */
   var top=oy+b.t+a.y*b.h-c.offsetHeight-3*u; c.style.top=Math.max(oy+b.t,top)+'px';
   /* "Hiện phía trên – có nền": not a box but a soft dark band across the whole picture, behind the Vietnamese AND the
      English under it (like a film's subtitle strip); the band fades out at its top and bottom */
@@ -5193,6 +5205,9 @@ function coverShow(html,vl){
   c.style.height='auto'; var maxH=Math.max(h,b.h*0.45);
   for(var i=0;i<16&&c.offsetHeight>maxH+1&&fs>8;i++){ fs*=0.9; d.style.fontSize=fs+'px'; }   /* smaller only when it would cover almost half the picture */
   if(S.fitOut&&S.fitOut.html===html){ S.fitOut.k=fs0>0?fs/fs0:1; S.fitOut.at=Date.now(); }   /* the TV draws the letters as much smaller as here (14/12/2026) */
+  /* wrapped by the browser (the box is as wide as "Độ rộng khung phụ đề" allows and the line is longer): the TV, the
+     floating subtitle and the Windows floating window get these very lines (viSame) */
+  if(S.fitOut&&S.fitOut.html===html&&!S.fitOut.lines&&d.style.whiteSpace!=='nowrap'&&!/class="hs-part|<div/i.test(html)){ var DL=domLines(d); if(DL.length>1){ S.fitOut.lines=DL; S.fitOut.re=true; } }
   var top=up?oy+b.t+r.y*b.h-c.offsetHeight-4:oy+cy-c.offsetHeight/2; if(up&&top<oy+b.t) top=oy+b.t+(r.y+r.h)*b.h+4; c.style.top=top+'px';   /* above the English line (below it when there is no room) */
   var over=top+c.offsetHeight-st.height; if(over>0) c.style.top=Math.max(0,top-over)+'px';   /* keep it inside the picture (small phone screens) */
   /* "Dải nền che chữ gốc" (24/12/2026, shop: "kéo độ nền 100%", "làm mờ 4 viền, 2 viền 2 bên làm mờ nhiều, dải nền cân đối

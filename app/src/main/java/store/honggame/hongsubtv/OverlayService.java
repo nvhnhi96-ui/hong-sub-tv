@@ -737,13 +737,13 @@ public class OverlayService extends Service {
             lp.y = Math.max(0, (int) ((cov[1] + cov[3] / 2) * dm.heightPixels) - lp.height / 2);
             viView.setMaxWidth(lp.width);
             if (covBand) {
-                // the whole screen wide, dark in the middle and fading at the top and bottom, as dark as on the computer
-                lp.width = dm.widthPixels; lp.x = 0;
-                int pad = Math.max(dp(8), lp.height * 35 / 100); lp.y = Math.max(0, lp.y - pad); lp.height = lp.height + pad * 2;
-                int a = Math.round(prefs.bg() * 2.55f);
+                /* 24/12/2026 (shop: "kéo độ nền 100%", "làm mờ 4 viền, 2 viền 2 bên làm mờ nhiều, dải nền cân đối theo dòng chữ
+                   hiện"): the band is black and as long as the lines it covers, solid over them and fading out on all four
+                   sides, far more at the left and right, as the computer and the LG / Samsung TVs draw it (before: across the
+                   whole screen, as dark as "Độ đậm nền sau chữ"). Here the box is still the original line's own; fitLines
+                   knows the letters' size and puts the fading rims around it (bandRims) */
                 viView.setShadowLayer(4f, 0f, 1f, Color.BLACK);
-                /* faded on all four sides (12/2026): top and bottom, and the left and right edges of the screen */
-                box.setBackground(new SoftPatch(Color.BLACK, a, lp.width * 14 / 100, Math.round(lp.height * 0.22f)));
+                box.setBackground(new SoftPatch(Color.BLACK, 255, 0, 0, true));
             }
             if (!covBand) {
                 /* "Che chữ gốc" (12/2026): no hard box. The TV's HDMI picture cannot be blurred by an app on Android TV, so the
@@ -820,10 +820,19 @@ public class OverlayService extends Service {
             int x = "l".equals(covAl) ? (int) (cov[0] * dm.widthPixels) : "r".equals(covAl) ? (int) ((cov[0] + cov[2]) * dm.widthPixels) - bw : (int) ((cov[0] + cov[2] / 2) * dm.widthPixels) - bw / 2;
             if (covReg != null) x = Math.max(rL, Math.min(rL + rW - bw, x));
             /* the soft patch of "Che chữ gốc": its fading rim lies outside the original text, not over it */
+            if (covBand) {
+                /* the band's fading rims: 6.4 letter sizes at the left and right (0.4 of them still solid), 0.78 above and
+                   below (0.08 solid), the numbers of bandLook on the computer. Never more than the room to the nearer edge
+                   of the screen, so the box is not pushed aside: the lines keep their place and their size */
+                float f0 = px * k;
+                int coreH = Math.max(dp(26), (int) (cov[3] * dm.heightPixels * prefs.boxH() / 100f)), coreT = (int) ((cov[1] + cov[3] / 2) * dm.heightPixels) - coreH / 2;
+                int bandX = Math.max(0, Math.min(Math.round(f0 * 6.4f), Math.min(x, dm.widthPixels - x - bw)));
+                int bandY = Math.max(0, Math.min(Math.round(f0 * 0.78f), Math.min(coreT, dm.heightPixels - coreT - coreH)));
+                box.setBackground(new SoftPatch(Color.BLACK, 255, bandX, bandY, true));
+            }
             android.graphics.drawable.Drawable bgp = box.getBackground();
             int rim = bgp instanceof SoftPatch ? ((SoftPatch) bgp).fx : 0, rimY = bgp instanceof SoftPatch ? ((SoftPatch) bgp).fy : 0;
-            if (covBand) { rim = 0; rimY = 0; }   /* the band keeps the whole screen's width */
-            else { bw += rim * 2; x -= rim; lp.width = Math.min(dm.widthPixels, bw); lp.x = Math.max(0, Math.min(dm.widthPixels - lp.width, x)); }
+            bw += rim * 2; x -= rim; lp.width = Math.min(dm.widthPixels, bw); lp.x = Math.max(0, Math.min(dm.widthPixels - lp.width, x));
             box.setGravity(("l".equals(covAl) ? Gravity.LEFT : "r".equals(covAl) ? Gravity.RIGHT : Gravity.CENTER_HORIZONTAL) | Gravity.CENTER_VERTICAL);
             box.setPadding(dp(6) + rim, dp(2) + rimY, dp(6) + rim, dp(2) + rimY);
             try { wm.updateViewLayout(box, lp); } catch (Exception ignored) { }
@@ -1274,15 +1283,35 @@ public class OverlayService extends Service {
     /** a patch of one colour, opaque inside, fading to nothing over the last fx / fy pixels on every side */
     static final class SoftPatch extends android.graphics.drawable.Drawable {
         private final int col, alpha, fx, fy;
+        private final boolean band;   // the black band of "Dải nền che chữ gốc": an S curve out to the left and right
         private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
         private final android.graphics.Paint m = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        SoftPatch(int col, int alpha, int fx, int fy) { this.col = col; this.alpha = alpha; this.fx = fx; this.fy = fy;
+        SoftPatch(int col, int alpha, int fx, int fy) { this(col, alpha, fx, fy, false); }
+        SoftPatch(int col, int alpha, int fx, int fy, boolean band) { this.col = col; this.alpha = alpha; this.fx = fx; this.fy = fy; this.band = band;
             m.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)); }
         @Override public void draw(android.graphics.Canvas c) {
             android.graphics.Rect b = getBounds(); float w = b.width(), h = b.height(); if (w < 2 || h < 2) return;
             int solid = Color.argb(alpha, Color.red(col), Color.green(col), Color.blue(col)), none = Color.argb(0, Color.red(col), Color.green(col), Color.blue(col));
             float ax = Math.min(0.45f, fx / w), ay = Math.min(0.45f, fy / h);
             int sc = c.saveLayer(b.left, b.top, b.right, b.bottom, null);
+            if (band) {
+                /* the band (24/12/2026): the rim is 6.4 letter sizes wide, the fade takes 6 of them (0.16, 0.5, 0.84 of the
+                   colour at a quarter, half and three quarters of the way), the last 0.4 next to the lines is solid; above and
+                   below the fade takes 0.7 of the 0.78 */
+                int r0 = Color.red(col), g0 = Color.green(col), b0 = Color.blue(col);
+                int c1 = Color.argb(Math.round(alpha * 0.16f), r0, g0, b0), c2 = Color.argb(Math.round(alpha * 0.5f), r0, g0, b0), c3 = Color.argb(Math.round(alpha * 0.84f), r0, g0, b0);
+                float e = ax * 0.9375f, ey = ay * 0.897f;
+                if (e <= 0.0005f) { p.setShader(null); p.setColor(solid); }
+                else p.setShader(new android.graphics.LinearGradient(b.left, 0, b.right, 0, new int[]{none, c1, c2, c3, solid, solid, c3, c2, c1, none},
+                        new float[]{0f, e * 0.25f, e * 0.5f, e * 0.75f, e, 1f - e, 1f - e * 0.75f, 1f - e * 0.5f, 1f - e * 0.25f, 1f}, android.graphics.Shader.TileMode.CLAMP));
+                c.drawRect(b, p);
+                if (ey > 0.0005f) {
+                    m.setShader(new android.graphics.LinearGradient(0, b.top, 0, b.bottom, new int[]{0x00000000, 0xFF000000, 0xFF000000, 0x00000000}, new float[]{0f, ey, 1f - ey, 1f}, android.graphics.Shader.TileMode.CLAMP));
+                    c.drawRect(b, m);
+                }
+                c.restoreToCount(sc);
+                return;
+            }
             p.setShader(new android.graphics.LinearGradient(b.left, 0, b.right, 0, new int[]{none, solid, solid, none}, new float[]{0f, ax, 1f - ax, 1f}, android.graphics.Shader.TileMode.CLAMP));
             c.drawRect(b, p);
             m.setShader(new android.graphics.LinearGradient(0, b.top, 0, b.bottom, new int[]{0x00000000, 0xFF000000, 0xFF000000, 0x00000000}, new float[]{0f, ay, 1f - ay, 1f}, android.graphics.Shader.TileMode.CLAMP));
