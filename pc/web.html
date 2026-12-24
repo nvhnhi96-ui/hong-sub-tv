@@ -3893,7 +3893,13 @@ async function ask(prompt,b64,schema,shape,freeText){
      "RN", "Wat" and a "U." before a letter are left alone (a nurse, a temple, "U.S.") */
 var EN_TALK=[[/\btry+n+a\b/gi,'trying to'],[/\bfinna\b/gi,'going to'],[/\bi'?mma\b/gi,'I am going to'],[/\blemme\b/gi,'let me'],[/\bgimme\b/gi,'give me'],
   [/\boutta\b/gi,'out of'],[/\blotta\b/gi,'lot of'],[/\b(should|could|would|must)a\b/gi,'$1 have'],[/\b(?:wassup|whassup)\b/gi,"what's up"],
-  [/\bwhatch(?:u|a)\b/gi,'what are you'],[/\bgotchu\b/gi,'got you'],[/\bfuckin(?:'|\b)/gi,'fucking'],[/\by'?all\b/gi,'you all'],[/\bgon'(?=\s)/gi,'going to'],[/\by'know\b/gi,'you know']];
+  [/\bwhatch(?:u|a)\b/gi,'what are you'],[/\bgotchu\b/gi,'got you'],[/(^|\s)'em\b/g,'$1them'],[/\ba'?ight\b/gi,'alright'],[/(?:'cause|\bcuz)\b/gi,'because'],[/\blil'?(?=\s)/gi,'little'],[/\binnit\b/gi,"isn't it"],
+  [/\b(you|you're|he's|she's|they're|still|stop|quit) trippin[g']?(?=[\s,.!?…]|$)/gi,'$1 overreacting'],[/\bghosted (me|him|her|us|them|you)\b/gi,'stopped answering $1'],[/\bpeaced out\b/gi,'left'],
+  [/\bmoolah\b/gi,'money'],[/\bbrewski(?:e)?s\b/gi,'beers'],[/\bshrooms\b/gi,'magic mushrooms'],[/\blose the (?:cops|police|heat)\b/gi,'escape the police'],[/\b(?:the )?(?:po-?po|five-o|5-0)\b/gi,'the police'],
+  [/^I'm hit\b/i,"I've been shot"],[/\bchoppers\b/gi,'helicopters'],[/\bchopper\b/gi,'helicopter'],[/^you bet\b/i,'of course'],[/\bhit me up\b/gi,'call me'],[/\bholla at me\b/gi,'call me'],[/\bmy bad\b/gi,'my mistake'],[/\bno cap\b/gi,'no lie'],
+  /* who is spoken to, at the end or the start of a line ("..., bro.", "Yo homie, ..."): the machine translates "dawg" as a dog and "man" as a man */
+  [/,\s*(?:my\s+)?(?:homies?|homeboy|dawg|dog|fam|bro|bruh|bruv|bros|dude|man|pal|buddy|nigga|cuz|hermano|ese|amigo|mami|hombre|compadre|chica|cuh)(?=\s*[.!?…]*\s*$)/gi,''],
+  [/^(?:yo|hey)?[,!]?\s*(?:my\s+)?(?:homie|homeboy|dawg|fam|bro|bruh|bruv|dude|man|nigga|hermano|ese)\s*,\s*/i,''],[/^yo\b[,.!]?\s+(?=\S)/i,'Hey, '],[/\bfuckin(?:'|\b)/gi,'fucking'],[/\by'?all\b/gi,'you all'],[/\bgon'(?=\s)/gi,'going to'],[/\by'know\b/gi,'you know']];
 var EN_CHAT=[[/\b4 ?u\b/gi,'for you'],[/\bb4\b/gi,'before'],[/\b2gether\b/gi,'together'],[/\b2day\b/gi,'today'],[/\b(?:2morrow|2moro|tmrw|tmr|tmw)\b/gi,'tomorrow'],[/\b(?:2nite|tonite)\b/gi,'tonight'],
   [/\bgr8\b/gi,'great'],[/\bl8e?r\b/gi,'later'],[/\bl8\b/gi,'late'],[/\bm8\b/gi,'mate'],[/\bw8\b/gi,'wait'],[/\bc u\b/gi,'see you'],[/\br u\b/gi,'are you'],[/\bu r\b/gi,'you are'],[/\bur\b/gi,'your'],
   [/\b(?:thx|thnx|thanx|tnx)\b/gi,'thanks'],[/\bty(?=[\s,.!?…]*$)/gi,'thank you'],[/\b(?:pls|plz)\b/gi,'please'],[/\btho\b/gi,'though'],[/\babt\b/gi,'about'],[/\b(?:wat|wut)\b/g,'what'],
@@ -3909,6 +3915,8 @@ function enRep(s,re,to){ return s.replace(re,function(m){ var a=arguments, o=to.
   return /^[A-Z]/.test(m.slice(lm))&&/^[a-z]/.test(o.slice(lo))?o.slice(0,lo)+o.charAt(lo).toUpperCase()+o.slice(lo+1):o; }); }
 function enPlain(text,chat){
   try{ var s=String(text||''); if(!s||LG()!=='en') return s; s=s.replace(/’/g,"'");
+    if(DICT.common) s=s.replace(/(^|[^A-Za-z])([A-Z][A-Z']*(?:[ ,]+[A-Z][A-Z']*){2,})/g,function(m,p,run){ var first=true;   /* "DO NOT FUCK WITH FCMC": the machine takes capitals for names */
+      return p+run.replace(/[A-Z][A-Z']*/g,function(w){ var l=w.toLowerCase(), o=w==='I'||/^I'/.test(w)?'I'+l.slice(1):dictHas(l)&&w.length>1||w==='A'?l:w; if(first){ first=false; if(o===l) o=l.charAt(0).toUpperCase()+l.slice(1); } return o; }); });
     EN_TALK.forEach(function(r){ s=enRep(s,r[0],r[1]); });
     if(DICT.common) s=s.replace(/\b([A-Za-z]{2,}in)'(?=[\s,.!?…]|$)/g,function(m,w){ return dictHas(w.toLowerCase())?m:w+'g'; });   /* "doin'", "nothin'": not "the cabin'" */
     if(chat){ EN_CHAT.forEach(function(r){ s=enRep(s,r[0],r[1]); });
@@ -12125,10 +12133,100 @@ function flPhRect(vw,vh){ var now=Date.now(), P=S.fph&&now-(S.fph.at||0)<3000?S.
   var x=Math.max(0,(P.x-P.w*0.04)*vw), y=Math.max(0,(P.y-h*0.02)*vh), x2=Math.min(vw,(P.x+P.w*1.04)*vw), y2=Math.min(vh,(P.y+h*1.03)*vh);
   return x2-x>40&&y2-y>40?{x:x,y:y,w:x2-x,h:y2-y}:null; }
 function fsInPh(P,b,m){ if(!P||!b) return false; m=m||0; var cx=b.x+b.w/2, cy=b.y+b.h/2; return cx>P.x-m&&cx<P.x+P.w+m&&cy>P.y-m&&cy<P.y+P.h+m; }
+/* ---------- the phone found by its text (24/12/2026, shop: "tôi cần đưa quy tắc của họ vào, còn của mình cái nào hơn thì
+   để lại") ----------
+   Hóng Sub finds the phone as a bright upright panel in the picture (fsPhoneFind): its edges are then known to a point
+   or two, and that stays the first way. It finds nothing when the screen does not stand out from what is round it (a
+   white wall, the sky, sand behind the phone) or is half covered. The other app's rules (GTA V and GTA VI only, as
+   there) then find the phone by what is written on it:
+   1. lines leaning the same way: 4 lines or more whose slant is within 2 degrees of each other, close together (a
+      quarter of the picture's height, under a quarter of its width), in a column no wider than 45% of the picture;
+   2. the phone's own button hints in the lower right corner (two of EXIT, BACK, SCROLL, SEND, COMMENTS, REPLY, SELECT,
+      CALL; none of the map's RECENTER, DESTINATION, MARKER, 2D VIEW): upright lines on bubbles (a light, or strongly
+      coloured, background) in a column no wider than 30%;
+   3. no hints: 3 upright lines or more on light grey bubbles, in a column in the right half of the picture (from 45% to
+      92% of its width, no wider than 25%);
+   4. a phone found this way a moment ago (3 s): the lines round its place.
+   Kept from Hóng Sub, stricter than there, so a menu, a note or a poster is not taken for a phone: two of the lines
+   must be sentences (a row of a menu is not), and the edge of a bubble must show between two of the lines, or two
+   bubble colours (a poster, a panel or a note is one background). The place is the lines' own, a little wider. From
+   then on every rule of the phone applies (each bubble its own text, names kept, never "a sign", the phone read on its
+   own at full size) until the phone's screen is found in the picture again, which then takes over. */
+function fsGta(){ try{ var g=$('hsGame'); return /grand theft auto|\bgta\b/i.test(String(g&&g.value||'')); }catch(e){ return false; } }
+/* the middle colour under a text: a bubble (light, or strongly coloured and not dark); plainOnly: light and grey */
+function fsOnBub(I,r,plainOnly){ var x0=Math.max(0,Math.floor(r.x*I.w)), x1=Math.min(I.w,Math.ceil((r.x+r.w)*I.w)), y0=Math.max(0,Math.floor(r.y*I.h)), y1=Math.min(I.h,Math.ceil((r.y+r.h)*I.h));
+  var R=[], G=[], B=[]; for(var y=y0;y<y1;y+=2) for(var x=x0;x<x1;x+=2){ var i=(y*I.w+x)*4; R.push(I.d[i]); G.push(I.d[i+1]); B.push(I.d[i+2]); }
+  if(R.length<4) return false; var md=function(a){ a.sort(function(u,v){ return u-v; }); return a[a.length>>1]; }, r0=md(R), g0=md(G), b0=md(B);
+  var lu=0.299*r0+0.587*g0+0.114*b0, mx=Math.max(r0,g0,b0), mn=Math.min(r0,g0,b0), sat=mx?(mx-mn)/mx:0;
+  return plainOnly?lu>=110&&sat<0.25:lu>=110||sat>=0.4&&mx>=90; }
+function fsPhHints(blocks){ var T=blocks.filter(function(b){ return b.x>0.75&&b.y>0.6; }).map(function(b){ return String(b.en||'').toUpperCase(); });
+  function has(w){ var re=new RegExp('(^|[^A-Z])'+w+'([^A-Z]|$)'); return T.some(function(t){ return re.test(t); }); }
+  if(has('RECENTER')||has('DESTINATION')||has('MARKER')||has('2D VIEW')) return false;
+  return ['EXIT','BACK','SCROLL','SEND','COMMENTS','REPLY','SELECT','CALL'].filter(has).length>=2; }
+function fsPhoneByText(blocks,cv,whole){
+  try{
+    var now=Date.now(), F=S.fl; if((F.phTxtBad||0)>=5||!fsGta()) return;
+    if(S.fph&&!S.fph.txt) return;                                                   /* the phone's screen is seen: Hóng Sub's own way */
+    if(S.fphLast&&!S.fphLast.txt&&now-S.fphLast.at<4000) return;                    /* seen a moment ago: held as before */
+    var I=fsBubImg(cv); if(!I.d) return;
+    if(whole) F.phCtl=fsPhHints(blocks)?now:0; else if(fsPhHints(blocks)) F.phCtl=now;   /* a part of the screen read: the hints seen at the last whole read still count */
+    var ctl=!!F.phCtl&&now-F.phCtl<15000, D=180/Math.PI, U=[];
+    blocks.forEach(function(b){ var t=String(b.en||'').trim(); if(!t||b.x==null) return; var L=t.split('\n'), a=b.rot&&Math.abs(b.rot.a)<0.4?b.rot.a*D:0;
+      var sen=function(l){ return /[a-z]/.test(l)&&(wordsOf(l)>=3||/[.!?…]["”’)]*$/.test(l.trim()))&&!fsNameLn(l); };
+      U.push({b:b,r:{x:b.x,y:b.y,w:b.w,h:b.h},a:a,n:L.length,sen:L.some(sen)||sen(t.replace(/\n/g,' ')),cx:b.x+b.w/2,cy:b.y+b.h/2,nc:b.x>0.6&&b.y>0.65}); });
+    if(!U.length) return;
+    U.forEach(function(u){ u.bub=fsOnBub(I,u.r); });
+    function box(G){ var x0=1,y0=1,x1=0,y1=0; G.forEach(function(u){ x0=Math.min(x0,u.r.x); y0=Math.min(y0,u.r.y); x1=Math.max(x1,u.r.x+u.r.w); y1=Math.max(y1,u.r.y+u.r.h); }); return {x:x0,y:y0,w:x1-x0,h:y1-y0}; }
+    function lines(G){ var n=0; G.forEach(function(u){ n+=u.n; }); return n; }
+    /* lines that go together: near each other and leaning the same way; the largest such group, with the upright lines inside its place */
+    function page(C){ var par=C.map(function(_,i){ return i; }), root=function(i){ while(par[i]!==i) i=par[i]=par[par[i]]; return i; };
+      for(var i=0;i<C.length;i++) for(var j=i+1;j<C.length;j++) if(Math.abs(C[i].cy-C[j].cy)<=0.25&&Math.abs(C[i].cx-C[j].cx)<=0.225&&Math.abs(C[i].a-C[j].a)<=2) par[root(i)]=root(j);
+      var best=null, by={}; C.forEach(function(u,i){ (by[root(i)]=by[root(i)]||[]).push(u); });
+      Object.keys(by).forEach(function(k){ var G=by[k]; if(lines(G)<4||G.filter(function(u){ return u.sen; }).length<2) return; var bx=box(G); if(bx.w>0.45) return;
+        U.forEach(function(u){ if(G.indexOf(u)<0&&C.indexOf(u)<0&&Math.abs(u.a)<0.7&&u.cx>=bx.x&&u.cx<=bx.x+bx.w&&u.cy>=bx.y&&u.cy<=bx.y+bx.h) G.push(u); });
+        if(!best||lines(G)>lines(best)) best=G; });
+      return best; }
+    var P=page(U.filter(function(u){ return Math.abs(u.a)>=0.7; })), how=P?'chữ nghiêng cùng một hướng':'';
+    if(!P&&ctl){ P=page(U.filter(function(u){ return Math.abs(u.a)<=2.5&&u.bub; })); if(P&&box(P).w>0.3) P=null;
+      var Lc=U.filter(function(u){ return Math.abs(u.a)<=6.5&&!u.nc&&u.bub; });
+      if(P){ var pb=box(P); Lc.forEach(function(u){ if(P.indexOf(u)<0&&u.cx>=pb.x-0.04&&u.cx<=pb.x+pb.w+0.04) P.push(u); }); }
+      else if(lines(Lc)>=3&&box(Lc).w<=0.3) P=Lc;
+      if(P) how='gợi ý nút của điện thoại'; }
+    if(!P&&!ctl){ var Lr=U.filter(function(u){ return Math.abs(u.a)<=2.5&&u.r.x>=0.45&&!u.nc&&u.bub; });
+      if(lines(Lr)>=3){ var xs=Lr.map(function(u){ return u.cx; }).sort(function(a,b){ return a-b; }), mid=xs[xs.length>>1], C4=Lr.filter(function(u){ return Math.abs(u.cx-mid)<=0.1; }), c4=box(C4);
+        if(lines(C4)>=3&&C4.filter(function(u){ return fsOnBub(I,u.r,true); }).length>=3&&c4.w<=0.25&&c4.x>=0.45&&c4.x+c4.w<=0.92){ P=C4; how='cột bong bóng bên phải';
+          /* Hóng Sub's own: the bubbles of the other side of the chat (coloured, further right or left) belong to the same phone */
+          Lr.concat(U.filter(function(u){ return Lr.indexOf(u)<0&&Math.abs(u.a)<=2.5&&!u.nc&&u.bub; })).forEach(function(u){ if(P.indexOf(u)>=0||u.cy<c4.y-0.05||u.cy>c4.y+c4.h+0.05||u.cx<c4.x-0.12||u.cx>c4.x+c4.w+0.12) return;
+            var t=box(P.concat([u])); if(t.w<=0.3) P.push(u); }); } } }
+    var mem=false;
+    /* Hóng Sub's own: while the boxes of a phone found this way are still up, its text is still there (a box goes when its
+       text goes): the place counts for longer than 3 s, and one new bubble in it is enough */
+    var up=!!F.phTxt&&F.items.some(function(it){ return it.inPh&&!it.hid&&fsInPh(F.phTxt,it,0.05); });
+    if(!P&&F.phTxt&&(up||now-F.phTxt.at<3000)){ var M=F.phTxt, Nn=U.filter(function(u){ return Math.abs(u.a)<=6.5&&!u.nc&&u.cx>=M.x-0.03&&u.cx<=M.x+M.w+0.03&&u.cy>=M.y-0.08&&u.cy<=M.y+M.h+0.08; });
+      if(lines(Nn)>=(up?1:2)){ P=Nn; mem=true; how='chỗ vừa thấy điện thoại'; } }
+    /* Hóng Sub's own: the phone in the hero's hand reaches into the lower right corner, which the rules above leave out (a
+       notice's place): the bubbles there that go on in the same column, right under or over the rest, belong to it */
+    if(P&&!mem){ var pb2=box(P), more=true; while(more){ more=false; U.forEach(function(u){ if(P.indexOf(u)>=0||!u.nc||!u.bub||Math.abs(u.a)>6.5) return;
+      if(u.cx>=pb2.x-0.04&&u.cx<=pb2.x+pb2.w+0.04&&u.r.y<=pb2.y+pb2.h+0.06&&u.r.y+u.r.h>=pb2.y-0.06){ var t=box(P.concat([u])); if(t.w<=0.45){ P.push(u); pb2=t; more=true; } } }); } }
+    if(P&&!mem){   /* Hóng Sub's own, stricter: sentences, and the edge of a bubble between two of the lines */
+      var ok=P.filter(function(u){ return u.sen; }).length>=2;
+      if(ok){ var Q=P.slice().sort(function(a,b){ return a.r.y-b.r.y; }), edge=false;
+        for(var k=0;k<Q.length-1&&!edge;k++){ var A=Q[k], C=Q[k+1], ba=fsBubBg(cv,A.r), bc=fsBubBg(cv,C.r);
+          if(ba&&bc&&Math.abs(ba[0]-bc[0])+Math.abs(ba[1]-bc[1])+Math.abs(ba[2]-bc[2])>60) edge=true;
+          else if(fsBubCut(cv,A.r,C.r,fsBubAng(A.b,C.b))===true) edge=true; }
+        ok=edge; }
+      if(!ok) P=null; }
+    if(!P){ if(S.fph&&S.fph.txt&&now-S.fph.at>3000){ S.fphLast=S.fph; S.fph=null; } return; }
+    var bx=box(P), x=Math.max(0,bx.x-bx.w*0.06), y=Math.max(0,bx.y-bx.h*0.03), w=Math.min(1-x,bx.w*1.12), h=Math.min(1-y,bx.h*1.06);
+    if(mem){ var o=S.fph&&S.fph.txt?S.fph:S.fphLast&&S.fphLast.txt?S.fphLast:null; if(o){ var x2=Math.max(o.x+o.w,x+w), y2=Math.max(o.y+o.h,y+h); x=Math.min(o.x,x); y=Math.min(o.y,y); w=x2-x; h=y2-y; } }   /* a part of it read this time: the place kept */
+    if(w<0.04||h<0.05) return;
+    S.fph={x:x,y:y,w:w,h:h,at:now,ax:x+w/2,ay:y+h/2,txt:1}; if(!mem) F.phTxt={x:bx.x,y:bx.y,w:bx.w,h:bx.h,at:now}; else F.phTxt.at=now;
+    if(now-(F.phTxtLog||0)>30000){ F.phTxtLog=now; log('chữ trên màn hình: không thấy khung điện thoại trong hình, nhận ra điện thoại qua chữ ('+how+', '+lines(P)+' dòng)'); }
+  }catch(e){ S.fl.phTxtBad=(S.fl.phTxtBad||0)+1; try{ log('tìm điện thoại qua chữ lỗi: '+e.message); }catch(e2){} } }
 /* the phone this time and last time: the same phone (about the same size) moved by (dx, dy) */
 function fsPhoneTrack(g){
   var now=Date.now(), p=fsPhoneFind(g), o=S.fph;
-  if(!p){ if(o&&now-o.at>1500){ S.fphLast=o; S.fph=null; } return null; }
+  if(!p){ if(o&&now-o.at>(o.txt?3500:1500)){ S.fphLast=o; S.fph=null; } return null; }   /* a phone known by its text is kept from one read to the next */
   var cx=p.x+p.w/2, cy=p.y+p.h/2;
   if(!o||Math.abs(p.w-o.w)>o.w*0.06||Math.abs(p.h-o.h)>o.h*0.06){ S.fph={x:p.x,y:p.y,w:p.w,h:p.h,at:now,ax:cx,ay:cy}; return null; }
   /* the move is counted from where the boxes were last put (small moves add up, none is lost) */
@@ -12187,7 +12285,7 @@ function fsPhoneKeep(b){
   var P=S.fph, t=String(b&&b.en||'').trim(); if(b&&b.pName&&t) return true;   /* a contact's name in the Messages list (phone found or not) */
   if(!P||!t) return false;
   if(t.indexOf('\n')<0&&fsNameLn(t)) return true;   /* 9/12 20:35: "Lucia Yolanda phone" read alone, a row of its own */
-  if(b.y+b.h/2<P.y+P.h*0.13&&t.indexOf('\n')<0&&t.split(/\s+/).length<=5&&!/[.!?]$/.test(t)) return true;   /* the top bar: a short name, not a sentence */
+  if(!P.txt&&b.y+b.h/2<P.y+P.h*0.13&&t.indexOf('\n')<0&&t.split(/\s+/).length<=5&&!/[.!?]$/.test(t)) return true;   /* the top bar: a short name, not a sentence (a phone known by its text has no top bar measured) */
   if(/^@[\w.]+$|^\+?\d[\d\s().\-]{5,}$|\S+@\S+\.\w{2,}/.test(t)) return true;
   var w=t.split(/\s+/);
   return t.indexOf('\n')<0&&w.length>=2&&w.length<=4&&!/[.!?,:;…]/.test(t)&&/[a-z]/.test(t)&&w.every(function(x){ return /^[A-Z0-9][\w'’&.\-]*$/.test(x); });
@@ -13129,6 +13227,7 @@ async function flRead0(my,first){
     if(k===2&&!blocks.some(function(o,j){ return gnK[j]===1&&Math.abs((o.x+o.w/2)-(b.x+b.w/2))<Math.max(o.w,b.w)*0.6+0.05&&b.y-(o.y+o.h)<Math.max(o.h,b.h)*1.5&&b.y+b.h>o.y-0.02; })) return true; if(!S.fl.gnLog||Date.now()-S.fl.gnLog>60000){ S.fl.gnLog=Date.now(); log('chữ trên màn hình: "'+String(b.en).replace(/\s+/g,' ').slice(0,40)+'" là tên game đang chơi, giữ nguyên'); } return false; });
   /* 9/12/2026 18:09 (shop: a bubble's Vietnamese drawn as one long line far past both sides of the phone): the phone
      not found in this one picture (a hand over it, a dark moment) still holds the text where it was a moment ago */
+  fsPhoneByText(blocks,flc,!conf&&!part);   /* 24/12/2026: the other app's rules, when the phone's screen is not found in the picture */
   var phNow=S.fph||(S.fphLast&&Date.now()-S.fphLast.at<4000?S.fphLast:null);
   blocks.forEach(function(b){ if(phNow&&fsInPh(phNow,b,0.004)) b.inPh=1; });
   blocks=fsMergePara(blocks,flc);
