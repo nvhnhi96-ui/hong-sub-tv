@@ -1,34 +1,35 @@
-# Read-only check (23/12/2026): the GTA VI kho was replaced by another Việt hóa. Counts the kho's lines now, and takes a
-# random sample of them to see how many still find a voice clip in the shared voice store (clips are keyed by the
-# Vietnamese text, so a reworded line loses its clip). Writes nothing to the kho or the voice store.
-import json, os, random, sys, time, urllib.request, urllib.parse
-from collections import Counter
+# Read-only check (24/12/2026): GTA VI kho after the new Việt hóa. Takes a random sample of lines, finds those with no
+# clip in the shared voice store, and splits them into spoken lines vs menus, names and signs (by the English text).
+# Writes nothing to the kho or the voice store.
+import json, os, random, re, sys, time, urllib.request, urllib.parse
 sys.path.insert(0, os.path.dirname(__file__))
 import build
 game = sys.argv[1] if len(sys.argv) > 1 else 'grand theft auto vi'
-lines = build.kho_lines(game)
-n = len(lines); who = [x for x in lines if x['who']]
-print('kho lines (after merging same Vietnamese):', n, 'with speaker:', len(who))
-print('gd values:', json.dumps(Counter(x['gd'] for x in lines).most_common(8), ensure_ascii=False))
-print('speakers:', len({x['who'] for x in who}))
-print('sample lines:'); [print('  ', x['who'], '|', x['en'][:70], '|', x['vi'][:70]) for x in lines[:5]]
-random.seed(23); S = random.sample(range(n), min(3000, n))
-g = urllib.parse.quote(game); hit = miss = err = 0; misses = []
+N = int(sys.argv[2]) if len(sys.argv) > 2 else 12000
+lines = build.kho_lines(game); n = len(lines)
+print('kho lines:', n)
+PRON = re.compile(r"\b(i|i'm|i'll|i've|you|you're|we|we're|me|my|your|our|us|he|she|they|it's|don't|can't|gonna|yeah|hey|man|what|why|how|let's)\b", re.I)
+def spoken(x):
+    en = x['en'].strip(); w = en.split()
+    if len(w) < 3: return False
+    if en.isupper(): return False
+    caps = sum(1 for t in w if t[:1].isupper()) / len(w)
+    if caps > 0.6 and not re.search(r'[.?!,…]$', en): return False      # Title Case names, menu labels
+    return bool(PRON.search(en)) or bool(re.search(r'[.?!…]["\']?$', en))
+random.seed(24); S = random.sample(range(n), min(N, n))
+g = urllib.parse.quote(game); hit = 0; miss = []; err = 0
 for k, i in enumerate(S):
-    u = 'https://hongsub-voice.nvhnhi96.workers.dev/a/' + g + '/' + build.lhash(lines[i]['vi']) if hasattr(build, 'lhash') else None
-    if u is None:
-        import hashlib, re, unicodedata
-        t = re.sub(r'\s+', ' ', unicodedata.normalize('NFC', lines[i]['vi'])).strip()
-        u = 'https://hongsub-voice.nvhnhi96.workers.dev/a/' + g + '/' + hashlib.sha256(t.encode('utf-8')).hexdigest()[:16]
-    try:
-        r = urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'HongSub-check/1.0'}), timeout=30); r.read(64); hit += 1
+    u = 'https://hongsub-voice.nvhnhi96.workers.dev/a/' + g + '/' + build.lhash(lines[i]['vi'])
+    try: urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'HongSub-check/1.0'}), timeout=30).read(64); hit += 1
     except urllib.error.HTTPError as e:
-        if e.code == 404: miss += 1; misses.append(i)
+        if e.code == 404: miss.append(i)
         else: err += 1
     except Exception: err += 1
-    if k % 500 == 499: print(' checked', k + 1, 'hit', hit, 'miss', miss, 'err', err)
-    time.sleep(0.03)
-t = hit + miss
-print('SAMPLE', json.dumps({'checked': len(S), 'hit': hit, 'miss': miss, 'err': err, 'hit_pct': round(100 * hit / max(t, 1), 1),
-      'est_missing_lines': round(n * miss / max(t, 1))}))
-print('missing examples:'); [print('  ', lines[i]['en'][:70], '|', lines[i]['vi'][:70]) for i in misses[:8]]
+    if k % 2000 == 1999: print(' checked', k + 1, 'hit', hit, 'miss', len(miss), 'err', err)
+    time.sleep(0.02)
+t = hit + len(miss); sp = [i for i in miss if spoken(lines[i])]
+allsp = sum(1 for x in lines if spoken(x))
+print('SAMPLE', json.dumps({'checked': len(S), 'hit': hit, 'miss': len(miss), 'err': err, 'miss_spoken': len(sp),
+      'est_missing': round(n * len(miss) / max(t, 1)), 'est_missing_spoken': round(n * len(sp) / max(t, 1)), 'kho_spoken_all': allsp}))
+print('SPOKEN MISSES:'); [print('  S|', lines[i]['en'][:90], '|', lines[i]['vi'][:90]) for i in sp[:80]]
+print('OTHER MISSES:'); [print('  O|', lines[i]['en'][:90], '|', lines[i]['vi'][:90]) for i in [j for j in miss if j not in set(sp)][:40]]
