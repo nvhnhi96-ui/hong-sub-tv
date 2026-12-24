@@ -244,9 +244,21 @@ function tvSrcNow(){ try{ var c=tizen.tvwindow.getSource('MAIN'); return c?c.typ
 /* a report that could not be sent (no network yet, the server busy) is kept (at most 4) and sent at the next start */
 function repSend(body){ try{ xhr('POST','https://hongsub-api.nvhnhi96.workers.dev/report',body,function(j){ if(j) return; try{ var q=load('repQ',[]); if(!Array.isArray(q)) q=[]; var b2={}; for(var k in body) b2[k]=body[k]; if(b2.text) b2.text=String(b2.text).slice(-20000); q.push(b2); save('repQ',q.slice(-4)); }catch(e){} }); }catch(e){} }
 setTimeout(function(){ try{ var q=load('repQ',[]); if(!Array.isArray(q)||!q.length) return; save('repQ',[]); for(var i=0;i<q.length;i++) (function(b,t){ setTimeout(function(){ repSend(b); },t); })(q[i],i*1500); }catch(e){} },9000);
+/* 24/12/2026 (shop: "làm cả 2"; reports 4009 K8TVE4 and 3996 S67YSY): "TV báo cổng HDMI thay đổi" (the PS switched off),
+   then 15 minutes later to the second "TV ẩn app": a Samsung TV with no signal goes to sleep after 15 minutes. That is
+   not the app being closed: no report, no "Lần trước TV tự thoát" advice; the diary says it. Looks only at the last run,
+   and only when the app never came back for longer than a few seconds after being hidden */
+function tvSlept(L){ try{
+  var sec=function(l){ var m=/^(\d\d):(\d\d):(\d\d) /.exec(l); return m?+m[1]*3600+ +m[2]*60+ +m[3]:-1; }, i, a=0, h=-1;
+  for(i=0;i<L.length;i++) if(/--- mở app/.test(L[i])) a=i;
+  for(i=L.length-1;i>=a;i--) if(/TV ẩn app/.test(L[i])){ if(h>=0&&((sec(L[h])-sec(L[i])+86400)%86400)>10) break; h=i; }
+  if(h<0||((sec(L[L.length-1])-sec(L[h])+86400)%86400)>10) return false;
+  for(i=h-1;i>=a;i--) if(/TV báo cổng HDMI thay đổi/.test(L[i])){ var d=(sec(L[h])-sec(L[i])+86400)%86400; if(d>=870&&d<=930) return true; }
+  }catch(e){} return false; }
 (function(){
-  var prev=load('sess',null), now=Date.now();
-  if((packaged||window.tizen||window.PalmSystem)&&prev&&!prev.quit&&prev.at&&now-prev.at<6*3600e3&&TL.length&&now-(+load('tlogRep',0))>20*60e3){   /* the installed app only: closing a browser tab is normal */
+  var prev=load('sess',null), now=Date.now(), slept=!!(window.tizen&&prev&&!prev.quit&&tvSlept(TL));
+  if(slept) tlog('lần trước TV tự tắt sau 15 phút không có tín hiệu HDMI (máy PS đã tắt), không phải lỗi app');
+  if(!slept&&(packaged||window.tizen||window.PalmSystem)&&prev&&!prev.quit&&prev.at&&now-prev.at<6*3600e3&&TL.length&&now-(+load('tlogRep',0))>20*60e3){   /* the installed app only: closing a browser tab is normal */
     save('tlogRep',now);
     var tail=TL.slice(-4).join(' | '), bg=/TV ẩn app/.test(TL.slice(-3).join(' ')), ran=Math.max(0,Math.round(((prev.at||now)-(prev.start||now))/1000));
     var text='Hóng Sub - báo lỗi\nApp TV tự thoát\nBản: App TV '+(window.tizen?'Samsung':'LG')+' '+VERSION+'\nTV: '+navigator.userAgent+(window.tizen?'\nĐời TV: '+(tvModel()||'không rõ'):'')+'\nLần trước chạy khoảng '+ran+' giây, còn chạy lúc '+new Date(prev.at).toLocaleString()+'\nMã TV: '+load('code','')+'\n\nNhật ký:\n'+TL.join('\n');
@@ -260,7 +272,7 @@ setTimeout(function(){ try{ var q=load('repQ',[]); if(!Array.isArray(q)||!q.leng
   if(!(prev&&!prev.quit&&prev.at&&now-prev.at<3*24*3600e3&&TL.length)&&cecN<3){ save('cecTip',cecN+1);
     var tip0='Trước khi chơi: '+(!window.tizen?'trên TV vào Cài đặt › Chung › Thiết bị › tắt HDMI SimpLink (HDMI-CEC)':'trên TV vào Cài đặt › Chung › Trình quản lý thiết bị ngoài › tắt Anynet+ (HDMI-CEC)')+'; trên PS5 vào Cài đặt › Hệ thống › HDMI › tắt "Bật liên kết thiết bị HDMI" và tắt "Bật HDCP". Bật PS5 trước rồi mới mở Hóng Sub. Như vậy TV không tự thoát app và hình game không bị đen.';
     setTimeout(function(){ var e=document.getElementById('hOut'); if(e){ e.textContent=tip0; e.hidden=false; } },0); }
-  if((packaged||window.tizen||window.PalmSystem)&&prev&&!prev.quit&&prev.at&&now-prev.at<3*24*3600e3&&TL.length){
+  if(!slept&&(packaged||window.tizen||window.PalmSystem)&&prev&&!prev.quit&&prev.at&&now-prev.at<3*24*3600e3&&TL.length){
     var lg=!window.tizen, tip='Lần trước TV tự thoát app Hóng Sub. Nếu TV hay tự thoát: '+(lg?'trên TV vào Cài đặt › Chung › Thiết bị › tắt HDMI SimpLink (HDMI-CEC)':'trên TV vào Cài đặt › Chung › Trình quản lý thiết bị ngoài › tắt Anynet+ (HDMI-CEC)')+'; trên PS5 vào Cài đặt › Hệ thống › HDMI › tắt "Bật liên kết thiết bị HDMI". Rồi mở lại app.';
     setTimeout(function(){ var e=document.getElementById('hOut'); if(e){ e.textContent=tip; e.hidden=false; } },0);
   }

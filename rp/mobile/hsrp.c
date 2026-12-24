@@ -327,11 +327,31 @@ static uint64_t last_idr = 0;
 
 static uint64_t now_ms(void) { struct timeval tv; gettimeofday(&tv, NULL); return (uint64_t)tv.tv_sec * 1000 + (uint64_t)tv.tv_usec / 1000; }
 
+/* 24/12/2026 (reports 3990 and 3960, two Windows computers): the two ways this fell over with 0xC0000005.
+   1. The console told us it now shows something that may not be streamed (its messages 0x1 / 0x16): chiaki-lib then
+      calls the "can't display" function without looking whether one was given, and none was. It is given now.
+   2. A key frame asked for just after the console had ended the session (switched off): the sending part of the
+      connection was closed and its locks gone. A key frame is now asked for only while the connection is open.
+      The library marks that with feedback_sender_active, under this lock, and closes the connection only after
+      clearing it: while the lock is held here, the connection cannot go away. */
+static void cantdisplay_cb(void *user, bool cant_display)
+{
+	(void)user;
+	emit_event(cant_display ? "{\"ev\":\"cantdisplay\",\"on\":true}" : "{\"ev\":\"cantdisplay\",\"on\":false}");
+}
+
+static void idr_if_open(ChiakiSession *s)
+{
+	if(chiaki_mutex_lock(&s->stream_connection.feedback_sender_mutex) != CHIAKI_ERR_SUCCESS) return;
+	if(s->stream_connection.feedback_sender_active) chiaki_session_request_idr(s);
+	chiaki_mutex_unlock(&s->stream_connection.feedback_sender_mutex);
+}
+
 static void request_idr_soon(void)
 {
 	pthread_mutex_lock(&st_mx);
 	uint64_t n = now_ms();
-	if(cur && cur->started && n - last_idr > 500) { last_idr = n; chiaki_session_request_idr(&cur->session); }
+	if(cur && cur->started && n - last_idr > 500) { last_idr = n; idr_if_open(&cur->session); }
 	pthread_mutex_unlock(&st_mx);
 }
 
@@ -542,6 +562,10 @@ static void stream_start_now(char **av, int ac)
 	chiaki_session_set_audio_sink(&s->session, &sink);
 	chiaki_session_set_video_sample_cb(&s->session, video_cb, s);
 	chiaki_session_set_event_cb(&s->session, event_cb, s);
+	ChiakiCtrlDisplaySink dsink;
+	dsink.user = NULL;
+	dsink.cantdisplay_cb = cantdisplay_cb;
+	chiaki_session_ctrl_set_display_sink(&s->session, &dsink);
 	pthread_mutex_lock(&q_mx); drop_video = false; pthread_mutex_unlock(&q_mx);
 #ifdef HSRP_REMOTE
 	if(psn)
@@ -908,7 +932,7 @@ static void command(char *line)
 		const char *pin = ac > 1 ? av[1] : "";
 		pthread_mutex_lock(&st_mx); if(cur && cur->started) chiaki_session_set_login_pin(&cur->session, (const uint8_t *)pin, strlen(pin)); pthread_mutex_unlock(&st_mx);
 	}
-	else if(!strcmp(c, "i")) { pthread_mutex_lock(&st_mx); if(cur && cur->started) { last_idr = now_ms(); chiaki_session_request_idr(&cur->session); } pthread_mutex_unlock(&st_mx); }
+	else if(!strcmp(c, "i")) { pthread_mutex_lock(&st_mx); if(cur && cur->started) { last_idr = now_ms(); idr_if_open(&cur->session); } pthread_mutex_unlock(&st_mx); }
 	else if(!strcmp(c, "s")) stream_stop(true);
 	else if(!strcmp(c, "q")) stream_stop(false);
 	else if(!strcmp(c, "stream")) stream_start(av, ac);

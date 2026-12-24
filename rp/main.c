@@ -328,6 +328,26 @@ static void event_cb(ChiakiEvent *event, void *user)
 	}
 }
 
+/* 24/12/2026 (reports 3990 and 3960, two Windows computers): the two ways this fell over with 0xC0000005.
+   1. The console told us it now shows something that may not be streamed (its messages 0x1 / 0x16): chiaki-lib then
+      calls the "can't display" function without looking whether one was given, and none was. It is given now.
+   2. A key frame asked for just after the console had ended the session (switched off): the sending part of the
+      connection was closed and its locks gone. A key frame is now asked for only while the connection is open.
+      The library marks that with feedback_sender_active, under this lock, and closes the connection only after
+      clearing it: while the lock is held here, the connection cannot go away. */
+static void cantdisplay_cb(void *user, bool cant_display)
+{
+	(void)user;
+	emit_event(cant_display ? "{\"ev\":\"cantdisplay\",\"on\":true}" : "{\"ev\":\"cantdisplay\",\"on\":false}");
+}
+
+static void idr_if_open(ChiakiSession *s)
+{
+	if(chiaki_mutex_lock(&s->stream_connection.feedback_sender_mutex) != CHIAKI_ERR_SUCCESS) return;
+	if(s->stream_connection.feedback_sender_active) chiaki_session_request_idr(s);
+	chiaki_mutex_unlock(&s->stream_connection.feedback_sender_mutex);
+}
+
 static int cmd_stream(int argc, char **argv)
 {
 	if(argc < 8) { fprintf(stderr, "usage\n"); return 2; }
@@ -398,6 +418,10 @@ static int cmd_stream(int argc, char **argv)
 	chiaki_session_set_audio_sink(&session, &sink);
 	chiaki_session_set_video_sample_cb(&session, video_cb, NULL);
 	chiaki_session_set_event_cb(&session, event_cb, NULL);
+	ChiakiCtrlDisplaySink dsink;
+	dsink.user = NULL;
+	dsink.cantdisplay_cb = cantdisplay_cb;
+	chiaki_session_ctrl_set_display_sink(&session, &dsink);
 
 	if(psn)
 	{
@@ -461,7 +485,7 @@ static int cmd_stream(int argc, char **argv)
 			chiaki_session_set_login_pin(&session, (const uint8_t *)pin, n);
 		}
 		else if(line[0] == 'i')
-			chiaki_session_request_idr(&session);
+			idr_if_open(&session);
 		else if(line[0] == 's')
 		{
 			chiaki_session_goto_bed(&session);

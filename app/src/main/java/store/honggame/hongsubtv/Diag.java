@@ -108,7 +108,7 @@ final class Diag {
                 frozen = true;
                 String st = stack(Looper.getMainLooper().getThread());
                 String top = st.trim().split("\n")[0];
-                if (top.contains("nativePollOnce")) {   // waiting for work: the screen is asleep, not a frozen app
+                if (top.contains("nativePollOnce") || betweenJobs(st)) {   // waiting for work: the screen is asleep, not a frozen app
                     log("màn hình app TV tạm ngưng " + (late / 1000) + " giây (TV tắt màn hình hoặc app chạy nền), không phải đơ");
                     continue;
                 }
@@ -216,6 +216,21 @@ final class Diag {
             if (!drew.isEmpty()) b.append("Câu vẽ gần nhất: ").append(drew).append('\n');
         } catch (Throwable ignored) { }
         return b.toString();
+    }
+
+    /** 24/12/2026 (shop: "làm cả 2"; report 4031, a Sony TV at 3 in the night): the screen thread stood in Android's own
+     *  loop between two jobs (Looper / ThreadLocal), with no job of the app under way: the TV was asleep or just waking.
+     *  A stuck app always stands inside a job, so only such a stack is a freeze. */
+    static boolean betweenJobs(String st) {
+        for (String l : st.split("\n")) {
+            String t = l.trim();
+            if (t.isEmpty()) continue;
+            if (t.startsWith("android.os.Looper.loop(")) return true;
+            if (!(t.startsWith("android.os.Looper.") || t.startsWith("android.os.MessageQueue.") || t.startsWith("android.os.ThreadLocalWorkSource.")
+                    || t.startsWith("android.os.Message.") || t.startsWith("android.os.Binder.") || t.startsWith("java.lang.ThreadLocal")
+                    || t.startsWith("android.os.SystemClock.") || t.startsWith("android.os.Trace."))) return false;
+        }
+        return false;
     }
 
     private static String stack(Thread th) {

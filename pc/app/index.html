@@ -18057,6 +18057,7 @@ function psEvent(ev){
     try{ $('hsPsPass').focus(); }catch(e){}
   }
   else if(ev.ev==='quit'){
+    PS.quitAt=Date.now(); PS.quitWhy=ev.reason;
     var t=ev.text||'', msg='Đã ngắt kết nối'+(t?': '+(QUIT_TXT[t]||t):'')+(ev.str?' ('+ev.str+')':'');
     if(PS.host&&!PS.frames&&PS.appReason&&psRefused(PS.appReason)) return;   /* the PS said why it refused: say it, do not try lower quality */
     /* "Unknown Session Request Error" a few seconds after Hóng Sub itself ended the session (picture froze, quality
@@ -18089,6 +18090,9 @@ function psEvent(ev){
 function psHelperCrash(ev){
   var code=ev&&ev.code;
   if(typeof code!=='number'||!(code<0||code>=0x80000000)||PS.retrying||!PS.host||!PS.last) return false;
+  /* 24/12/2026 (report 3990): the PS had been switched off (reason 12, "Server shutting down") and the helper fell while
+     closing. That was called "sập khi đang chơi" and Hóng Sub called a switched-off PS again (report 3991, a minute later) */
+  if(PS.quitWhy===12&&Date.now()-(PS.quitAt||0)<8000){ log('PS: phần kết nối sập lúc đang đóng, sau khi máy PS đã tắt (mã 0x'+((code>>>0).toString(16).toUpperCase())+'): không nối lại '+String(ev.err||'').slice(0,300)); return false; }
   var n=Date.now(), h=PS.last, q=PS.q||null, mid=PS.frames>0, ce=String(ev.err||'').replace(/\s+/g,' ').trim();
   PS.crashes=(PS.crashes||[]).filter(function(t){ return n-t<600000; }); PS.crashes.push(n);
   var k=PS.crashes.length, hex='0x'+((code>>>0).toString(16).toUpperCase());
