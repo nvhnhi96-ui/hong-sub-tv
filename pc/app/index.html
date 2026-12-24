@@ -2378,7 +2378,7 @@ img.me-gi.shop{object-view-box:inset(15% 7% 13% 7%);object-position:center 40%}
       <section class="dk-page" id="p-game">
         <div class="dk-card gf-wrap">
           <!-- Thư viện Việt hóa, giao diện mới (11/12/2026): ô tìm game lên đầu, lọc nhanh, thẻ game gọn -->
-          <div class="gp-search gf-top"><label class="gp-search-lab" for="hsGame">Bạn đang chơi game gì?</label><div class="hs-ac"><svg class="gp-search-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input class="hs-in" id="hsGame" type="text" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="hsGameSug" placeholder="Gõ tên game, VD: gta, ghost, witcher, assassin"><div class="hs-sug" id="hsGameSug" role="listbox" hidden></div></div><datalist id="hsGameList"></datalist><p class="gp-search-note">Tìm game bạn đang chơi để xem đã có bản Việt hóa chưa.</p><div class="gp-prep" style="display:none"><!-- 12/12/2026 (shop: "bỏ chỗ này"): hidden; the app still looks a game up by itself --><button class="hs-btn" id="hsAiNotes" type="button">Tra trên mạng, chuẩn bị dịch</button></div></div>
+          <div class="gp-search gf-top"><label class="gp-search-lab" for="hsGame">Bạn đang chơi game gì?</label><div class="hs-ac"><svg class="gp-search-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input class="hs-in" id="hsGame" type="text" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="hsGameSug" placeholder="Gõ tên game, VD: gta, ghost, witcher, assassin"><div class="hs-sug" id="hsGameSug" role="listbox" hidden></div></div><datalist id="hsGameList"></datalist><p class="gp-search-note">Tìm game bạn đang chơi để xem đã có bản Việt hóa chưa.</p><div class="gp-prep"><!-- hidden 12/12/2026 (shop: "bỏ chỗ này"), back 24/12/2026 (shop: "thêm lại cho tôi, ẩn thì lấy đâu tìm và sửa Prompt game") --><button class="hs-btn" id="hsAiNotes" type="button">Tra trên mạng, chuẩn bị dịch</button><button class="hs-btn" id="hsGpEdit" type="button">Xem và sửa prompt game</button></div></div>
           <div class="gf-top5" id="hsGfTop" hidden></div>
           <div class="gf-explain"><div class="gfx-item gfx-full"><b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg>Việt hóa hoàn chỉnh</b><p>Toàn bộ câu thoại của game <b>đã được dịch sẵn</b>. Khi bạn chơi, chữ Việt <b>hiện ra ngay lập tức</b>, siêu nhanh, không phải chờ AI dịch.</p></div><div class="gfx-item"><b><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Game chưa có trong thư viện</b><p>Vẫn chơi và dịch được bình thường, nhưng AI phải dịch từng câu khi câu đó hiện lên, nên chữ Việt ra <b>chậm hơn khoảng 1 đến 2 giây</b>.</p></div></div>
           <div class="gf-auto"><span class="gf-dot" aria-hidden="true"></span><span><b>Không cần chọn game trước.</b> Khi bạn vào game, Hóng Sub tự nhận và dùng đúng thư viện của game đó.</span></div>
@@ -10299,6 +10299,10 @@ function gpFoldUi(full,nm){
 }
 function gpNowGo(){ var n=$('hsGameNow'), c=n&&n.closest('.dk-card'); if(!c||!c.closest('.gp-cols')) return;
   setTimeout(function(){ try{ c.scrollIntoView({block:'start',behavior:'smooth'}); }catch(e){} },90); }
+/* 24/12/2026 (shop: "thêm lại cho tôi, ẩn thì lấy đâu tìm và sửa Prompt game"): opens the folded part of a game with the full
+   Việt hóa and takes the page to the game's own prompt (characters, dictionary, rules) */
+function gpEditGo(){ var f=$('hsGpFold'), b=$('hsGpBody'), sec=b&&b.closest('.gp-sec'); if(!sec) return; if(f&&!f.hidden) f.click();
+  setTimeout(function(){ try{ sec.scrollIntoView({block:'start',behavior:'smooth'}); }catch(e){} },90); }
 function gfAiName(n){ var o=officialName(n); if(o) return o; var k=akaKey(n); return k&&S.psNames&&S.psNames[k]||''; }
 function gfList(){
   var agg={};
@@ -16120,10 +16124,19 @@ $('hsGame').addEventListener('change',rulesUi); $('hsPreset').addEventListener('
 $('hsAiNotes').addEventListener('click',function(){
   var name=$('hsGame').value.trim();
   if(!name){notesMsg('err','Gõ tên game trước, ví dụ: Ghost of Tsushima.'); $('hsGame').focus(); return;}
+  /* 24/12/2026: a look-up by hand writes over the notes and rules: for a game whose prompt the person edited, it asks once */
+  var b=this, k=gameKey(name), G=GAMES[k]||{}, own=!!((G.rulesOwn&&G.rules)||(G.notes&&!G.notesAuto));
+  if(own&&b.dataset.ask!==k){ var t0=b.dataset.t||(b.dataset.t=b.textContent); b.dataset.ask=k; b.textContent='Bấm lần nữa để thay phần bạn đã sửa';
+    clearTimeout(b.askT); b.askT=setTimeout(function(){ b.dataset.ask=''; b.textContent=t0; },6000); return; }
+  if(b.dataset.ask){ clearTimeout(b.askT); b.dataset.ask=''; b.textContent=b.dataset.t; }
   aiNotes(name,false);
-  /* 11/12/2026: the button sits under the search box of the library; once pressed the page goes down to "Game đang chơi",
+  /* 11/12/2026: the button sits under the search box of the library; once pressed the page goes down to the game's prompt,
      where the result is written */
-  if(this.closest('.gp-search')) gpNowGo();
+  if(this.closest('.gp-search')) gpEditGo();
+});
+if($('hsGpEdit')) $('hsGpEdit').addEventListener('click',function(){
+  if(!$('hsGame').value.trim()){ $('hsGame').focus(); return; }
+  gpEditGo();
 });
 document.querySelectorAll('textarea.hs-grow').forEach(function(t){ t.addEventListener('focus',function(){ setTimeout(function(){ try{ t.scrollIntoView({block:'center',behavior:'smooth'}); }catch(e){} },180); }); });
 window.hsAiNotesT={prompt:webNotesPrompt,vi:notesToVi,isVi:looksViet,clean:webNotesClean,parse:webPrepParse,auto:aiNotesAuto,run:aiNotes};
