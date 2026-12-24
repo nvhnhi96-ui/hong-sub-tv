@@ -7,7 +7,7 @@ import build
 game = sys.argv[1] if len(sys.argv) > 1 else 'grand theft auto vi'
 N = int(sys.argv[2]) if len(sys.argv) > 2 else 12000
 lines = build.kho_lines(game); n = len(lines)
-print('kho lines:', n)
+print("kho lines:", n, flush=True)
 PRON = re.compile(r"\b(i|i'm|i'll|i've|you|you're|we|we're|me|my|your|our|us|he|she|they|it's|don't|can't|gonna|yeah|hey|man|what|why|how|let's)\b", re.I)
 def spoken(x):
     en = x['en'].strip(); w = en.split()
@@ -20,13 +20,13 @@ random.seed(24); S = random.sample(range(n), min(N, n))
 g = urllib.parse.quote(game); hit = 0; miss = []; err = 0
 for k, i in enumerate(S):
     u = 'https://hongsub-voice.nvhnhi96.workers.dev/a/' + g + '/' + build.lhash(lines[i]['vi'])
-    try: urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'HongSub-check/1.0'}), timeout=30).read(64); hit += 1
+    try: urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'HongSub-check/1.0'}), timeout=10).read(64); hit += 1
     except urllib.error.HTTPError as e:
         if e.code == 404: miss.append(i)
         else: err += 1
     except Exception: err += 1
-    if k % 2000 == 1999: print(' checked', k + 1, 'hit', hit, 'miss', len(miss), 'err', err)
-    time.sleep(0.02)
+    if k % 500 == 499: print(' checked', k + 1, 'hit', hit, 'miss', len(miss), 'err', err)
+    time.sleep(0.01)
 t = hit + len(miss); sp = [i for i in miss if spoken(lines[i])]
 allsp = sum(1 for x in lines if spoken(x))
 print('SAMPLE', json.dumps({'checked': len(S), 'hit': hit, 'miss': len(miss), 'err': err, 'miss_spoken': len(sp),
