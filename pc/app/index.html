@@ -6169,13 +6169,50 @@ async function ask(prompt,b64,schema,shape,freeText){
   if(freeText&&S.allowFree){ var f=await freeTr(freeText); S.via='free'; return f; }
   throw err||new Error('Cần nhập mã Gemini hoặc Groq');
 }
+/* 24/12/2026 (the other app's rule for text messages, made narrower): what goes to the FREE machine translator (Google,
+   DeepL) is first written out in plain English. The machine leaves the short forms it does not know as they are ("omw",
+   "wya", "thx") or takes them for something else ("u" as a letter). Only the request is changed: the English shown and
+   kept stays as read, and the AI gets the text as read (it is told about these forms instead, fsPrompt).
+   - every text: spellings of talk that are no words ("tryna", "finna", "outta", "lemme", "shoulda", "doin'")
+   - only a message on the in-game phone (chat): the short forms of texting ("u", "ur", "r u", "thx", "omw", "idk", "rn",
+     "b4", "gr8", "2day"), a letter left off ("doin", "everythin") and drawn-out words ("sooo", "noooo", "goood").
+     "RN", "Wat" and a "U." before a letter are left alone (a nurse, a temple, "U.S.") */
+var EN_TALK=[[/\btry+n+a\b/gi,'trying to'],[/\bfinna\b/gi,'going to'],[/\bi'?mma\b/gi,'I am going to'],[/\blemme\b/gi,'let me'],[/\bgimme\b/gi,'give me'],
+  [/\boutta\b/gi,'out of'],[/\blotta\b/gi,'lot of'],[/\b(should|could|would|must)a\b/gi,'$1 have'],[/\b(?:wassup|whassup)\b/gi,"what's up"],
+  [/\bwhatch(?:u|a)\b/gi,'what are you'],[/\bgotchu\b/gi,'got you'],[/\bfuckin(?:'|\b)/gi,'fucking'],[/\by'?all\b/gi,'you all'],[/\bgon'(?=\s)/gi,'going to'],[/\by'know\b/gi,'you know']];
+var EN_CHAT=[[/\b4 ?u\b/gi,'for you'],[/\bb4\b/gi,'before'],[/\b2gether\b/gi,'together'],[/\b2day\b/gi,'today'],[/\b(?:2morrow|2moro|tmrw|tmr|tmw)\b/gi,'tomorrow'],[/\b(?:2nite|tonite)\b/gi,'tonight'],
+  [/\bgr8\b/gi,'great'],[/\bl8e?r\b/gi,'later'],[/\bl8\b/gi,'late'],[/\bm8\b/gi,'mate'],[/\bw8\b/gi,'wait'],[/\bc u\b/gi,'see you'],[/\br u\b/gi,'are you'],[/\bu r\b/gi,'you are'],[/\bur\b/gi,'your'],
+  [/\b(?:thx|thnx|thanx|tnx)\b/gi,'thanks'],[/\bty(?=[\s,.!?…]*$)/gi,'thank you'],[/\b(?:pls|plz)\b/gi,'please'],[/\btho\b/gi,'though'],[/\babt\b/gi,'about'],[/\b(?:wat|wut)\b/g,'what'],
+  [/\bb\/c\b/gi,'because'],[/\bw\/o\b/gi,'without'],[/\bw\/(?=\s)/gi,'with'],[/\bppl\b/gi,'people'],[/\bmsg\b/gi,'message'],[/\brn\b/g,'right now'],
+  [/\bidk\b/gi,"I don't know"],[/\bidc\b/gi,"I don't care"],[/\bimo\b/gi,'in my opinion'],[/\btbh\b/gi,'to be honest'],[/\bbtw\b/gi,'by the way'],[/\bfyi\b/gi,'for your information'],
+  [/\bomg\b/gi,'oh my god'],[/\bomw\b/gi,'on my way'],[/\bnvm\b/gi,'never mind'],[/\bjk\b/gi,'just kidding'],[/\b(?:lol|lmao|lmfao|rofl)\b/gi,'haha'],[/\b(?:srsly|seriosly|serisly)\b/gi,'seriously'],
+  [/\bprolly\b/gi,'probably'],[/\bcya\b/gi,'see you'],[/\bwya\b/gi,'where are you'],[/\bwyd\b/gi,'what are you doing'],[/\bhmu\b/gi,'call me'],[/\blmk\b/gi,'let me know'],[/\bfr\b(?!\.)/g,'for real'],[/\baint\b/gi,"ain't"],[/\bikr\b/gi,'I know, right'],
+  [/\bstfu\b/gi,'shut the fuck up'],[/\bwtf\b/gi,'what the fuck'],[/\basap\b/gi,'as soon as possible'],[/\bbby\b/gi,'baby'],[/\b(?:fukin|fkin|fking)\b/gi,'fucking'],[/\b(?:fuk|fck)\b/gi,'fuck'],
+  [/(^|[\s"“(])u(?=[\s,!?…)"”]|\.(?![A-Za-z])|$)/gi,'$1you'],[/(^|\s)n(?=\s)/g,'$1and'],[/(^|\s)w(?=\s[a-z])/g,'$1with'],[/(^|\s)em(?=[\s,.!?…]|$)/g,'$1them'],[/(^|[^\d$]\s)k(?=[\s,!?…]|\.(?![A-Za-z])|$)/g,'$1ok']];
+/* one rule over a text; a short form that began with a capital keeps it ("Gimme a sec" -> "Give me a sec", "U aint" -> "You ain't") */
+function enRep(s,re,to){ return s.replace(re,function(m){ var a=arguments, o=to.replace(/\$(\d)/g,function(_,d){ return a[+d]||''; });
+  var lm=(m.match(/^[\s"“(]*/)||[''])[0].length, lo=(o.match(/^[\s"“(]*/)||[''])[0].length;
+  return /^[A-Z]/.test(m.slice(lm))&&/^[a-z]/.test(o.slice(lo))?o.slice(0,lo)+o.charAt(lo).toUpperCase()+o.slice(lo+1):o; }); }
+function enPlain(text,chat){
+  try{ var s=String(text||''); if(!s||LG()!=='en') return s; s=s.replace(/’/g,"'");
+    EN_TALK.forEach(function(r){ s=enRep(s,r[0],r[1]); });
+    if(DICT.common) s=s.replace(/\b([A-Za-z]{2,}in)'(?=[\s,.!?…]|$)/g,function(m,w){ return dictHas(w.toLowerCase())?m:w+'g'; });   /* "doin'", "nothin'": not "the cabin'" */
+    if(chat){ EN_CHAT.forEach(function(r){ s=enRep(s,r[0],r[1]); });
+      s=s.replace(/\b[A-Za-z]{2,7}\b/g,function(w){ var f=DICT_APOS[w.toLowerCase()]; if(!f||w==='IM'||w==='Ill'||w==='ill'||w==='Id'||w==='id') return w;   /* "dont", "im", "youre" */
+        return w===w.toUpperCase()&&w.length>2?f.toUpperCase():/^[A-Z]/.test(w)?f.charAt(0).toUpperCase()+f.slice(1):f; });
+      if(DICT.common) s=s.replace(/[A-Za-z]{4,}/g,function(w){ var l=w.toLowerCase(), up=w===w.toUpperCase(); if(dictHas(l)) return w;
+        if(/in$/.test(l)&&dictHas(l+'g')) return w+(up?'G':'g');
+        var e2=l.replace(/([a-z])\1{2,}/g,'$1$1'), e1=l.replace(/([a-z])\1{2,}/g,'$1'); if(e1===l) return w;
+        var f=dictHas(e2)?e2:dictHas(e1)?e1:''; return f?(up?f.toUpperCase():/^[A-Z]/.test(w)?f.charAt(0).toUpperCase()+f.slice(1):f):w; }); }
+    return s.replace(/[ \t]{2,}/g,' ');
+  }catch(e){ return String(text||''); } }
 /* free machine translation (Google), used with no key or when every key is out of quota */
 async function freeTr(text){
   var re=/^\s*([A-Za-z][A-Za-z0-9 .'\-]{0,24}?)\s*[:：]\s+([\s\S]+)$/, m=re.exec(text), who='', body=text;
   if(m&&!/^(press|hold|tap|objective|quest|mission|tip|hint|note)$/i.test(m[1])){ who=m[1].trim(); body=m[2]; }
   body=body.replace(/\s*\n\s*/g,' ').trim();
   if(/^(press|hold|tap)\b/i.test(body)) return {en:'',vi:''};
-  var vi=await gtx(body);
+  var vi=await gtx(enPlain(body));
   return {en:(who?who+': ':'')+body, vi:vi, gender:''};
 }
 /* ---------- free machine translation when every AI key is out: DeepL (own key, best), then Google ----------
@@ -8438,27 +8475,42 @@ function viMode(){ return LG()==='vi'; }
 var OCR_LANG=window.HS_OCR_LANG||'https://cdn.jsdelivr.net/gh/nvhnhi96-ui/hong-sub-tv@1417b96b57792dda0270801c2ac01a03a5aceaa1/web/ocr/lang/';
 /* ---------- English dictionary: letters the reader often mixes up (l/I/1, rn/m, 0/O, cl/d...) are fixed before translating,
    so the AI and the shared store get the right words. Only a word that is not English becomes one that is, and only
-   when one fix fits; names (Capitalised words not in the list) are left alone. Word list: ESDB/SCOWL (see presets/words-en.txt). */
+   when one fix fits; names (Capitalised words not in the list) are left alone. Word list: ESDB/SCOWL (see presets/words-en-2.txt). */
 var DICT={common:null,rare:null,loading:false,fixes:0};
-var DICT_URL='https://raw.githubusercontent.com/nvhnhi96-ui/hong-sub-tv/main/presets/words-en.txt';
+/* 24/12/2026: the first word list (presets/words-en.txt) lacked most of the everyday forms of its own words ("later", "took",
+   "killed", "starting", "was", "had", "got", most plurals and -ed / -ing forms: 1 152 of the 4 373 most used English
+   words). A correctly read word that was not in the list was then "corrected" into one that was ("See you later" ->
+   "See you tater", "took" -> "look", "faster" -> "taster", "killed" -> "kilted": 201 of the 6 194 lines of GTA VI's
+   text), and a line made of such words was dropped as a misreading ("I got it.", "You're a genius.": 67 of the 6 194).
+   The list was made again with every form (presets/words-en-2.txt, no possessives: dictHas takes the 's off). It is
+   asked for by the commit that added it, so it never changes under an app that is running */
+var DICT_URL='https://raw.githubusercontent.com/nvhnhi96-ui/hong-sub-tv/4bb9fc6949f42f356bdca30e49dc080e6014045a/presets/words-en-2.txt', DICT_CACHE='hs-words-2';
 function dictLoad(){
   if(DICT.common||DICT.loading) return; DICT.loading=true;
   (async function(){
     var txt='';
-    try{ var c=window.caches?await caches.open('hs-words-1'):null, hit=c?await c.match(DICT_URL):null;
+    try{ var c=window.caches?await caches.open(DICT_CACHE):null, hit=c?await c.match(DICT_URL):null;
       if(hit) txt=await hit.text();
       else{ var r=await fetch(DICT_URL); if(!r.ok) throw new Error('HTTP '+r.status); if(c) try{ await c.put(DICT_URL,r.clone()); }catch(e){} txt=await r.text(); } }
     catch(e){ log('từ điển tiếng Anh chưa tải được: '+e.message); DICT.loading=false; setTimeout(dictLoad,120000); return; }
     var common={}, rare={}, into=common;
     txt.split('\n').forEach(function(w){ if(!w) return; if(w[0]==='#'){ if(w==='#rare') into=rare; return; } into[w]=1; });
     DICT.common=common; DICT.rare=rare; DICT.loading=false;
+    try{ if(window.caches) caches.delete('hs-words-1'); }catch(e){}   /* the first list, no longer used */
     log('từ điển tiếng Anh: '+Object.keys(common).length+' từ thường gặp, '+Object.keys(rare).length+' từ ít gặp');
   })();
 }
 /* 7/12/2026: the word list has no swear words, so a correctly read "fuck" was "corrected" to "tuck" ("Hey, tuck off!",
    "get the tuck out"): the line was then not found in the shared store and went to the AI. Game talk is full of these */
 var DICT_MORE={}; 'fuck fucks fucked fucker fuckers fuckin fucking fuckhead fuckface fuckup motherfucker motherfuckers motherfuckin motherfucking shit shits shitty shitted shithead shithole bullshit horseshit dipshit bitch bitches bitchin bitching asshole assholes dumbass jackass badass smartass asses dick dicks dickhead pussy pussies cunt cunts cock cocks cocksucker prick pricks bastard bastards damn damned goddamn goddamned dammit crap crappy piss pissed pissing whore whores slut sluts hoe hoes nigga niggas wanker twat bollocks bugger arse arsehole tits boobs screwed jerk jerks douche douchebag hell gonna wanna gotta gotcha gimme lemme kinda sorta dunno cuz coz ain bro bros yo nah yeah yep yup nope huh hmm uh um ok okay dude dudes homie homies ya yall whatcha lotta outta tryna finna imma'.split(' ').forEach(function(w){ DICT_MORE[w]=1; });
-function dictHas(w){ return !!(DICT_MORE[w]||(DICT.common&&(DICT.common[w]||DICT.rare[w]))); }
+/* 24/12/2026: the words of text messages and street talk (GTA VI's phone: "stfu no u didn't lol", "yo wya?? u comin??",
+   "Got you some pollo diablo"): known words, so such a message is not taken for a misreading and its words are not
+   "corrected" ("hella" -> "bella", "pollo" -> "polio", "FRICK" -> "TRICK") */
+('thx thnx thanx tnx pls plz tho abt wat wut ppl msg idk idc imo imho tbh btw fyi omg omfg omw nvm lol lmao lmfao rofl srsly prolly cya asap wtf wth stfu gtfo ikr wya wyd hmu smh ffs irl brb gtg ttyl bff bby bae tmrw tmr tonite nite lil haha hahaha hehe hmm hmmm umm uhh ohh ahh argh ugh aww dayum yikes whoa woah yay yea kk '+
+ 'homeboy dawg dawgs fam bruh bruv hella frick fricking frickin freakin freaking trynna shoulda coulda woulda musta gotchu wassup whassup sup aight ight cos whatchu innit moolah brewski brewskis shrooms bestie besties hottie selfie selfies vibe vibes legit lowkey highkey sus thicc swag noob newbie '+
+ 'amigo amigos amiga amigas hola gracias adios senor senora senorita vamos vamonos mierda puta puto cabron pendejo pendejos loco loca nada bueno buenos dias noches comprende comprendo pollo diablo primo prima hermano hermana mami mamita papi chica chico ese vato mija mijo jefe jefa dinero cerveza hombre compadre').split(' ').forEach(function(w){ DICT_MORE[w]=1; });
+function dictHas(w){ if(DICT_MORE[w]) return true; if(!DICT.common) return false; if(DICT.common[w]||DICT.rare[w]) return true;
+  var p=w.replace(/'s$/,''); return p!==w&&p.length>1&&!!(DICT_MORE[p]||DICT.common[p]||DICT.rare[p]); }   /* "driver's": the list has no possessives */
 var DICT_SUB=[['rn','m'],['m','rn'],['cl','d'],['vv','w'],['nn','m'],['ii','u'],['li','h'],['0','o'],['1','l'],['1','i'],['l','i'],['i','l'],['|','l'],['|','i'],['5','s'],['8','b'],['6','b'],['c','e'],['e','c'],['t','l'],['l','t'],['h','b'],['u','v'],['v','u'],['f','t'],['n','u'],['u','n']];
 var DICT_APOS={dont:"don't",doesnt:"doesn't",didnt:"didn't",isnt:"isn't",arent:"aren't",wasnt:"wasn't",werent:"weren't",havent:"haven't",hasnt:"hasn't",couldnt:"couldn't",wouldnt:"wouldn't",shouldnt:"shouldn't",youre:"you're",theyre:"they're",youve:"you've",weve:"we've",theyve:"they've",youll:"you'll",thats:"that's",theres:"there's",whats:"what's",whos:"who's",hes:"he's",shes:"she's",im:"I'm",ive:"I've",itll:"it'll"};
 function dictCands(w){
@@ -8473,6 +8525,8 @@ function dictWord(tok,lineCaps){
   if(!/[A-Za-z]/.test(tok)||tok.length<2) return tok;
   var low=tok.toLowerCase();
   if(/^[Il|1]$/.test(tok)) return tok;
+  if(/^\d/.test(tok)&&tok.replace(/[^0-9]/g,'').length*2>=tok.length) return tok;   /* 24/12/2026: a number with its unit ("$5k" became "$Sk", "500k" "Sook", "10x" "Lox") */
+  if(/^[A-Z]\|[A-Z]$/.test(tok)) return tok;   /* "X|S" became "Xis" */
   if(/^[l|1]('|’)(m|ll|ve|d)$/i.test(tok)) return 'I'+tok.slice(1);   /* "l'm" -> "I'm" */
   if(dictHas(low.replace(/’/g,"'"))){
     if(/^[a-z]+[A-Z][a-z]*[A-Z]/.test(tok)) return /^[A-Z]/.test(tok)?low[0].toUpperCase()+low.slice(1):low;   /* "giLbeRt" -> "gilbert" */
@@ -11194,7 +11248,7 @@ function askText(prompt,text,schema,shape,plain,prefer,upgrade,part){
     function startedAll(){ return (started.g||!hasG)&&(started.q||!hasQ)&&(started.o||!hasO)&&(started.l||!hasL)&&(started.f||!S.allowFree); }
     function run(k,force){
       if(started[k]||(done&&!force)) return; started[k]=true; live++;
-      var p=k==='g'?gemini(prompt,null,schema,delta('g')):k==='q'?groq(prompt,null,shape,delta('q')):k==='o'?orAsk(prompt,shape):k==='l'?localAsk(text):plain?gtx(text).then(function(v){return {vi:v};}):freeTr(text);
+      var p=k==='g'?gemini(prompt,null,schema,delta('g')):k==='q'?groq(prompt,null,shape,delta('q')):k==='o'?orAsk(prompt,shape):k==='l'?localAsk(text):plain?gtx(enPlain(text)).then(function(v){return {vi:v};}):freeTr(text);
       p.then(function(r){ if(r&&typeof r==='object') got(r,k==='g'?'gemini':k==='q'?'groq':k==='o'?'smart':k==='l'?'local':'free'); else lose(k,new Error('trống')); },function(e){ lose(k,e); });
     }
     function startNext(){ if(hasG&&!started.g) run('g'); else if(hasO&&!started.o) run('o'); else if(hasQ&&!started.q) run('q'); else if(hasL&&!started.l) run('l'); else if(S.allowFree&&!started.f) run('f'); }
@@ -12028,10 +12082,23 @@ var GAMEW={k:'',s:null};
 function gameWords(){ var k=fscKey(); if(GAMEW.k===k&&GAMEW.s) return GAMEW.s; var s={};
   try{ [glossMine(),glossGame(),glossGameUi()].forEach(function(m){ Object.keys(m||{}).forEach(function(e){ (e.toLowerCase().match(/[a-z']{3,}/g)||[]).forEach(function(w){ s[w]=1; }); }); }); }catch(e){}
   GAMEW={k:k,s:s}; return s; }
+/* 24/12/2026: a word of the text is known as it is written ("don't", "you're": the apostrophe was taken off before the
+   list was asked, so no short form was ever found: "You're on!", "Wasn't Me" were dropped as misreadings), without its
+   apostrophes ("youre"), as a word of talk or of text messages (DICT_MORE), with its dropped g ("doin'", "everythin"), or
+   with its drawn-out letters brought back ("DAMNNNN", "sooo", "dawwwwg") */
+function dictKnownW(w,gw){
+  if(DICT.common[w]||DICT.rare[w]||DICT_MORE[w]||gw[w]) return true;
+  var q=w.replace(/'s$/,'').replace(/'/g,''); if(!q) return false;
+  if(DICT.common[q]||DICT.rare[q]||DICT_MORE[q]||gw[q]||DICT_APOS[q]||DICT.common[q.replace(/s$/,'')]) return true;
+  if(q.length>=5&&/in$/.test(q)&&DICT.common[q+'g']) return true;
+  var e=q.replace(/([a-z])\1{2,}/g,'$1'); if(e===q||e.length<2) return false;
+  return dictKnownW(e,gw)||dictKnownW(q.replace(/([a-z])\1{2,}/g,'$1$1'),gw);
+}
 function dictJunk(t){
   if(!DICT.common) return false;
-  var W=String(t||'').toLowerCase().match(/[a-z']{3,}/g)||[]; if(!W.length) return false;
-  var gw=gameWords(), known=W.filter(function(w){ w=w.replace(/'s$/,'').replace(/'/g,''); return DICT.common[w]||DICT.rare[w]||gw[w]||DICT.common[w.replace(/s$/,'')]; }).length;
+  var W=String(t||'').toLowerCase().replace(/’/g,"'").match(/[a-z']{3,}/g)||[]; if(!W.length) return false;
+  var U={}; W=W.filter(function(w){ if(U[w]) return false; U[w]=1; return true; });   /* each word once ("Num-num-num-num-num...") */
+  var gw=gameWords(), known=W.filter(function(w){ return dictKnownW(w,gw)||dictKnownW(w.replace(/^'+|'+$/g,''),gw); }).length;
   return known/W.length<0.5;
 }
 /* the Windows app keeps an icon in the button: only the word changes there, the button stays the same size */
@@ -13862,11 +13929,24 @@ async function fsBlocks(){
    Haptics Strength" -> "Độ rung", not a sentence that has to be squeezed): about 15% more letters than the English
    ("Store" 8: "Cửa hàng", "Map" 6: "Bản đồ") */
 function fsRoomHint(t){ t=String(t||''); if(t.indexOf('\n')>=0||t.length>40||t.split(/\s+/).length>5) return ''; var n=Math.max(t.length+3,Math.ceil(t.length*1.15)); return ' (label: at most '+n+' letters)'; }
-function fsPrompt(list){
+/* 24/12/2026 (the other app's rules for text messages, and one step further): the AI is told which blocks are messages on
+   the phone in the game and who wrote each (a bubble on the left: the person of the chat, the name in the phone's top bar;
+   on the right: the player's character), so the short forms of texting are read as what they mean and the forms of
+   address fit the two people (the game's notes say how they talk to each other). A message is not given "label: at
+   most N letters": a bubble has room, and its box may grow along the phone */
+function fsPhWho(b){ try{ var P=S.fph; if(!P||!b||!b.inPh||b.lst||b.pName) return; var t=String(b.en||'').trim();
+  if(t.indexOf('\n')>=0||b.y+b.h/2>=P.y+P.h*0.16||!/^[A-Z][\w'’.\- ()]{1,28}$/.test(t)) return;
+  if(/^(messages?|contacts?|phone|chats?|inbox|settings|camera|photos?|gallery|internet|browser|e?mail|notes?|calls?|recents?|favou?rites?|home|back|search|edit|new message|details|info|today|yesterday)$/i.test(t)) return;
+  S.fl.phWho={n:t.replace(/\s*\(.*$/,'').trim(),at:Date.now()}; }catch(e){} }
+function fsPhNote(b){ try{ if(!b||!b.inPh||b.pName) return ''; var W=S.fl&&S.fl.phWho, w=W&&W.n&&Date.now()-W.at<30000?W.n:'';
+  return ' (phone message'+(b.al==='r'?' sent by the player\'s character'+(w?' to '+w:''):b.al==='l'?' from '+(w||'the other person'):'')+')'; }catch(e){ return ''; } }
+function fsPrompt(list,B){
+  var phN=(B||[]).map(fsPhNote), anyPh=phN.some(function(x){ return !!x; });
   return 'You translate '+LN()+' text on a video game screen (menus, quest logs, item descriptions, tutorials, dialogue) for a Vietnamese player.\n'+
     'On-device OCR read these text blocks; each block keeps its line breaks. Fix obvious OCR mistakes before translating.\n'+
     'A menu label or button hint is given in Vietnamese only: never repeat the English in brackets after it.\n'+
-    list.map(function(t,i){ return '['+(i+1)+']'+fsRoomHint(t)+'\n'+t; }).join('\n')+'\n'+
+    list.map(function(t,i){ return '['+(i+1)+']'+(phN[i]||fsRoomHint(t))+'\n'+t; }).join('\n')+'\n'+
+    (anyPh?'Blocks marked "phone message" are text messages on the phone in the game, written the way people text: short forms and slang (u = you, ur = your, r = are, n = and, thx, pls, omw = on my way, idk, rn = right now, tbh, wya = where are you, lol), apostrophes and letters left off ("dont", "doin", "everythin"), words drawn out ("sooo"). Read them as what they mean and translate them into short, natural Vietnamese, the way people text each other; never leave a short form in English and never explain it. Who wrote each message is given with it: use the Vietnamese forms of address that fit those two people in this game.\n':'')+
     '{{1}}, {{2}}... are PlayStation controller button icons: keep every one of them, unchanged, at the matching place in the Vietnamese ("Hold {{1}} to sprint" → "Giữ {{1}} để chạy nhanh", "{{1}} Select {{2}} Back" → "{{1}} Chọn {{2}} Quay lại").\n'+
     'A lone letter or sign at the start or end of a short line or hint ("R", "L", "@", "©", "®", "O", "X") is a controller button icon the OCR misread: leave it out, never translate it as a word ("@ Move Camera" → "Di chuyển camera").\n'+
     (GUARD.kind==='map'?'This is the game\'s MAP screen. Do NOT translate place names (cities, districts, streets, islands, beaches, parks), shop, business and brand names, or map labels and markers: for such a block return "vi":"". Translate the quest/mission list, the mission card and its description, the legend and filter names, and the controller hints of the map ("RECENTER" → "CĂN GIỮA", "2D VIEW" → "GÓC NHÌN 2D", "ADD MARKER" → "THÊM ĐÁNH DẤU", "EXIT" → "THOÁT"): these are never place names.\n':'')+
@@ -13898,14 +13978,14 @@ async function fsRun(){
         var vis;
         if(keys().length||groqKeys().length||orKeys().length){
           try{
-            var r=await askText(fsPrompt(need.map(fsT)),need.map(fsT).join('\n'),SCHEMA_FSI,SHAPE_FSI,false);
+            var r=await askText(fsPrompt(need.map(fsT),need),need.map(fsT).join('\n'),SCHEMA_FSI,SHAPE_FSI,false);
             vis=[]; ((r&&r.items)||[]).forEach(function(it){ var i=(+it.i||0)-1; if(i>=0&&i<need.length) vis[i]=String(it.vi||''); });
           }catch(e){ vis=null; }
         }
         /* whatever the AI left out (or everything, without a key) goes to the free translator; an empty answer is not remembered, so it is tried again */
         vis=vis||[];
         var miss=[]; need.forEach(function(b,i){ if(!String(vis[i]||'').trim()) miss.push(i); });
-        if(miss.length){ var gv=await gtxMany(miss.map(function(i){ return need[i].en; })).catch(function(){ return []; }); miss.forEach(function(i,k){ vis[i]=gv[k]||''; }); }
+        if(miss.length){ var gv=await gtxMany(miss.map(function(i){ return enPlain(need[i].en,need[i].inPh); })).catch(function(){ return []; }); miss.forEach(function(i,k){ vis[i]=gv[k]||''; }); }
         need.forEach(function(b,i){ b.vi=fsVi(b,vis[i]); if(b.vi){ fsMemSet(b); fsKeep(b); } });
         if(S.fs.cache.size>500) S.fs.cache.delete(S.fs.cache.keys().next().value);
       }
@@ -15382,7 +15462,7 @@ async function flRead0(my,first){
       earlyN++; }
     /* moving things (signs going past) are not read. But text of the screen over moving scenery is: it is at the
        same place in two readings, a sign has moved on */
-    if((b.inPh||b.pName)&&fsPhoneKeep(b)) return;   /* a name on the phone: kept as it is */
+    if((b.inPh||b.pName)&&fsPhoneKeep(b)){ fsPhWho(b); return; }   /* a name on the phone: kept as it is */
     if(fsKeepWord(b)) return;   /* "CAMERA", "UI", "HDR": the English the players use, left as the game shows it */
     if(b.keepEn||b.hbar) bars.push({y0:b.y,y1:b.y+b.h,b:b});
     if(b.keepEn){ if(!S.fl.keepLog||S.fl.keepLog!==b.en){ S.fl.keepLog=b.en; log('chữ trên màn hình: "'+String(b.en).slice(0,50)+'" là dòng nút hướng dẫn không tách được, giữ nguyên tiếng Anh'); } return; }
@@ -15502,7 +15582,7 @@ async function flRead0(my,first){
   var aiOn=!!(keys().length||groqKeys().length||orKeys().length), tF=Date.now(), freeVs=null, freeGo=false;
   function freeShow(){ freeGo=true; if(!freeVs||my!==S.fl.seq) return; var ch=false;
     need.forEach(function(b,k){ if(!b.vi&&freeVs[k]){ b.vi=fsVi(b,freeVs[k]); ch=true; } }); if(ch) flDraw(); }
-  if(S.allowFree) gtxMany(need.map(fsT)).catch(function(){ return need.map(function(){ return ''; }); }).then(function(vs){
+  if(S.allowFree) gtxMany(need.map(function(b){ return enPlain(fsT(b),b.inPh); })).catch(function(){ return need.map(function(){ return ''; }); }).then(function(vs){
     freeVs=vs; if(!aiOn||freeGo) freeShow(); else later(freeShow,Math.max(0,FREE_WAIT-(Date.now()-tF))); });
   if(aiOn){
     /* what the player looks at first goes first, in its own small request (it comes back sooner): the highlighted
@@ -15518,7 +15598,7 @@ async function flRead0(my,first){
     var groups=order.length>5?[order.slice(0,4),order.slice(4)]:[order], fails=0;
     await Promise.all(groups.map(async function(G){
       try{
-        var r=await askText(fsPrompt(G.map(fsT)),G.map(fsT).join('\n'),SCHEMA_FSI,SHAPE_FSI,false,'fast');
+        var r=await askText(fsPrompt(G.map(fsT),G),G.map(fsT).join('\n'),SCHEMA_FSI,SHAPE_FSI,false,'fast');
         if(my!==S.fl.seq) return;
         ((r&&r.items)||[]).forEach(function(it){ var k=(+it.i||0)-1, b=G[k]; if(!b||!String(it.vi||'').trim()||fsSameEn(fsT(b),it.vi)) return; b.vi=fsVi(b,it.vi); fsMemSet(b); fsKeep(b); });
         while(S.fs.cache.size>800) S.fs.cache.delete(S.fs.cache.keys().next().value);
