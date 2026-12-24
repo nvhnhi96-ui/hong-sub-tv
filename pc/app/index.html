@@ -12303,25 +12303,58 @@ function fsTabCut(b,cv){
     for(var k=0;k+1<bd.length;k++){ var lo=Math.ceil(bd[k].m+(bd[k].h||0)+bd[k].w+2), hi=Math.floor(bd[k+1].m-(bd[k+1].h||0)-bd[k+1].w-2), fa=-1, fb=-1;
       for(x=Math.max(0,lo);x<=Math.min(ink.length-1,hi);x++) if(ink[x]&&!line[x]){ if(fa<0) fa=x; fb=x; }
       if(fa>=0&&fb-fa+1>=H*0.25) seg.push({a:fa,b:fb}); }
-    var minP=3; if(seg.length<minP||seg.length>tk.length+2) return [b];
+    var minP=3; if(seg.length<minP) return [b];
     /* the words shared out to the pieces: the split whose widths of letters best match the pieces' widths */
+    /* 24/12/2026 (shop: "hình 5, 6 vẫn gộp tab"; report 20:55): three readings of the same bar were not cut, or cut wrong:
+       - "DISPLAY CAMERA" (the chosen tab DISPLAY in its white box, the small tab "UI" beside it not read): the picture
+         showed the three tabs, but with "UI" left out only two labels were left, one fewer than the three asked for, so
+         nothing was cut and "HIỂN THỊ CAMERA" was drawn over the three tabs. Two labels over three tabs seen are enough;
+       - "4 CONTROL SCHEMECONTROLLER GAMEPLAY ..." (the L1 button read as "4", two tabs' words run together): cut as
+         "4 CONTROL | SCHEMECONTROLLER". A lone figure or letter at either end is the button, not a word; a long word
+         may be cut in two where the pieces ask for it (both halves words: "SCHEME" + "CONTROLLER");
+       - "DISPLAY UI CAMERA UDIUACCU E" (a notice over the last tabs): the letters that make no word went into the last
+         tab ("CAMERA UDIUACCU E"). Words that are no words may be left out at either end.
+       Every way of taking the words is laid on the pieces; the one that fits the pieces best is used. */
+    while(tk.length>2&&/^[0-9A-Za-z]$/.test(tk[0])) tk.shift();
+    while(tk.length>2&&/^[0-9A-Za-z]$/.test(tk[tk.length-1])) tk.pop();
     var g=fsSplitG||(fsSplitG=document.createElement('canvas').getContext('2d')); g.font='700 40px Arial';
-    var sp=g.measureText(' ').width, Wt=tk.map(function(w){ return g.measureText(w).width; });
-    var totT=Wt.reduce(function(a,v){ return a+v; },0)+sp*Math.max(0,tk.length-seg.length), totI=seg.reduce(function(a,v){ return a+v.b-v.a+1; },0), kk=totI/Math.max(1,totT);
-    var gw=function(i,e){ var w=sp*(e-i-1); for(var j=i;j<e;j++) w+=Wt[j]; return w*kk; };
-    var GU=fsGlossUiK(), LK={}, lblK=function(i,e){ var q=i+','+e; if(LK[q]===undefined){ var t=tk.slice(i,e).join(' '); LK[q]=!!(fsLblVi(t)||GU[trKey(t)]||fsKeepWord({en:t})); } return LK[q]; };   /* a label known here: the store's, or a common menu word */
-    var NS=seg.length, NT=tk.length, F=[];   /* F[p][e]: best cost with the first p pieces holding words 0..e-1 */
-    for(var p=0;p<=NS;p++){ F.push([]); for(var e=0;e<=NT;e++) F[p].push(null); } F[0][0]={c:0,from:-1};
-    for(p=1;p<=NS;p++) for(e=0;e<=NT;e++){
-      if(seg[p-1].b-seg[p-1].a+1<H*2.5&&F[p-1][e]&&(!F[p][e]||F[p-1][e].c+1.2<F[p][e].c)) F[p][e]={c:F[p-1][e].c+1.2,from:e,skip:1};   /* a short tab the reader missed ("DISPLAY CAMERA" with "UI" not read) */
-      for(var i=0;i<e;i++){ var f=F[p-1][i]; if(!f) continue;
-        var r=Math.log(gw(i,e)/(seg[p-1].b-seg[p-1].a+1)); if(r<0&&(p===1||p===NS)) r*=0.5;   /* an end piece may hold an icon or a notice over it */
-        var c2=f.c+r*r-(lblK(i,e)?0.6:0); if(!F[p][e]||c2<F[p][e].c) F[p][e]={c:c2,from:i}; } }
-    if(!F[NS][NT]) return [b];
-    var grp=[], e2=NT; for(p=NS;p>=1;p--){ var f2=F[p][e2]; grp.unshift({i:f2.from,e:e2,skip:f2.skip,j:p-1}); e2=f2.from; }
-    grp=grp.filter(function(G){ return !G.skip; }); if(grp.length<minP) return [b];
-    var bad=grp.some(function(G,q){ var rr=gw(G.i,G.e)/(seg[G.j].b-seg[G.j].a+1), end=q===0||q===grp.length-1; return rr<(end?0.3:0.55)||rr>2||G.e-G.i>3; });   /* the first and last may hold a button icon or a tab half covered */
-    if(bad) return [b];
+    var sp=g.measureText(' ').width, NS=seg.length, segW=seg.map(function(v){ return v.b-v.a+1; }), totI=segW.reduce(function(a,v){ return a+v; },0);
+    var GU=fsGlossUiK(), LK={}, known=function(t){ if(LK[t]===undefined) LK[t]=!!(fsLblVi(t)||GU[trKey(t)]||fsKeepWord({en:t})); return LK[t]; };   /* a label known here: the store's, or a common menu word */
+    var isWord=function(w){ return /^(UI|U|ul|Ui|uI)$/.test(w)||w.length>=3&&(known(w)||dictHas(w.toLowerCase())); };
+    function fit(T,pen){
+      var NT=T.length; if(NT<2||NS>NT+2) return null;
+      var Wt=T.map(function(w){ return g.measureText(w).width; }), raw=function(i,e){ var w=sp*(e-i-1); for(var j=i;j<e;j++) w+=Wt[j]; return w; };
+      function run(kk){
+        var F=[], p, e;   /* F[p][e]: best cost with the first p pieces holding words 0..e-1 */
+        for(p=0;p<=NS;p++){ F.push([]); for(e=0;e<=NT;e++) F[p].push(null); } F[0][0]={c:0,from:-1};
+        for(p=1;p<=NS;p++) for(e=0;e<=NT;e++){
+          if(segW[p-1]<H*2.5&&F[p-1][e]&&(!F[p][e]||F[p-1][e].c+1.2<F[p][e].c)) F[p][e]={c:F[p-1][e].c+1.2,from:e,skip:1};   /* a short tab the reader missed ("DISPLAY CAMERA" with "UI" not read) */
+          for(var i=0;i<e;i++){ var f=F[p-1][i]; if(!f) continue;
+            var r=Math.log(raw(i,e)*kk/segW[p-1]); if(r<0&&(p===1||p===NS)) r*=0.5;   /* an end piece may hold an icon or a notice over it */
+            var c2=f.c+r*r-(known(T.slice(i,e).join(' '))?0.6:0); if(!F[p][e]||c2<F[p][e].c) F[p][e]={c:c2,from:i}; } }
+        if(!F[NS][NT]) return null;
+        var grp=[], e2=NT; for(p=NS;p>=1;p--){ var f2=F[p][e2]; grp.unshift({i:f2.from,e:e2,skip:f2.skip,j:p-1}); e2=f2.from; }
+        grp=grp.filter(function(G){ return !G.skip; }); if(grp.length<2) return null;
+        var bad=grp.some(function(G,q){ var rr=raw(G.i,G.e)*kk/segW[G.j], end=q===0||q===grp.length-1; return rr<(end?0.3:0.55)||rr>2||G.e-G.i>3; });   /* the first and last may hold a button icon or a tab half covered */
+        return bad?null:{T:T,grp:grp,c:F[NS][NT].c+pen,kk:kk};
+      }
+      var sumW=raw(0,NT)-sp*(NT-1), k1=totI/Math.max(1,sumW+sp*Math.max(0,NT-NS)), r1=run(k1); if(r1) return r1;
+      /* a piece skipped holds no words: the scale again without the smallest piece (one try) */
+      var sm=segW.slice().sort(function(a,z){ return a-z; }), k2=(totI-sm[0])/Math.max(1,sumW+sp*Math.max(0,NT-(NS-1)));
+      return NS>NT?run(k2):null;
+    }
+    var cand=[[tk,0]];
+    for(var d0=0;d0<=2;d0++) for(var d1=0;d1<=3;d1++){ if(!d0&&!d1||tk.length-d0-d1<2) continue;
+      if(tk.slice(0,d0).some(isWord)||tk.slice(tk.length-d1).some(isWord)) continue;   /* only what is no word is left out */
+      cand.push([tk.slice(d0,tk.length-d1),0.5*(d0+d1)]); }
+    cand.slice().forEach(function(cd){ cd[0].forEach(function(w,wi){ if(!/^[A-Za-z]{9,}$/.test(w)||isWord(w)) return;
+      for(var q=3;q<=w.length-3;q++){ var a1=w.slice(0,q), a2=w.slice(q), both=isWord(a1)&&isWord(a2); if(!both&&(isWord(a1)||isWord(a2))) continue;   /* one half a word and the other not: not this place */
+        cand.push([cd[0].slice(0,wi).concat([a1,a2],cd[0].slice(wi+1)),cd[1]+(both?0.15:0.9)]); } }); });
+    var bestF=null, f0=fit(tk,0);
+    cand.forEach(function(cd,ci){ var f=ci?fit(cd[0],cd[1]):f0; if(f&&(!bestF||f.c<bestF.c)) bestF=f; });
+    if(f0&&bestF&&bestF!==f0&&bestF.c>f0.c-0.3) bestF=f0;   /* the words as read, unless another way is clearly better */
+    if(!bestF) return [b];
+    var grp=bestF.grp; tk=bestF.T;
     var out=grp.map(function(G){ var j=G.j, t=tk.slice(G.i,G.e).join(' ');
       if(/^(U|u|ul|Ul|Ui|uI|lI|IJ|Il)$/.test(t)) t='UI';   /* the chosen tab "UI", dark letters on white, read "U" */
       var o=Object.assign({},b,{en:t,x:toN(x0+seg[j].a),w:toN(x0+seg[j].b+1)-toN(x0+seg[j].a),lr:null,ls:null,lines:null,split:1,tabRow:1,al:'c'});
@@ -12412,71 +12445,15 @@ var FS_SQ=0.85, FS_SH=0.88;
    come back at the right size. Only if even that does not fit, it is longer than its room. */
 var FS_SQ_MIN=0.70, FS_SH_MIN=0.75;
 function fsFloor2(el,f){ return Math.max(7,(+el.dataset.f0||f)*FS_SH_MIN); }
-S.fsShort={};
-function fsShortK(it){ return norm(it&&it.en||'').slice(0,80); }
-/* 8/12/2026 07:29, the shop's rule for a short or small tab: the words before the last one become their capital
-   initial and a dot, the last word stays whole: "Hiển Thị" -> "H.Thị", "Sơ Đồ Phím" -> "S.Đ.Phím". The fewest words are
-   cut that make it fit; all capitals stay all capitals ("HIỂN THỊ" -> "H.THỊ") */
-/* the shop's rule for a short tab or label (8/12/2026): each word before the last as its first letter in capitals with a
-   dot, the last word whole ("Hiển Thị" -> "H.Thị"), taken a word at a time until it fits. 08:15: "và" becomes "&" and
-   each part on either side of it is shortened on its own ("Hiển thị và Camera" -> "H.Thị & Camera"); a row of button
-   hints ("Xem trước tạm dừng [R3] Khôi phục tất cả [O] Quay lại [O]") shortens each label between the buttons, the
-   buttons kept. When nothing fits n letters, the shortest is still used if it saves a tenth: the letters then get a
-   little smaller, the words keep their meaning (the AI wrote "Hiển thị cam"). */
-/* 8/12/2026 08:24 (shop: "viết tắt cần phải hiểu được", "X.T.T.DỪNG" cannot be read): first the short words players
-   use anyway, then at most ONE word of each part as its first letter ("H.Thị", "S.Đồ phím"); never a row of letters */
-var VI_SHORTW=[['trò chơi','game'],['tất cả','hết'],['tạm dừng','dừng'],['máy ảnh','camera'],['điều khiển','phím'],['tiếp tục','tiếp'],['xác nhận','chọn'],['thiết lập','cài']].map(function(r){ return [new RegExp('(^|[\\s&])('+r[0]+')(?=[\\s&]|$)','gi'),r[1]]; });
-function viSwap(v){ var up=v===v.toUpperCase()&&v!==v.toLowerCase(), sw=String(v);
-  VI_SHORTW.forEach(function(r){ sw=sw.replace(r[0],function(all,pre,m){ return pre+(m===m.toUpperCase()?r[1].toUpperCase():m.charAt(0)===m.charAt(0).toUpperCase()?r[1].charAt(0).toUpperCase()+r[1].slice(1):r[1]); }); });
-  return sw; }
+/* 24/12/2026 (shop: "bỏ quy tắc viết tắt"; report 20:55: "PHÍM ĐIỀU KHIỂN" -> "PHÍM PHÍM", "KHÔI PHỤC HẾT" -> "Đ.LẠI",
+   "XEM TRƯỚC" -> "XEM", "CÀI ĐẶT" -> "CÀI", about 30 calls to the AI in 5 seconds for it): a translation is never made
+   shorter any more: no shorter words put in its place, no rewrite asked of the AI, no initials. The words of the
+   translation are shown as they are. One that is longer than its room takes smaller letters and is squeezed, to the
+   limits above; a tab or a button hint that still does not fit keeps the game's English (the shop's rule of 8/12), any
+   other label keeps its letter size and runs past its English. */
 var VI_ICR=/(\{\{\d+\}\}|\[(?:CROSS|CIRCLE|SQUARE|TRIANGLE|L[123]|R[123]|LSTICK|RSTICK|UP|DOWN|LEFT|RIGHT|TOUCHPAD|OPTIONS|CREATE|PS)\]|)/;
 function viVisLen(v){ return String(v||'').split(VI_ICR).reduce(function(a,p,i){ return a+(i%2?2:p.length); },0); }
-function viAbbr(v,n){
-  v=String(v||'').trim(); if(!v||v.indexOf('\n')>=0) return '';
-  var L0=viVisLen(v); if(L0<=n) return '';
-  var up=v===v.toUpperCase()&&v!==v.toLowerCase();
-  var sw=v; VI_SHORTW.forEach(function(r){ sw=sw.replace(r[0],function(all,pre,m){ return pre+(m===m.toUpperCase()?r[1].toUpperCase():m.charAt(0)===m.charAt(0).toUpperCase()?r[1].charAt(0).toUpperCase()+r[1].slice(1):r[1]); }); });
-  if(sw!==v&&viVisLen(sw)<=n) return sw;
-  var parts=sw.split(VI_ICR), G=[];
-  var segs=parts.map(function(p,i){ if(i%2) return null; return p.replace(/\s+(và|VÀ|Và)\s+/g,' & ').split(/\s*&\s*/).map(function(g){ var o={w:g.trim().split(/\s+/).filter(Boolean),k:0}; G.push(o); return o; }); });
-  function cap(x){ return x.charAt(0).toUpperCase()+x.slice(1); }
-  function one(o){ var w=o.w, k=Math.min(o.k,w.length-1); if(w.length<2||k<1) return w.join(' ');
-    return w.slice(0,k).map(function(x){ return x.charAt(0).toUpperCase()+'.'; }).join('')+cap(w.slice(k).join(' ')); }
-  function make(){ var out=parts.map(function(p,i){ if(i%2) return p; var sg=segs[i]; if(!sg.some(function(o){ return o.w.length; })) return p;
-      return (/^\s/.test(p)?' ':'')+sg.map(one).join(' & ')+(/\s$/.test(p)?' ':''); }).join(''); return up?out.toUpperCase():out; }
-  /* a word at a time, always in the longest part that can still be shortened: as many whole words kept as fit */
-  var out=make();
-  for(var guard=0;guard<40&&viVisLen(out)>n;guard++){
-    var pick=null, pl=-1; G.forEach(function(o){ if(o.w.length<=4&&o.k<Math.min(1,o.w.length-1)&&o.w.slice(1).join('').replace(/[^A-Za-zÀ-ỹ]/g,'').length>=3&&o.w[o.w.length-1].replace(/[^A-Za-zÀ-ỹ]/g,'').length>=3&&!o.w.some(function(x){ return x.replace(/[^A-Za-zÀ-ỹ]/g,'').length===1; })){   /* 12:30: "B.KỲ", "N.E" cannot be read: the word kept whole has 3 letters or more, no one-letter word */   /* 10:20: a part of 5 words or more is several labels read as one ("D.XEM TRƯỚC R KHÔI PHỤC..."): never shortened this way */ var l=one(o).length; if(l>pl){ pl=l; pick=o; } } });
-    if(!pick) break; pick.k++; out=make();
-  }
-  if(out===v) return '';
-  if(/([A-Za-zÀ-ỹ]\.){2,}/.test(out)) return '';
-  return viVisLen(out)<=n||viVisLen(out)<=L0*0.9?out:'';
-}
-function fsShorten(it,n,over){   /* over: it does not fit even made smaller and squeezed to the last limits: only then an abbreviation */
-  if(!it||!it.vi||it.shortTried||n<2) return; var k=fsShortK(it); if(!k) return; it.shortTried=1;
-  if(wordsOf(it.vi)<2) return;   /* 8/12/2026 09:10 (shop: "CHỌN" written "CH"): one word is never shortened, only made smaller */
-  if(S.fsShort[k]){ if(S.fsShort[k]!==it.vi){ it.vi=S.fsShort[k]; later(function(){ S.fs.on?fsDraw():flDraw(); },0); } return; }
-  /* 8/12/2026 14:21 (shop: "sử dụng các biện pháp không được mới viết tắt; chữ viết tắt cần giữ đúng nghĩa câu và dễ
-     hiểu"): first the short words players know (trò chơi → game), then the AI writes it shorter in whole words with the
-     same meaning, and only when that is still too long, one word as its first letter ("H.Thị") */
-  function use(v,why){ log('chữ trên màn hình: '+why+': "'+String(it.vi).replace(/\s+/g,' ').slice(0,40)+'" → "'+String(v).replace(/\s+/g,' ').slice(0,40)+'"'); S.fsShort[k]=v; it.vi=v; later(function(){ S.fs.on?fsDraw():flDraw(); },0); }
-  var one=String(it.vi).indexOf('\n')<0, sw=one?viSwap(it.vi):it.vi;
-  if(sw!==it.vi&&viVisLen(sw)<=n){ use(sw,'dùng từ ngắn cho vừa chỗ'); return; }
-  function abbr(from){ if(!one||!over) return false;   /* 14:21: shorter words first; one letter for a word only when nothing else fits */ var ab=viAbbr(from,n)||(from!==it.vi?viAbbr(it.vi,n):''); if(ab){ use(ab,'viết tắt cho vừa chỗ'); return true; } return false; }
-  if(!(keys().length||groqKeys().length||(typeof vipOn==='function'&&vipOn()))){ abbr(it.vi); return; }
-  it.shortWait=1;
-  var en=fsT(it), pr=fsPrompt([en])+'\nIMPORTANT: this text has room for only '+n+' letters on the screen. Its translation "'+String(it.vi).replace(/"/g,"'")+'" is too long. Write it shorter, at most '+n+' letters, like a game menu would, with exactly the same meaning, every {{1}} kept. Use whole, shorter Vietnamese words or a shorter way to say it (English words players know like game, camera, menu are fine). Do NOT abbreviate: no initials with dots, no cut words like "Cam" or "CH". It must stay easy to understand for a Vietnamese player.';
-  askText(pr,en,SCHEMA_FSI,SHAPE_FSI,false,'fast').then(function(r){
-    it.shortWait=0;
-    var v=r&&r.items&&r.items[0]&&String(r.items[0].vi||'').trim(); if(v) v=fsVi(it,v);
-    var ow=' '+norm(it.vi)+' ', bad=!v||/([A-Za-zÀ-ỹ]\.)/.test(v)||v.split(/\s+/).some(function(w){ var n2=norm(w); return n2.length&&n2.length<=2&&/^[a-zà-ỹ]+$/.test(n2)&&ow.indexOf(' '+n2+' ')<0; });   /* initials or a cut word ("CH", "Cam"): not used */
-    if(!bad&&viVisLen(v)<=n){ use(v,'viết ngắn lại cho vừa chỗ'); return; }
-    if(abbr(!bad&&viVisLen(v)<viVisLen(it.vi)?v:it.vi)) return;
-    if(!bad&&viVisLen(v)<viVisLen(it.vi)) use(v,'viết ngắn lại cho vừa chỗ'); else later(function(){ S.fs.on?fsDraw():flDraw(); },0);
-  },function(){ it.shortWait=0; abbr(it.vi)||later(function(){ S.fs.on?fsDraw():flDraw(); },0); });
-}
+function fsShorten(it){ if(!it||it.shortTried) return; it.shortTried=1; later(function(){ S.fs.on?fsDraw():flDraw(); },0); }   /* only the mark: it was tried at the limits; the tab / hint rule then decides */
 /* the pieces that did not fit at the usual limits ask for shorter words: a one-line text or a label */
 function fsShortAsk(layer,view){
   try{
@@ -12490,10 +12467,10 @@ function fsShortAsk(layer,view){
       if(it.shortTried) return;
       var pcs=el.dataset.lines?[].slice.call(el.children):[el]; if(pcs.length!==1||el.dataset.para) return; var d=pcs[0]; if(!d.dataset.tight) return;
       var need=+d.dataset.need||0, room=+d.dataset.roomw||0; if(!(need>0&&room>0)) return;
-      fsShorten(it,Math.max(2,Math.floor(viVisLen(it.vi)*room/need)),!!d.dataset.over); });
+      fsShorten(it); });
   }catch(e){}
 }
-function fsShortUse(list){ list.forEach(function(it){ var v=it&&it.vi&&S.fsShort[fsShortK(it)]; if(v&&v!==it.vi){ it.vi=v; it.shortTried=1; } }); }
+function fsShortUse(list){}
 function fsFloor(el,f){ return Math.max(7,(+el.dataset.f0||f)*FS_SH); }
 /* one Vietnamese line at its present letter size: its width, how much it is squeezed, where it starts */
 function fsLineW(d){
@@ -12579,9 +12556,13 @@ function fsSameSize(layer){
   var capped=[];
   P.forEach(function(p){ var r=p.d.getBoundingClientRect(); p.cy=(r.top+r.bottom)/2; p.hh=r.height; p.l=r.left; p.r=r.right; });
   P.forEach(function(p){ if(!(p.f0>0)) return;
-    var m=P.filter(function(o){ return o!==p&&o.f0>0&&Math.abs(o.cy-p.cy)<Math.max(p.hh,o.hh)*0.5&&Math.min(Math.abs(o.l-p.r),Math.abs(p.l-o.r))<p.f0*4; }).map(function(o){ return o.f0; }).sort(function(a,b){ return a-b; });
+    /* 24/12/2026 (shop: "cỡ chữ chưa đúng"; the chosen tab "HIỂN THỊ", dark letters in its white box, measured a size above
+       the tabs beside it): the tabs of one bar (and the labels of one row of hints) are one letter size in the game. There
+       a label only 6% bigger than two or more others of one size on its row takes their size, however far along the row */
+    var tb=!!p.d.dataset.tab;
+    var m=P.filter(function(o){ return o!==p&&o.f0>0&&Math.abs(o.cy-p.cy)<Math.max(p.hh,o.hh)*0.5&&(tb&&o.d.dataset.tab||Math.min(Math.abs(o.l-p.r),Math.abs(p.l-o.r))<p.f0*4); }).map(function(o){ return o.f0; }).sort(function(a,b){ return a-b; });
     if(m.length<2||m[m.length-1]>m[0]*1.15) return; var md=m[m.length>>1];
-    if(p.f0>md*1.3){ p.f0=md; p.d.dataset.f0=md; if(p.f>md){ p.f=md; p.d.style.fontSize=md.toFixed(1)+'px'; if(p.box){ if(capped.indexOf(p.box)<0) capped.push(p.box); } else if(p.d.dataset.one) fsLabelPlace(p.d); } } });
+    if(p.f0>md*(tb?1.06:1.3)){ p.f0=md; p.d.dataset.f0=md; if(p.f>md){ p.f=md; p.d.style.fontSize=md.toFixed(1)+'px'; if(p.box){ if(capped.indexOf(p.box)<0) capped.push(p.box); } else if(p.d.dataset.one) fsLabelPlace(p.d); } } });
   P=P.filter(function(p){ return p.f0>0&&p.f>0&&String(p.d.textContent||'').trim(); }).sort(function(a,b){ return a.f0-b.f0; });
   var redo=[];
   for(var i=0;i<P.length;){
@@ -12787,9 +12768,28 @@ function fsInk(r){
     /* the letters' body: the rows where most of the ink is (the small letters' body, or the capitals when every letter
        is one). Its top is the small letters' top, its bottom the baseline; the thin rows above (capitals, ascenders)
        and below (g, p, y) are left out */
-    var mx=0; for(var y5=t;y5<=bt;y5++) mx=Math.max(mx,cnt[y5]);
+    /* 24/12/2026 (shop, GTA VI: "cỡ chữ chưa đúng", the fridge menu "PATRIOT BEER / PROTEIN SHAKE": the Vietnamese 20-39%
+       taller than the game's letters): the game's letters are white with a black line round them, over the picture. The
+       line round them was measured as part of the letters (2 points more at the top and at the bottom of letters 15
+       points tall). When the ink has two tones, one lighter and one darker than the background, and one of them reaches
+       further both above and below the other, that one is the line round the letters: the letters' height (and their
+       body, their baseline) is taken from the other, the letters' own colour. The cover still hides all of it. */
+    var kt=-1, kb=-1;
+    (function(){
+      var lb=best[0]*0.3+best[1]*0.59+best[2]*0.11, cL=new Uint16Array(H), cD=new Uint16Array(H), nL=0, nD=0;
+      for(var y=t;y<=bt;y++) for(var x=xa;x<xb;x++){ if(skip[x]||!ink[y*W+x]) continue; var o=(y*W+x)*4;
+        if(d[o]*0.3+d[o+1]*0.59+d[o+2]*0.11>lb){ cL[y]++; nL++; } else { cD[y]++; nD++; } }
+      var n=nL+nD; if(n<30||Math.min(nL,nD)<n*0.18) return;
+      function ext(c){ var a=-1, z=-1; for(var y=t;y<=bt;y++) if(c[y]>=need){ if(a<0) a=y; z=y; } return [a,z]; }
+      var eL=ext(cL), eD=ext(cD); if(eL[0]<0||eD[0]<0) return;
+      var fill=eD[0]<eL[0]&&eD[1]>eL[1]?cL:eL[0]<eD[0]&&eL[1]>eD[1]?cD:null; if(!fill) return;
+      var eF=fill===cL?eL:eD, hF=eF[1]-eF[0]+1, hA=bt-t+1; if(hF<hA*0.5||hF<3) return;   /* a thin line round the letters, not half of them */
+      kt=eF[0]; kb=eF[1]; cnt=Array.prototype.slice.call(fill);
+    })();
+    var bT=kt>=0?kt:t, bB=kt>=0?kb:bt;
+    var mx=0; for(var y5=bT;y5<=bB;y5++) mx=Math.max(mx,cnt[y5]);
     var dt=-1, db=-1, ct=-1, gp=0;
-    for(var y6=t;y6<=bt;y6++){ if(cnt[y6]>=mx*0.5){ if(ct<0) ct=y6; gp=0; if(dt<0||y6-ct>db-dt){ dt=ct; db=y6; } } else if(ct>=0&&++gp>1){ ct=-1; gp=0; } }
+    for(var y6=bT;y6<=bB;y6++){ if(cnt[y6]>=mx*0.5){ if(ct<0) ct=y6; gp=0; if(dt<0||y6-ct>db-dt){ dt=ct; db=y6; } } else if(ct>=0&&++gp>1){ ct=-1; gp=0; } }
     var body=db-dt>=2?{xt:(sy+dt/k)/vh, bl:(sy+(db+1)/k)/vh}:{};
     /* 8/12/2026 14:21: where each button is on the line, and the runs of letters between them (from the picture, not
        from the letters read: the reader reads a button as "R", "O" or not at all) */
@@ -12801,7 +12801,37 @@ function fsInk(r){
       if(!cw||lastEnd!=null&&q[0]-lastEnd>=lhp*0.6){ cw=[a,z]; tgw.push(cw); } else cw[1]=z;
       lastEnd=q[1]; });
     var rn=runs.map(function(q,i){ return {a:(sx+q[0]/k)/vw,z:(sx+q[1]/k)/vw,h:rv[i],ic:isIc[i]?1:0,sl:slv[i]?1:0}; });
-    return {t:(sy+t/k)/vh, b:(sy+(bt+1)/k)/vh, xt:body.xt, bl:body.bl, nic:nic, il:icon&1?(sx+xa/k)/vw:null, ir:icon&2?(sx+xb/k)/vw:null, ics:ics, tg:tg, tgw:tgw, rn:rn, lhn:lhp/k/vw};
+    /* 24/12/2026 (shop: "canh lề chưa triệt để còn thấy chữ tiếng Anh gốc ở đầu, đè nút hướng dẫn"; a sliver of the "P" of
+       "PATRIOT BEER" left of "BIA PATRIOT", "QUAY LẠI" drawn over the ◯ of "BACK ◯"): the reader's box often starts a
+       point or two inside the first letter, and a button the reader did not read stands just outside it. The picture
+       beside the box, on each side (2.6 line heights), tells both:
+       - the letters' own ink going on past the box's end (no taller than the letters, no gap): the cover reaches there;
+       - then a gap and a piece about as wide as tall and taller than the letters: a button. The Vietnamese never
+         covers it and grows away from it (fsInkAll). */
+    function sideScan(dir){
+      var room=dir<0?sx:vw-(sx+sw), e=Math.min(Math.round(lhp/k*2.6),Math.floor(room)); if(e<3) return null;
+      var ssx=dir<0?sx-e:sx+sw, We=Math.max(2,Math.round(e*k));
+      fsInkCv.width=We; fsInkCv.height=H; fsInkG.drawImage(video,ssx,sy,e,sh,0,0,We,H);
+      var q=fsInkG.getImageData(0,0,We,H).data, cB=[], cA=[], cT=[], cZ=[], i, y;
+      for(i=0;i<We;i++){ var x=dir<0?We-1-i:i, nb=0, na=0, tp=H, bm=-1;
+        for(y=0;y<H;y++){ var o=(y*We+x)*4; if(Math.abs(q[o]-best[0])+Math.abs(q[o+1]-best[1])+Math.abs(q[o+2]-best[2])>110){ if(y>=t&&y<=bt) nb++; if(y>=y0c&&y<y1c) na++; if(y<tp) tp=y; bm=y; } }
+        cB.push(nb); cA.push(na); cT.push(tp); cZ.push(bm); }
+      var hL=bt-t+1, tol=Math.max(1,Math.round(hL*0.12)), g1=Math.max(1,Math.round(lhp*0.05)), ov=0, lim=Math.round(lhp*0.9);
+      /* the pieces of ink beside the box, from its end outward (a gap of a point or two inside a piece allowed) */
+      var R=[], cur=null;
+      for(i=0;i<We;i++){ if(cA[i]||cB[i]){ if(cur&&i-cur.z<=g1){ cur.z=i+1; } else { cur={a:i,z:i+1,tp:H,bm:-1}; R.push(cur); } if(cT[i]<cur.tp) cur.tp=cT[i]; if(cZ[i]>cur.bm) cur.bm=cZ[i]; } }
+      var k0=0, ic=null, sepMin=Math.max(2,Math.round(lhp*0.1));
+      /* a piece touching the box's end, no taller than the letters and short: the end of the first (or last) letter */
+      if(R.length&&R[0].a<=g1&&R[0].tp>=t-tol&&R[0].bm<=bt+tol&&R[0].z<=lim){ ov=R[0].z; k0=1; }
+      var c=R[k0];
+      if(c){ var g=c.a-(k0?R[0].z:0), w=c.z-c.a, hq=c.bm-c.tp+1, closed=c.z<We-1||e>=Math.floor(room);
+        if(g>=(k0?sepMin:0)&&g<=lhp&&closed&&w>=lhp*0.45&&w<=lhp*1.9&&w<=hq*1.7&&w>=hq*0.5&&hq>=hL*1.12) ic=[c.a,c.z]; }   /* right after the words, about as wide as tall, taller than the letters: a button */
+      return {ov:ov, ic:ic};
+    }
+    var sdL=null, sdR=null; try{ sdL=sideScan(-1); sdR=sideScan(1); }catch(e2){}
+    var lx=sdL&&sdL.ov?(sx-sdL.ov/k)/vw:null, rx=sdR&&sdR.ov?(sx+sw+sdR.ov/k)/vw:null;
+    var oil=sdL&&sdL.ic?[(sx-sdL.ic[1]/k)/vw,(sx-sdL.ic[0]/k)/vw]:null, oir=sdR&&sdR.ic?[(sx+sw+sdR.ic[0]/k)/vw,(sx+sw+sdR.ic[1]/k)/vw]:null;
+    return {t:(sy+t/k)/vh, b:(sy+(bt+1)/k)/vh, xt:body.xt, bl:body.bl, kt:kt>=0?(sy+(kt-0.5)/k)/vh:null, kb:kt>=0?(sy+(kb+1.5)/k)/vh:null, lx:lx, rx:rx, oil:oil, oir:oir, nic:nic, il:icon&1?(sx+xa/k)/vw:null, ir:icon&2?(sx+xb/k)/vw:null, ics:ics, tg:tg, tgw:tgw, rn:rn, lhn:lhp/k/vw};
   }catch(e){ return null; }
 }
 /* 8/12/2026 14:21 (the shop's rule for button hints: "canh lề trái phải của nút để chữ canh sát cạnh nút nhưng không
@@ -12951,7 +12981,23 @@ function fsHintSplit(b){
     delete o.et; delete o.ic; delete o.vi;
     return o; });
 }
-function fsInkAll(list){ list.forEach(function(it){ if(fsTurn(it)) return; var E=String(it.en||'').split('\n'), lr=it.lr||(E.length===1?[{x:it.x,y:it.y,w:it.w,h:it.h}]:null); if(!lr||lr.length!==E.length) return; if(!it.lr) it.lr=lr; lr.forEach(function(r){ if(!r.ink) r.ink=fsInk(r); }); }); }
+function fsInkAll(list){ list.forEach(function(it){ if(fsTurn(it)) return; var E=String(it.en||'').split('\n'), lr=it.lr||(E.length===1?[{x:it.x,y:it.y,w:it.w,h:it.h}]:null); if(!lr||lr.length!==E.length) return; if(!it.lr) it.lr=lr; lr.forEach(function(r){ if(!r.ink) r.ink=fsInk(r); });
+  /* 24/12/2026 ("đè nút hướng dẫn": "QUAY LẠI" over the ◯ of "BACK ◯"): a one-line label with a button seen in the
+     picture right after its words and none before them ends at that button and grows to the left; a button before
+     and none after: it starts after the button and grows to the right. The picture decides, whatever the reader made
+     of the button (a letter, a sign, or nothing). Not a tab, a row of hints or a phone message: they have their own rules */
+  if(lr.length===1&&!it.inPh&&!it.tab&&!it.tabRow&&!it.hint&&!it.hbar&&!it.alI){ var k=lr[0].ink;
+    if(k){ var bR=!!k.oir||k.ir!=null, bL=!!k.oil||k.il!=null;
+      if(k.oir&&!bL&&it.al!=='r'){ it.al='r'; it.alI=1; delete it.alA; }
+      else if(k.oil&&!bR&&it.al!=='l'&&it.al!=='r'){ it.al='l'; it.alI=1; delete it.alA; } } }
+  /* 24/12/2026 (report 20:55: "G CONTROL SCHEME", "4 CONTROL SCHEME" left in English or drawn "4 SƠ ĐỒ ĐIỀU KHIỂN", "R ẨN NẤP"
+     beside the R1 button): the reader gives a button as a lone letter or figure before (or after) the words. When the
+     picture shows a button there, that lone letter is the button, not a word: left out of the text (the game's own
+     button stays where it is). Short labels only (three words at most), never a sentence */
+  if(lr.length===1&&!it.inPh&&!it.btnCut){ var kq=lr[0].ink, en0=String(it.en||''), mh, mt;
+    if(kq&&(kq.oil||kq.il!=null)&&(mh=en0.match(/^([0-9A-Za-z])\s+(\S.*)$/))&&/[A-Za-z]{2}/.test(mh[2])&&wordsOf(mh[2])<=3){ it.en=mh[2]; it.btnCut=1; if(it.et) it.et=String(it.et).replace(/^[0-9A-Za-z]\s+/,''); delete it.vi; }
+    else if(kq&&(kq.oir||kq.ir!=null)&&(mt=en0.match(/^(.*\S)\s+([0-9A-Za-z])$/))&&/[A-Za-z]{2}/.test(mt[1])&&wordsOf(mt[1])<=3){ it.en=mt[1]; it.btnCut=1; if(it.et) it.et=String(it.et).replace(/\s+[0-9A-Za-z]$/,''); delete it.vi; } }
+}); }
 var fsMeasG=document.createElement('canvas').getContext('2d');
 /* C5 (7/12/2026): the same text at the same place is measured again at every read, a few % differently each time, so a
    menu row grew and shrank as the screen was read again. A text keeps the letter size it was first drawn with; a new
@@ -12984,12 +13030,13 @@ function fsLineGeom(it,vw2h){
   function slant(r){ return tA>0.01?Math.max(0.45,(r.h-tA*r.w*vw2h)/r.h):1; }
   o.lr.forEach(function(r,i){
     if(r.ink){ var m=fsMeasG.measureText(String(E[i]||'').replace(/\{\{\d+\}\}|\[(?:CROSS|CIRCLE|SQUARE|TRIANGLE|[LR][123]|LSTICK|RSTICK|TOUCHPAD|OPTIONS|CREATE|PS)\]/g,'').replace(/[^\x20-\x7E]/g,'').replace(/\s+/g,' ').trim()||'Ag'), a=(m.actualBoundingBoxAscent||72)/100, dd=Math.max(0,(m.actualBoundingBoxDescent||0)/100);
-      var F=(r.ink.b-r.ink.t)/Math.max(0.3,a+dd), bl0=r.ink.t+a*F;
+      var iT=r.ink.kt!=null?r.ink.kt:r.ink.t, iB=r.ink.kt!=null?r.ink.kb:r.ink.b;   /* 24/12/2026: letters with a line round them: their own height, without the line (fsInk) */
+      var F=(iB-iT)/Math.max(0.3,a+dd), bl0=iT+a*F;
       /* 8/12/2026 07:39 (the shop's rule): letters only, by the kind there is more of. More small letters: the small
          letters' body measured in the picture against the small letters' body of Hóng Sub's font; more capitals: the
          capitals' height (top of the letters to the baseline) against its capitals. A measure far from the whole
          letters' one (a body not found right) is not used */
-      if(r.ink.bl!=null&&/[A-Za-z]/.test(E[i]||'')){ var caps=capsText(E[i]), ref=caps?r.ink.bl-(r.ink.xt!=null?Math.max(r.ink.t,r.ink.xt-(r.ink.bl-r.ink.xt)*0.15):r.ink.t):r.ink.bl-r.ink.xt, F1=ref/fontRatio(font,caps);   /* 22:21 (shop, "AIM / INTERACT" drawn far bigger than the other labels): the capitals' height is the band where the capitals are, a "/" reaching above them does not count */
+      if(r.ink.bl!=null&&/[A-Za-z]/.test(E[i]||'')){ var caps=capsText(E[i]), ref=caps?r.ink.bl-(r.ink.xt!=null?Math.max(iT,r.ink.xt-(r.ink.bl-r.ink.xt)*0.15):iT):r.ink.bl-r.ink.xt, F1=ref/fontRatio(font,caps);   /* 22:21 (shop, "AIM / INTERACT" drawn far bigger than the other labels): the capitals' height is the band where the capitals are, a "/" reaching above them does not count */
         if(F1>F*0.72&&F1<F*1.3){ F=F1; bl0=r.ink.bl; } }
       /* 8/12/2026 07:20 (shop, GTA VI: "Giữ L2 ngắm" and the hint bar in letters far bigger than the game's): a line
          with a button icon was measured with the icon, which is taller than the letters. When no icon was found in
@@ -13005,7 +13052,7 @@ function fsLineGeom(it,vw2h){
   var lett=E.map(function(e){ return (String(e||'').replace(/\{\{\d+\}\}|\[[A-Z0-9]+\]/g,'').match(/[A-Za-z\u00C0-\u1EF9]/g)||[]).length>=2; });
   var Fv=lett.some(Boolean)?Fs.filter(function(v,i){ return lett[i]; }):Fs;
   var srt=Fv.slice().sort(function(a,b){ return a-b; }), F=fsSzKeep(it,srt[Math.floor(srt.length/2)]);   /* one letter size for the whole text, like the English; the same as last time for the same text (fsSzKeep) */
-  var one=o.lr.length===1, ik=one&&o.lr[0].ink, icR=one&&(it.al==='r'||!!(ik&&ik.ir!=null)), icL=one&&(it.al==='l'||!!(ik&&ik.il!=null));   /* a label with a button icon after it (or before it): the icon stays visible */
+  var one=o.lr.length===1, ik=one&&o.lr[0].ink, icR=one&&(it.al==='r'||!!(ik&&(ik.ir!=null||ik.oir))), icL=one&&(it.al==='l'||!!(ik&&(ik.il!=null||ik.oil)));   /* a label with a button icon after it (or before it): the icon stays visible */
   return o.lr.map(function(r,i){
     /* 8/12/2026 08:15 (shop: "chữ đã nhỏ nhưng khung chưa nhỏ", "Giữ L2 để ngắm" small in a tall grey box): a line not
        measured is covered over its letters' band (the English letters are about as tall as the size taken), centred in
@@ -13020,7 +13067,24 @@ function fsLineGeom(it,vw2h){
     var pl=icL?0:px, pr=icR?0:px, rx=r.x, rw=r.w;
     if(r.ink&&r.ink.ir!=null&&r.ink.ir<rx+rw){ rw=Math.max(0.004,r.ink.ir-rx+px*0.6); }   /* the icon seen in the picture after the words: the box ends before it */
     if(r.ink&&r.ink.il!=null&&r.ink.il>rx){ var nx=r.ink.il-px*0.6; rw=Math.max(0.004,rx+rw-nx); rx=nx; }
-    return {x:rx-pl,w:rw+pl+pr,y:top,h:bot-top,f:F,pt:bl-fa*F-top,lh:(fa+fd)*F,vi:v,rh:r.h,rx:r.x,rw:r.w,ry:r.y};
+    /* 24/12/2026 ("còn thấy chữ tiếng Anh gốc ở đầu"): the cover starts where the first letter really starts and ends
+       where the last one really ends (fsInk looked beside the reader's box), with a point to spare; never onto a button */
+    var cx0=rx-pl, cx1=rx+rw+pr, e1=Math.max(0.0006,(bt-t)*0.07/vw2h);
+    if(r.ink&&r.ink.il==null) cx0=Math.min(cx0,(r.ink.lx!=null?r.ink.lx:rx)-e1);   /* the point to spare also when the box's end is right on the letter's edge */
+    if(r.ink&&r.ink.ir==null) cx1=Math.max(cx1,(r.ink.rx!=null?r.ink.rx:rx+rw)+e1);
+    if(r.ink&&r.ink.oil) cx0=Math.max(cx0,r.ink.oil[1]+e1*0.5);
+    if(r.ink&&r.ink.oir) cx1=Math.min(cx1,r.ink.oir[0]-e1*0.5);
+    /* 24/12/2026 ("canh lề chưa triệt để": the rows of one menu started at different places, "Bản đồ" 8 points before
+       the others, "Trợ giúp" 9 points after): the Vietnamese starts where the first English letter really starts (and a
+       right-set one ends where the last letter really ends), as seen in the picture, not where the reader's box
+       happens to start. The first and last pieces of ink of the line are its first and last letters (a button found in
+       the line is not: the box was already moved past it above) */
+    var aL=r.x, aR=r.x+r.w, kI=r.ink;
+    if(kI){ var LT=(kI.rn||[]).filter(function(q){ return !q.ic&&!q.sl; });
+      if(kI.il==null){ if(kI.lx!=null) aL=kI.lx; else if(LT.length&&LT[0].a>aL&&LT[0].a<aL+r.h*1.2/vw2h) aL=LT[0].a; } else aL=Math.max(aL,rx);
+      if(kI.ir==null){ if(kI.rx!=null) aR=kI.rx; else if(LT.length&&LT[LT.length-1].z<aR&&LT[LT.length-1].z>aR-r.h*1.2/vw2h) aR=LT[LT.length-1].z; } else aR=Math.min(aR,rx+rw); }
+    if(!(aR>aL)){ aL=r.x; aR=r.x+r.w; }
+    return {x:cx0,w:Math.max(0.004,cx1-cx0),y:top,h:bot-top,f:F,pt:bl-fa*F-top,lh:(fa+fd)*F,vi:v,rh:r.h,rx:aL,rw:aR-aL,ry:r.y};
   });
 }
 /* 9/12/2026 23:13 (the shop's rule, "neo chữ"): the Vietnamese starts where the English starts. A text set on the left
@@ -13113,8 +13177,9 @@ function fsTiltOf(it,G,b){
   }catch(e){ return null; }
 }
 function fsAnchorPad(g,al,b){
-  if(al==='left'){ var pl=Math.max(0,Math.min(10,(g.rx-g.x)*b.w)); return pl>2?'padding-left:'+pl.toFixed(1)+'px;':''; }
-  if(al==='right'){ var pr=Math.max(0,Math.min(10,(g.x+g.w-g.rx-g.rw)*b.w)); return pr>2?'padding-right:'+pr.toFixed(1)+'px;':''; }
+  var cap=Math.max(10,(g.lh||0)*b.h*0.6);   /* 24/12/2026: up to 0.6 of a line (the reader's box sometimes starts well before the first letter) */
+  if(al==='left'){ var pl=Math.max(0,Math.min(cap,(g.rx-g.x)*b.w)); return pl>1?'padding-left:'+pl.toFixed(1)+'px;':''; }
+  if(al==='right'){ var pr=Math.max(0,Math.min(cap,(g.x+g.w-g.rx-g.rw)*b.w)); return pr>1?'padding-right:'+pr.toFixed(1)+'px;':''; }
   return '';
 }
 function fsLinesHtml(it,b,font,list){
@@ -13666,12 +13731,28 @@ async function fsFrames(g,sx,sy,sw,sh,W,H){
   g.globalAlpha=1; return n;
 }
 function fsPhoneMax(){ return load('outN',0)>0&&Date.now()-load('outAt',0)<864e5?0.45:0.6; }   /* after iOS / Android closed the page during the last day: 720 px */
-async function fsRead(sx,sy,sw,sh,maxW){
+/* 24/12/2026 (shop, GTA VI settings: a giant "CÀI" over the left panel and the tab bar's words in a huge box in the
+   middle of the screen, the menu's labels taken for "chữ chạy theo cảnh", boxes flashing): every read of the picture
+   uses one work canvas (fsv). A read that had finished its reading and was waiting for its translations cleared, when
+   it ended, the busy mark of the check of the boxes (flVerify) that had started meanwhile; the next whole-screen read
+   then started while that check was still reading its small pieces. The small piece took the canvas in the middle of
+   the whole-screen read, and the boxes found on the whole screen were placed as if found in that small piece (ten
+   times too big, somewhere else). Reads now take their turn one after another, whoever starts them; a read that hangs
+   gives the turn up after 45 s. And a read whose canvas is not the one it drew is thrown away, never placed. */
+var fsReadQ=Promise.resolve();
+function fsRead(sx,sy,sw,sh,maxW){
+  var p=fsReadQ.then(function(){ return fsRead0(sx,sy,sw,sh,maxW); });
+  fsReadQ=new Promise(function(res){ var t=setTimeout(res,45000), end=function(){ clearTimeout(t); res(); }; p.then(end,end); });
+  return p;
+}
+async function fsRead0(sx,sy,sw,sh,maxW){
   var big=maxW>=1400&&sw*sh>=(video.videoWidth*video.videoHeight||1)*0.5;
   if(big){ if(S.fsScale==null&&(PH||IOS)) S.fsScale=fsPhoneMax(); maxW=Math.round(maxW*(S.fsScale||1)); }   /* phones start at 960 (report 2165, iPhone: picture stood still while the whole screen was read) */   /* a slow machine reads the whole screen smaller (12/2026) */
   var sc=Math.min(2,maxW/sw); fsv.width=Math.round(sw*sc); fsv.height=Math.round(sh*sc);
+  var cw0=fsv.width, ch0=fsv.height;
   var g=fsv.getContext('2d'); g.imageSmoothingQuality='high'; await fsFrames(g,sx,sy,sw,sh,fsv.width,fsv.height);
   var rt0=Date.now(), o=await HsOcr.read(fsv,{blocks:true,icons:true,pause:ocrYield(Date.now())}), vw=video.videoWidth, vh=video.videoHeight, out=[];
+  if(fsv.width!==cw0||fsv.height!==ch0||o.W!==cw0||o.H!==ch0){ if(!S.fsMixLog||Date.now()-S.fsMixLog>60000){ S.fsMixLog=Date.now(); log('chữ trên màn hình: hình đang đọc bị thay giữa chừng, bỏ lần đọc này'); } return []; }
   if(big){ var ms=Date.now()-rt0; S.fsMs=S.fsMs==null?ms:S.fsMs*0.7+ms*0.3; var f0=S.fsScale||1;
     if(S.fsMs>1600&&f0>0.6) S.fsScale=Math.round((f0-0.2)*10)/10; else if(S.fsMs<500&&f0<1) S.fsScale=Math.round((f0+0.2)*10)/10;
     if((PH||IOS)&&(S.fsScale||1)>fsPhoneMax()) S.fsScale=fsPhoneMax();   /* phones never read the whole screen above 960 px (12/2026: iPhones read it at 1600 px when idle, the next busy screen - a phone in the game full of text - took ~2.6 s, the picture stood still and iOS closed the app's page) */
@@ -14231,7 +14312,7 @@ function fsPhSame(layer){ try{
     if(p.para){ var h0=p.el.offsetHeight, r=parseFloat(p.d.style.lineHeight)/p.f||1.25; p.d.style.fontSize=to+'px'; p.d.style.lineHeight=(to*r).toFixed(1)+'px'; p.d.style.minHeight=h0+'px'; p.el.style.height=Math.max(h0,p.d.scrollHeight)+'px'; }
     else p.d.style.fontSize=to+'px'; });
 }catch(e){} }
-if(/[?&]hstest\b/.test(location.search)) window.__hsT={psRtt:function(ms,rem){ PS.last={name:"PS5-330",remote:!!rem}; psRttSeen(ms); return {weak:psWeakNow(),msg:($("hsPsMsg")||{}).textContent||""}; },fsFlank:function(it){ return fsFlank(it); },alignGuess:function(l){ fsAlignGuess(l); },gfList:function(){ return gfList(); },gfArt:function(e){ return gfArt(e); },gfShow:function(p){ S.gfPage=p; fullGamesUi(); },gameName:function(b){ return fsGameName(b); },inkSlope:function(r){ return fsInkSlope(r); },tiltOf:function(it){ var b=videoBox(), G=fsLineGeom(it,b.w/b.h); return {G:G&&G.map(function(g){ return [g.rx,g.ry,g.rw,g.rh,g.lh]; }),t:fsTiltOf(it,G,b),turn:!!fsTurn(it)}; },tmJunk:function(k,e){ return tmShareJunk(k,e); },lblNear:function(t,tab){ return fsLblNear(t,tab); },lblRun:function(b,lz){ return fsLblRun(b,lz); },tabCut:function(b,cv){ return fsTabCut(b,cv); },lblFix:function(n){ return fsLblFix(n); },lblAsk:function(n){ return fsLblAsk(n); },bubCut:function(a,c,t){ return fsBubCut(flc,a,c,t||0); },bubSpan:function(b){ fsBubSpan(b,flc); return b.bubB; },flcGrab:function(){ var sc=Math.min(1,960/video.videoWidth); flc.width=Math.round(video.videoWidth*sc); flc.height=Math.round(video.videoHeight*sc); flcx.drawImage(video,0,0,flc.width,flc.height); FLC_N++; return [flc.width,flc.height]; },viFix:function(it){ fsViFix(it); return it.vi; },dictLoad:function(){ dictLoad(); return !!DICT.common; },nameLn:function(t){ return fsNameLn(t); },picArea:function(){ return picArea(); },camRect:function(r){ return camRect(r); },jlPair:jlPair,jlRole:jlRole,jlVoice:jlVoice,jlVo:function(){ return S.jlVo; },ptPush:function(f,t){ PT.hist.push({t:t||Date.now(),f:f}); },ptClear:function(){ PT.hist.length=0; },sayEn:function(t){ return sayEn(t); },sayAsk:function(){ return sayAsk(); },sayQ:function(){ return SAYQ.slice(); },sameBox:function(a,b){ return fsSameBox(a,b); },noOverlap:function(l){ return fsNoOverlap(l); },hintPlace:function(i,l){ return fsHintPlace(i,l); },hintCut:function(t){ return fsHintCut(t); },hintRow:function(b){ return fsHintRow(b); },btnTail:function(b){ fsBtnTail(b); return b; },noAi:function(k){ return khoNoAi(k); },kHit:function(g,e){ khoHit(g,e); },naw:function(t){ return naWaitOf(t); },snap:function(el,it){ return fsSnap(el,it); },runIcons:function(k){ return fsRunIcons(k); },inkAll:function(l){ fsInkAll(l); return l; },splitList:function(l){ return fsSplitList(l); },dropDist:function(l){ fsDropDist(l); return l; },mergePara:function(l){ var sc=Math.min(1,960/video.videoWidth); flc.width=Math.round(video.videoWidth*sc); flc.height=Math.round(video.videoHeight*sc); flcx.drawImage(video,0,0,flc.width,flc.height); return fsMergePara(l,flc); },fsKnown:fsKnown,fsCache:function(){ return S.fs.cache; },fsReset:fsKnownReset,phFind:function(){ return fsPhoneFind(fsSig()); },phKeep:function(b,P){ S.fph=P; return fsPhoneKeep(b); },phSplit:function(b,P){ S.fph=P; return fsPhoneSplit(b,flc); },phMerge:function(a,P){ S.fph=P; return fsPhoneMerge(a,flc); },flTick:function(){ flTick(S.fl.seq); },flSig:function(it){ return flPatch(fsSig(),it); },dict:function(){ dictLoad(); return !!DICT.common; },fsTabBand:function(b){ return fsTabBand(b); },fsHintSplit:function(b){ return fsHintSplit(b); },fsInk:function(r){ return fsInk(r); },fsEnPieces:function(b){ return fsEnPieces(b); },viAbbr:function(v,n){ return viAbbr(v,n); },fsLineGeom:function(it,k){ return fsLineGeom(it,k); },capsText:function(t){ return capsText(t); },tmLoad:function(n){ return tmLoad(n); },tmAsk:function(t,o){ return tmAsk(t,o); },tm:function(){ return {n:S.tm.n,total:S.tm.total,rows:S.tm.rows,loading:S.tm.loading,last:S.tm.last,seq:S.tm.n}; },tmE:function(k){ return tmE(S.tm,k)||null; },tmK:function(i){ return tmK(S.tm,i); },tmI:function(k){ var i=tmI(S.tm,k); return i==null?null:i; },tmFind:function(t){ var r=tmFind(t); return r?r.vi:null; },vbox:function(){ var b=videoBox(); return {l:b.r.left+b.l,t:b.r.top+b.t,w:b.w,h:b.h}; },st:function(){ return S; },shot:function(){ return reportShot(); },reportText:function(){ return reportText(); },fsSig:function(){ return fsSig(); },psGameSeen:function(l){ return psGameSeen(l); },PS:function(){ return PS; },fsShort:function(){ return S.fsShort; },flFine:function(it){ return flFine(it); },flFineCorr:function(a,b){ return flFineCorr(a,b); },flPatch:function(g,it){ return flPatch(g,it); },cover:function(h){ return coverShow(h); },vid:function(){ return video; },tlNote:function(t){ tvTlNote(t); },gtxMany:function(a){ return gtxMany(a); },gtx:function(t){ return gtx(t); },verWall:function(c,e){ return verWall(c,e); },verGate:function(){ return verGate(); },geminiOwn:function(p){ return geminiOwn(p,null,SCHEMA_SUB); },badKeys:function(){ return Object.keys(S.badKey).map(function(k){ return k.slice(-4); }); },logT:function(){ return LOG.slice(-60); },askText:function(){ return askText.apply(null,arguments); },translateText:function(j){ return translateText(j); },textPrompt:function(a,b,c){ return textPrompt(a,b,c); },viSame:viSame,viFitOff:viFitOff,lineMatch:lineMatch,tmEarly:function(t){ return tmEarly(t); },ocrTake:function(t,f,d){ return ocrTake(t,f,d); },dictFixT:function(t){ return dictFix(t); },viPlain:viPlain,micPressed:function(h,o){ micPressed(h,o); },guardKind:guardKind,guardSet:guardSet,voAhead:function(r){ voAhead(r); },voWarm:function(a,b,c,d){ voWarm(a,b,c,d); },S:S,GUARD:GUARD,flDraw:flDraw,fsNoOverlap:fsNoOverlap,fsUntangle:fsUntangle,flLayer:flLayer,videoBox:videoBox,flStart:flStart,flTick:flTick,flRead:flRead,flStill:flStill,fsRead:fsRead,ocrLoad:ocrLoad,video:video,flSkip:flSkip,dictJunk:dictJunk,fsWorth:fsWorth,flOwns:flOwns};   /* only for Hóng Sub's own layout test page */
+if(/[?&]hstest\b/.test(location.search)) window.__hsT={read2:function(a,b){ var pk=function(L){ return L.map(function(q){ return {en:q.en,x:+q.x.toFixed(4),y:+q.y.toFixed(4),w:+q.w.toFixed(4),h:+q.h.toFixed(4)}; }); }; return Promise.all([fsRead.apply(null,a),fsRead.apply(null,b)]).then(function(r){ return [pk(r[0]),pk(r[1])]; }); },inkOf:function(r){ return fsInk(r); },psRtt:function(ms,rem){ PS.last={name:"PS5-330",remote:!!rem}; psRttSeen(ms); return {weak:psWeakNow(),msg:($("hsPsMsg")||{}).textContent||""}; },fsFlank:function(it){ return fsFlank(it); },alignGuess:function(l){ fsAlignGuess(l); },gfList:function(){ return gfList(); },gfArt:function(e){ return gfArt(e); },gfShow:function(p){ S.gfPage=p; fullGamesUi(); },gameName:function(b){ return fsGameName(b); },inkSlope:function(r){ return fsInkSlope(r); },tiltOf:function(it){ var b=videoBox(), G=fsLineGeom(it,b.w/b.h); return {G:G&&G.map(function(g){ return [g.rx,g.ry,g.rw,g.rh,g.lh]; }),t:fsTiltOf(it,G,b),turn:!!fsTurn(it)}; },tmJunk:function(k,e){ return tmShareJunk(k,e); },lblNear:function(t,tab){ return fsLblNear(t,tab); },lblRun:function(b,lz){ return fsLblRun(b,lz); },tabCut:function(b,cv){ return fsTabCut(b,cv); },lblFix:function(n){ return fsLblFix(n); },lblAsk:function(n){ return fsLblAsk(n); },bubCut:function(a,c,t){ return fsBubCut(flc,a,c,t||0); },bubSpan:function(b){ fsBubSpan(b,flc); return b.bubB; },flcGrab:function(){ var sc=Math.min(1,960/video.videoWidth); flc.width=Math.round(video.videoWidth*sc); flc.height=Math.round(video.videoHeight*sc); flcx.drawImage(video,0,0,flc.width,flc.height); FLC_N++; return [flc.width,flc.height]; },viFix:function(it){ fsViFix(it); return it.vi; },dictLoad:function(){ dictLoad(); return !!DICT.common; },nameLn:function(t){ return fsNameLn(t); },picArea:function(){ return picArea(); },camRect:function(r){ return camRect(r); },jlPair:jlPair,jlRole:jlRole,jlVoice:jlVoice,jlVo:function(){ return S.jlVo; },ptPush:function(f,t){ PT.hist.push({t:t||Date.now(),f:f}); },ptClear:function(){ PT.hist.length=0; },sayEn:function(t){ return sayEn(t); },sayAsk:function(){ return sayAsk(); },sayQ:function(){ return SAYQ.slice(); },sameBox:function(a,b){ return fsSameBox(a,b); },noOverlap:function(l){ return fsNoOverlap(l); },hintPlace:function(i,l){ return fsHintPlace(i,l); },hintCut:function(t){ return fsHintCut(t); },hintRow:function(b){ return fsHintRow(b); },btnTail:function(b){ fsBtnTail(b); return b; },noAi:function(k){ return khoNoAi(k); },kHit:function(g,e){ khoHit(g,e); },naw:function(t){ return naWaitOf(t); },snap:function(el,it){ return fsSnap(el,it); },runIcons:function(k){ return fsRunIcons(k); },inkAll:function(l){ fsInkAll(l); return l; },splitList:function(l){ return fsSplitList(l); },dropDist:function(l){ fsDropDist(l); return l; },mergePara:function(l){ var sc=Math.min(1,960/video.videoWidth); flc.width=Math.round(video.videoWidth*sc); flc.height=Math.round(video.videoHeight*sc); flcx.drawImage(video,0,0,flc.width,flc.height); return fsMergePara(l,flc); },fsKnown:fsKnown,fsCache:function(){ return S.fs.cache; },fsReset:fsKnownReset,phFind:function(){ return fsPhoneFind(fsSig()); },phKeep:function(b,P){ S.fph=P; return fsPhoneKeep(b); },phSplit:function(b,P){ S.fph=P; return fsPhoneSplit(b,flc); },phMerge:function(a,P){ S.fph=P; return fsPhoneMerge(a,flc); },flTick:function(){ flTick(S.fl.seq); },flSig:function(it){ return flPatch(fsSig(),it); },dict:function(){ dictLoad(); return !!DICT.common; },fsTabBand:function(b){ return fsTabBand(b); },fsHintSplit:function(b){ return fsHintSplit(b); },fsInk:function(r){ return fsInk(r); },fsEnPieces:function(b){ return fsEnPieces(b); },fsLineGeom:function(it,k){ return fsLineGeom(it,k); },capsText:function(t){ return capsText(t); },tmLoad:function(n){ return tmLoad(n); },tmAsk:function(t,o){ return tmAsk(t,o); },tm:function(){ return {n:S.tm.n,total:S.tm.total,rows:S.tm.rows,loading:S.tm.loading,last:S.tm.last,seq:S.tm.n}; },tmE:function(k){ return tmE(S.tm,k)||null; },tmK:function(i){ return tmK(S.tm,i); },tmI:function(k){ var i=tmI(S.tm,k); return i==null?null:i; },tmFind:function(t){ var r=tmFind(t); return r?r.vi:null; },vbox:function(){ var b=videoBox(); return {l:b.r.left+b.l,t:b.r.top+b.t,w:b.w,h:b.h}; },st:function(){ return S; },shot:function(){ return reportShot(); },reportText:function(){ return reportText(); },fsSig:function(){ return fsSig(); },psGameSeen:function(l){ return psGameSeen(l); },PS:function(){ return PS; },flFine:function(it){ return flFine(it); },flFineCorr:function(a,b){ return flFineCorr(a,b); },flPatch:function(g,it){ return flPatch(g,it); },cover:function(h){ return coverShow(h); },vid:function(){ return video; },tlNote:function(t){ tvTlNote(t); },gtxMany:function(a){ return gtxMany(a); },gtx:function(t){ return gtx(t); },verWall:function(c,e){ return verWall(c,e); },verGate:function(){ return verGate(); },geminiOwn:function(p){ return geminiOwn(p,null,SCHEMA_SUB); },badKeys:function(){ return Object.keys(S.badKey).map(function(k){ return k.slice(-4); }); },logT:function(){ return LOG.slice(-60); },askText:function(){ return askText.apply(null,arguments); },translateText:function(j){ return translateText(j); },textPrompt:function(a,b,c){ return textPrompt(a,b,c); },viSame:viSame,viFitOff:viFitOff,lineMatch:lineMatch,tmEarly:function(t){ return tmEarly(t); },ocrTake:function(t,f,d){ return ocrTake(t,f,d); },dictFixT:function(t){ return dictFix(t); },viPlain:viPlain,micPressed:function(h,o){ micPressed(h,o); },guardKind:guardKind,guardSet:guardSet,voAhead:function(r){ voAhead(r); },voWarm:function(a,b,c,d){ voWarm(a,b,c,d); },S:S,GUARD:GUARD,flDraw:flDraw,fsNoOverlap:fsNoOverlap,fsUntangle:fsUntangle,flLayer:flLayer,videoBox:videoBox,flStart:flStart,flTick:flTick,flRead:flRead,flStill:flStill,fsRead:fsRead,ocrLoad:ocrLoad,video:video,flSkip:flSkip,dictJunk:dictJunk,fsWorth:fsWorth,flOwns:flOwns};   /* only for Hóng Sub's own layout test page */
 window.addEventListener('resize',function(){ if(S.fl.on) flDraw(); });
 /* the small picture points under a box (160x90 grey picture) */
 function flRect(it){ var x0=Math.max(0,Math.floor(it.x*160)), y0=Math.max(0,Math.floor(it.y*90)), x1=Math.min(160,Math.ceil((it.x+it.w)*160)), y1=Math.min(90,Math.ceil((it.y+it.h)*90)); return [x0,y0,Math.max(x0+1,x1),Math.max(y0+1,y1)]; }
@@ -14293,6 +14374,11 @@ function fsPhoneFind(g){
           if(px>0&&!lab[pp-1]&&g[pp-1]>=T){ lab[pp-1]=id; q[tl++]=pp-1; } if(px<W-1&&!lab[pp+1]&&g[pp+1]>=T){ lab[pp+1]=id; q[tl++]=pp+1; }
           if(py>0&&!lab[pp-W]&&g[pp-W]>=T){ lab[pp-W]=id; q[tl++]=pp-W; } if(py<H-1&&!lab[pp+W]&&g[pp+W]>=T){ lab[pp+W]=id; q[tl++]=pp+W; } }
         var bw=x1-x0+1, bh=y1-y0+1; if(a<60||bw<7||bh<14||bw>W*0.45) continue;
+        /* 24/12/2026 (shop, GTA VI, the fridge: "QUAY LẠI" in big letters over the ◯ of "BACK ◯"): a light strip of the
+           scene at the right edge of the picture (a sheet on the floor) was taken for a phone, and the hint "BACK" under it
+           for a message on that phone (drawn as a bubble, from its left, over the button). A phone held in the hand is
+           whole in the picture: a light panel cut by the picture's left, right or top edge is not one */
+        if(x0<=0||x1>=W-1||y0<=0) continue;
         var asp=(bh/H*vh)/(bw/W*vw); if(asp<1.15||asp>2.9) continue;
         /* the panel with its holes: each row from its first to its last cell of the panel */
         var filled=0, inS=new Uint8Array(bw*bh);
@@ -15215,6 +15301,7 @@ function flTick(my){
 }
 /* the boxes whose picture changed, read again one by one: same text -> it stays (new picture kept), else it goes */
 async function flVerify(my){
+  var tok={}; S.fl.busyTok=tok;   /* 24/12/2026: its own mark, so a read that ends meanwhile does not clear "busy" under it (see fsRead) */
   S.fl.busy=true; S.ocrBusy=true;
   var vnow=Date.now(), vw=video.videoWidth, vh=video.videoHeight, list=S.fl.items.filter(function(it){ return it.chk&&(it.pv||vnow-(it.vAt||0)>1800); }).sort(function(a,b){ return (b.pv?1:0)-(a.pv?1:0)||(a.soft&&!a.miss?1:0)-(b.soft&&!b.miss?1:0); }).slice(0,4), gone=[], recol=false;
   list.forEach(function(it){ it.vAt=vnow; });
@@ -15250,7 +15337,7 @@ async function flVerify(my){
       else gone.push(it);
     }
   }catch(e){}
-  finally{ S.ocrBusy=false; S.fl.busy=false; }
+  finally{ S.ocrBusy=false; if(S.fl.busyTok===tok) S.fl.busy=false; }   /* "busy" only when it is still this check's own (a read started after a stop keeps its own) */
   if(my!==S.fl.seq) return;
   if(gone.length){ S.fl.items=S.fl.items.filter(function(it){ return gone.indexOf(it)<0; }); flDraw(); }
   else if(recol) flDraw();
