@@ -9841,6 +9841,168 @@ function fsSizeNote(layer){
   }catch(e){}
 }
 function fsSizeSum(){ var Z=S.fsSz; return Z.n?Z.n+' ô đã vẽ; '+Z.small+' ô thu nhỏ quá 12%; '+Z.sq+' ô bóp ngang dưới 85%; chữ nhỏ nhất còn '+Math.round(Z.minF*100)+'% cỡ gốc; bóp mạnh nhất còn '+Math.round(Z.minS*100)+'%':'chưa vẽ ô nào'; }
+/* ---------- 24/12/2026 (shop: "làm cho tôi 1 bản thử để test dựa trên hongsub"): BẢN THỬ "nền theo hình game" ----------
+   Until now a screen-text box is one flat colour: the game's colour on a plain panel, the dark box over scenery or
+   over a see-through menu. The other app (Console Translator PC 2.0.0, looked at on 24/12) hides the English with a
+   patch made from the game's own picture, so no box shows. Here, on the computer app's own picture only (the window
+   over the game, the phones and the TV get colours, not this picture: they keep today's boxes):
+   - each box (a line, a paragraph, a label) takes as its background the picture right above it and right under it,
+     point by point across the box, run from the top colour to the bottom colour: what the game shows there without
+     the letters;
+   - boxes that touch (the lines of one text, the rows of a tight list) are one block: the colours are taken above the
+     first and under the last and shared out down the block, never from between two lines where letters are; a box with
+     another box close above or under it takes them from the middle of the room between the two;
+   - on a plain panel the box keeps today's flat colour whenever the patch would be another colour (a highlighted row
+     that hugs its words: above and under it is the menu, not the row);
+   - over scenery the letters get a thin rim (dark round light letters, light round dark ones), like a game's own HUD
+     letters, so they read without the dark box;
+   - the picture under the boxes moves (a see-through menu, a HUD line over the fight): the patches are taken again
+     about three times a second while boxes are up.
+   Nothing else changes: the same boxes, places, letter sizes and fitting. The box keeps its background colour under
+   the patch, so the picture made for the TV (fsSnap1 reads that colour) and the picture of a report are as before.
+   Off (the switch "hsFsPatch" in Cài đặt, or anywhere but the computer app): nothing here touches a box. An error
+   here leaves the box as it is today; five errors switch this off until the app is opened again. */
+var FSP_DEFAULT=true;   /* THE TEST BRANCH ONLY: on until switched off. Before this goes to main: false (customers keep today's boxes until they switch it on) */
+var FSP={cv:document.createElement('canvas'),pc:document.createElement('canvas'),g:null,fr:null,frAt:0,drawAt:0,bad:0,force:null};
+FSP.set=load('fsPatch',FSP_DEFAULT)===true;   /* the switch, as kept on this computer */
+function fspOn(){ if(FSP.bad>=5) return false; if(FSP.force!=null) return !!FSP.force; return !!D&&FSP.set; }
+/* the game's picture, small (960 across at most), read once for every box (kept for a moment: two draws in a row share it) */
+function fspFrame(){
+  var now=Date.now(); if(FSP.fr&&now-FSP.frAt<120) return FSP.fr;
+  var vw=video.videoWidth, vh=video.videoHeight; if(!vw||!vh) return null;
+  var sc=Math.min(1,960/vw), W=Math.max(2,Math.round(vw*sc)), H=Math.max(2,Math.round(vh*sc)), cv=FSP.cv;
+  if(cv.width!==W||cv.height!==H){ cv.width=W; cv.height=H; }
+  if(!FSP.g) FSP.g=cv.getContext('2d',{willReadFrequently:true});
+  FSP.g.drawImage(video,0,0,W,H);
+  FSP.fr={d:FSP.g.getImageData(0,0,W,H).data,W:W,H:H}; FSP.frAt=now; return FSP.fr;
+}
+/* the colours along one side of a box, as the picture has them: n points across the picture columns x0..x1, each the
+   middle value of the picture rows ya..yb (3 at most) */
+function fspRaw(F,x0,x1,ya,yb,n){
+  var W=F.W, d=F.d, rows=[], y, c, k; for(y=ya;y<yb;y++) if(y>=0&&y<F.H) rows.push(y); if(!rows.length) return null;
+  var a=new Float32Array(n*3);
+  for(c=0;c<n;c++){ var px=Math.max(0,Math.min(W-1,x0+Math.floor((c+0.5)*(x1-x0)/n)));
+    for(k=0;k<3;k++){ var v0=d[(rows[0]*W+px)*4+k], v=v0;
+      if(rows.length>=3){ var v1=d[(rows[1]*W+px)*4+k], v2=d[(rows[2]*W+px)*4+k]; v=v0>v1?(v1>v2?v1:(v0>v2?v2:v0)):(v0>v2?v0:(v1>v2?v2:v1)); }
+      else if(rows.length===2) v=(v0+d[(rows[1]*W+px)*4+k])/2;
+      a[c*3+k]=v; } }
+  return a;
+}
+/* how busy such a row is: the average step in brightness from one point to the next (a panel or soft scenery: under 3;
+   a row that cuts through letters: tens) */
+function fspRough(a,n){ var s=0, p=0, c, l; for(c=0;c<n;c++){ l=0.299*a[c*3]+0.587*a[c*3+1]+0.114*a[c*3+2]; if(c) s+=Math.abs(l-p); p=l; } return n>1?s/(n-1):0; }
+/* the tip of a letter or a speck taken out of such a row (the middle value over about half a letter height), then the
+   row smoothed a little */
+function fspSmooth(a,n,lp,per){
+  var r=Math.max(1,Math.min(Math.floor((n-1)/2),Math.round(lp*0.3*per))), b=new Float32Array(n*3), buf=[], c, k, i;
+  for(k=0;k<3;k++) for(c=0;c<n;c++){ buf.length=0; for(i=Math.max(0,c-r);i<=Math.min(n-1,c+r);i++) buf.push(a[i*3+k]); buf.sort(function(p,q){ return p-q; }); b[c*3+k]=buf[buf.length>>1]; }
+  var r2=Math.max(1,Math.round(lp*0.2*per)), o=new Float32Array(n*3);
+  for(k=0;k<3;k++) for(c=0;c<n;c++){ var s=0, m=0; for(i=Math.max(0,c-r2);i<=Math.min(n-1,c+r2);i++){ s+=b[i*3+k]; m++; } o[c*3+k]=s/m; }
+  return o;
+}
+/* one side of a box's patch: the picture rows nearest its block that are not letters. The rows right by the block first;
+   when they are busy (the box sits a little off its English and these rows cut through the letters: white and black
+   streaks in the patch, seen in the test of 24/12/2026), the rows a fifth of a letter further away, four times at most
+   and never into another box: the calmest of them, the nearest one when they are about alike */
+function fspSide(F,e,g,up,n){
+  var bd=up?g.tb:g.bb; if(!bd) return null;
+  var raw=fspRaw(F,e.x0,e.x1,bd[0],bd[1],n); if(!raw) return null;
+  var r0=fspRough(raw,n), best=raw;
+  if(r0>5&&(up?g.tf:g.bf)){
+    var st=Math.max(1,Math.round(e.lp*0.2)), C=[{a:raw,r:r0}], k;
+    for(k=1;k<=4;k++){ var ya=up?bd[0]-k*st:bd[0]+k*st; if(ya<0||ya+3>F.H||(up?ya<g.lo:ya+3>g.hi)) break; var q=fspRaw(F,e.x0,e.x1,ya,ya+3,n); if(!q) break; C.push({a:q,r:fspRough(q,n)}); }
+    var mn=Math.min.apply(null,C.map(function(c){ return c.r; }));
+    for(k=0;k<C.length;k++) if(C[k].r<=mn*1.3+1.5){ best=C[k].a; break; }
+  }
+  return fspSmooth(best,n,e.lp,n/Math.max(1,e.x1-e.x0));
+}
+/* how well two colours stand apart (1: the same, 21: black on white), as zColors counts it */
+function fspCon(a,b){ function l(c){ return [0,1,2].map(function(k){ var v=c[k]/255; return v<=0.03928?v/12.92:Math.pow((v+0.055)/1.055,2.4); }).reduce(function(s,v,k){ return s+v*[0.2126,0.7152,0.0722][k]; },0); }
+  var x=l(a), y=l(b); return (Math.max(x,y)+0.05)/(Math.min(x,y)+0.05); }
+function fspRgb(s){ var m=/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/.exec(String(s||'')); return m?[+m[1],+m[2],+m[3]]:null; }
+/* the rim round the letters of a box over scenery: eight copies of the letters a little off, in the tone that stands
+   apart from the letters' own (text-shadow: it does not move or resize anything) */
+function fspRim(col){
+  var c=fspRgb(col), dark=!c||0.299*c[0]+0.587*c[1]+0.114*c[2]>=140, tone=dark?'rgba(8,10,14,.92)':'rgba(245,246,248,.92)', o=[];
+  [[1,0],[-1,0],[0,1],[0,-1],[0.71,0.71],[-0.71,0.71],[0.71,-0.71],[-0.71,-0.71]].forEach(function(v){ o.push((v[0]*0.055).toFixed(3)+'em '+(v[1]*0.055).toFixed(3)+'em .02em '+tone); });
+  o.push('0 .03em .12em '+tone);
+  return o.join(',');
+}
+/* a box back to today's look (its patch no longer fits: a plain panel of another colour, no picture row to take) */
+function fspClear(d){ if(!d||!d.dataset||d.dataset.fpk==null) return; var s=d.style; s.backgroundImage=''; s.backgroundSize=''; s.backgroundRepeat=''; s.textShadow=''; s.boxShadow=d.dataset.fbs||''; delete d.dataset.fpk; delete d.dataset.fbs; }
+function fspApply(layer){
+  if(!layer||layer.hidden||!layer.childElementCount) return 0;
+  var b=videoBox(); if(!(b.w>40)||!(b.h>20)) return 0;   /* the play page is not showing */
+  var F=fspFrame(); if(!F) return 0;
+  var W=F.W, H=F.H, E=[], ox=b.r.left+b.l, oy=b.r.top+b.t;
+  [].forEach.call(layer.children,function(el){
+    if(!el.dataset||el.dataset.gone||el.dataset.rot||el.dataset.tilt||/rotate/.test(el.style.transform||'')) return;   /* a turned box (a phone held at an angle): as today */
+    [].forEach.call(el.dataset.lines?el.children:[el],function(d){
+      var q=d.getBoundingClientRect(); if(q.width<3||q.height<3) return;
+      var x0=Math.max(0,Math.floor((q.left-ox)/b.w*W)), x1=Math.min(W,Math.ceil((q.right-ox)/b.w*W)), y0=Math.max(0,Math.round((q.top-oy)/b.h*H)), y1=Math.min(H,Math.round((q.bottom-oy)/b.h*H));
+      if(x1-x0<2||y1-y0<2){ fspClear(d); return; }
+      var f=parseFloat(d.style.fontSize)||parseFloat(el.style.fontSize)||14;
+      E.push({d:d,x0:x0,x1:x1,y0:y0,y1:y1,lp:Math.max(4,f*1.2/b.h*H),g:null});
+    });
+  });
+  if(!E.length) return 0;
+  if(E.length>120){ E.forEach(function(e){ fspClear(e.d); }); return 0; }   /* a page of small print: not worth the work, today's boxes */
+  /* boxes one over the other that touch are one block */
+  var par=E.map(function(_,i){ return i; }), i, j;
+  function root(n){ while(par[n]!==n){ par[n]=par[par[n]]; n=par[n]; } return n; }
+  function over(a,o){ return Math.min(a.x1,o.x1)-Math.max(a.x0,o.x0)>Math.min(4,0.3*Math.min(a.x1-a.x0,o.x1-o.x0)); }   /* one above the other, not side by side */
+  for(i=0;i<E.length;i++) for(j=i+1;j<E.length;j++){ if(over(E[i],E[j])&&Math.max(E[i].y0,E[j].y0)-Math.min(E[i].y1,E[j].y1)<1) par[root(i)]=root(j); }
+  var G={};
+  E.forEach(function(e,n){ var r=root(n), g=G[r]||(G[r]={x0:e.x0,x1:e.x1,y0:e.y0,y1:e.y1,lp:e.lp});
+    g.x0=Math.min(g.x0,e.x0); g.x1=Math.max(g.x1,e.x1); g.y0=Math.min(g.y0,e.y0); g.y1=Math.max(g.y1,e.y1); g.lp=Math.min(g.lp,e.lp); e.g=g; });
+  /* the picture rows a block takes its colours from: a little away from the block (the game's own rim and shadow round
+     its letters), never inside another box (the English letters under it are still in the picture) */
+  Object.keys(G).forEach(function(key){ var g=G[key], m=Math.max(1,Math.round(g.lp*0.08)), lo=0, hi=H, n, st;
+    E.forEach(function(o){ if(o.g===g||!over(g,o)) return; if(o.y1<=g.y0) lo=Math.max(lo,o.y1); else if(o.y0>=g.y1) hi=Math.min(hi,o.y0); });
+    var ga=g.y0-lo, gb=hi-g.y1; g.lo=lo; g.hi=hi; g.tf=g.bf=false;   /* lo, hi: the free rows above and under the block end there */
+    if(g.y0-m-3>=lo){ g.tb=[g.y0-m-3,g.y0-m]; g.tf=true; } else if(ga>=1){ n=Math.min(3,ga); st=lo+Math.floor((ga-n)/2); g.tb=[st,st+n]; } else g.tb=null;
+    if(g.y1+m+3<=hi){ g.bb=[g.y1+m,g.y1+m+3]; g.bf=true; } else if(gb>=1){ n=Math.min(3,gb); st=g.y1+Math.floor((gb-n)/2); g.bb=[st,st+n]; } else g.bb=null;
+  });
+  var done=0;
+  E.forEach(function(e){ var g=e.g, n=Math.max(2,Math.min(96,e.x1-e.x0)), c, k;   /* 96 points across a box are plenty: the patch is smooth */
+    var T=fspSide(F,e,g,true,n), B=fspSide(F,e,g,false,n);
+    if(!T&&!B){ fspClear(e.d); return; } if(!T) T=B; if(!B) B=T;   /* at the picture's edge: the one side there is */
+    var sp=Math.max(1,g.y1-g.y0), ka=(e.y0-g.y0)/sp, kb=(e.y1-g.y0)/sp, pc=FSP.pc; pc.width=n; pc.height=2;
+    var pg=pc.getContext('2d'), im=pg.createImageData(n,2), o=im.data, av=[0,0,0], key=n+':';
+    for(c=0;c<n;c++){ for(k=0;k<3;k++){ var t=T[c*3+k], u=B[c*3+k], a=t+(u-t)*ka, z=t+(u-t)*kb; o[c*4+k]=a; o[(n+c)*4+k]=z; av[k]+=(a+z)/2; } o[c*4+3]=255; o[(n+c)*4+3]=255; }
+    var own=fspRgb(e.d.style.backgroundColor);   /* on a plain panel: the colour the box has today */
+    if(own&&Math.abs(own[0]-av[0]/n)+Math.abs(own[1]-av[1]/n)+Math.abs(own[2]-av[2]/n)>60){ fspClear(e.d); return; }
+    var far=0;   /* how far the patch goes from its own average: a plain panel hardly at all, scenery a lot */
+    for(c=0;c<6;c++){ var cc=Math.min(n-1,Math.floor((c+0.5)*n/6)); [cc*4,(n+cc)*4].forEach(function(q){ key+=(o[q]>>3)+','+(o[q+1]>>3)+','+(o[q+2]>>3)+';'; far=Math.max(far,Math.abs(o[q]-av[0]/n)+Math.abs(o[q+1]-av[1]/n)+Math.abs(o[q+2]-av[2]/n)); }); }
+    done++; if(e.d.dataset.fpk===key) return;   /* the same patch as it has */
+    pg.putImageData(im,0,0);
+    var s=e.d.style; if(e.d.dataset.fpk==null) e.d.dataset.fbs=s.boxShadow||'';
+    s.backgroundImage='url('+pc.toDataURL('image/png')+')'; s.backgroundSize='100% 100%'; s.backgroundRepeat='no-repeat'; s.boxShadow='none';
+    /* the rim: over scenery (no plain colour found, or a patch of many colours), and where the letters would be hard to
+       read on the patch (light letters on a light sky); a plain panel keeps its letters as they are */
+    var ink=getComputedStyle(e.d).color, ic=fspRgb(ink)||[255,255,255];
+    s.textShadow=!own||far>36||fspCon(ic,[av[0]/n,av[1]/n,av[2]/n])<3?fspRim(ink):'';
+    e.d.dataset.fpk=key;
+  });
+  return done;
+}
+function fspDraw(layer){ FSP.drawAt=Date.now(); try{ if(fspOn()) fspApply(layer); }catch(e){ if(++FSP.bad===5) log('chữ trên màn hình: "nền theo hình game" (bản thử) gặp lỗi 5 lần, tự tắt đến khi mở lại app: '+(e&&e.message||e)); } }
+/* has the game's picture changed since the patches were last taken? A very small copy of it (64 x 36) against the one
+   kept: a still menu costs next to nothing, the patches are only taken again when something moved */
+function fspMoved(){
+  var vw=video.videoWidth, vh=video.videoHeight; if(!vw||!vh) return false;
+  if(!FSP.sc){ FSP.sc=document.createElement('canvas'); FSP.sc.width=64; FSP.sc.height=36; FSP.sg=FSP.sc.getContext('2d',{willReadFrequently:true}); }
+  FSP.sg.drawImage(video,0,0,64,36);
+  var d=FSP.sg.getImageData(0,0,64,36).data, o=FSP.sig, n=64*36, s=new Uint8Array(n), sum=0, big=0, i;
+  for(i=0;i<n;i++){ s[i]=(d[i*4]*3+d[i*4+1]*6+d[i*4+2])/10; if(o){ var df=Math.abs(s[i]-o[i]); sum+=df; if(df>10) big++; } }
+  if(o&&sum/n<1.2&&big<3) return false;
+  FSP.sig=s; return true;
+}
+/* the picture under the boxes moves: the patches again, about three times a second (not right after a draw: a box may
+   still be sliding to its place), and only when the picture did change */
+setInterval(function(){ try{ if(document.hidden||Date.now()-FSP.drawAt<330||!fspOn()) return; if((fsLayer.hidden||!fsLayer.childElementCount)&&(flLayer.hidden||!flLayer.childElementCount)) return; if(!fspMoved()) return; fspApply(fsLayer); fspApply(flLayer); }catch(e){ FSP.bad++; } },350);
+(function(){ var c=document.getElementById('hsFsPatch'); if(!c) return; c.checked=FSP.set;
+  c.addEventListener('change',function(){ FSP.set=!!c.checked; save('fsPatch',FSP.set); FSP.bad=0; try{ fsDraw(); flDraw(); }catch(e){} }); })();
 function fsDraw(){
   fsShortUse(S.fs.items);
   var b=videoBox(), html='', view=S.fs.on?fsView(S.fs.items):[];
@@ -9859,6 +10021,7 @@ function fsDraw(){
   fsSizeNote(fsLayer);
   fsShortAsk(fsLayer,view);
   fsOverlaySync();
+  fspDraw(fsLayer);   /* bản thử 24/12/2026: "nền theo hình game" (after the TV got its picture of the boxes) */
 }
 /* ---------- one box per text, and no box over another ----------
    The screen is read twice (whole, and the part that changed) and again later, so the same paragraph can come as one
@@ -11900,6 +12063,7 @@ function flDraw(){
   fsSizeNote(flLayer);
   fsShortAsk(flLayer,view);
   if(!S.fs.on) fsOverlaySync();
+  fspDraw(flLayer);   /* bản thử 24/12/2026: "nền theo hình game", before a box fades in or slides (flAnimTo) */
   flAnimTo(olds);
 }
 /* ---------- 18/12/2026 (shop: "làm mượt và nhìn đẹp như này"): calm boxes ----------
@@ -11946,6 +12110,7 @@ function fsPhSame(layer){ try{
     else p.d.style.fontSize=to+'px'; });
 }catch(e){} }
 if(/[?&]hstest\b/.test(location.search)) window.__hsT={psRtt:function(ms,rem){ PS.last={name:"PS5-330",remote:!!rem}; psRttSeen(ms); return {weak:psWeakNow(),msg:($("hsPsMsg")||{}).textContent||""}; },fsFlank:function(it){ return fsFlank(it); },alignGuess:function(l){ fsAlignGuess(l); },gfList:function(){ return gfList(); },gfArt:function(e){ return gfArt(e); },gfShow:function(p){ S.gfPage=p; fullGamesUi(); },gameName:function(b){ return fsGameName(b); },inkSlope:function(r){ return fsInkSlope(r); },tiltOf:function(it){ var b=videoBox(), G=fsLineGeom(it,b.w/b.h); return {G:G&&G.map(function(g){ return [g.rx,g.ry,g.rw,g.rh,g.lh]; }),t:fsTiltOf(it,G,b),turn:!!fsTurn(it)}; },tmJunk:function(k,e){ return tmShareJunk(k,e); },lblNear:function(t,tab){ return fsLblNear(t,tab); },lblRun:function(b,lz){ return fsLblRun(b,lz); },tabCut:function(b,cv){ return fsTabCut(b,cv); },lblFix:function(n){ return fsLblFix(n); },lblAsk:function(n){ return fsLblAsk(n); },bubCut:function(a,c,t){ return fsBubCut(flc,a,c,t||0); },bubSpan:function(b){ fsBubSpan(b,flc); return b.bubB; },flcGrab:function(){ var sc=Math.min(1,960/video.videoWidth); flc.width=Math.round(video.videoWidth*sc); flc.height=Math.round(video.videoHeight*sc); flcx.drawImage(video,0,0,flc.width,flc.height); FLC_N++; return [flc.width,flc.height]; },viFix:function(it){ fsViFix(it); return it.vi; },dictLoad:function(){ dictLoad(); return !!DICT.common; },nameLn:function(t){ return fsNameLn(t); },picArea:function(){ return picArea(); },camRect:function(r){ return camRect(r); },jlPair:jlPair,jlRole:jlRole,jlVoice:jlVoice,jlVo:function(){ return S.jlVo; },ptPush:function(f,t){ PT.hist.push({t:t||Date.now(),f:f}); },ptClear:function(){ PT.hist.length=0; },sayEn:function(t){ return sayEn(t); },sayAsk:function(){ return sayAsk(); },sayQ:function(){ return SAYQ.slice(); },sameBox:function(a,b){ return fsSameBox(a,b); },noOverlap:function(l){ return fsNoOverlap(l); },hintPlace:function(i,l){ return fsHintPlace(i,l); },hintCut:function(t){ return fsHintCut(t); },hintRow:function(b){ return fsHintRow(b); },btnTail:function(b){ fsBtnTail(b); return b; },noAi:function(k){ return khoNoAi(k); },kHit:function(g,e){ khoHit(g,e); },naw:function(t){ return naWaitOf(t); },snap:function(el,it){ return fsSnap(el,it); },runIcons:function(k){ return fsRunIcons(k); },inkAll:function(l){ fsInkAll(l); return l; },splitList:function(l){ return fsSplitList(l); },dropDist:function(l){ fsDropDist(l); return l; },mergePara:function(l){ var sc=Math.min(1,960/video.videoWidth); flc.width=Math.round(video.videoWidth*sc); flc.height=Math.round(video.videoHeight*sc); flcx.drawImage(video,0,0,flc.width,flc.height); return fsMergePara(l,flc); },fsKnown:fsKnown,fsCache:function(){ return S.fs.cache; },fsReset:fsKnownReset,phFind:function(){ return fsPhoneFind(fsSig()); },phKeep:function(b,P){ S.fph=P; return fsPhoneKeep(b); },phSplit:function(b,P){ S.fph=P; return fsPhoneSplit(b,flc); },phMerge:function(a,P){ S.fph=P; return fsPhoneMerge(a,flc); },flTick:function(){ flTick(S.fl.seq); },flSig:function(it){ return flPatch(fsSig(),it); },dict:function(){ dictLoad(); return !!DICT.common; },fsTabBand:function(b){ return fsTabBand(b); },fsHintSplit:function(b){ return fsHintSplit(b); },fsInk:function(r){ return fsInk(r); },fsEnPieces:function(b){ return fsEnPieces(b); },viAbbr:function(v,n){ return viAbbr(v,n); },fsLineGeom:function(it,k){ return fsLineGeom(it,k); },capsText:function(t){ return capsText(t); },tmLoad:function(n){ return tmLoad(n); },tmAsk:function(t,o){ return tmAsk(t,o); },tm:function(){ return {n:S.tm.n,total:S.tm.total,rows:S.tm.rows,loading:S.tm.loading,last:S.tm.last,seq:S.tm.n}; },tmE:function(k){ return tmE(S.tm,k)||null; },tmK:function(i){ return tmK(S.tm,i); },tmI:function(k){ var i=tmI(S.tm,k); return i==null?null:i; },tmFind:function(t){ var r=tmFind(t); return r?r.vi:null; },vbox:function(){ var b=videoBox(); return {l:b.r.left+b.l,t:b.r.top+b.t,w:b.w,h:b.h}; },st:function(){ return S; },shot:function(){ return reportShot(); },reportText:function(){ return reportText(); },fsSig:function(){ return fsSig(); },psGameSeen:function(l){ return psGameSeen(l); },PS:function(){ return PS; },fsShort:function(){ return S.fsShort; },flFine:function(it){ return flFine(it); },flFineCorr:function(a,b){ return flFineCorr(a,b); },flPatch:function(g,it){ return flPatch(g,it); },cover:function(h){ return coverShow(h); },vid:function(){ return video; },tlNote:function(t){ tvTlNote(t); },gtxMany:function(a){ return gtxMany(a); },gtx:function(t){ return gtx(t); },verWall:function(c,e){ return verWall(c,e); },verGate:function(){ return verGate(); },geminiOwn:function(p){ return geminiOwn(p,null,SCHEMA_SUB); },badKeys:function(){ return Object.keys(S.badKey).map(function(k){ return k.slice(-4); }); },logT:function(){ return LOG.slice(-60); },askText:function(){ return askText.apply(null,arguments); },translateText:function(j){ return translateText(j); },textPrompt:function(a,b,c){ return textPrompt(a,b,c); },viSame:viSame,viFitOff:viFitOff,lineMatch:lineMatch,tmEarly:function(t){ return tmEarly(t); },ocrTake:function(t,f,d){ return ocrTake(t,f,d); },dictFixT:function(t){ return dictFix(t); },viPlain:viPlain,micPressed:function(h,o){ micPressed(h,o); },guardKind:guardKind,guardSet:guardSet,voAhead:function(r){ voAhead(r); },voWarm:function(a,b,c,d){ voWarm(a,b,c,d); },S:S,GUARD:GUARD,flDraw:flDraw,fsNoOverlap:fsNoOverlap,fsUntangle:fsUntangle,flLayer:flLayer,videoBox:videoBox,flStart:flStart,flTick:flTick,flRead:flRead,flStill:flStill,fsRead:fsRead,ocrLoad:ocrLoad,video:video,flSkip:flSkip,dictJunk:dictJunk,fsWorth:fsWorth,flOwns:flOwns};   /* only for Hóng Sub's own layout test page */
+if(window.__hsT) window.__hsT.fsp=function(o){ o=o||{}; if('force' in o) FSP.force=o.force; if(o.items){ S.fl.on=true; S.fl.items=o.items; flDraw(); } else if(o.draw){ fsDraw(); flDraw(); } var n=o.again&&fspOn()?fspApply(fsLayer)+fspApply(flLayer):0; if(o.moved) n=fspMoved()?1:0; return {on:fspOn(),bad:FSP.bad,again:n,boxes:flLayer.childElementCount+fsLayer.childElementCount}; };   /* the test of "nền theo hình game" (bản thử 24/12/2026) */
 window.addEventListener('resize',function(){ if(S.fl.on) flDraw(); });
 /* the small picture points under a box (160x90 grey picture) */
 function flRect(it){ var x0=Math.max(0,Math.floor(it.x*160)), y0=Math.max(0,Math.floor(it.y*90)), x1=Math.min(160,Math.ceil((it.x+it.w)*160)), y1=Math.min(90,Math.ceil((it.y+it.h)*90)); return [x0,y0,Math.max(x0+1,x1),Math.max(y0+1,y1)]; }
