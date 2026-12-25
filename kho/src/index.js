@@ -285,7 +285,8 @@ async function labels(env, ctx, req, b) {
   const used = {}; (uu.results || []).forEach(x => { used[x.d] = x.n; });
   if (!GL.vip && ((used[kd] || 0) > CAP_DEV || (used[ki] || 0) > CAP_IP)) return json({ r: [], cap: 1 });
   const res = (rr.results || []).map(out); countIds(env, ctx, kd, ki, res.map(x => x[0]));
-  return json({ r: res, n: res.length });
+  const na = await naOf(env, g);   // a game with a whole Việt hóa: the app must know before its first question (its lines come from the ready files)
+  return json({ r: res, n: res.length, ...(na ? { na } : {}) });
 }
 
 async function lookup(env, ctx, req, b) {
@@ -664,7 +665,7 @@ async function goiKey(env, req, b) {
   const g = gameOf(b.g); if (g.length < 2) return json({ err: 'g' }, 400);
   const G = await gate(env, req, b); if (!G.open(g)) return json({ lock: 1 });
   const m = await goiMeta(env); if (!m.get('gk|' + g)) return json({ none: 1 });   // no ready files for this game yet
-  const v = gvOf(m, g); return json({ k: m.get('gk|' + g), v, p: h53(g).toString(36) + '/' + v + '/' }, 200, { 'Cache-Control': 'private, max-age=600' });
+  const v = gvOf(m, g); return json({ k: m.get('gk|' + g), v, p: h53(g).toString(36) + '/' + v + '/', na: (await naOf(env, g)) || undefined }, 200, { 'Cache-Control': 'private, max-age=600' });
 }
 async function ghLines(env, u) {
   const g = gameOf(u.searchParams.get('game')), after = Math.max(0, +u.searchParams.get('after') || 0), n = Math.min(20000, Math.max(1, +u.searchParams.get('n') || 10000));

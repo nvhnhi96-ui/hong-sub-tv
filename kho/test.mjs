@@ -274,6 +274,9 @@ assert(!q.lock, 'the shared labels stay open');
   fzForget();
   r = await q('Some other text for the na flag ' + Date.now());
   assert(r.na === 's', 'noai: the app is told (na s)');
+  { const pj = async (p, b) => (await W.fetch(new Request('https://x' + p, { method: 'POST', body: JSON.stringify(b) }), env, ctx)).json();
+    const kn = await pj('/gk', { g: G, dev: 'vipdev01' }), ln = await pj('/labels', { g: G, dev: 'vipdev01' }), lo = await pj('/labels', { g: 'other game', dev: 'vipdev01' });
+    assert((kn.none || kn.na === 's') && ln.na === 's' && !lo.na, 'noai: told with the menu labels and the ready files\' key too (' + JSON.stringify([kn.na, kn.none, ln.na, lo.na]) + ')'); }
   const n0 = db.prepare('SELECT COUNT(*) n FROM l WHERE g=?').get(G).n;
   const add = async items => (await W.fetch(new Request('https://x/add', { method: 'POST', body: JSON.stringify({ game: 'Grand Theft Auto VI', dev: 'fzdev003', items }), headers: { 'cf-connecting-ip': '8.8.4.4' } }), env, ctx)).json();
   let a = await add([{ en: 'Genna be comfortable read wrong by the reader.', vi: 'Sẽ thoải mái', kind: 's', q: 2 }, { en: 'Some Label', vi: 'Nhãn', kind: 'z', q: 2 }]);
