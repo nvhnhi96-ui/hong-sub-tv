@@ -1,0 +1,35 @@
+name: tmp vpack
+on: { push: { branches: [ thu-doc-chu-2512 ] } }
+jobs:
+  t:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - shell: pwsh
+        run: |
+          $t="$env:TEMP\hong-sub-voices.zip"; echo "temp $t"
+          Invoke-WebRequest https://github.com/nvhnhi96-ui/hong-sub-tv/releases/download/voices-1/hong-sub-voices.zip -OutFile $t
+          (Get-Item $t).Length
+          @'
+          const cp=require('child_process'),fs=require('fs'),path=require('path');const tmp=process.argv[2];
+          function u(cmd,a){return new Promise(r=>{let o='',e='';const t=Date.now(),p=cp.spawn(cmd,a,{windowsHide:true});p.stdout.on('data',d=>o+=d);p.stderr.on('data',d=>e+=d);p.on('exit',c=>r({c,ms:Date.now()-t,o:o.slice(-600),e:e.slice(-900)}));p.on('error',x=>r({x:String(x)}));})}
+          (async()=>{console.log(cp.execFileSync('C:\\Windows\\System32\\tar.exe',['--version'])+'');
+          for(const [n,base] of [['local',path.join(process.env.LOCALAPPDATA,'HongSub','voices.new')],['d','D:\\vp']]){fs.rmSync(base,{recursive:true,force:true});fs.mkdirSync(base,{recursive:true});
+          console.log('VP',n,'tar',JSON.stringify(await u('C:\\Windows\\System32\\tar.exe',['-xf',tmp,'-C',base])),JSON.stringify(fs.readdirSync(base)));}
+          const b=path.join(process.env.LOCALAPPDATA,'HongSub','v2');fs.mkdirSync(b,{recursive:true});console.log('VP ps',JSON.stringify(await u('powershell.exe',['-NoProfile','-NonInteractive','-Command',"Expand-Archive -LiteralPath '"+tmp+"' -DestinationPath '"+b+"' -Force"])),JSON.stringify(fs.readdirSync(b)));
+          })()
+          '@ | Out-File x.js -Encoding utf8
+          node x.js $t
+      - shell: pwsh
+        if: always()
+        run: |
+          if (-not (Test-Path D:\vp\python\python.exe)) { New-Item -ItemType Directory -Force D:\vp | Out-Null; 7z x "$env:TEMP\hong-sub-voices.zip" -oD:\vp -y | Select-Object -Last 3 }
+          Copy-Item voices\hs_voice.py D:\vp\hs_voice.py -Force
+          @'
+          const cp=require('child_process');for(const prec of ['fp32']){const p=cp.spawn('D:\\vp\\python\\python.exe',['-u','D:\\vp\\hs_voice.py'],{cwd:'D:\\vp',env:{...process.env,HS_VOICE_PREC:prec,PYTHONIOENCODING:'utf-8',HS_VOICE_THREADS:'2'}});let b='',t0=0,cur=0,first=0,sec=0,n=0;
+          const T='Chúng ta phải rời khỏi đây trước khi trời sáng, vì bọn chúng sẽ quay lại rất sớm.';const Q=[[1,true],[2,false],[3,true],[4,false]];let voice='';
+          function next(){const q=Q.shift();if(!q){p.stdin.write('{"cmd":"quit"}\n');return}cur=q;first=0;sec=0;n=0;t0=Date.now();p.stdin.write(JSON.stringify({cmd:'speak',id:q[0],text:T,voice,stream:q[1]})+'\n')}
+          p.stderr.on('data',d=>console.log('ERR',(d+'').slice(0,300)));p.stdout.setEncoding('utf8');p.stdout.on('data',d=>{b+=d;let i;while((i=b.indexOf('\n'))>=0){const l=b.slice(0,i);b=b.slice(i+1);let m;try{m=JSON.parse(l)}catch(e){continue}
+          if(m.type==='ready'){voice=m.voices[0].id;console.log('VP ready',m.ms,voice);next()}else if(m.type==='audio'){if(!first)first=Date.now()-t0;sec+=m.sec||0;n++;if(m.last){console.log('VP',cur[1]?'stream':'whole','first ms',first,'all ms',Date.now()-t0,'speech',sec.toFixed(2),'pieces',n);next()}}else console.log('VP',l.slice(0,300))}});p.on('exit',c=>console.log('VP exit',c))}
+          '@ | Out-File y.js -Encoding utf8
+          node y.js
