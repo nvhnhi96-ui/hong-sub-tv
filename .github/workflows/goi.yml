@@ -2,15 +2,26 @@ name: Goi cau (file tinh tren Cloudflare)
 
 # 21/12/2026: các câu đã khóa của kho dịch chung, dựng sẵn thành file tĩnh trên Cloudflare (hongsub-goi, Workers static
 # assets: tải không tính tiền). goi/build.mjs đọc kho qua hongsub-kho /gh/goi-* bằng mã OIDC của GitHub (không cất mật
-# khẩu ở đâu). Chạy 3 tiếng một lần: game nào shop sửa trong ngày thì app hỏi máy chủ cho tới lần dựng sau.
+# khẩu ở đâu). Game nào shop sửa trong ngày thì app hỏi máy chủ cho tới lần dựng sau.
+# 25/12/2026 (shop: "làm"): lịch 3 tiếng một lần nhưng GitHub chỉ chạy 3 lần/ngày, cách nhau 5-9 tiếng, và lần nào cũng
+# đọc lại cả kho (4,18 triệu câu). Giờ hỏi 2 lần mỗi giờ (GitHub hay bỏ lượt): bước "Plan" chỉ lấy danh sách game; danh
+# sách không đổi thì dừng ngay. Có game đổi thì lấy lại file của lần trước (cache) và chỉ đọc, dựng lại game đã đổi.
+# Mỗi ngày vẫn dựng lại tất cả một lần. Chạy tay: "full" dựng lại tất cả ngay, "inc" lấy file lần trước rồi chỉ dựng game đổi.
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: 'auto: tự xem có gì đổi; full: dựng lại tất cả; inc: lấy file lần trước, chỉ dựng game đã đổi'
+        type: choice
+        options: [ auto, full, inc ]
+        default: auto
   schedule:
-    - cron: '17 */3 * * *'
+    - cron: '17,47 * * * *'
 
 permissions:
   contents: read
   id-token: write
+  actions: write   # only to remove this job's older kept files (cache)
 
 concurrency:
   group: goi
@@ -25,9 +36,25 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Plan
+        id: plan
+        env:
+          FORCE: ${{ inputs.mode }}
+        run: node --no-warnings goi/build.mjs plan
+      - name: The last run's files
+        if: steps.plan.outputs.mode == 'inc'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            goi/out
+            goi/state.json
+          key: goi-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: goi-
       - name: Files
+        if: steps.plan.outputs.mode != 'none'
         env:
           CHECK: '1'
+          FULL: ${{ steps.plan.outputs.mode == 'full' && '1' || '' }}
         run: |
           node --no-warnings goi/test.mjs
           node --no-warnings goi/build.mjs
@@ -35,6 +62,7 @@ jobs:
           printf '/*\n  Access-Control-Allow-Origin: *\n/:gid/:v/b/*\n  Cache-Control: public, max-age=86400\n/:gid/:v/c/*\n  Cache-Control: public, max-age=86400\n/:gid/:v/i.json\n  Cache-Control: public, max-age=300\n' > goi/out/_headers
           echo "files: $(find goi/out -type f | wc -l), $(du -sh goi/out | cut -f1)"
       - name: Deploy
+        if: steps.plan.outputs.mode != 'none'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: 2f783c1080588436ffe258d6c47dc616
@@ -47,7 +75,24 @@ jobs:
           echo "token: ${#T} chars after trimming (was ${#CLOUDFLARE_API_TOKEN}); only A-Z a-z 0-9 _ - : $(printf %s "$T" | grep -Eq '^[A-Za-z0-9_-]+$' && echo yes || echo no)"
           export CLOUDFLARE_API_TOKEN="$T"
           cd goi && npx -y wrangler@4 deploy 2>&1 | grep -v -i 'bearer'
+      - name: Keep the files for the next run
+        if: steps.plan.outputs.mode != 'none'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            goi/out
+            goi/state.json
+          key: goi-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Older kept files
+        if: steps.plan.outputs.mode != 'none'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # each kept set is the whole site (360 MB): the two newest stay, so the other jobs' caches are not pushed out
+          gh cache list -R "$GITHUB_REPOSITORY" --key goi- --sort created_at --order desc --limit 100 --json id --jq '.[2:][].id' | while read id; do gh cache delete "$id" -R "$GITHUB_REPOSITORY" || true; done
       - name: Check
+        if: steps.plan.outputs.mode != 'none'
         run: |
           sleep 10
           curl -s https://hongsub-goi.nvhnhi96.workers.dev/ok.txt

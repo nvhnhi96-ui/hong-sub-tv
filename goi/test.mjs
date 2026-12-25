@@ -1,9 +1,10 @@
 // node --no-warnings goi/test.mjs: the ready files (build.mjs) read by the app's own code (pc/web.html, GOI-BEGIN..END)
 // give the same lines as the server's rule (the game's first locked line of each key), and the app's forms and hashes
 // are the server's.
-import { readFileSync } from 'node:fs';
+import { readFileSync, mkdtempSync, rmSync, existsSync, statSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import vm from 'node:vm';
-import { buildGame, gidOf } from './build.mjs';
+import { buildGame, gidOf, make, finger } from './build.mjs';
 import { forms, trKey, norm, h53, hk } from '../kho/src/index.js';
 
 const page = readFileSync(new URL('../pc/web.html', import.meta.url), 'utf8');
@@ -72,5 +73,43 @@ ok(await G.goiLook(S.tm, 'gta vi', [s0[10][2] + ' ' + s0[20][2]], []), 'two sent
 ctx.fetch = (f => async (u, o) => u.endsWith('/gk') ? { ok: true, json: async () => ({ lock: 1 }) } : f(u, o))(ctx.fetch);
 ctx.goi.GS.key = {}; ok((await G.goiLook(S.tm, 'other game', [s0[3][2]], [])) === false, 'locked');
 if (fails) console.log('app log: ' + JSON.stringify(logs.slice(0, 3)));
+
+// 25/12/2026: only the games that changed are read from the store and made again (make)
+{
+  const out = mkdtempSync(tmpdir() + '/goi-') + '/', st2 = { ...store, 'old game': mk(40, 5000, 5) }, K2 = { ...K, 'old game': '00112233445566778899aabbccddeeff' };
+  let asked = []; const rowsOf = async G => { asked.push(G.g); return st2[G.g] || []; };
+  const gm = (g, n, v) => ({ g, n, v, k: K2[g] }), pathOf = (g, v) => out + gidOf(g) + '/' + v + '/';
+  const A = [gm('gta vi', 3000, '7'), gm('zz nhan chung', 300, '7'), gm('old game', 40, '3'), gm('empty game', 0, '1')];
+  const r1 = await make({ games: A, rowsOf, out, state: null, full: false });
+  ok(asked.length === 4 && r1.sum.made.length === 3 && r1.sum.kept === 0 && r1.sum.rows === 3340, 'make: the first time every game is read');
+  const f0 = buildGame(K2['gta vi'], st2['gta vi']);
+  ok(Object.keys(f0).every(p => readFileSync(pathOf('gta vi', '7') + p).equals(f0[p])) && r1.state.games['gta vi'].f === Object.keys(f0).length, 'make: the files on disk are the game\'s files');
+  ok(!JSON.stringify(r1.state).includes(K2['gta vi']), 'make: no key in the state');
+  // the same list again: nothing read, the files not touched
+  asked = []; const t0 = statSync(pathOf('gta vi', '7') + 'i.json').mtimeMs;
+  const r2 = await make({ games: A, rowsOf, out, state: r1.state, full: false });
+  ok(asked.join() === 'empty game' && r2.sum.kept === 3 && r2.sum.made.length === 0 && r2.sum.rows === r1.sum.rows && r2.sum.files === r1.sum.files, 'make: games that did not change are not read again (' + asked.join() + ')');
+  ok(statSync(pathOf('gta vi', '7') + 'i.json').mtimeMs === t0, 'make: their files are left as they are');
+  // one game has a new version and a new line, one game is gone from the store
+  st2['gta vi'] = store['gta vi'].concat([[99999, 's', 'A brand new line that was not there before.', 'VI moi', '', '', 0]]);
+  const B = [gm('gta vi', 3001, '8'), gm('zz nhan chung', 300, '7')];
+  ok(finger(A) === finger(A.slice().reverse()) && finger(A) !== finger(B) && finger(B) !== finger([gm('gta vi', 3002, '8'), B[1]]) && !finger(A).includes(K2['gta vi'].slice(0, 8)), 'finger');
+  asked = []; const r3 = await make({ games: B, rowsOf, out, state: r2.state, full: false });
+  ok(asked.join() === 'gta vi' && r3.sum.made.join() === 'gta vi' && r3.sum.kept === 1, 'make: only the changed game is read (' + asked.join() + ')');
+  ok(!existsSync(pathOf('gta vi', '7')) && JSON.parse(readFileSync(pathOf('gta vi', '8') + 'i.json', 'utf8')).n === 3001, 'make: the new version\'s files replace the old one\'s');
+  ok(!existsSync(out + gidOf('old game')) && r3.sum.gone.length === 1 && !r3.state.games['old game'], 'make: a game gone from the store has its files removed');
+  // the same version but another count of locked lines: read again
+  asked = []; const C = [gm('gta vi', 3002, '8'), B[1]], r4 = await make({ games: C, rowsOf, out, state: r3.state, full: false });
+  ok(asked.join() === 'gta vi', 'make: a count that moved is read again');
+  // a kept game with a file missing: made again
+  rmSync(pathOf('zz nhan chung', '7') + 'c/0.bin'); asked = [];
+  const r5 = await make({ games: C, rowsOf, out, state: r4.state, full: false });
+  ok(asked.join() === 'zz nhan chung' && existsSync(pathOf('zz nhan chung', '7') + 'c/0.bin'), 'make: a game with a file missing is made again');
+  // files there but nothing known about them (no state), and FULL: everything again
+  asked = []; await make({ games: C, rowsOf, out, state: null, full: false }); ok(asked.length === 2, 'make: no state, everything again');
+  asked = []; const r7 = await make({ games: C, rowsOf, out, state: r5.state, full: true }); ok(asked.length === 2 && r7.sum.kept === 0, 'make: FULL, everything again');
+  ok(readdirSync(out).length === 2, 'make: nothing else left in the folder');
+  rmSync(out, { recursive: true, force: true });
+}
 console.log(fails ? fails + ' failed' : 'all ok (' + n + ' lines)');
 process.exit(fails ? 1 : 0);

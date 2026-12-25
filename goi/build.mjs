@@ -11,13 +11,25 @@
 //   c/<i>.bin   128 lines each (the subtitles in their order, then the other screen texts): deflate-raw of
 //               {"r":[[id,kind,en,vi,who,gd,std]...],"nx":[next chunk, its key]}, locked with the chunk's key.
 // The same line kept several times (the shop never merges them) is looked up as the server does: the game's first one.
+//
+// 25/12/2026 (shop: "làm", after the check of the ready files: asked for every 3 hours, GitHub ran it 3 times a day, 5 to
+// 9 hours apart, and a game the shop had just changed went to the server all that time). Each run read the whole
+// store again, 4.18 million lines, to find the one game that had changed. Now:
+//   - "plan" (asked twice an hour): the games' list alone (names, versions, counts), set against the word the site
+//     carries for the list its files were made from (st.txt). The same word: nothing to do, the run ends there.
+//   - a list that changed: the last run's files come back from the job's cache; a game whose version and count of
+//     locked lines are the ones its files were made from keeps its files, only the others are read from the store.
+//   - once a day everything is read and made again (FULL), in case a line changed without its game's version moving.
 import { deflateRawSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, readdirSync, appendFileSync } from 'node:fs';
 import { trKey, hk, h53 } from '../kho/src/index.js';
 
 const KHO = process.env.KHO || 'https://hongsub-kho.nvhnhi96.workers.dev';
+const SITE = process.env.SITE || 'https://hongsub-goi.nvhnhi96.workers.dev/';
 const OUT = process.env.OUT || new URL('./out/', import.meta.url).pathname;
+const STATE = process.env.STATE || new URL('./state.json', import.meta.url).pathname;   // what each game's files were made from (no key in it)
+export const FULL_EVERY = 24 * 3600e3;
 export const CH = 128, PER_B = 400;
 
 const sha = b => createHash('sha256').update(b).digest();
@@ -62,6 +74,41 @@ export function buildGame(K, rows) {
   return files;
 }
 
+/* the list the files are made from as one word (names, versions, counts; never the games' keys) */
+export const finger = games => createHash('sha256').update(JSON.stringify(games.map(x => [String(x.g), String(x.v), +x.n || 0]).sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))).digest('hex').slice(0, 32);
+
+/* every game's files under out. state: what the files already there were made from ({ games: { g: { gid, v, q, n, f, b } } },
+   q = the store's count of the game's locked lines then, n = lines in the files, f = files, b = bytes). A game with the
+   same version and count, and all its files still there, is left as it is; any other is read (rowsOf) and made again.
+   Files of a game's earlier version and of a game no longer in the store are removed. */
+export async function make({ games, rowsOf, out, state, full, onGame }) {
+  const st = !full && state && state.games ? state.games : {}, next = {}, keep = new Set();
+  const sum = { games: 0, rows: 0, files: 0, bytes: 0, made: [], kept: 0, gone: [] };
+  mkdirSync(out, { recursive: true });
+  for (const G of games) {
+    const gid = gidOf(G.g), v = String(G.v), dir = out + gid + '/' + v + '/', p = st[G.g];
+    let same = false;
+    if (p && p.gid === gid && String(p.v) === v && +p.q === (+G.n || 0)) {
+      try { const i = JSON.parse(readFileSync(dir + 'i.json', 'utf8')); same = i.n === p.n && readdirSync(dir + 'b').length === i.nb && readdirSync(dir + 'c').length === i.nc && i.nb + i.nc + 1 === p.f; } catch (e) {}
+    }
+    if (same) {
+      for (const o of readdirSync(out + gid)) if (o !== v) rmSync(out + gid + '/' + o, { recursive: true, force: true });
+      next[G.g] = p; keep.add(gid); sum.kept++; sum.games++; sum.rows += p.n; sum.files += p.f; sum.bytes += p.b || 0; continue;
+    }
+    rmSync(out + gid, { recursive: true, force: true });
+    const rows = await rowsOf(G);
+    if (!rows.length) continue;
+    const files = buildGame(G.k, rows); let b = 0;
+    for (const [q, buf] of Object.entries(files)) { mkdirSync(dir + q.replace(/[^/]*$/, ''), { recursive: true }); writeFileSync(dir + q, buf); b += buf.length; }
+    const f = Object.keys(files).length;
+    next[G.g] = { gid, v, q: +G.n || 0, n: rows.length, f, b }; keep.add(gid);
+    sum.games++; sum.rows += rows.length; sum.files += f; sum.bytes += b; sum.made.push(G.g);
+    if (onGame) await onGame(G, rows, f);
+  }
+  for (const d of readdirSync(out, { withFileTypes: true })) if (d.isDirectory() && !keep.has(d.name)) { rmSync(out + d.name, { recursive: true, force: true }); sum.gone.push(d.name); }
+  return { state: { games: next }, sum };
+}
+
 /* the files' line for a text against the server's answer (/q, as a player's app asks), for 150 lines of a game */
 const CK = { n: 0, same: 0, diff: [] };
 async function check(g, rows) {
@@ -95,19 +142,32 @@ if (import.meta.url === 'file://' + process.argv[1]) {
   let tok = await oidc(), tokAt = Date.now();
   const tk = async () => { if (Date.now() - tokAt > 240e3) { tok = await oidc(); tokAt = Date.now(); } return tok; };
   const { games } = await get('/gh/goi-games', await tk());
-  rmSync(OUT, { recursive: true, force: true }); mkdirSync(OUT, { recursive: true });
-  const index = {}; let nFiles = 0, bytes = 0, nRows = 0, checked = 0;
-  for (const G of games) {
-    const rows = []; let after = 0;
-    for (;;) { const d = await get('/gh/goi-rows?game=' + encodeURIComponent(G.g) + '&after=' + after + '&n=20000', await tk()); rows.push(...d.r); after = d.last; if (!d.more) break; }
-    if (!rows.length) continue;
-    const dir = OUT + gidOf(G.g) + '/' + G.v + '/', files = buildGame(G.k, rows);
-    for (const [p, b] of Object.entries(files)) { mkdirSync(dir + p.replace(/[^/]*$/, ''), { recursive: true }); writeFileSync(dir + p, b); nFiles++; bytes += b.length; }
-    index[G.g] = [gidOf(G.g), G.v, rows.length]; nRows += rows.length;
-    if (process.env.CHECK && checked < 6 && rows.length > 500) checked += await check(G.g, rows);
-    console.log(G.g + ': ' + rows.length + ' lines, ' + Object.keys(files).length + ' files');
+  const fp = finger(games);
+  if (process.argv[2] === 'plan') {
+    let live = ''; try { const r = await fetch(SITE + 'st.txt'); if (r.ok) live = (await r.text()).trim(); } catch (e) {}
+    const [lf, lt] = live.split(/\s+/), age = lt ? Date.now() - Date.parse(lt) : NaN;
+    const force = process.env.FORCE === 'full' || process.env.FORCE === 'inc' ? process.env.FORCE : '';   // a run started by hand
+    const mode = force || (!lf || !(age < FULL_EVERY) ? 'full' : lf !== fp ? 'inc' : 'none');
+    console.log('plan: ' + games.length + ' games in the store; the site\'s files: ' + (lf ? (lf === fp ? 'made from this same list' : 'made from an earlier list') + ', everything last made again ' + (age / 3600e3).toFixed(1) + ' h ago' : 'no mark yet') + ' -> ' + (mode === 'none' ? 'nothing to do' : mode === 'inc' ? 'only the games that changed' : 'everything again') + (force ? ' (asked by hand)' : ''));
+    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, 'mode=' + mode + '\n');
+    process.exit(0);
   }
-  writeFileSync(OUT + 'ok.txt', 'hongsub-goi ' + new Date().toISOString() + ' ' + Object.keys(index).length + ' games ' + nRows + ' lines\n');
+  const full = !!process.env.FULL;
+  let state = null; if (!full) { try { state = JSON.parse(readFileSync(STATE, 'utf8')); } catch (e) {} }
+  if (full || !state) rmSync(OUT, { recursive: true, force: true });
+  let checked = 0; const maxCheck = full || !state ? 6 : 2;   // 150 lines of a game asked from the server: of the games made again only
+  const { state: ns, sum } = await make({ games, out: OUT, state, full,
+    rowsOf: async G => { const rows = []; let after = 0;
+      for (;;) { const d = await get('/gh/goi-rows?game=' + encodeURIComponent(G.g) + '&after=' + after + '&n=20000', await tk()); rows.push(...d.r); after = d.last; if (!d.more) break; }
+      return rows; },
+    onGame: async (G, rows, f) => {
+      if (process.env.CHECK && checked < maxCheck && rows.length > 500) checked += await check(G.g, rows);
+      console.log(G.g + ': ' + rows.length + ' lines, ' + f + ' files'); } });
+  ns.fullAt = sum.kept === 0 || !state || !state.fullAt ? new Date().toISOString() : state.fullAt;
+  writeFileSync(STATE, JSON.stringify(ns));
+  writeFileSync(OUT + 'ok.txt', 'hongsub-goi ' + new Date().toISOString() + ' ' + sum.games + ' games ' + sum.rows + ' lines\n');
+  writeFileSync(OUT + 'st.txt', fp + ' ' + ns.fullAt + '\n');
   if (CK.n) { console.log('CHECK: ' + CK.same + '/' + CK.n + ' lines the same as the server'); CK.diff.forEach(x => console.log('  diff ' + JSON.stringify(x))); writeFileSync(OUT + 'check.txt', CK.same + '/' + CK.n + '\n'); }
-  console.log('total: ' + Object.keys(index).length + ' games, ' + nRows + ' lines, ' + nFiles + ' files, ' + (bytes / 1048576).toFixed(1) + ' MB');
+  console.log('made again: ' + sum.made.length + ' games; left as they were: ' + sum.kept + ' games; removed: ' + sum.gone.length);
+  console.log('total: ' + sum.games + ' games, ' + sum.rows + ' lines, ' + sum.files + ' files, ' + (sum.bytes / 1048576).toFixed(1) + ' MB');
 }
