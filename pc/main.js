@@ -928,10 +928,13 @@ async function aivInstall() {
       pr.on('exit', c => c === 0 ? res() : rej(new Error('Giải nén lỗi (mã ' + c + ') ' + er.trim().split(/\r?\n/).slice(-2).join(' ').slice(0, 200))));
       pr.on('error', rej);
     });
-    try { await unzip(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe'), ['-xf', tmp, '-C', part]); if (!fs.existsSync(path.join(part, 'python', 'python.exe'))) throw new Error('tar không mở được gói'); }   /* 25/12/2026: a newer Windows' tar said "done" and wrote nothing */
+    try { await unzip(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe'), ['-xf', tmp, '-C', part]); if (!fs.existsSync(path.join(part, 'python', 'python.exe'))) throw new Error('tar không mở được gói'); }
     catch (e1) {
       fs.rmSync(part, { recursive: true, force: true }); fs.mkdirSync(part, { recursive: true });
-      try { await unzip('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "Expand-Archive -LiteralPath '" + tmp.replace(/'/g, "''") + "' -DestinationPath '" + part.replace(/'/g, "''") + "' -Force"]); }
+      const q1 = (x) => "'" + x.replace(/'/g, "''") + "'";
+      /* some names in the pack cannot be read by tar on some computers: Windows' own unzipping (.NET), then Expand-Archive */
+      try { await unzip('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory(" + q1(tmp) + ', ' + q1(part) + ')']); } catch (e3) { e1.message += ' / ' + e3.message; fs.rmSync(part, { recursive: true, force: true }); fs.mkdirSync(part, { recursive: true }); }
+      if (!fs.existsSync(path.join(part, 'python', 'python.exe'))) try { await unzip('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "Expand-Archive -LiteralPath '" + tmp.replace(/'/g, "''") + "' -DestinationPath '" + part.replace(/'/g, "''") + "' -Force"]); }
       catch (e2) { throw new Error(e1.message + ' / ' + e2.message); }
       if (!fs.existsSync(path.join(part, 'python', 'python.exe'))) throw new Error('Giải nén bộ giọng chưa được, thử lại giúp shop.');
       if (SELFTEST) aiv.how = 'powershell (' + e1.message + ')';
