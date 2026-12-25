@@ -12328,7 +12328,7 @@ function fsDraw(){
     var ln=fsLinesHtml(it,b,subFont().replace(/"/g,"'"),view); if(ln){ html+=ln; return; }
     var L=b.l+it.x*b.w, W=Math.max(24,it.w*b.w);
     /* the box takes the colours under the original text (a phone bubble, a panel): its background, its letters */
-    html+='<div class="hs-fsb'+(it.bg?' hs-fsc':'')+'" style="left:'+L+'px;top:'+(b.t+it.y*b.h)+'px;width:'+W+'px;min-height:'+(it.h*b.h)+'px;max-height:'+fsMaxH(it,b.h)+'px;font-size:'+Math.max(10,Math.round(viFz(it.lh,it.xb,it.caps,null,0.7)*b.h))+'px;font-family:'+subFont().replace(/"/g,"'")+(it.bg?';background:'+it.bg+(it.bg===FS_DARK?';box-shadow:0 0 .45em .2em '+it.bg:''):'')+(it.fg?';color:'+it.fg:'')+'">'+fsHtml(it)+'</div>';
+    html+='<div class="hs-fsb'+(it.bg?' hs-fsc':'')+'" style="left:'+L+'px;top:'+(b.t+it.y*b.h)+'px;width:'+W+'px;min-height:'+(it.h*b.h)+'px;max-height:'+fsMaxH(it,b.h)+'px;font-size:'+Math.max(10,Math.round(viFz(it.lh,it.xb,it.caps,null,0.7)*b.h))+'px;font-family:'+subFont().replace(/"/g,"'")+(it.bg?';background:'+it.bg+(it.bg===FS_DARK?';box-shadow:0 0 .45em .2em '+it.bg:';box-shadow:0 0 0 '+fsOutset(viFz(it.lh,it.xb,it.caps,null,0.7)*b.h)+'px '+it.bg):'')+(it.fg?';color:'+it.fg:'')+'">'+fsHtml(it)+'</div>';
   });
   fsLayer.innerHTML=html; fsLayer.hidden=!S.fs.on||!html;
   fsSizeMark(fsLayer);
@@ -13268,6 +13268,11 @@ function fsLineGeom(it,vw2h){
      the map round the labels) stood far from the line the reader found. A measure whose middle is more than a third of
      the line away from the reader's line is not used: the Vietnamese goes over the reader's line */
   o.lr=o.lr.map(function(r){ return r&&r.ink&&r.h>0&&Math.abs((r.ink.t+r.ink.b)/2-(r.y+r.h/2))>r.h*0.35?Object.assign({},r,{ink:null}):r; });
+  /* 26/12/2026 (the test picture of GTA VI's settings, squeezed like Remote Play: "SPRINT" measured 9 points tall in a
+     line box of 27, drawn as "CHẠY ĐI!" in tiny letters with the English showing round them): a band of ink shorter
+     than the letters' own body measured when the text was read (it.xb, letterBody) cannot be the letters (a noisy
+     picture, a piece of them): not used, the line is drawn like an unmeasured one */
+  o.lr=o.lr.map(function(r){ return r&&r.ink&&it.xb>0&&(r.ink.b-r.ink.t)<it.xb*0.8?Object.assign({},r,{ink:Object.assign({},r.ink,{badV:1,t:r.y+r.h*0.15,b:r.y+r.h*0.85,kt:null,kb:null,xt:null,bl:null,il:null,ir:null,ics:null,oil:null,oir:null,lx:r.ink.oil?r.ink.oil[0]:r.ink.lx,rx:r.ink.oir?r.ink.oir[1]:r.ink.rx})}):r; });   /* where the letters start and end is kept; a "button" found beside them with that measure (a letter taller than the band) is letters too */
   var E=String(it.en||'').split('\n'), font=subFont();
   fsMeasG.font='600 100px '+font; var vm=fsMeasG.measureText('ÀgÝy'), fa=(vm.fontBoundingBoxAscent||92)/100, fd=(vm.fontBoundingBoxDescent||24)/100;
   var Fs=[], base=[];
@@ -13278,6 +13283,7 @@ function fsLineGeom(it,vw2h){
   var tA=Math.abs(Math.tan((it.rot&&Math.abs(it.rot.a)<0.4&&it.rot.a)||it.tiltA||0));
   function slant(r){ return tA>0.01?Math.max(0.45,(r.h-tA*r.w*vw2h)/r.h):1; }
   o.lr.forEach(function(r,i){
+    if(r.ink&&r.ink.badV){ Fs.push(it.xb/Math.max(0.3,fontRatio(font,capsText(E[i])))*slant(r)); base.push(null); return; }   /* 26/12/2026: the letters' body measured when the text was read gives the size; the line sits in the reader's box */
     if(r.ink){ var m=fsMeasG.measureText(String(E[i]||'').replace(/\{\{\d+\}\}|\[(?:CROSS|CIRCLE|SQUARE|TRIANGLE|[LR][123]|LSTICK|RSTICK|TOUCHPAD|OPTIONS|CREATE|PS)\]/g,'').replace(/[^\x20-\x7E]/g,'').replace(/\s+/g,' ').trim()||'Ag'), a=(m.actualBoundingBoxAscent||72)/100, dd=Math.max(0,(m.actualBoundingBoxDescent||0)/100);
       var iT=r.ink.kt!=null?r.ink.kt:r.ink.t, iB=r.ink.kt!=null?r.ink.kb:r.ink.b;   /* 24/12/2026: letters with a line round them: their own height, without the line (fsInk) */
       var F=(iB-iT)/Math.max(0.3,a+dd), bl0=iT+a*F;
@@ -13308,6 +13314,9 @@ function fsLineGeom(it,vw2h){
        the reader's box, not over the whole box (much taller with a button icon in it) */
     var ub=r.ink?0:Math.min(r.h,(fa+fd)*F*1.15), t=r.ink?r.ink.t:r.y+(r.h-ub)/2, bt=r.ink?r.ink.b:t+ub, pad=Math.max(0.0015,(bt-t)*0.14), bl=base[i]!=null?base[i]:(r.y+r.h/2+(fa-fd)*F/2);
     var top=Math.min(t,bl-fa*F*0.8)-pad, bot=Math.max(bt,bl+fd*F*0.6)+pad, px=(bt-t)*0.25/vw2h;   /* the cover: the English letters and a little around them */
+    /* 26/12/2026 ("xóa chữ gốc"): the cover is never shorter than the middle 80% of the reader's line box, whatever the
+       measure says: the English letters are inside that box */
+    top=Math.min(top,r.y+r.h*0.1); bot=Math.max(bot,r.y+r.h*0.9);
     var v=o.vi[i];
     if(icR) v=String(v).replace(/(\s*(\{\{\d+\}\}|\[(?:CROSS|CIRCLE|SQUARE|TRIANGLE|[LR][123]|LSTICK|RSTICK|UP|DOWN|LEFT|RIGHT|DPAD|TOUCHPAD|OPTIONS|CREATE|PS)\]|\(?\b[LRC][123]\b\)?|[✕○□△◯⨯]))+\s*$/,'');   /* the game's button stays, not drawn again */
     if(icL) v=String(v).replace(/^\s*((\{\{\d+\}\}|\[?\(?\b[LRC][123]\b\)?\]?|[✕○□△◯⨯])\s*)+/,'');
@@ -13453,6 +13462,10 @@ function fsLinesHtml(it,b,font,list){
      first label of a row of hints (no button before it) may also take the free room before the row */
   if(it.hint&&G.length===1){ var fo=it.hint.open&&fr?Math.min(fr.l,G[0].w*1.5):0; fr={l:Math.max(0,G[0].x-it.hint.L)+fo,r:Math.max(0,it.hint.R-(G[0].x+G[0].w))}; hintRow=false; grow=0; shortL=true; }   /* 14:21: only up to the next button */
   var fr1=fr&&!hintRow?Math.min(Math.max((shortL?1.5:0.3)*G[0].w,grow),al==='right'?fr.l:al==='center'?2*Math.min(fr.l,fr.r):fr.r):0;
+  /* 26/12/2026: and only over plain background, measured on the picture (fsPlainSide); a dot, a button or a line between
+     rows beside the label stops the growth there */
+  if(fr1>0&&!it.hint){ var prL=al!=='left'?fsPlainSide(it,-1,fr1+0.01):null, prR=al!=='right'?fsPlainSide(it,1,fr1+0.01):null;
+    var pr=al==='right'?prL:al==='left'?prR:(prL==null||prR==null?null:2*Math.min(prL,prR)); if(pr!=null) fr1=Math.min(fr1,pr); }
   /* a list read as one block (menu rows next to each other): each row takes its own colours from the picture, so the
      highlighted row keeps its light box and the others their dark one, and they follow the cursor */
   if(!fsGameCol()) it.lc=null;   /* the dark box for every row (see fsGameCol) */
@@ -13494,7 +13507,7 @@ function fsLinesHtml(it,b,font,list){
       if(wmax) wmax=Math.max(bxW,tl.wm); }
     /* at least as tall as the English paragraph: a Vietnamese that fits in fewer lines still covers every English line
        (12/2026: "breed exotic animals." stayed in English under a two-line Vietnamese) */
-    var pi='<div class="hs-fllp" style="min-height:'+H0.toFixed(1)+'px;box-sizing:border-box;width:'+bxW.toFixed(1)+'px;font-size:'+Math.max(7,Fm*b.h).toFixed(1)+'px;line-height:'+(LH*b.h).toFixed(1)+'px;padding-top:'+pt0.toFixed(1)+'px;'+padS+'text-align:'+(it.inPh&&al!=='center'?'left':al)+(it.bg?';background:'+it.bg+';border-radius:.3em':'')+(it.fg?';color:'+it.fg:'')+'">'+(it.ic&&it.ic.length?zIcHtml(tx,it.ic):escB(tx))+'</div>';
+    var pi='<div class="hs-fllp" style="min-height:'+H0.toFixed(1)+'px;box-sizing:border-box;width:'+bxW.toFixed(1)+'px;font-size:'+Math.max(7,Fm*b.h).toFixed(1)+'px;line-height:'+(LH*b.h).toFixed(1)+'px;padding-top:'+pt0.toFixed(1)+'px;'+padS+'text-align:'+(it.inPh&&al!=='center'?'left':al)+(it.bg?';background:'+it.bg+';border-radius:.3em'+(it.bg===FS_DARK?'':';box-shadow:0 0 0 '+fsOutset(Fm*b.h)+'px '+it.bg):'')+(it.fg?';color:'+it.fg:'')+'">'+(it.ic&&it.ic.length?zIcHtml(tx,it.ic):escB(tx))+'</div>';
     /* it keeps to the original paragraph's place: taller only into the empty panel measured under it (and a little),
        smaller letters before it would run over the title above, a label beside it or the next block (12/2026) */
     /* and never down into the next text under it (12/2026 'Nhà Của Jason': the paragraph ran over the first row of
@@ -13510,7 +13523,7 @@ function fsLinesHtml(it,b,font,list){
     var t=g.vi; if(!String(t).trim()) return;
     var lc=it.lc&&it.lc[gi], lbg=lc?lc.bg:it.bg, lfg=lc?lc.fg:it.fg;
     var W=g.w*b.w, room=(G.length>1?(al==='right'?g.x-x0:al==='center'?2*Math.min(g.x-x0,x1-g.x-g.w):x1-g.x-g.w)+grow:fr1)*b.w;
-    h+='<div class="hs-fll1" data-w="'+W+'" data-room="'+Math.max(0,room)+'" data-al="'+al+'"'+(G.length===1||!it.tab?' data-rh="'+(g.rh*b.h).toFixed(1)+'" data-ex="'+(b.l+g.rx*b.w).toFixed(1)+'" data-er="'+(b.l+(g.rx+g.rw)*b.w).toFixed(1)+'" data-ey="'+(b.t+(g.ry+g.rh/2)*b.h).toFixed(1)+'"':'')+(it.tab||it.hint||it.hbar?' data-tab="1"':'')+' style="left:'+((g.x-x0)*b.w)+'px;top:'+((g.y-y0)*b.h)+'px;height:'+(g.h*b.h)+'px;padding-top:'+Math.max(0,g.pt*b.h)+'px;'+fsAnchorPad(g,al,b)+'line-height:'+(g.lh*b.h)+'px;min-width:'+W+'px;font-size:'+Math.max(7,g.f*b.h).toFixed(1)+'px;text-align:'+al+(lbg?';background:'+lbg+';border-radius:.22em'+(lbg===FS_DARK?';box-shadow:0 0 .45em .2em '+lbg:''):'')+(lfg?';color:'+lfg:'')+'">'+(it.ic&&it.ic.length?zIcHtml(t,it.ic):escB(t))+'</div>';
+    h+='<div class="hs-fll1" data-w="'+W+'" data-room="'+Math.max(0,room)+'" data-al="'+al+'"'+(G.length===1||!it.tab?' data-rh="'+(g.rh*b.h).toFixed(1)+'" data-ex="'+(b.l+g.rx*b.w).toFixed(1)+'" data-er="'+(b.l+(g.rx+g.rw)*b.w).toFixed(1)+'" data-ey="'+(b.t+(g.ry+g.rh/2)*b.h).toFixed(1)+'"':'')+(it.tab||it.hint||it.hbar?' data-tab="1"':'')+' style="left:'+((g.x-x0)*b.w)+'px;top:'+((g.y-y0)*b.h)+'px;height:'+(g.h*b.h)+'px;padding-top:'+Math.max(0,g.pt*b.h)+'px;'+fsAnchorPad(g,al,b)+'line-height:'+(g.lh*b.h)+'px;min-width:'+W+'px;font-size:'+Math.max(7,g.f*b.h).toFixed(1)+'px;text-align:'+al+(lbg?';background:'+lbg+';border-radius:.22em'+(lbg===FS_DARK?';box-shadow:0 0 .45em .2em '+lbg:';box-shadow:0 0 0 '+fsOutset(g.f*b.h)+'px '+lbg):'')+(lfg?';color:'+lfg:'')+'">'+(it.ic&&it.ic.length?zIcHtml(t,it.ic):escB(t))+'</div>';
   });
   return '<div class="hs-fsb hs-flb hs-fll" data-lines="1"'+(it.hbar?' data-hbar="1"':'')+' style="left:'+(b.l+x0*b.w)+'px;top:'+(b.t+y0*b.h)+'px;width:'+((x1-x0)*b.w)+'px;height:'+((y1-y0)*b.h)+'px;font-family:'+font+'">'+h+'</div>';
 }
@@ -13641,6 +13654,8 @@ function fsSnap1(el,it,raw){
      in the line's own background */
   var EN=[]; if(el.dataset&&el.dataset.lines) [].forEach.call(el.children,function(d){ var ex=parseFloat(d.dataset.ex), er=parseFloat(d.dataset.er), ey=parseFloat(d.dataset.ey), rh=parseFloat(d.dataset.rh), q=fsVR(d,rcx);
     if(!(er>ex)||!(rh>0)||isNaN(ey)||d.dataset.tab) return; var e={left:ex-1,right:er+1,top:Math.max(q.top,ey-rh*0.5),bottom:Math.min(q.bottom,ey+rh*0.5),d:d}; e.width=e.right-e.left; e.height=e.bottom-e.top; if(e.height>1&&e.width>1){ EN.push(e); ext(e); } });
+  /* 26/12/2026: the game-colour box reaches past the letters on every side here too (fsOutset), as on the page */
+  var oo=0; try{ var ff=parseFloat(getComputedStyle(el.dataset&&el.dataset.lines&&el.children[0]?el.children[0]:el).fontSize); if(it.bg&&it.bg!==FS_DARK&&ff>0){ oo=fsOutset(ff); U.l-=oo; U.t-=oo; U.r+=oo; U.b+=oo; } }catch(e){ oo=0; }
   var r={left:U.l,top:U.t,right:U.r,bottom:U.b,width:U.r-U.l,height:U.b-U.t};
   if(!b.w||!b.h||r.width<2||r.height<2) return null;
   var k=Math.max(1,Math.min(6,1080/b.h)), W=Math.ceil(r.width*k), H=Math.ceil(r.height*k);
@@ -13653,8 +13668,8 @@ function fsSnap1(el,it,raw){
      covering: the same colour, nothing of the English left */
   function solid(c){ var m=/^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s\/]+([\d.]+%?))?\s*\)$/i.exec(String(c||'')); if(!m) return c; if(m[4]!=null&&parseFloat(m[4])===0) return c; return 'rgb('+m[1]+','+m[2]+','+m[3]+')'; }
   if(el.dataset&&el.dataset.lines){   /* line by line: only each line's own background, the rest of the picture stays clear */
-    [].forEach.call(el.children,function(d){ var q=fsVR(d,rcx), lb=getComputedStyle(d).backgroundColor; g.fillStyle=solid(lb||it.bg||'rgba(12,14,18,.92)'); g.fillRect((q.left-r.left)*k,(q.top-r.top)*k,q.width*k,q.height*k);
-      EN.forEach(function(e){ if(e.d===d&&!/^rgba\([^)]*,\s*0\s*\)$|^transparent$/i.test(lb||'')) g.fillRect((e.left-r.left)*k,(e.top-r.top)*k,e.width*k,e.height*k); }); });
+    [].forEach.call(el.children,function(d){ var q=fsVR(d,rcx), lb=getComputedStyle(d).backgroundColor, ok=oo*k; g.fillStyle=solid(lb||it.bg||'rgba(12,14,18,.92)'); g.fillRect((q.left-r.left)*k-ok,(q.top-r.top)*k-ok,q.width*k+2*ok,q.height*k+2*ok);
+      EN.forEach(function(e){ if(e.d===d&&!/^rgba\([^)]*,\s*0\s*\)$|^transparent$/i.test(lb||'')) g.fillRect((e.left-r.left)*k-ok,(e.top-r.top)*k-ok,e.width*k+2*ok,e.height*k+2*ok); }); });
   } else {
   g.fillStyle=solid(it.bg||cs.backgroundColor||'rgba(12,14,18,.92)');
   g.beginPath(); if(g.roundRect) g.roundRect(0,0,W,H,rad); else g.rect(0,0,W,H); g.fill();
@@ -13736,6 +13751,34 @@ function fsRoom(cv,b){
     while(gd+st<=maxD&&b.y+b.h+gd+st<=1&&plain(b.x,b.y+b.h+gd,b.w,st)) gd+=st;
     b.gd=Math.max(0,gd-lh*0.25);
   }catch(e){}
+}
+/* 26/12/2026 (shop, after the other app's GTA VI menus: "xóa chữ gốc khi đè chữ Việt lên, đúng vị trí chữ"):
+   1. a box in the game's colour reaches a little past the English letters on every side (fsOutset), so no edge of an
+      English letter is left showing round the Vietnamese (the reader's box is often a pixel or two tight);
+   2. a longer Vietnamese label grows sideways only over plain background, measured on the picture beside the letters
+      right when it is drawn (fsPlainSide): never over a dot of a list, a button, a line between rows or another text.
+      With no plain room the letters are squeezed and made smaller as before. */
+function fsOutset(f){ return Math.max(2,Math.round((f||12)*0.12)); }   /* page px round a box of letters f px high */
+var fsRmCv=document.createElement('canvas'), fsRmG=fsRmCv.getContext('2d',{willReadFrequently:true}), fsRmAt=0;
+function fsRmPic(){ var now=Date.now(); if(now-fsRmAt<400&&fsRmCv.width>0) return fsRmCv; var vw=video.videoWidth, vh=video.videoHeight; if(!vw||!vh||!(video.readyState>=2)) return null; var sc=Math.min(1,960/vw); fsRmCv.width=Math.round(vw*sc); fsRmCv.height=Math.round(vh*sc); fsRmG.drawImage(video,0,0,fsRmCv.width,fsRmCv.height); fsRmAt=now; return fsRmCv; }
+/* how far (a share of the picture's width, at most max) the text may grow to the left (dir -1) or right (dir 1) over
+   plain background; null when the picture or the box's colour is not known (then the old rules alone decide) */
+function fsPlainSide(it,dir,max){
+  try{
+    var hex=it&&it.bg; if(!hex||hex===FS_DARK||fsTurn(it)) return null;
+    var cv=fsRmPic(); if(!cv) return null;
+    var key=dir+'|'+fsRmAt+'|'+hex; if(it._pr&&it._pr.k===key) return Math.min(max,it._pr.v);
+    var l0=it.lr&&it.lr[0]||it, W=cv.width, H=cv.height, bg=hexRgb(hex), lh=it.lh||it.h;
+    var y0=Math.max(0,Math.round((l0.y+lh*0.12)*H)), y1=Math.min(H,Math.round((l0.y+lh*0.88)*H)); if(y1-y0<2) return null;
+    var stepPx=Math.max(2,Math.round(lh*H*0.15)), got=0, x=dir>0?Math.round((it.x+it.w)*W):Math.round(it.x*W)-stepPx;
+    while(got/W<max&&x>=0&&x+stepPx<=W){
+      var d=fsRmG.getImageData(x,y0,stepPx,y1-y0).data, bad=0, n=d.length/4;
+      for(var i=0;i<d.length;i+=4) if(Math.abs(d[i]-bg[0])+Math.abs(d[i+1]-bg[1])+Math.abs(d[i+2]-bg[2])>80) bad++;
+      if(bad>n*0.04) break;
+      got+=stepPx; x+=dir*stepPx; }
+    var v=Math.max(0,(got-stepPx)/W);   /* stops a step short of what it ran into */
+    it._pr={k:key,v:v}; return Math.min(max,v);
+  }catch(e){ return null; }
 }
 function fsFree(it,list){
   var h=it.lh||it.h, a=h*1.6, L=Infinity, R=Infinity;
@@ -14487,7 +14530,10 @@ function flDraw(){
     var grow=(it.al==='l'?(it.gr||0):it.al==='r'?(it.gl||0):2*Math.min(it.gl||0,it.gr||0))*b.w;   /* the empty panel beside it (fsRoom) */
     var fr=one?fsFree(it,view):null, room=fr?Math.min(W*1.12+8+grow,W+(it.al==='l'?fr.r:it.al==='r'?fr.l:2*Math.min(fr.l,fr.r))*b.w):0;
     if(fr&&fsCell(it)) room=W+(it.al==='l'?fr.r:it.al==='r'?fr.l:2*Math.min(fr.l,fr.r))*b.w;   /* a tab or button: its own frame */
-    html+='<div class="hs-fsb hs-flb" data-one="'+(one?1:'')+'" data-l="'+L+'" data-w="'+W+'" data-room="'+room+'" data-al="'+(it.al||'c')+'"'+(one&&!it.tab&&!it.hint?' data-rh="'+((it.lh||it.h)*b.h).toFixed(1)+'" data-ex="'+L.toFixed(1)+'" data-er="'+(L+W).toFixed(1)+'" data-ey="'+(b.t+(it.y+it.h/2)*b.h).toFixed(1)+'"':'')+' style="left:'+L+'px;top:'+(b.t+it.y*b.h)+'px;'+(one?'white-space:nowrap;min-width:'+W+'px':'width:'+W+'px'+(it.vi.split('\n').length===it.en.split('\n').length?';white-space:nowrap':''))+';min-height:'+(it.h*b.h)+'px;max-height:'+fsMaxH(it,b.h)+'px;font-size:'+Math.max(10,Math.round(viFz(it.lh,it.xb,it.caps,null,0.74)*b.h))+'px;font-family:'+subFont().replace(/"/g,"'")+(it.bg?';background:'+it.bg:'')+(it.fg?';color:'+it.fg:'')+(it.al==='r'?';text-align:right':it.al==='l'?';text-align:left':'')+'">'+fsHtml(it)+'</div>';
+    /* 26/12/2026: only over plain background beside the letters (fsPlainSide), plus a sliver (6%, 4 px) at most */
+    if(room>W&&!it.hint&&!it.tab){ var mx=(room-W)/b.w+0.01, pL=it.al!=='l'?fsPlainSide(it,-1,mx):null, pR=it.al!=='r'?fsPlainSide(it,1,mx):null;
+      var pp=it.al==='r'?pL:it.al==='l'?pR:(pL==null||pR==null?null:2*Math.min(pL,pR)); if(pp!=null) room=Math.min(room,W+Math.max(pp*b.w,W*0.06+4)); }
+    html+='<div class="hs-fsb hs-flb" data-one="'+(one?1:'')+'" data-l="'+L+'" data-w="'+W+'" data-room="'+room+'" data-al="'+(it.al||'c')+'"'+(one&&!it.tab&&!it.hint?' data-rh="'+((it.lh||it.h)*b.h).toFixed(1)+'" data-ex="'+L.toFixed(1)+'" data-er="'+(L+W).toFixed(1)+'" data-ey="'+(b.t+(it.y+it.h/2)*b.h).toFixed(1)+'"':'')+' style="left:'+L+'px;top:'+(b.t+it.y*b.h)+'px;'+(one?'white-space:nowrap;min-width:'+W+'px':'width:'+W+'px'+(it.vi.split('\n').length===it.en.split('\n').length?';white-space:nowrap':''))+';min-height:'+(it.h*b.h)+'px;max-height:'+fsMaxH(it,b.h)+'px;font-size:'+Math.max(10,Math.round(viFz(it.lh,it.xb,it.caps,null,0.74)*b.h))+'px;font-family:'+subFont().replace(/"/g,"'")+(it.bg?';background:'+it.bg+(it.bg===FS_DARK?'':';box-shadow:0 0 0 '+fsOutset(viFz(it.lh,it.xb,it.caps,null,0.74)*b.h)+'px '+it.bg):'')+(it.fg?';color:'+it.fg:'')+(it.al==='r'?';text-align:right':it.al==='l'?';text-align:left':'')+'">'+fsHtml(it)+'</div>';
   };
   view.forEach(function(it){ var st=html.length; flOne(it); if(html.length>st){ if(!it._k) it._k=++FLK; html=html.slice(0,st)+html.slice(st).replace('<div class="hs-fsb','<div data-k="'+it._k+'" class="hs-fsb'); } });
   flLayer.innerHTML=html; flLayer.hidden=!html;
