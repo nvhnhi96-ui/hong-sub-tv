@@ -4,6 +4,82 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 const selftest = process.argv.includes('--hs-selftest');
 let audio = null, seq = 0;
+/* the text reader outside the page (ocrnat.js): its line goes straight to the page */
+ipcRenderer.on('ocr-nat-port', (e, m) => { window.postMessage({ hsOcrPort: m.i, tok: m.tok }, '*', e.ports); });
+
+/* ---------- a voice played while it is still being made (25/12/2026) ----------
+   The AI voice sends a sentence in small pieces of plain sound. They are joined with no gap and played at the speed of
+   the line, the pitch kept: short overlapping windows, each taken where it continues the one before best (WSOLA).
+   The speed may change at any moment (catching up). When the voice is made slower than it is read, a little is kept in
+   hand first; if it still runs dry the reading waits, then goes on. */
+class Flow {
+  constructor(sr) {
+    this.sr = sr; this.hop = Math.round(sr * 0.02); this.tol = Math.round(sr * 0.012); this.n = 0; this.buf = new Float32Array(sr * 8);
+    this.pos = 0; this.prev = -1; this.tail = new Float32Array(this.hop); this.ended = false; this.done = false;
+    this.w = new Float32Array(this.hop); for (let i = 0; i < this.hop; i++) this.w[i] = 0.5 - 0.5 * Math.cos(Math.PI * (i + 0.5) / this.hop);
+  }
+  push(a) { if (this.n + a.length > this.buf.length) { const b = new Float32Array(Math.max(this.buf.length * 2, this.n + a.length)); b.set(this.buf.subarray(0, this.n)); this.buf = b; } this.buf.set(a, this.n); this.n += a.length; }
+  left() { return Math.max(0, this.n - this.pos) / this.sr; }
+  score(a, b, st) { let x = 0, e = 1e-6; const B = this.buf; for (let i = 0; i < this.hop; i += st) { const v = B[b + i]; x += B[a + i] * v; e += v * v; } return x / Math.sqrt(e); }
+  /* the next 20 ms at this speed, or null (nothing to play yet, or all played) */
+  next(rate) {
+    const h = this.hop, need = Math.round(this.pos) + 2 * h + this.tol;
+    if (need > this.n && !this.ended) return null;
+    let at = Math.round(this.pos);
+    if (at >= this.n) { if (this.done) return null; this.done = true; const o = this.tail; this.tail = new Float32Array(h); return o; }
+    const on = this.prev + h;   /* where the last window naturally goes on */
+    if (this.prev >= 0) {
+      if (Math.abs(rate - 1) < 0.01) at = on;
+      else if (on + h < this.n) {
+        const lo = Math.max(0, at - this.tol), hi = Math.min(this.n - 2 * h, at + this.tol); let best = at, bs = -Infinity;
+        for (let c = lo; c <= hi; c += 6) { const s = this.score(on, c, 4); if (s > bs) { bs = s; best = c; } }
+        const mid = best; for (let c = Math.max(lo, mid - 5); c <= Math.min(hi, mid + 5); c++) { const s = this.score(on, c, 2); if (s > bs) { bs = s; best = c; } }
+        at = best;
+      }
+    }
+    const o = new Float32Array(h), B = this.buf, n = this.n, w = this.w;
+    for (let i = 0; i < h; i++) { const v = at + i < n ? B[at + i] : 0; o[i] = this.prev < 0 ? v : this.tail[i] + v * w[i]; const u = at + h + i < n ? B[at + h + i] : 0; this.tail[i] = u * w[h - 1 - i]; }
+    this.prev = at; this.pos = (Math.abs(rate - 1) < 0.01 ? at : this.pos) + h * rate;
+    if (this.pos < 0) this.pos = 0;
+    return o;
+  }
+}
+/* how fast this computer makes the voice (seconds of sound per second) and how long a letter takes: learnt line by line */
+const pace = { speed: 1.2, chr: 0.052, dry: 0, n: 0 };
+let actx = null, flowOff = false;
+class FlowPlay {
+  constructor(sr, chars, rateOf, onStart, onEnd, onStuck) {
+    this.f = new Flow(sr); this.sr = sr; this.chars = chars; this.rateOf = rateOf; this.onStart = onStart; this.onEnd = onEnd; this.onStuck = onStuck;
+    this.t0 = 0; this.got = 0; this.on = false; this.at = 0; this.src = []; this.dead = false; this.tm = null; this.wait = 0; this.stall = 0; this.lastT = -1;
+  }
+  push(a) { if (!this.t0) this.t0 = Date.now(); else { const w = (Date.now() - this.t0) / 1000; if (w > 0.4) this.sp = (this.got + a.length / this.sr - (this.first || 0)) / w; } if (!this.got) this.first = a.length / this.sr; this.got += a.length / this.sr; this.f.push(a); }
+  end() { this.f.ended = true; if (this.got > 0.8 && this.chars > 12) pace.chr = pace.chr * 0.7 + 0.3 * this.got / this.chars; if (this.sp && this.got > 1.5) pace.speed = pace.speed * 0.7 + 0.3 * Math.min(6, this.sp); }
+  total() { return this.f.ended ? this.got : Math.max(this.got, this.chars * pace.chr); }
+  /* seconds of sound to have before starting, so the voice does not run dry before its end */
+  hold(rate) { const rest = Math.max(0, this.total() - this.got), sp = this.sp ? (this.sp + pace.speed) / 2 : pace.speed; return Math.max(0.24, Math.min(this.total(), rest * Math.max(0, rate / Math.max(0.3, sp) - 1) * 1.15 + 0.2 * rate)); }
+  ready() { return this.f.ended || this.f.left() >= this.hold(this.rateOf()) + this.wait; }
+  /* called when it is this line's turn; asked again with each new piece until enough is there */
+  play() {
+    if (this.on || this.dead || !this.ready()) return;
+    try { if (!actx || actx.state === 'closed') actx = new AudioContext({ sampleRate: this.sr }); if (actx.state === 'suspended') actx.resume(); } catch (e) { this.dead = true; this.onStuck(); return; }
+    this.on = true; this.at = 0; this.onStart(); this.step(); this.tm = setInterval(() => this.step(), 40);
+  }
+  step() {
+    if (this.dead) return;
+    const now = actx.currentTime;
+    if (now === this.lastT) { this.stall += 40; if (this.stall > 2500) { this.stop(); this.onStuck(); return; } } else { this.stall = 0; this.lastT = now; }   /* no sound device answers: the usual player takes over */
+    if (this.at < now && !this.f.done) { if (this.at && !this.ready()) { return; } this.at = now + 0.03; }
+    while (this.at < now + 0.22 && !this.f.done) {
+      let r = this.rateOf(); if (!this.f.ended && this.f.left() < 0.8) r = Math.min(r, Math.max(1, (this.sp || pace.speed) * 0.95));   /* little in hand: not faster than it is being made */
+      const o = this.f.next(r);
+      if (!o) { if (!this.f.done) { if (!this.f.ended && this.at <= now + 0.05 && !this.wait) { pace.dry++; this.wait = 0.25; } } break; }
+      const b = actx.createBuffer(1, o.length, this.sr); b.copyToChannel(o, 0); const s = actx.createBufferSource(); s.buffer = b; s.connect(actx.destination); s.start(this.at);
+      this.src.push(s); if (this.src.length > 40) this.src.shift(); this.at += o.length / this.sr; this.wait = 0;
+    }
+    if (this.f.done && now >= this.at) { this.stop(); pace.n++; this.onEnd(); }
+  }
+  stop() { this.dead = true; clearInterval(this.tm); this.src.forEach((s) => { try { s.stop(); } catch (e) { /* ignore */ } }); this.src = []; }
+}
 /* Every line is read in full, in order (11/2026, the owner's choice: "đọc đủ"): a line being read is never cut and a
    waiting line is never left out. The voice keeps up in other ways:
    - the voice of a line is made BEFORE its Vietnamese shows when the page can tell which line comes next (voiceWarm),
@@ -19,7 +95,7 @@ const STUCK_MS = 9000, BACKLOG_MAX = 500;
 /* a line that made no sound for STUCK_MS (its voice was never made): it goes and the next line is read; before, one
    such line kept the reading silent for the rest of the session */
 setInterval(() => { if (cur && !cur.playing && !cur.startAt && Date.now() - Math.max(cur.at, cur.curAt || 0) > STUCK_MS) { said(cur, false, 'giọng không trả lời, bỏ qua câu'); cutCur(); startNext(); } }, 1500);
-function lineDrop(L) { if (L) L.dropped = true; if (L && L.ai && L.id) ipcRenderer.send('aiv-drop', L.id); }
+function lineDrop(L) { if (L) L.dropped = true; if (L && L.flow) L.flow.stop(); if (L && L.ai && L.id) ipcRenderer.send('aiv-drop', L.id); }
 function stopAll() {
   seq++; if (audio) { try { audio.pause(); } catch (e) { /* ignore */ } audio = null; }
   lineDrop(cur); lines.forEach(lineDrop);   /* only our own lines: a voice clip being made for the TV goes on */
@@ -54,7 +130,7 @@ function prepare(L) {
   if (L.ai) {
     const ask = () => {
       if (L.dropped) return;
-      ipcRenderer.send('aiv-speak', { id: L.id, text: L.text, voice: L.voice });
+      ipcRenderer.send('aiv-speak', { id: L.id, text: L.text, voice: L.voice, stream: !flowOff && L.pitch === 1 && typeof AudioContext !== 'undefined' });
       /* the AI voice says nothing within 6 s (stopped, busy, starting): this computer's voice reads the line */
       setTimeout(() => { if (!L.got && !L.fell && !L.dropped) { ipcRenderer.send('aiv-drop', L.id); fallback(L, 'giọng AI không trả lời'); } }, 6000);
     };
@@ -115,6 +191,7 @@ function cutCur() { const c = cur; if (!c) return; if (audio) { try { audio.paus
 function playPart() {
   const c = cur;
   if (!c || c.playing) return;
+  if (c.flow) { c.flow.play(); return; }
   const p = c.parts.shift();
   if (!p) { if (c.ended) finish(c); return; }
   c.playing = true; if (!c.startAt) { c.startAt = Date.now(); waits.push(c.startAt - c.at); if (waits.length > 30) waits.shift(); }
@@ -165,9 +242,24 @@ function enqueue(L, queue) {
 ipcRenderer.on('aiv-audio', (e, m) => {
   const L = (cur && cur.id === m.id) ? cur : lines.find(x => x.id === m.id);
   if (!L || L.fell) return;   /* already read by this computer's voice */
-  if (m.type === 'error') { if (!L.got) { fallback(L, 'giọng AI lỗi'); return; } L.ended = true; if (cur === L && !L.playing) playPart(); return; }   /* the AI voice failed before saying anything: this computer's voice reads it */
+  if (m.type === 'error') { if (!L.got) { fallback(L, 'giọng AI lỗi'); return; } L.ended = true; if (L.flow) L.flow.end(); if (cur === L && !L.playing) playPart(); return; }   /* the AI voice failed before saying anything: this computer's voice reads it */
   if (m.type !== 'audio') return;
   if (!L.got) said(L, true); L.got = true;
+  if (m.pcm !== undefined) {
+    if (!L.flow) L.flow = new FlowPlay(m.sr || 48000, L.text.length, () => {
+      /* the speed of the line: the time the character still talks against the length of the sound (guessed from the
+         letters while it is being made), then the catching up, as for the other voices */
+      if (L.fit && !L.fitted) { const left = Math.max(L.fit.floor || 1300, L.fit.due - Date.now()) / 1000; return Math.max(L.fit.base || 1, Math.min(2, L.flow.total() / left)) * speedOf(L); }
+      return Math.min(3, L.rate * speedOf(L));
+    }, () => {
+      if (L.fit) { const left = Math.max(L.fit.floor || 1300, L.fit.due - Date.now()) / 1000; L.rate = Math.max(L.fit.base || 1, Math.min(2, L.flow.total() / left)); L.fitted = true; }
+      L.playing = true; if (!L.startAt) { L.startAt = Date.now(); waits.push(L.startAt - L.at); if (waits.length > 30) waits.shift(); }
+    }, () => { if (cur === L) finish(L); }, () => { flowOff = true; const F = L.flow; L.flow = null; L.playing = false; if (F && F.f.pos > F.sr * 0.5) { if (cur === L) finish(L); } else { L.startAt = 0; fallback(L, 'không phát được tiếng theo từng đoạn'); } });
+    if (m.pcm) { const b = atob(m.pcm), a = new Float32Array(b.length >> 1); for (let i = 0; i < a.length; i++) { const v = b.charCodeAt(i * 2) | (b.charCodeAt(i * 2 + 1) << 8); a[i] = (v > 32767 ? v - 65536 : v) / 32768; } L.flow.push(a); }
+    if (m.last) { L.flow.end(); L.ended = true; }
+    if (cur === L) playPart(); else takeOver(L);
+    return;
+  }
   L.parts.push({ wav: m.wav, last: !!m.last }); if (m.last) L.ended = true;
   if (cur === L) playPart(); else takeOver(L);
 });
@@ -227,7 +319,7 @@ const api = {
   zonesPanel: (on) => ipcRenderer.invoke('zones-panel', on),
   voices: (fresh) => ipcRenderer.invoke('voices', !!fresh),   /* fresh: ask Windows again (a voice added while the app is open) */
   /* queue=true for subtitles (wait for the line being read), false for samples and tests (cut in right away) */
-  speakState: () => (lastSpeak ? Object.assign({}, lastSpeak, { doiKip: catchOn, ghiChu: lastNote, cho: waits.length ? Math.round(waits.slice().sort((x, y) => x - y)[waits.length >> 1]) : null, choMax: waits.length ? Math.max.apply(null, waits) : null, dangCho: lines.length }) : lastSpeak),
+  speakState: () => (lastSpeak ? Object.assign({}, lastSpeak, { doiKip: catchOn, ghiChu: lastNote, cho: waits.length ? Math.round(waits.slice().sort((x, y) => x - y)[waits.length >> 1]) : null, choMax: waits.length ? Math.max.apply(null, waits) : null, dangCho: lines.length, tungDoan: { choCuoi: waits.slice(-6), cau: pace.n, hut: pace.dry, tocDo: Math.round(pace.speed * 100) / 100, tat: flowOff } }) : lastSpeak),
   /* fit: {due: when the character stops talking (ms), floor: the least time to give the line (ms), base: the speed set in the app} */
   speak: async (text, voice, rate, pitch, queue, fit) => {
     if (!text) { stopAll(); return; }
@@ -272,6 +364,9 @@ const api = {
     unclone: (name) => ipcRenderer.invoke('aiv-unclone', name),
     onState: (cb) => ipcRenderer.on('aiv-state', (e, s) => cb(s))
   },
+  ocrNat: (tok) => ipcRenderer.invoke('ocr-nat', String(tok || '')),
+  ocrNatSay: (ok, why) => ipcRenderer.send('ocr-nat-say', !!ok, String(why || '')),
+  onOcrNatGone: (cb) => ipcRenderer.on('ocr-nat-gone', (e, i) => cb(i)),
   update: () => ipcRenderer.invoke('update'),
   updateNotes: (from, to) => ipcRenderer.invoke('update-notes', from, to),
   version: () => ipcRenderer.invoke('app-version'),

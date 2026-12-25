@@ -862,12 +862,63 @@ async function natItems(src,W,H,fast,ico){
   items.sort(function(p,q){ return (p.y-q.y)||(p.x-q.x); });
   return {items:items, ms:r.ms};
 }
+/* ---- the Windows app (25/12/2026): the same networks run straight on the computer, outside the page (pc/ocrproc.js) ----
+   Measured: one subtitle line 38 ms instead of 153 ms. Two readers when the computer has room: lane 0 reads the
+   subtitles, lane 1 the menus and the rest of the screen, so a subtitle never waits for a screen being read. Checked by
+   reading a line of its own first; any failure, then or later, and the reader inside the page takes over at once, the
+   picture being read included. */
+var NX=null, nxTry=false, nxOff=false, nxWhy='', recUrl='', nxGo=null;
+function nxPorts(){
+  var D=window.hsDesktop, P=[], tok=Math.random().toString(36).slice(2), h=function(e){ if(e.source===window&&e.data&&typeof e.data.hsOcrPort==='number'&&e.data.tok===tok&&e.ports[0]) P[e.data.hsOcrPort]=e.ports[0]; };
+  window.addEventListener('message',h);
+  return D.ocrNat(tok).then(async function(r){
+    if(!r||!r.ok) throw new Error((r&&r.err)||'?');
+    for(var i=0;i<100;i++){ var k=0; for(var q=0;q<r.n;q++) if(P[q]) k++; if(k===r.n) break; await new Promise(function(f){ setTimeout(f,20); }); }
+    if(k!==r.n) throw new Error('không nối được');
+    window.removeEventListener('message',h);
+    return P.slice(0,r.n).map(function(p){
+      var n=0, cb={}, L={n:0};
+      p.onmessage=function(e){ var d=e.data, f=cb[d.id]; if(!f) return; delete cb[d.id]; clearTimeout(f[2]); if(d.err) f[1](new Error(d.err)); else{ if(window.__nxT) window.__nxT.push([d.ms,performance.now()-f[3]]); f[0](d); } };
+      L.call=function(m){ return new Promise(function(ok,bad){ if(L.dead) return bad(new Error(L.dead)); m.id=++n; cb[m.id]=[ok,bad,setTimeout(function(){ if(cb[m.id]){ delete cb[m.id]; bad(new Error('quá 8 giây')); } },8000),performance.now()]; p.postMessage(m); }); };
+      L.kill=function(why){ L.dead=why; Object.keys(cb).forEach(function(k){ clearTimeout(cb[k][2]); cb[k][1](new Error(why)); }); cb={}; try{ p.close(); }catch(e){} };
+      return L; });
+  }).catch(function(e){ window.removeEventListener('message',h); throw e; });
+}
+async function nxInit(){
+  var D=window.hsDesktop; if(nxOff||!D||!D.ocrNat||window.HS_OCR_WASM) return false;
+  var L=null, k=null; nxTry=true;
+  try{
+    k=await fetch(BASE+'keys.txt').then(function(x){ if(!x.ok) throw new Error('keys '+x.status); return x.text(); });
+    L=await nxPorts();
+    NX={L:L}; det='nx'; rec='rec'; keysSet(k); base0={rec:rec,chars:chars};
+    var c=document.createElement('canvas'); c.width=560; c.height=72; var x=c.getContext('2d'); x.fillStyle='#202830'; x.fillRect(0,0,560,72); x.fillStyle='#fff'; x.font='600 30px Arial'; x.fillText('Stay close, we leave at dawn.',14,46);
+    for(var i=0;i<L.length;i++){ var o=await read(c,i?{raw:true}:null), t=i?o.items.map(function(q){ return q.text; }).join(' '):o.text; if(!NX) throw new Error(nxWhy||'?'); if(!/we\s*leave\s*at\s*dawn/i.test(t)) throw new Error('đọc thử sai: '+t.slice(0,40)); }
+    if(D.onOcrNatGone&&!nxGo){ nxGo=1; D.onOcrNatGone(function(i){ if(NX&&!nxTry&&NX.L[i]) nxDown('bộ đọc '+(i+1)+' dừng'); }); }
+    nxTry=false; D.ocrNatSay(true,''); return true;
+  }catch(e){ nxTry=false; nxWhy=String(e&&e.message||e); nxOff=true; if(L){ L.forEach(function(q){ q.kill(nxWhy); }); D.ocrNatSay(false,nxWhy); } NX=null; if(typeof det==='string') det=rec=null; return false; }
+}
+var nxDowning=null;
+/* back to the reader inside the page, in the middle of anything */
+function nxDown(why){
+  if(!nxDowning){ nxWhy=why; nxOff=true; var N=NX; NX=null; det=rec=null; loading=null; if(N) N.L.forEach(function(q){ q.kill(why); });
+    try{ window.hsDesktop.ocrNatSay(false,why); }catch(e){}
+    var lg=recLang; recLang=''; nxDowning=init(BASE,ORT).then(function(){ return lg?setLang(lg,recUrl):true; }).then(function(){ nxDowning=null; if(window.HsOcr.onDown) window.HsOcr.onDown(why); },function(e){ nxDowning=null; throw e; }); }
+  return nxDowning;
+}
+/* one question to the reader outside the page; null: it is gone and the page's own reader is ready instead */
+async function nxAsk(lane,m){
+  if(nxDowning) await nxDowning;
+  var N=NX; if(!N) return null;
+  try{ return await (N.L[lane]||N.L[0]).call(m); }catch(e){ if(nxTry) throw e; await (NX===N?nxDown(String(e&&e.message||e)):nxDowning); return null; }
+}
+function keysSet(t){ chars=['']; t.split(/\r?\n/).forEach(function(c){ if(c!=='') chars.push(c); }); chars.push(' '); }
 async function init(base,ortBase){
   if(NAT){ det=rec='nat'; base0={rec:rec,chars:chars}; return true; }
   if(det&&rec) return true;
   if(loading) return loading;
   BASE=new URL(base.replace(/\/?$/,'/'),location.href).href; ORT=new URL((ortBase||BASE).replace(/\/?$/,'/'),location.href).href;
   loading=(async function(){
+    if(await nxInit()) return true;
     if(!window.ort) await script(ORT+'ort.wasm.min.js');
     ort=window.ort;
     ort.env.wasm.wasmPaths=ORT;
@@ -886,7 +937,7 @@ async function init(base,ortBase){
     if(!det) try{ det=await ort.InferenceSession.create(new Uint8Array(r[0]),opt); }
     catch(e){ if(!ort.env.wasm.proxy) throw e; ort.env.wasm.proxy=false; det=await ort.InferenceSession.create(new Uint8Array(r[0]),opt); }   /* no worker: on the page as before */
     if(!rec) rec=await ort.InferenceSession.create(new Uint8Array(r[1]),opt);
-    chars=['']; r[2].split(/\r?\n/).forEach(function(c){ if(c!=='') chars.push(c); }); chars.push(' ');
+    keysSet(r[2]);
     base0={rec:rec,chars:chars};
     return true;
   })().catch(function(e){ loading=null; throw e; });
@@ -897,9 +948,11 @@ async function init(base,ortBase){
 var base0=null, recCache={}, recLang='';
 async function setLang(code,url){
   if(!det||!rec) throw new Error('OCR chưa sẵn sàng');
+  recUrl=url||recUrl;
   if(NAT){ recLang=code; return true; }   /* the iPhone's reader: the language goes with each reading (vLang) */
   if(code===recLang) return true;
   if(!code){ rec=base0.rec; chars=base0.chars; recLang=''; return true; }
+  if(recCache[code]&&typeof recCache[code].rec==='string'&&!NX) delete recCache[code];   /* made for the reader outside the page */
   if(!recCache[code]){
     var u=url.replace(/\/?$/,'/')+code+'/';
     var r=await Promise.all([
@@ -907,7 +960,9 @@ async function setLang(code,url){
       fetch(u+'keys.txt').then(function(x){if(!x.ok) throw new Error('keys '+x.status); return x.text();})
     ]);
     var ch=['']; r[1].split(/\r?\n/).forEach(function(c){ if(c!=='') ch.push(c); }); ch.push(' ');
-    recCache[code]={rec:OW?await OW.session('rec_'+code,r[0]):await ort.InferenceSession.create(new Uint8Array(r[0]),{executionProviders:['wasm'],graphOptimizationLevel:'all'}),chars:ch};
+    if(NX){ for(var li=0;li<NX.L.length;li++){ if(!await nxAsk(li,{c:'load',k:'rec_'+code,buf:r[0]})) break; } }
+    if(NX) recCache[code]={rec:'rec_'+code,chars:ch};
+    else recCache[code]={rec:OW?await OW.session('rec_'+code,r[0]):await ort.InferenceSession.create(new Uint8Array(r[0]),{executionProviders:['wasm'],graphOptimizationLevel:'all'}),chars:ch};
   }
   rec=recCache[code].rec; chars=recCache[code].chars; recLang=code; return true;
 }
@@ -920,16 +975,20 @@ function pixels(src,sx,sy,sw,sh,dw,dh){
 }
 
 /* ---- detection ---- */
-async function detect(src,W,H){
+async function detect(src,W,H,lane){
   var lim=960, s=Math.min(1,lim/Math.max(W,H));
   var dw=Math.max(32,Math.round(W*s/32)*32), dh=Math.max(32,Math.round(H*s/32)*32);
-  var d=pixels(src,0,0,W,H,dw,dh), n=dw*dh, t=new Float32Array(3*n);
-  var M=[0.485,0.456,0.406], SD=[0.229,0.224,0.225];
+  var d=pixels(src,0,0,W,H,dw,dh), n=dw*dh, p=null, nr=null;
+  if(NX||nxDowning) nr=await nxAsk(lane,{c:'det',d:d,w:dw,h:dh});
+  if(nr) p=nr.p;
+  else{
+  var t=new Float32Array(3*n), M=[0.485,0.456,0.406], SD=[0.229,0.224,0.225];
   for(var i=0;i<n;i++){ /* channel order B,G,R like PaddleOCR (OpenCV) */
     t[i]=(d[i*4+2]/255-M[0])/SD[0]; t[n+i]=(d[i*4+1]/255-M[1])/SD[1]; t[2*n+i]=(d[i*4]/255-M[2])/SD[2];
   }
   var out=await det.run({x:new ort.Tensor('float32',t,[1,3,dh,dw])});
-  var p=out[det.outputNames[0]].data;
+  p=out[det.outputNames[0]].data;
+  }
   /* connected regions of the probability map */
   var lab=new Int32Array(n), boxes=[], stack=new Int32Array(n), pix=new Int32Array(n), id=0;
   for(var k=0;k<n;k++){
@@ -983,18 +1042,24 @@ function pixelsRot(src,r,dw,dh){
    an English line with only one or two such letters gets them plain again; a line with many (Vietnamese) keeps them */
 function deSpeck(t){ if(recLang) return t; var acc=t.match(/[À-ÖØ-öø-ÿĀ-ž]/g); if(!acc||acc.length>2) return t; var L=(t.match(/[A-Za-z]/g)||[]).length; if(L<6) return t;
   return t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').normalize('NFC'); }
-async function recognize(src,b,icons){
+async function recognize(src,b,icons,lane){
   var IH=48, IW=Math.min(1600,Math.max(48,Math.ceil(IH*b.w/b.h/8)*8));
   if(b.rot) icons=false;   /* a turned line: the words only */
-  var d=b.rot?pixelsRot(src,b.rot,IW,IH):pixels(src,b.x,b.y,b.w,b.h,IW,IH), n=IW*IH, t=new Float32Array(3*n);
+  var d=b.rot?pixelsRot(src,b.rot,IW,IH):pixels(src,b.x,b.y,b.w,b.h,IW,IH), n=IW*IH, nr=null, cs=chars, T, C, p, o;
+  if(NX||nxDowning){ nr=await nxAsk(lane,{c:'rec',k:rec,d:d,w:IW,h:IH}); if(!nr) cs=chars; }
+  if(nr) T=nr.T;
+  else{
+  var t=new Float32Array(3*n);
   for(var i=0;i<n;i++){ t[i]=d[i*4+2]/127.5-1; t[n+i]=d[i*4+1]/127.5-1; t[2*n+i]=d[i*4]/127.5-1; }
   var out=await rec.run({x:new ort.Tensor('float32',t,[1,3,IH,IW])});
-  var o=out[rec.outputNames[0]], T=o.dims[1], C=o.dims[2], p=o.data;
+  o=out[rec.outputNames[0]]; T=o.dims[1]; C=o.dims[2]; p=o.data;
+  }
   var s='', last=0, conf=0, m=0, at=[];
   for(var j=0;j<T;j++){
     var best=0, bv=-1, base=j*C;
-    for(var c=0;c<C;c++){ if(p[base+c]>bv){bv=p[base+c]; best=c;} }
-    if(best!==0&&best!==last){ var ch=chars[best]||''; s+=ch; for(var q=0;q<ch.length;q++) at.push(j); conf+=bv; m++; }
+    if(nr){ best=nr.idx[j]; bv=nr.val[j]; }
+    else for(var c=0;c<C;c++){ if(p[base+c]>bv){bv=p[base+c]; best=c;} }
+    if(best!==0&&best!==last){ var ch=cs[best]||''; s+=ch; for(var q=0;q<ch.length;q++) at.push(j); conf+=bv; m++; }
     last=best;
   }
   /* where the words start: a button icon before the text ("△ Hold to Charge") is read as a stray letter or not at all,
@@ -1205,13 +1270,14 @@ function rotUnion(lines){
   return {a:A,cx:uc*c-vc*sn,cy:uc*sn+vc*c,w:u1-u0,h:v1-v0};
 }
 async function read(src,opts){
+  if(nxDowning) await nxDowning;
   if(!det||!rec) throw new Error('OCR chưa sẵn sàng');
   var t0=performance.now(), W=src.width, H=src.height;
   if(NAT){ var nr=await natItems(src,W,H,opts&&opts.fast,!!(opts&&opts.icons)), items=nr.items; if(opts&&opts.maxBoxes) items=items.slice(0,opts.maxBoxes); return readOut(src,items,opts,t0); }
-  var boxes=await detect(src,W,H), items=[], pz=opts&&opts.pause;   /* pause: a longer reading (the whole screen) steps aside between its boxes for a subtitle line */
+  var lane=opts&&(opts.blocks||opts.raw)&&!opts.sub?1:0, boxes=await detect(src,W,H,lane), items=[], pz=opts&&opts.pause;   /* pause: a longer reading (the whole screen) steps aside between its boxes for a subtitle line */
   if(opts&&opts.maxBoxes) boxes=boxes.slice(0,opts.maxBoxes);
   var ic=!!(opts&&opts.icons);
-  for(var i=0;i<boxes.length;i++){ if(pz) await pz(); var r=await recognize(src,boxes[i],ic); if(r.text){ boxes[i].text=r.text; boxes[i].conf=r.conf; boxes[i].x0=r.x0; boxes[i].x1=r.x1; boxes[i].slots=r.slots||[]; items.push(boxes[i]); } }
+  for(var i=0;i<boxes.length;i++){ if(pz) await pz(); var r=await recognize(src,boxes[i],ic,lane); if(r.text){ boxes[i].text=r.text; boxes[i].conf=r.conf; boxes[i].x0=r.x0; boxes[i].x1=r.x1; boxes[i].slots=r.slots||[]; items.push(boxes[i]); } }
   return readOut(src,items,opts,t0);
 }
 function readOut(src,items,opts,t0){
@@ -1258,7 +1324,7 @@ function iconsFind(src,items){
     it.icons=icons;
   });
 }
-window.HsOcr={init:init, read:read, setLang:setLang, vlang:function(l){ vLang=l||'en'; }, native:function(){ return NAT; }, lang:function(){return recLang;}, ready:function(){return !!(det&&rec);}, where:function(){ return NAT?'bộ đọc chữ của iPhone (Apple)':OW?'worker riêng':(ort&&ort.env&&ort.env.wasm&&ort.env.wasm.proxy?'worker':'trên trang'); }};
+window.HsOcr={init:init, read:read, setLang:setLang, vlang:function(l){ vLang=l||'en'; }, native:function(){ return NAT; }, lang:function(){return recLang;}, ready:function(){return !!(det&&rec||nxDowning);}, two:function(){ return !!(NX&&NX.L.length>1); }, why:function(){ return nxWhy; }, down:nxDown, lineUp:lineUp, where:function(){ return NX?'chạy thẳng trên máy ('+NX.L.length+' bộ)':NAT?'bộ đọc chữ của iPhone (Apple)':OW?'worker riêng':(ort&&ort.env&&ort.env.wasm&&ort.env.wasm.proxy?'worker':'trên trang'); }};
 })();
 </script>
 <script>
@@ -3233,10 +3299,10 @@ async function zoneTick(force,only){
       z.doneMask=m; z.readAt=Date.now();
       var text='', bl=null, zic=null;
       if(ocrOn()){
-        var w0=Date.now(); while(S.ocrBusy&&Date.now()-w0<2000) await new Promise(function(r){setTimeout(r,40);});
-        S.ocrBusy=true; try{ var o=await HsOcr.read(zcv,{blocks:true,icons:true}); text=zText(o); zic=o.zic; bl=zBlocks(o,z.h,zcv).filter(function(b){ if(notiLike(b.en)){ log(zName(z)+': bỏ qua bảng thông báo: '+String(b.en).replace(/\n/g,' / ').slice(0,80)); return false; } return true; }); if(notiLike(text)) text=bl.length?bl.map(function(b){ return b.en; }).join('\n'):''; if(window.__zdbg) window.__zdbg.push({B:o.blocks.map(function(b){ return [b.text,Math.round(b.x),Math.round(b.y),Math.round(b.w),Math.round(b.h),+b.conf.toFixed(2)]; }),L:o.lines.map(function(l){ return [l.text,Math.round(l.y),+l.conf.toFixed(2)]; }),bl:bl.map(function(b){ return b.en; })}); try{ bl.forEach(function(b){ var c=zColors(zcv,b); b.bg=c.bg; b.fg=c.fg; }); }catch(e){}
+        var w0=Date.now(); while(scrBusy()&&Date.now()-w0<2000) await new Promise(function(r){setTimeout(r,40);});
+        scrTake(); try{ var o=await HsOcr.read(zcv,{blocks:true,icons:true}); text=zText(o); zic=o.zic; bl=zBlocks(o,z.h,zcv).filter(function(b){ if(notiLike(b.en)){ log(zName(z)+': bỏ qua bảng thông báo: '+String(b.en).replace(/\n/g,' / ').slice(0,80)); return false; } return true; }); if(notiLike(text)) text=bl.length?bl.map(function(b){ return b.en; }).join('\n'):''; if(window.__zdbg) window.__zdbg.push({B:o.blocks.map(function(b){ return [b.text,Math.round(b.x),Math.round(b.y),Math.round(b.w),Math.round(b.h),+b.conf.toFixed(2)]; }),L:o.lines.map(function(l){ return [l.text,Math.round(l.y),+l.conf.toFixed(2)]; }),bl:bl.map(function(b){ return b.en; })}); try{ bl.forEach(function(b){ var c=zColors(zcv,b); b.bg=c.bg; b.fg=c.fg; }); }catch(e){}
           if(!force&&zPlayOnly(z)&&menuLike(o.lines)){ z.lastText=''; if(z.vi||z.items) zWipe(z); text=''; bl=null; }   /* a game menu (a list of short items): not while playing */
-          if(!force&&guardOn()&&S.running){ var gk=guardKind(o.lines.filter(function(l){ return l.conf>=0.6; }).map(function(l){ return l.text; })); if(gk){ guardSet(gk); if(GUARD.kind){ text=''; bl=null; } } }   /* PS5 screen or map read in the area: stop here */ var la=linesAlign(o.lines.filter(function(l){ return l.conf>=0.55&&l.text; }),zcv.width); if(la) z.alAuto=la; } finally{ S.ocrBusy=false; }
+          if(!force&&guardOn()&&S.running){ var gk=guardKind(o.lines.filter(function(l){ return l.conf>=0.6; }).map(function(l){ return l.text; })); if(gk){ guardSet(gk); if(GUARD.kind){ text=''; bl=null; } } }   /* PS5 screen or map read in the area: stop here */ var la=linesAlign(o.lines.filter(function(l){ return l.conf>=0.55&&l.text; }),zcv.width); if(la) z.alAuto=la; } finally{ scrFree(); }
       }
       if(!text&&!ocrOn()&&(keys().length||groqKeys().length)){
         var r=await ask('Read the '+LN()+' text in this crop of a video game screen ('+ZKINDS[z.kind].d+') and translate it into short, clear Vietnamese, one line per line. Keep names as they are. Leave out controller hints (L1, R2, R3, ✕ ○ △ □, "Press ... to ...", "Back / Select"). Return JSON {"vi":""}.\n'+context(),zcv.toDataURL('image/jpeg',.85).split(',')[1],{type:'OBJECT',properties:{vi:{type:'STRING'}},required:['vi']},'{"vi":""}');
@@ -6152,7 +6218,7 @@ function ocrLoad(any){
   dictLoad();
   if(!window.HsOcr||HsOcr.ready()||OCR.loading||(readMode()!=='local'&&any!==true)||OCR.fails>=5) return;
   OCR.loading=true; var t0=Date.now(); if(!D) $('hsReadNote').textContent='Đang tải bộ đọc chữ (khoảng 13 MB, chỉ lần đầu)...';
-  HsOcr.init(OCR_BASE,ORT_BASE).then(function(){ log('bộ đọc chữ sẵn sàng sau '+(Date.now()-t0)+'ms ('+(OCR_V6?'v6 small':'v3')+')'); $('hsReadNote').textContent='Bộ đọc chữ đã sẵn sàng.'; steps(); return ocrWarm(); }).then(function(){ return ocrLang(); })
+  HsOcr.init(OCR_BASE,ORT_BASE).then(function(){ log('bộ đọc chữ sẵn sàng sau '+(Date.now()-t0)+'ms ('+(OCR_V6?'v6 small':'v3')+', '+HsOcr.where()+(HsOcr.why&&HsOcr.why()&&HsOcr.why()!=='none'?', không chạy thẳng được: '+HsOcr.why():'')+')'); HsOcr.onDown=function(w){ log('bộ đọc chữ chạy thẳng bị dừng ('+w+'): dùng bộ đọc trong trang'); }; $('hsReadNote').textContent='Bộ đọc chữ đã sẵn sàng.'; steps(); return ocrWarm(); }).then(function(){ return ocrLang(); })
     .catch(function(e){ OCR.fails=9; log('không tải được bộ đọc chữ: '+e.message); $('hsReadNote').textContent='Không tải được bộ đọc chữ, Hóng Sub gửi ảnh cho AI đọc.'; if(/SIMD|WebAssembly|backend/i.test(String(e&&e.message))) oldWebNote(); })
     .then(function(){ OCR.loading=false; });
 }
@@ -6249,11 +6315,11 @@ async function ocrLang(){
   if(HsOcr.vlang) HsOcr.vlang(LG());   /* iPhone: the language the phone's own reader reads */
   if(HsOcr.lang()===want) return;
   status('busy','Đang tải bộ đọc chữ '+LANGS[LG()].n.toLowerCase()+' (khoảng 10 MB, chỉ lần đầu)...');
-  var w0=Date.now(); while(S.ocrBusy&&Date.now()-w0<3000) await new Promise(function(r){setTimeout(r,40);});
-  S.ocrBusy=true;
+  var w0=Date.now(); while((S.ocrBusy||S.scBusy)&&Date.now()-w0<3000) await new Promise(function(r){setTimeout(r,40);});
+  S.ocrBusy=true; if(ocrTwo()) S.scBusy=true;
   try{ await HsOcr.setLang(want,OCR_LANG); log('bộ đọc chữ: '+LANGS[LG()].n); status(S.running?'run':'idle',S.running?'Đang dịch':'Sẵn sàng đọc '+LANGS[LG()].n.toLowerCase()); }
   catch(e){ log('không tải được bộ đọc chữ '+LG()+': '+e.message); status('warn','Không tải được bộ đọc chữ '+LANGS[LG()].n.toLowerCase()+', thử lại sau.'); }
-  finally{ S.ocrBusy=false; }
+  finally{ S.ocrBusy=false; S.scBusy=false; }
 }
 (function(){
   var sel=$('hsLang');
@@ -6714,6 +6780,14 @@ function takeOne(res,seq,raw){
   return true;
 }
 /* ---- translating one line of text (from the on-device reader) ---- */
+/* 25/12/2026: with two readers (HsOcr.two) the screen side (menus, zones, the look at the screen's edges) has a lock of its
+   own and the subtitles never wait for it; with one reader both share S.ocrBusy as before */
+S.scBusy=false; S.scOwn=0;   /* 1: the screen side holds its own reader, 2: the shared one */
+function ocrTwo(){ return !!(window.HsOcr&&HsOcr.two&&HsOcr.two()); }
+function scrBusy(){ return S.scBusy||(!ocrTwo()&&S.ocrBusy); }
+function scrTake(){ if(ocrTwo()){ S.scBusy=true; S.scOwn=1; } else { S.ocrBusy=true; S.scOwn=2; } }
+function scrFree(){ var o=S.scOwn; S.scOwn=0; if(o===1) S.scBusy=false; else if(o===2||!ocrTwo()) S.ocrBusy=false; }
+function subLocked(){ return S.ocrBusy||(S.scBusy&&!ocrTwo()); }
 S.q=[]; S.qActive=0; S.ocrBusy=false; S.ocrMask=null; S.cand=null; S.forceOcr=false;
 var QMAX=3, ocv=document.createElement('canvas'), ocx2=ocv.getContext('2d',{willReadFrequently:true});   /* read back every time: kept in memory, not on the graphics chip (each read stalled the page, and the PS picture with it) */
 function countFree(){ usePing('t'); if(S.use.d!==today()) S.use={d:today(),k:{}}; S.use.k.free=(S.use.k.free||0)+1; save('use',S.use); keyStats(); }
@@ -8991,18 +9065,56 @@ async function sendImage(seq){
   }finally{ S.inflight--; liveDone(seq); }
 }
 function send(force){ return sendImage(); }   /* kept for older callers */
+/* 25/12/2026 (learnt from Console Translator): a line longer than the drawn subtitle area lost its first or last letters
+   ("ou think they'll just let us walk ou"). When words touch the left or right edge, a strip 30% wider on that side is
+   read once more, and a line takes the wider reading only when it is the same line with more letters: at least three
+   quarters of its words are there and it was cut (starts in the middle, or has no end mark). Its place on the picture
+   stays inside the area. The same cut line is not read twice */
+var wdv=document.createElement('canvas'), wdx=wdv.getContext('2d',{willReadFrequently:true});
+function edgeWords(t){ return String(t||'').toLowerCase().split(/[^a-zà-ỹ0-9']+/).filter(Boolean); }
+function edgeCut(t){ t=String(t||'').trim(); return !/[.!?…"”'’)\]]$/.test(t)||/^[^A-Za-zÀ-ỹ0-9]*[a-zà-ỹ]/.test(t); }
+function edgeBetter(a,b){
+  if(!edgeCut(a)) return false; var A=edgeWords(a), B=edgeWords(b); if(A.length<2||B.length<A.length) return false;
+  var set={}; B.forEach(function(w){ set[w]=1; }); var hit=A.filter(function(w){ return set[w]; }).length, L=function(x){ return x.replace(/[^A-Za-zÀ-ỹ]/g,'').length; };
+  return hit/A.length>=(A.length<=4?0.5:0.75)&&L(b)>=L(a)+1;
+}
+async function edgeRead(o){
+  try{
+    var R=S.region, W=ocv.width, H=ocv.height, fs0=frameSrc(); if(!R||!fs0||!fs0.w||!o||!o.lines||!W) return o;
+    var e=W*0.015, big=o.lines.filter(function(l){ return !l.rot&&l.conf>=0.6&&l.w>W*0.12&&edgeCut(l.text)&&!actPrompt(l.text); });
+    var lf=big.filter(function(l){ return l.x<e; }).length>0&&R.x>0.004, rt=big.filter(function(l){ return W-(l.x+l.w)<e; }).length>0&&R.x+R.w<0.996; if(!lf&&!rt) return o;
+    var key=o.text, C=S.edgeC;
+    if(!C||C.k!==key){
+      var x0=lf?Math.max(0,R.x-R.w*0.3):R.x, x1=rt?Math.min(1,R.x+R.w+R.w*0.3):R.x+R.w, k=W/(R.w*fs0.w), ox=(R.x-x0)*fs0.w*k;
+      wdv.width=Math.round((x1-x0)*fs0.w*k); wdv.height=H; wdx.drawImage(fs0.el,x0*fs0.w,R.y*fs0.h,(x1-x0)*fs0.w,R.h*fs0.h,0,0,wdv.width,H);
+      var q=await HsOcr.read(wdv,{raw:true,sub:true}), ins=function(b){ return Math.min(b.x+b.w,ox+W)-Math.max(b.x,ox); };
+      /* text beside the area (a map, a list) is not the line going on: only what touches the line's own boxes */
+      var keep=q.items.filter(function(b){ return !b.rot&&b.conf>=0.6&&ins(b)>=b.w*0.3; }), more=true;
+      while(more){ more=false; q.items.forEach(function(b){ if(b.rot||b.conf<0.6||keep.indexOf(b)>=0) return;
+        if(keep.some(function(c){ var g=Math.max(b.x-(c.x+c.w),c.x-(b.x+b.w)), h=Math.min(b.h,c.h); return Math.abs((b.y+b.h/2)-(c.y+c.h/2))<h*0.4&&g<h*0.6&&Math.max(b.h,c.h)<h*1.35; })){ keep.push(b); more=true; } }); }
+      C=S.edgeC={k:key,rows:HsOcr.lineUp(keep)};
+    }
+    var n=0, lines=o.lines.map(function(l){
+      if(big.indexOf(l)<0||!(lf&&l.x<e||rt&&W-(l.x+l.w)<e)) return l;
+      var w=C.rows.filter(function(r){ return Math.abs((r.y+r.h/2)-(l.y+l.h/2))<Math.min(r.h,l.h)*0.5; })[0];
+      if(!w||!edgeBetter(l.text,w.text)) return l; n++; var c={}; for(var z in l) c[z]=l[z]; c.text=w.text; c.conf=Math.max(0.6,w.conf); return c; });
+    if(!n) return o;
+    if(S.edgeSaid!==key){ S.edgeSaid=key; log('chữ bị cắt ở mép vùng phụ đề, đọc lại rộng hơn: '+lines.map(function(l){ return l.text; }).join(' ').slice(0,90)); }
+    var r={}; for(var y in o) r[y]=o[y]; r.lines=lines; r.text=lines.map(function(l){ return l.text; }).join('\n'); return r;
+  }catch(x){ return o; }
+}
 /* on-device reading: read again whenever the subtitle area changes, translate when the text is new and complete */
 async function ocrStep(m,force){
   if(m.ink<MW*MH*0.003){ S.subLive=false; var c0=S.cand; S.cand=null; S.ocrMask=m; if(c0&&!S.ocrBusy&&Date.now()-c0.at<5000) ocrTake(c0.t,false,true); if(!S.noInkAt) S.noInkAt=Date.now(); else if(Date.now()-S.noInkAt>600) subGone(); return; }   /* no text on screen: a line read once and gone before a second look (a short "Shit", "Okay") is still a line */
   S.noInkAt=0;
   if(S.ocrMask&&maskDiff(m,S.ocrMask)>=0.06) S.subChgAt=Date.now();             /* the subtitle area changed: a line is coming, it goes before the screen text */
-  if(S.ocrBusy){ if(!S.quick) S.quick=later(function(){ S.quick=null; tick(force); },60); return; }   /* the reader is busy (the screen check, screen text): the subtitle is read the moment it is free */
+  if(subLocked()){ if(!S.quick) S.quick=later(function(){ S.quick=null; tick(force); },60); return; }   /* the reader is busy (the screen check, screen text): the subtitle is read the moment it is free */
   var again=S.forceOcr; S.forceOcr=false;
   if(!force&&!again&&S.ocrMask&&maskDiff(m,S.ocrMask)<0.06) return;               /* nothing changed since the last reading */
   /* scenery moving behind the subtitle area made it read again and again (same line each time), and the screen text
      never got the reader: in a game it was then slow (8-10 s) and its boxes stayed after the text was gone. When the
      last readings found the same line and the screen text is waiting, the subtitle area takes a short break (0.45 s) */
-  if(!force&&!again&&subScenery()&&S.fl&&S.fl.on&&Date.now()-(S.fl.last||0)>1200&&Date.now()-(S.subReadEnd||0)<450){ if(!S.quick) S.quick=later(function(){ S.quick=null; tick(false); },460); return; }
+  if(!force&&!again&&!ocrTwo()&&subScenery()&&S.fl&&S.fl.on&&Date.now()-(S.fl.last||0)>1200&&Date.now()-(S.subReadEnd||0)<450){ if(!S.quick) S.quick=later(function(){ S.quick=null; tick(false); },460); return; }
   if(!force) seqGuess(m);
   S.ocrBusy=true;
   ocv.width=cap.width; ocv.height=cap.height; ocx2.drawImage(cap,0,0);             /* the next tick redraws cap while we read */
@@ -9012,7 +9124,7 @@ async function ocrStep(m,force){
      busy machine): a subtitle that waited over 1.2 s for the reader pushes the screen text back 8 s, so the subtitles,
      which matter most, come first; the screen text goes on after */
   var sw0=S.subChgAt&&S.subChgAt>(S.subReadEnd||0)&&S.readT0-S.subChgAt; if(sw0>1200&&sw0<30000&&S.fl&&S.fl.on){ S.fsHold=S.readT0+8000; if(Date.now()-(S.fsHoldSaid||0)>60000){ S.fsHoldSaid=Date.now(); log('máy bận: phụ đề chờ '+(sw0/1000).toFixed(1)+' giây, chữ trên màn hình đọc thưa lại 8 giây'); } }
-  try{ o=await HsOcr.read(ocv); }catch(e){ OCR.fails++; log('đọc chữ lỗi: '+e.message); S.ocrBusy=false; if(SEQ.pred) seqCheck(''); return; }
+  try{ o=await HsOcr.read(ocv); o=await edgeRead(o); }catch(e){ OCR.fails++; log('đọc chữ lỗi: '+e.message); S.ocrBusy=false; if(SEQ.pred) seqCheck(''); return; }
   S.ocrBusy=false; S.subReadEnd=Date.now(); S.perf.o=o.ms; S.ocrMask=m;
   var txt=capsSpeaker(dictFix(ocrText(o)));
   if(SEQ.pred&&seqCheck(txt)){ S.subLive=true; S.subMiss=0; subBoxFrom(o,ocv.width,ocv.height); return; }
@@ -9274,6 +9386,7 @@ function subPrio(){ return !!S.running&&!!(S.cand||S.forceOcr||Date.now()-(S.sub
 function ocrYield(t0){
   var spent=0;
   return async function(){
+    if(S.scOwn===1) return;   /* a reader of its own: nothing to give way to */
     if(!S.running||!((S.subChgAt||0)>t0)||S.subYield===S.subChgAt) return;
     if(spent>=1500||subScenery()||Date.now()<(S.yOff||0)) return;
     S.subYield=S.subChgAt; var at=Date.now(), since=S.subReadEnd||0, shown0=S.lastShownAt||0;
@@ -9569,8 +9682,8 @@ function micIconLook(){
 }
 var gcv=document.createElement('canvas'), gcx=gcv.getContext('2d',{willReadFrequently:true});
 async function guardProbe(){
-  if(GUARD.busy||S.ocrBusy||!ocrOn()||!video.videoWidth) return;
-  GUARD.busy=true; S.ocrBusy=true; GUARD.st=Date.now(); var texts=[];
+  if(GUARD.busy||scrBusy()||!ocrOn()||!video.videoWidth) return;
+  GUARD.busy=true; scrTake(); GUARD.st=Date.now(); var texts=[];
   try{
     var vw=video.videoWidth, vh=video.videoHeight, hw=vw*0.53;
     var parts=[[0,0,hw,vh*0.16],[vw-hw,0,hw,vh*0.16],[0,vh*0.8,hw,vh*0.2],[vw-hw,vh*0.8,hw,vh*0.2]];   /* top and bottom edges, left and right halves */
@@ -9582,7 +9695,7 @@ async function guardProbe(){
     }
     if(guardOn()&&S.running) guardSet(guardKind(texts));
   }catch(e){ log('xem màn hình lỗi: '+e.message); }
-  finally{ S.ocrBusy=false; GUARD.busy=false; GUARD.at=Date.now(); GUARD.next=GUARD.at+(GUARD.kind?1500:3000); }
+  finally{ scrFree(); GUARD.busy=false; GUARD.at=Date.now(); GUARD.next=GUARD.at+(GUARD.kind?1500:3000); }
 }
 async function tick(force){
   if(S.running&&Date.now()-S.warmAt>45e3) warmNet(true);
@@ -9599,7 +9712,7 @@ async function tick(force){
   if(guardOn()&&!force){
     /* while stopped nothing reads the subtitle area, so a subtitle waiting to be read (S.cand, S.forceOcr) never cleared
        and held this check back for good: back in the game the translating stayed stopped for minutes */
-    if(now>=GUARD.next&&!S.ocrBusy&&ocrOn()&&(GUARD.kind||!subPrio())) guardProbe();
+    if(now>=GUARD.next&&!scrBusy()&&ocrOn()&&(GUARD.kind||!subPrio())) guardProbe();
     /* the map is taken as open, and for 45 s nothing has seen it (the screen text reader kept the letter reader busy,
        so the look at the screen's edges never got its turn: with a capture card's big 1920x1080 picture the reads are
        slower. 3/12/2026: the map "stayed open" 11 minutes after the player went back into the game, and no subtitle
@@ -11759,8 +11872,8 @@ function fsOverlap(a,b){
 async function fsBlocks(){
   var vw=video.videoWidth, vh=video.videoHeight;
   if(!ocrOn()) return null;   /* no reader on this machine: the AI reads the picture */
-  var t0=Date.now(); while(S.ocrBusy&&Date.now()-t0<2000) await new Promise(function(r){later(r,40);});
-  S.ocrBusy=true; var all=[];
+  var t0=Date.now(); while(scrBusy()&&Date.now()-t0<2000) await new Promise(function(r){later(r,40);});
+  scrTake(); var all=[];
   try{
     all=all.concat(await fsRead(0,0,vw,vh,1600));
     var ox=vw*0.06, oy=vh*0.06, hw=vw/2, hh=vh/2;
@@ -11768,7 +11881,7 @@ async function fsBlocks(){
       var sx=Math.max(0,c*hw-ox), sy=Math.max(0,r*hh-oy);
       all=all.concat(await fsRead(sx,sy,Math.min(vw-sx,hw+2*ox),Math.min(vh-sy,hh+2*oy),1400));
     }
-  } finally{ S.ocrBusy=false; }
+  } finally{ scrFree(); }
   /* the same text found twice (whole screen and a quarter, or two quarters): keep the fuller reading */
   all=fsSplitWins(all); all.sort(fsDupOrder);
   var keep=[];
@@ -13103,20 +13216,20 @@ function flTick(my){
   if(hidN) flDraw();
   /* busy without a break for over 40 s (any reader: a read, a check of the boxes): stuck, cleared. Counted here, from
      the first tick that saw it busy (before, a check of the boxes was taken for a read stuck since the last read) */
-  if(S.fl.busy){ if(!S.fl.busySince) S.fl.busySince=Date.now(); else if(Date.now()-S.fl.busySince>40000){ log('chữ trên màn hình: lần đọc trước kẹt quá 40 giây, đọc lại'); S.fl.busy=false; S.ocrBusy=false; S.fl.busySince=0; } } else S.fl.busySince=0;
+  if(S.fl.busy){ if(!S.fl.busySince) S.fl.busySince=Date.now(); else if(Date.now()-S.fl.busySince>40000){ log('chữ trên màn hình: lần đọc trước kẹt quá 40 giây, đọc lại'); S.fl.busy=false; scrFree(); S.fl.busySince=0; } } else S.fl.busySince=0;
   /* the map (or a PS screen) is taken as open and the look at the screen's edges is overdue: the screen text waits one
      turn so that look can run (it could not while the screen text kept the letter reader busy: the map then "stayed
      open" long after it was closed and no subtitle was translated) */
   if(GUARD.kind&&!S.fl.busy&&Date.now()-(GUARD.at||0)>4500){ S.fl.why='nhường lượt cho việc xem màn hình đã đóng bản đồ chưa'; return; }
   /* a hidden box is looked at again even while the machine is busy (one small piece of the picture): found, its
      Vietnamese comes back without waiting minutes */
-  if(!S.fl.busy&&!S.ocrBusy&&ocrOn()&&!viMode()&&!(GUARD.kind&&GUARD.kind!=='map')&&Date.now()-(S.fl.vAt||0)>1200&&S.fl.items.some(function(it){ return (it.hid||it.pv)&&it.chk&&Date.now()-(it.vAt||0)>(it.pv?0:1800); })){ S.fl.vAt=Date.now(); flVerify(my); return; }
+  if(!S.fl.busy&&!scrBusy()&&ocrOn()&&!viMode()&&!(GUARD.kind&&GUARD.kind!=='map')&&Date.now()-(S.fl.vAt||0)>1200&&S.fl.items.some(function(it){ return (it.hid||it.pv)&&it.chk&&Date.now()-(it.vAt||0)>(it.pv?0:1800); })){ S.fl.vAt=Date.now(); flVerify(my); return; }
   /* 9/12/2026 16:49 (shop, proposal B): a busy machine (the picture stuttering, or a subtitle waiting) no longer stops the
      screen text for 30 s (a phone message or a menu opened then waited 27-30 s): it is read less often (every 2.5 s, a
      phone in the hero's hand every 1.2 s) and at a lower size, so the picture and the subtitles keep the machine first */
   S.fl.lite=false;
   if(!S.fl.busy&&Date.now()<(S.fsHold||0)){ if(Date.now()-Math.max(S.fl.last||0,S.fl.eAt||0)<(S.fph?1200:2500)){ S.fl.why='máy bận, đọc thưa lại'; return; } S.fl.lite=true; }
-  if(S.fl.busy||S.ocrBusy||!ocrOn()||viMode()||(GUARD.kind&&GUARD.kind!=='map')){ S.fl.why=S.fl.busy?'đang đọc dở':S.ocrBusy?'bộ đọc chữ đang bận đọc phụ đề':!ocrOn()?'bộ đọc chữ chưa sẵn sàng (cách đọc: '+readMode()+')':viMode()?'game đang để tiếng Việt':'màn hình của máy PS ('+GUARD.kind+')'; return; }   /* the game map: its text is translated (not the place names) */
+  if(S.fl.busy||scrBusy()||!ocrOn()||viMode()||(GUARD.kind&&GUARD.kind!=='map')){ S.fl.why=S.fl.busy?'đang đọc dở':scrBusy()?'bộ đọc chữ đang bận đọc phụ đề':!ocrOn()?'bộ đọc chữ chưa sẵn sàng (cách đọc: '+readMode()+')':viMode()?'game đang để tiếng Việt':'màn hình của máy PS ('+GUARD.kind+')'; return; }   /* the game map: its text is translated (not the place names) */
   var now=Date.now(), talk=!S.fl.mic&&subTalk();
   /* a subtitle line is coming: it is read first. But with scenery moving under the subtitle area and no line in it,
      that area "changes" all the time: the screen text then waited for ever (problem reports: "đang nhường cho câu
@@ -13126,7 +13239,7 @@ function flTick(my){
     /* a box to look at again (a small piece of the picture, quick) does not wait as long as a whole-screen read:
        a box whose text is gone must not stay up */
     if(due&&!S.cand&&now-Math.max(S.fl.last,S.fl.vAt||0)>1500){ S.fl.vAt=now; flVerify(my); return; }
-    if(!S.cand&&!S.fl.busy&&!S.ocrBusy&&(S.fl.cands||[]).some(function(k){ return !k.tried; })&&now-S.fl.last>1300&&ocrOn()&&!viMode()&&!(GUARD.kind&&GUARD.kind!=='map')){ flRead(my,'c'); return; }   /* the second look at text seen once: small pieces too */
+    if(!S.cand&&!S.fl.busy&&!scrBusy()&&(S.fl.cands||[]).some(function(k){ return !k.tried; })&&now-S.fl.last>1300&&ocrOn()&&!viMode()&&!(GUARD.kind&&GUARD.kind!=='map')){ flRead(my,'c'); return; }   /* the second look at text seen once: small pieces too */
     if(now-S.fl.last<(S.cand?15000:talk?9000:4000)){ S.fl.why='đang nhường cho câu phụ đề'; return; }
   }
   if(S.fl.mic&&!S.fl.micRead){ S.fl.micRead=true; S.fl.dirty.fill(1); flRead(my,true); return; }   /* the mic: read at once, not after the picture was seen still */
@@ -13186,7 +13299,7 @@ function flTick(my){
 /* the boxes whose picture changed, read again one by one: same text -> it stays (new picture kept), else it goes */
 async function flVerify(my){
   var tok={}; S.fl.busyTok=tok;   /* 24/12/2026: its own mark, so a read that ends meanwhile does not clear "busy" under it (see fsRead) */
-  S.fl.busy=true; S.ocrBusy=true;
+  S.fl.busy=true; scrTake();
   var vnow=Date.now(), vw=video.videoWidth, vh=video.videoHeight, list=S.fl.items.filter(function(it){ return it.chk&&(it.pv||vnow-(it.vAt||0)>1800); }).sort(function(a,b){ return (b.pv?1:0)-(a.pv?1:0)||(a.soft&&!a.miss?1:0)-(b.soft&&!b.miss?1:0); }).slice(0,4), gone=[], recol=false;
   list.forEach(function(it){ it.vAt=vnow; });
   try{
@@ -13221,7 +13334,7 @@ async function flVerify(my){
       else gone.push(it);
     }
   }catch(e){}
-  finally{ S.ocrBusy=false; if(S.fl.busyTok===tok) S.fl.busy=false; }   /* "busy" only when it is still this check's own (a read started after a stop keeps its own) */
+  finally{ scrFree(); if(S.fl.busyTok===tok) S.fl.busy=false; }   /* "busy" only when it is still this check's own (a read started after a stop keeps its own) */
   if(my!==S.fl.seq) return;
   if(gone.length){ S.fl.items=S.fl.items.filter(function(it){ return gone.indexOf(it)<0; }); flDraw(); }
   else if(recol) flDraw();
@@ -13232,7 +13345,7 @@ async function flRead(my,first){
   var tok={}; S.fl.busyTok=tok; S.fl.busyAt=Date.now();
   try{ return await flRead0(my,first); }
   catch(e){ log('chữ trên màn hình: lỗi khi đọc ('+String(e&&e.message||e).slice(0,120)+'), đọc lại'); }
-  finally{ if(S.fl.busyTok===tok&&S.fl.busy){ S.fl.busy=false; S.ocrBusy=false; } }
+  finally{ if(S.fl.busyTok===tok&&S.fl.busy){ S.fl.busy=false; scrFree(); } }
 }
 async function flRead0(my,first){
   var conf=first==='c'; if(conf) first=false;   /* the second look at text seen once over moving scenery: only those places */
@@ -13252,9 +13365,9 @@ async function flRead0(my,first){
   for(i=0;i<g.length;i++) if(S.fl.dirty[i]&&(early||still[i]>=2)){ var x=i%160, y=(i/160)|0; if(x<x0)x0=x; if(y<y0)y0=y; if(x>x1)x1=x; if(y>y1)y1=y; }
   if(tRead&&S.fl.tBox){ var tb=S.fl.tBox; x0=Math.min(x0,tb[0]); y0=Math.min(y0,tb[1]); x1=Math.max(x1,tb[2]); y1=Math.max(y1,tb[3]); }
   if(!conf&&!early){ S.fl.dirty.fill(0); if(S.fl.eP) S.fl.eR=S.fl.eP; S.fl.tN=0; }
-  var t0=Date.now(); while(S.ocrBusy&&Date.now()-t0<600) await new Promise(function(r){later(r,30);});
-  if(S.ocrBusy||my!==S.fl.seq){ S.fl.busy=false; return; }
-  S.ocrBusy=true; var all=[], rdA=null;
+  var t0=Date.now(); while(scrBusy()&&Date.now()-t0<600) await new Promise(function(r){later(r,30);});
+  if(scrBusy()||my!==S.fl.seq){ S.fl.busy=false; return; }
+  scrTake(); var all=[], rdA=null;
   try{
     var part=S.fl.items.length&&x1>=x0&&(x1-x0+1)*(y1-y0+1)<160*90*0.35;   /* boxes up, a small part changed (the cursor moved): that part only */
     if(conf){ var cl=(S.fl.cands||[]).filter(function(k){ return !k.tried; }).slice(0,S.fl.mic?8:4);
@@ -13274,7 +13387,7 @@ async function flRead0(my,first){
       all=all.filter(function(b){ return !fsInPh(PN,b); }).concat(pb); if(!rdA) rdA=PN; }
     var sc=Math.min(1,960/vw); flc.width=Math.round(vw*sc); flc.height=Math.round(vh*sc); flcx.drawImage(video,0,0,flc.width,flc.height); FLC_N++;   /* for the colours */
   }catch(e){ all=[]; }
-  finally{ S.ocrBusy=false; }
+  finally{ scrFree(); }
   tm.oc=Date.now();
   if(my!==S.fl.seq||!S.fl.on){ S.fl.busy=false; return; }
   if(guardOn()&&S.running){ var gk=guardKind([].concat.apply([],all.map(function(b){ return b.en.split('\n'); })));   /* the whole picture: the PS5 or PS4 home screen, the store, settings, or a map */
@@ -16397,13 +16510,41 @@ if(D){
   D.update().then(function(u){ if(u&&u.newer){var b=$('hsUpd'); b.innerHTML='Có bản Hóng Sub mới ('+esc(u.version)+'). <a href="https://honggame.store/hongsubpc" target="_blank" rel="noopener">Bấm để tải về</a>, cài đè lên là xong, mã và cài đặt vẫn giữ nguyên.'; b.style.display='block';}}).catch(function(){});
   if(D.selftest){
     S.test={ocr:[],asked:[],shown:[]}; S.offlineDemo=true;
-    var realRead=HsOcr.read; HsOcr.read=async function(c){var o=await realRead(c); S.test.ocr.push({t:o.text||'',c:Math.round((o.conf||0)*100),ms:o.ms}); return o;};
+    var realRead=HsOcr.read; HsOcr.read=async function(c,op){var o=await realRead(c,op); if(!op) S.test.ocr.push({t:o.text||'',c:Math.round((o.conf||0)*100),ms:o.ms}); return o;};
     ask=async function(prompt,b64){
       var m=prompt.match(/<<<\n([\s\S]*?)\n>>>/), en=m?m[1].replace(/\n/g,' '):'(ảnh)';
       S.test.asked.push(b64?'image':'text'); return {en:en,vi:'[VI] '+en};
     };
     askText=async function(prompt,text){ S.test.asked.push('text'); S.via='gemini'; return {en:text,vi:'[VI] '+text.replace(/\n/g,' ')}; };
     var realShow=show; show=function(r){S.test.shown.push(r.vi); realShow(r);};
+    /* 25/12/2026: the reader outside the page, its two lanes, lines cut at the edge, and the way back to the page's own reader */
+    window.hsReadTest=async function(){
+      var R={where:HsOcr.where(),two:HsOcr.two(),why:HsOcr.why(),bad:[]}, T=['You think they will just let us walk out of here?','Nobody told me about the second door.','Jason, get in the car. Now!','What the hell was that noise?','Keep your head down and follow my lead.','Tell him I will meet him at the old warehouse.','There is something moving in those trees.','Who told you that? Was it Lucia?'];
+      function pic(t,w,h,x){ var c=document.createElement('canvas'); c.width=w||1152; c.height=h||150; var g=c.getContext('2d'); g.fillStyle='#29333b'; g.fillRect(0,0,c.width,c.height); g.fillStyle='#f4f4ee'; g.font='600 34px Arial'; g.textBaseline='middle'; if(x==null){ g.textAlign='center'; x=c.width/2; } g.fillText(t,x,c.height/2); return c; }
+      function rdSame(a,b){ return String(a).replace(/[^A-Za-z]/g,'').toLowerCase()===String(b).replace(/[^A-Za-z]/g,'').toLowerCase(); }
+      async function all(){ var ms=[], n=0; for(var i=0;i<T.length;i++){ var o=await realRead(pic(T[i])); ms.push(o.ms); if(rdSame(o.text,T[i])) n++; else R.bad.push(o.text); } ms.sort(function(a,b){ return a-b; }); return {right:n+'/'+T.length,ms:ms[ms.length>>1]}; }
+      window.__nxT=[]; R.out=await all(); var tq=window.__nxT; window.__nxT=null; R.out.calls=tq.slice(-4).map(function(q){ return q.map(Math.round); }); var tp=performance.now(); for(var kp=0;kp<4;kp++) pic(T[kp]).getContext('2d').getImageData(0,0,1152,150); R.out.pic=Math.round((performance.now()-tp)/4);
+      /* a menu full of text on the other lane while subtitles are read */
+      var big=document.createElement('canvas'); big.width=1600; big.height=900; var g=big.getContext('2d'); g.fillStyle='#1b2026'; g.fillRect(0,0,1600,900); g.fillStyle='#eee'; g.font='600 24px Arial'; for(var r=0;r<20;r++) for(var c=0;c<3;c++) g.fillText('Setting number '+(r*3+c+1)+' of the game',40+c*520,50+r*42);
+      var b0=performance.now(), bigMs=0, bp=realRead(big,{blocks:true}).then(function(o){ bigMs=Math.round(performance.now()-b0); return o; }), sm=[], during=0;
+      while(!bigMs&&sm.length<200){ var o1=await realRead(pic(T[sm.length%T.length])); if(!bigMs) during++; sm.push(o1.ms); } var bo=await bp; sm.sort(function(a,b){ return a-b; });
+      R.together={menuMs:bigMs,menuLines:bo.lines.length,subsReadMeanwhile:during,subMs:sm[sm.length>>1],subMax:sm[sm.length-1]};
+      /* lines cut by the drawn area */
+      var game=document.createElement('canvas'); game.width=1920; game.height=1080; var gg=game.getContext('2d'), st=game.captureStream(30), keepR=S.region, old=video.srcObject, keepS=S.stream, keepRun=S.running;
+      function draw(t,extra){ gg.fillStyle='#29333b'; gg.fillRect(0,0,1920,1080); gg.fillStyle='#f4f4ee'; gg.font='600 40px Arial'; gg.textAlign='center'; gg.textBaseline='middle'; gg.fillText(t,960,950); if(extra){ gg.textAlign='left'; gg.fillText(extra,1560,950); } }
+      R.edge=[];
+      try{
+        S.running=false; S.stream=st; draw('x'); video.srcObject=st; try{ await video.play(); }catch(e){}
+        var cases=[['You think they will just let us walk out of here tonight?',null,0.32,0.36,'You think they will just let us walk out of here tonight?'],['Nobody told me about the second door.',null,0.2,0.6,'Nobody told me about the second door.'],['Nobody told me about it, and then',"OBJECTIVE",0.3,0.4,'Nobody told me about it, and then']];
+        for(var q=0;q<cases.length;q++){ var C=cases[q]; draw(C[0],C[1]); await new Promise(function(f){ setTimeout(f,400); }); draw(C[0],C[1]); await new Promise(function(f){ setTimeout(f,300); });
+          S.region={x:C[2],y:0.82,w:C[3],h:0.12}; S.edgeC=null; grab(S.region,1280); ocv.width=cap.width; ocv.height=cap.height; ocx2.drawImage(cap,0,0); var a=await realRead(ocv), e=await edgeRead(a); R.edge.push({cut:a.text,got:e.text,ok:rdSame(e.text,C[4]),inside:e.lines.every(function(l){ return l.x>=-1&&l.x+l.w<=ocv.width+1; })}); }
+      }catch(e){ R.edge.push({err:String(e&&e.message||e)}); }
+      S.region=keepR; S.stream=keepS; S.running=keepRun; video.srcObject=old;
+      /* it stops in the middle of a line: that very line is still read */
+      if(/thẳng/.test(R.where)){ var p1=realRead(pic(T[0])); HsOcr.down('thử'); var o2=await p1; R.back={text:o2.text,ok:rdSame(o2.text,T[0]),where:HsOcr.where()}; }
+      R.page=await all();
+      return JSON.stringify(R);
+    };
     window.hsTestState=function(){return {test:S.test,saved:S.saved,running:S.running,stream:!!S.stream,region:S.region,status:$('hsStatusTxt').textContent,voices:dVoices,ocrReady:ocrOn(),ocrFails:OCR.fails,isolated:!!self.crossOriginIsolated,visibility:document.visibilityState};};
   }
   /* Sony's PS Remote Play app: pick its window by itself when it is open */
