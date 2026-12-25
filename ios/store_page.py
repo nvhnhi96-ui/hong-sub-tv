@@ -400,7 +400,7 @@ cut_js("var OCR_LANG=window.HS_OCR_LANG||'https://cdn.jsdelivr.net/gh/", "/* ---
 
 # ---- B1. VIP: the engine no longer asks. (The block itself, the page, the buttons: steps 1 and 4.)
 rep("    var vipFirst=hasG&&vipOn()&&Date.now()>=S.vipOut&&Date.now()>=S.vipDown, VIPW=2500;\n", "    var vipFirst=false, VIPW=2500;\n")
-rep("typeof vipOn==='function'&&vipOn()", 'false', 2)
+rep("typeof vipOn==='function'&&vipOn()", 'false', 1)   # 24/12/2026: the second one was in the shortening rule (fsShorten), removed
 fold('vipOn', 'false', 10)
 fold('tmVipSkip', 'false', 2); drop_fn('tmVipSkip')
 rep(",vip:vipOn()?1:0" if False else ",vip:false?1:0", '')                       # the daily "app opened" count
