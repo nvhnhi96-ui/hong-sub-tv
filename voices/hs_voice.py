@@ -1,6 +1,8 @@
 """Hóng Sub: Vietnamese AI voices (VieNeu-TTS v3 Turbo, Apache-2.0 code) running on the CPU.
 Reads one JSON command per line on stdin, writes one JSON message per line on stdout.
   {"cmd":"speak","id":7,"text":"...","voice":"Trúc Ly"}  -> {"type":"audio","id":7,"i":0,"last":false,"wav":"<base64>"}...
+  {"cmd":"speak",...,"stream":true} -> {"type":"audio","id":7,"i":0,"last":false,"pcm":"<base64 s16>","sr":48000}... then {"last":true,"pcm":""}:
+      the sound goes out while the sentence is still being made (25/12/2026), first piece after ~0.4 s
   {"cmd":"stop"}  /  {"cmd":"quit"}  /  {"cmd":"drop","id":7}
   {"cmd":"clone","id":"c1","name":"Giọng Nhi","path":".../clones/c1.wav","gender":"male"} -> {"type":"cloned",...} or {"type":"clonefail",...}
   {"cmd":"unclone","name":"Giọng Nhi"} -> {"type":"voices","voices":[...]}
@@ -182,6 +184,28 @@ def main():
                 enroll(v)
             except Exception as e:
                 send({'type': 'error', 'id': mid, 'err': 'clone: ' + str(e)[:280]}); want.discard(mid); continue
+        if m.get('stream') and hasattr(tts, 'infer_stream'):
+            sent = 0; t1 = time.time(); err = ''
+            try:
+                text = re.sub(r'\s+', ' ', m.get('text', '')).strip()
+                for sub in tts.infer_stream(text, voice=v):
+                    if mid not in want:
+                        break
+                    a = np.asarray(sub, dtype=np.float32).reshape(-1)
+                    if not a.size:
+                        continue
+                    pcm = (np.clip(a, -1, 1) * 32767).astype('<i2').tobytes()
+                    send({'type': 'audio', 'id': mid, 'i': sent, 'last': False, 'sr': sr, 'sec': round(len(a) / sr, 3),
+                          'ms': int((time.time() - t1) * 1000), 'pcm': base64.b64encode(pcm).decode('ascii')})
+                    sent += 1
+            except Exception as e:
+                err = str(e)[:300]
+            if sent or mid not in want:            # some of it was heard: never read again from the start
+                if mid in want:
+                    send({'type': 'audio', 'id': mid, 'i': sent, 'last': True, 'sr': sr, 'sec': 0, 'pcm': '', 'err': err})
+                want.discard(mid)
+                continue
+            # nothing came out: made whole, as before
         parts = split_text(m.get('text', ''))
         for i, p in enumerate(parts):
             if mid not in want:

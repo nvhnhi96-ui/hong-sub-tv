@@ -4,7 +4,7 @@
 // global hotkeys, Windows voices, tray icon and keeps running while minimised.
 const {
   app, BrowserWindow, protocol, net, session, desktopCapturer, ipcMain, globalShortcut,
-  Tray, Menu, screen, shell, nativeImage, Notification, systemPreferences
+  Tray, Menu, screen, shell, nativeImage, Notification, systemPreferences, utilityProcess, MessageChannelMain
 } = require('electron');
 const IS_MAC = process.platform === 'darwin';
 const path = require('path');
@@ -18,6 +18,7 @@ const onlineTts = require('./onlinetts');
 const tizenModule = require('./tizen');
 const tzRaw = require('./tzraw');
 const llm = require('./llm');
+let ocrNat = null;   /* the text reader run straight on the computer (ocrnat.js) */
 let lgApi = null;   /* the home-network server for the TV apps (lg.js) */
 /* this computer's "ip:port" for a TV: the address the system really uses to reach that TV comes first */
 async function pcAddr(tvIp) {
@@ -995,7 +996,7 @@ function setupIpc() {
     /* not ready (starting, or stopped): the line is read with this computer's voice now; it never waits for a voice that is not there */
     if (!aiv.proc || !aiv.ready) { aivSend('aiv-audio', { type: 'error', id: m.id, err: 'Bộ giọng AI chưa sẵn sàng' }); return; }
     aivPend.add(m.id); aivWarmDrop();
-    if (aiv.proc) { try { aiv.proc.stdin.write(JSON.stringify({ cmd: 'speak', id: m.id, text: String(m.text || '').replace(/[\r\n]+/g, ' '), voice: m.voice || '' }) + '\n'); } catch (x) { /* ignore */ } } });
+    if (aiv.proc) { try { aiv.proc.stdin.write(JSON.stringify({ cmd: 'speak', id: m.id, text: String(m.text || '').replace(/[\r\n]+/g, ' '), voice: m.voice || '', stream: !!m.stream }) + '\n'); } catch (x) { /* ignore */ } } });
   ipcMain.on('aiv-drop', (e, id) => { if (aiv.proc) { try { aiv.proc.stdin.write(JSON.stringify({ cmd: 'drop', id }) + '\n'); } catch (x) { /* ignore */ } } });
   ipcMain.on('aiv-stop', () => { if (aiv.proc) { try { aiv.proc.stdin.write('{"cmd":"stop"}\n'); } catch (x) { /* ignore */ } } });
   ipcMain.handle('sources', async () => (await listSources(true)).map(s => ({ id: s.id, name: s.name, thumb: s.thumbnail.toDataURL() })));
@@ -1463,6 +1464,16 @@ async function runSelftest() {
       return JSON.stringify(o); })()`);
     log('relay test', rt);
   } catch (e) { log('relay test failed', String(e)); }
+  try {   /* the AI voice played while it is being made, through the page's own player */
+    if (aiv.ready || process.env.HS_TEST_FLOW === '1') {
+      const t9 = Date.now(); if (!aiv.proc) aivStart(); while (!aiv.ready && Date.now() - t9 < 90000) await new Promise(r => setTimeout(r, 300));
+      const say = `(async function(){ var D=window.hsDesktop, T=['Chúng ta phải rời khỏi đây trước khi trời sáng, vì bọn chúng sẽ quay lại rất sớm.','Bám sát vào nhé!','Đừng nói với ai là tôi đã tới đây, kể cả anh trai của cậu, nghe rõ chưa?'], v='ai:'+${JSON.stringify((aiv.voices[0] || {}).id || '')}, t0=Date.now();
+        var S; async function until(n){ for(var k=0;k<240;k++){ await new Promise(function(r){ setTimeout(r,250); }); S=D.speakState(); if(S&&S.tungDoan.cau>=n) break; } }
+        D.speak(T[2],v,1,1,false); await until(1); T.forEach(function(t){ D.speak(t,v,1.3,1,true); }); await until(4); return JSON.stringify({ms:Date.now()-t0,s:S}); })()`;
+      log('flow test', await win.webContents.executeJavaScript(say));
+    }
+  } catch (e) { log('flow test failed', String(e)); }
+  try { log('read test', await win.webContents.executeJavaScript('window.hsReadTest()')); } catch (e) { log('read test failed', String(e)); }
   try { log('lg test', JSON.stringify(lgModule.selfTest())); } catch (e) { log('lg test failed', String(e)); }
   if (process.env.HS_TEST_AIV === '1') {
     try {
@@ -1502,6 +1513,8 @@ app.whenReady().then(async () => {
   try { tizenModule.setup({ ipcMain, net, getWin: () => win, cfgDir: app.getPath('userData'), lanAddr: async (tvIp) => pcAddr(tvIp || '') }); } catch (e) { console.error('samsung', e); }
   try { llm.setup({ ipcMain, app, net, getWin: () => win, get cfg() { return cfg; }, saveCfg }); } catch (e) { console.error('local ai', e); }
   try { tzRaw.setup({ ipcMain, BrowserWindow, getWin: () => win, lanAddr: async (tvIp) => pcAddr(tvIp || '') }); } catch (e) { console.error('samsung auto', e); }
+  try { ocrNat = require('./ocrnat').setup({ ipcMain, utilityProcess, MessageChannelMain, getWin: () => win, root: ROOT, res: resDir, cfg: () => cfg, saveCfg, ver: () => app.getVersion(),
+    log: (m) => { if (SELFTEST) { try { fs.appendFileSync(path.join(process.env.HS_SELFTEST_OUT || os.tmpdir(), 'log.txt'), m + '\n'); } catch (e) { /* ignore */ } } } }); } catch (e) { console.error('ocr', e); }
   ps = psModule.setup({ userData: app.getPath('userData'), helperPath: rpHelper, getWin: () => win, log: (m) => { if (SELFTEST) { try { fs.appendFileSync(path.join(process.env.HS_SELFTEST_OUT || os.tmpdir(), 'log.txt'), m + '\n'); } catch (e) { /* ignore */ } } } });
   createOverlay();
   if (!SELFTEST) { setTimeout(updateTick, 15000); setInterval(updateTick, 30 * 60 * 1000); }
@@ -1521,5 +1534,5 @@ app.on('before-quit', (e) => {
   quitting = true;
 });
 app.on('child-process-gone', (e, d) => { const reason = String((d && d.reason) || ''); if (quitting || byeState || reason === 'clean-exit') return; runGone({ type: String((d && d.type) || ''), reason, code: (d && d.exitCode) || 0 }); });
-app.on('will-quit', () => { runState.clean = true; runState.end = Date.now(); runSave(); globalShortcut.unregisterAll(); if (ps) ps.stop(); aivStop(); llm.stop(); for (const p of [tts, piper, rectProc]) { if (p) { try { p.kill(); } catch (e) { /* ignore */ } } } });
+app.on('will-quit', () => { runState.clean = true; runState.end = Date.now(); runSave(); globalShortcut.unregisterAll(); if (ocrNat) ocrNat.stop(); if (ps) ps.stop(); aivStop(); llm.stop(); for (const p of [tts, piper, rectProc]) { if (p) { try { p.kill(); } catch (e) { /* ignore */ } } } });
 app.on('window-all-closed', () => { if (quitting || SELFTEST) app.quit(); });

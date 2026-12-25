@@ -227,6 +227,10 @@ jobs:
           Copy-Item ..\voices\hs_voice.py voices\hs_voice.py -Force
           Get-ChildItem voices | ForEach-Object { Write-Host "voice file: $($_.Name) $($_.Length)" }
 
+      # 25/12/2026: the text reader's engine run straight on the computer (pc/ocrproc.js)
+      - name: Text reader engine for Windows
+        run: python ../tools/ort_native.py win32
+
       - name: Set version
         run: npm pkg set version=1.0.${{ github.run_number }}
 
@@ -269,6 +273,12 @@ jobs:
           if (-not $pic) { Write-Host 'PS picture test missing'; exit 1 }
           $j = $pic.Matches[0].Groups[1].Value | ConvertFrom-Json
           if ($j.decodedFrames -lt 5 -or $j.split -lt 1) { Write-Host "PS picture test failed: $($pic.Line)"; exit 1 }
+          # 25/12/2026: the reader outside the page must be the one used, read right, find lines cut at the edge, and hand over to the page's own
+          $rd = Select-String -Path "$env:HS_SELFTEST_OUT\log.txt" -Pattern '^read test (.*)$' | Select-Object -Last 1
+          if (-not $rd) { Write-Host 'reader test missing'; exit 1 }
+          $k = $rd.Matches[0].Groups[1].Value | ConvertFrom-Json
+          if ($k.where -notmatch 'th.ng tr' -or $k.out.right -ne '8/8' -or $k.page.right -ne '8/8' -or -not $k.back.ok -or @($k.edge | Where-Object { -not $_.ok }).Count) { Write-Host "reader test failed: $($rd.Line)"; exit 1 }
+          Write-Host "reader test ok: $($k.where), $($k.out.ms) ms a line (inside the page: $($k.page.ms) ms)"
           Write-Host "PS picture test ok: $($j.decodedFrames) frames, settings sent apart $($j.split)x"
           Get-Content "$env:HS_SELFTEST_OUT\result.json" -ErrorAction SilentlyContinue
 
@@ -324,7 +334,7 @@ jobs:
       - name: Set version
         run: |
           npm pkg set version=1.0.${{ github.run_number }}
-          mkdir -p rp voices
+          mkdir -p rp voices ort
       - name: Build the Mac app (Apple chip and Intel)
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
