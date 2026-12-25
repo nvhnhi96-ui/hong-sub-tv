@@ -772,7 +772,7 @@ html.hs-mps .dk-nav .dk-only{display:inline!important}html.hs-mps .tvp[data-k=an
 /* TV: one panel per kind of TV */
 /* first the question "which TV?" (one tile per kind), then only that TV's steps */
 html.hs-mps .hs-cast2,html.hs-phone .hs-cast2{display:none!important}.kn-bk summary{color:#FFC400}.kn-bkl{margin:4px 0 8px;padding-left:20px}.kn-bkl li{margin:2px 0}.kn-bkw{color:#FFC400}
-.hs-sty small{font-size:11.5px}.hs-sty b{font-size:14px}
+.hs-sty small{font-size:11.5px}#dkPrev.er>div{background:transparent!important;box-shadow:none!important;text-shadow:0 0 .1em rgba(0,0,0,.9),0 0 .16em rgba(0,0,0,.8)}#dkPrev.er small{display:none!important}.hs-sty b{font-size:14px}
 .tvk{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0 0 4px}
 .tvk button{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:76px;padding:12px 10px;border:1px solid var(--line2);border-radius:12px;background:var(--sunk);color:var(--ink);text-align:center;cursor:pointer;font:inherit;transition:border-color .15s,background .15s}
 .tvk button:hover{border-color:var(--soft);background:var(--panel2)}
@@ -2775,6 +2775,7 @@ img.me-gi.shop{object-view-box:inset(15% 7% 13% 7%);object-position:center 40%}
               <div class="tvk hs-sty" id="hsSubStyle" role="radiogroup" aria-label="Kiểu hiện phụ đề">
                 <button type="button" role="radio" aria-checked="false" data-st="above"><span><b>Hiện phía trên</b><small>Không nền, chữ có viền, vẫn thấy chữ gốc</small></span></button>
                 <button type="button" role="radio" aria-checked="true" data-st="band"><span><b>Dải nền che chữ gốc</b><small>Nền đen che hẳn chữ gốc, dài theo dòng chữ, mờ dần 4 phía</small></span></button>
+                <button type="button" role="radio" aria-checked="false" data-st="erase"><span><b>Xóa chữ gốc, không nền</b><small>Chữ Việt nằm đúng chỗ chữ gốc. TV và phụ đề nổi vẫn có nền đen</small></span></button>
               </div>
               <p class="hs-note" style="margin-top:6px">Mỗi kiểu nhớ cài đặt hiển thị riêng (cỡ chữ, màu, kiểu chữ, độ đậm nền, độ rộng, độ cao và các công tắc bên dưới). Chỉnh khi đang chọn kiểu nào thì chỉ đổi cho kiểu đó.</p>
             </div>
@@ -7342,8 +7343,13 @@ function fsGameCol(){ return true; }
    above: the Vietnamese right above the English, no background, letters with an outline
    abovebg: the same with a dark background */
 function coverBand(){ return coverOn(); }   /* "Dải nền che chữ gốc": since 6/12/2026 the only covering way ("Che chữ gốc" removed at the shop's request) */
-function subStyleNow(){ return coverOn()?'band':'above'; }
-function subStyleUi(){ var k=subStyleNow(); [].forEach.call(document.querySelectorAll('#hsSubStyle [data-st]'),function(b){ b.setAttribute('aria-checked',b.getAttribute('data-st')===k?'true':'false'); }); bandBgFix(); }
+/* 26/12/2026 (shop, with a clip of another app: "cần thêm lựa chọn nữa, đè lên câu thoại đúng vị trí k nền xóa"): the third
+   way, "Xóa chữ gốc, không nền": no band; the English letters are taken out of the picture itself (eraseTick) and the
+   Vietnamese stands in their place. Only where Hóng Sub draws the game's picture: a TV and the floating window cannot
+   change the picture under them, they keep the black band (coverBand stays true for them) */
+function subErase(){ return coverOn()&&!!load('subErase',false); }
+function subStyleNow(){ return coverOn()?(load('subErase',false)?'erase':'band'):'above'; }
+function subStyleUi(){ var k=subStyleNow(); [].forEach.call(document.querySelectorAll('#hsSubStyle [data-st]'),function(b){ b.setAttribute('aria-checked',b.getAttribute('data-st')===k?'true':'false'); }); var pv=document.getElementById('dkPrev'); if(pv) pv.classList.toggle('er',k==='erase'); bandBgFix(); }
 /* 24/12/2026 (shop: "kéo độ nền 100%", "Luôn 100% cho mọi khách"): with "Dải nền che chữ gốc" the background is always
    black, so the English under it is covered on the app and on every TV alike; the "Độ đậm nền sau chữ" slider is only
    for "Hiện phía trên" and is not shown with the band. Someone who had the band lighter is moved to 100 here (the TV
@@ -7370,14 +7376,14 @@ function lookApply(o){ S.lookBusy=true;
   }finally{ S.lookBusy=false; } }
 function subStyleSet(k){
   var prev=subStyleNow(); if(prev!==k&&document.getElementById('hsSubStyle')) save('look_'+prev,lookSnap());   /* what was set for the way shown until now */
-  var cv=$('hsCover'), bg=$('dkBg'), on=k!=='above'; save('stylePick',true); save('coverBand',k==='band');
+  var cv=$('hsCover'), bg=$('dkBg'), on=k!=='above'; save('stylePick',true); save('coverBand',on); save('subErase',k==='erase');
   if(cv&&cv.checked!==on){ cv.checked=on; cv.dispatchEvent(new Event('change',{bubbles:true})); }
   var mine=load('look_'+k,null);
-  if(k==='band'&&mine&&typeof mine==='object') mine.dkBg=100;   /* the band is always black (24/12/2026) */
+  if(on&&mine&&typeof mine==='object') mine.dkBg=100;   /* the band is always black (24/12/2026) */
   if(mine&&typeof mine==='object') lookApply(mine);
   else {   /* first time on this way: the look set until now, with the background this way needs */
     /* the band: always black (24/12/2026, shop: "Luôn 100% cho mọi khách"), the English under it is covered */
-    var v=k==='above'?0:k==='band'?100:null;
+    var v=on?100:0;
     if(bg&&v!=null&&+bg.value!==v){ S.lookBusy=true; try{ bg.value=v; bg.dispatchEvent(new Event('input',{bubbles:true})); bg.dispatchEvent(new Event('change',{bubbles:true})); }finally{ S.lookBusy=false; } } }
   if(S.sizeGameApply) S.sizeGameApply();   /* a size kept for this game and this way */
   save('look_'+k,lookSnap());
@@ -7536,6 +7542,77 @@ function bandLook(F,l,t,w,h,pl,pt,pw,ph){
   return {l:L,t:T,w:W,h:H,fl:fl,fr:fr,ft:ft,fb:fb,mk:mk+',transparent)',
     bg:'linear-gradient(to bottom,rgba(0,0,0,0),#000 '+pc(ft,H)+',#000 '+pc(H-fb,H)+',rgba(0,0,0,0))'}; }
 function bandEl(){ var e=document.getElementById('hsSubBand'); if(!e){ e=document.createElement('div'); e.id='hsSubBand'; e.hidden=true; e.style.cssText='position:absolute;z-index:6;pointer-events:none'; var c=coverEl(); c.parentNode.insertBefore(e,c); } return e; }
+/* ---------- "Xóa chữ gốc, không nền" ----------
+   On every frame of the game: the thin bright strokes inside the English lines' box are found (the picture less its own
+   "opening": wide bright things such as a white shirt are not strokes), widened by their outline, and filled from the
+   picture around them (coarse to fine). Only those points are drawn over the picture, the scene goes on moving
+   everywhere else. A stroke seen in the last frames stays marked for about half a second when the scene behind it turns
+   as bright as the letters. Worked at 640 points wide at most (the filling at half that); a slow machine does every second or third frame. */
+var ER={cv:null,g:null,src:document.createElement('canvas'),sg:null,mc:document.createElement('canvas'),mg:null,fc:document.createElement('canvas'),fg:null,m2:null,mAt:0,pk:'',on:false,raf:0,acc:null,W:0,H:0,ms:0,skip:0,young:0,n:0,last:0,bad:0,key:''};
+function eraseCv(){ if(!ER.cv){ ER.cv=document.createElement('canvas'); ER.cv.id='hsSubErase'; ER.cv.hidden=true; ER.cv.style.cssText='position:absolute;z-index:6;pointer-events:none'; ER.g=ER.cv.getContext('2d'); ER.sg=ER.src.getContext('2d',{willReadFrequently:true}); ER.mg=ER.mc.getContext('2d'); ER.fg=ER.fc.getContext('2d',{willReadFrequently:true}); } var c=coverEl(); if(ER.cv.parentNode!==c.parentNode) c.parentNode.insertBefore(ER.cv,c); return ER.cv; }
+function eraseStart(){ if(ER.bad>=3) return false; eraseCv(); if(!ER.on){ ER.on=true; ER.acc=null; ER.skip=0; } if(/class="wait"/.test(S.coverHtml||'')||!ER.acc) ER.young=2; eraseTick(); if(ER.bad>=3) return false; if(!ER.raf) ER.raf=requestAnimationFrame(eraseLoop); return true; }
+function eraseStop(){ ER.on=false; ER.acc=null; if(ER.raf){ cancelAnimationFrame(ER.raf); ER.raf=0; } if(ER.cv) ER.cv.hidden=true; }
+function eraseLoop(){ ER.raf=0; if(!ER.on) return; var c=document.getElementById('hsCoverBox');
+  if(!c||c.hidden||!S.coverHtml||S.coverVl||!subErase()||!S.stream){ eraseStop(); return; }
+  if(Date.now()-ER.last>14) eraseTick();   /* the PS picture calls eraseTick itself, right after each frame is drawn */
+  if(ER.on) ER.raf=requestAnimationFrame(eraseLoop); }
+/* min (or max) over 2k+1 points along rows (dx=1) or columns */
+function erMM(a,o,W,H,k,row,mx){ var n=row?H:W, m=row?W:H, st=row?1:W, ln=row?W:1; for(var i=0;i<n;i++){ var b=i*ln; for(var j=0;j<m;j++){ var v=a[b+j*st], lo=j-k<0?0:j-k, hi=j+k>=m?m-1:j+k; for(var q=lo;q<=hi;q++){ var x=a[b+q*st]; if(mx?x>v:x<v) v=x; } o[b+j*st]=v; } } }
+/* fill the marked points (m=1) of d (RGBA) from the others: averages of the known points on smaller and smaller pictures,
+   then back up */
+function erFill(d,m,W,H){
+  var lv=[], n=W*H, c=new Float32Array(n*3), w=new Float32Array(n), i;
+  for(i=0;i<n;i++) if(!m[i]){ w[i]=1; c[i*3]=d[i*4]; c[i*3+1]=d[i*4+1]; c[i*3+2]=d[i*4+2]; }
+  lv.push({c:c,w:w,W:W,H:H});
+  while(W>2||H>2){ var W2=(W+1)>>1, H2=(H+1)>>1, c2=new Float32Array(W2*H2*3), w2=new Float32Array(W2*H2), hole=false;
+    for(var y=0;y<H2;y++) for(var x=0;x<W2;x++){ var s=0,r=0,g=0,b=0; for(var yy=y*2;yy<y*2+2&&yy<H;yy++) for(var xx=x*2;xx<x*2+2&&xx<W;xx++){ var p=yy*W+xx, k=w[p]; if(k>0){ s+=k; r+=c[p*3]*k; g+=c[p*3+1]*k; b+=c[p*3+2]*k; } }
+      var o=y*W2+x; if(s>0){ c2[o*3]=r/s; c2[o*3+1]=g/s; c2[o*3+2]=b/s; w2[o]=Math.min(1,s); } else hole=true; }
+    W=W2; H=H2; c=c2; w=w2; lv.push({c:c,w:w,W:W,H:H}); if(!hole) break; }
+  for(var l=lv.length-2;l>=0;l--){ var A=lv[l], B=lv[l+1];
+    for(var y1=0;y1<A.H;y1++){ var fy=(y1-0.5)/2, y0=Math.floor(fy), ty=fy-y0, ya=y0<0?0:y0, yb=y0+1>=B.H?B.H-1:y0+1;
+      for(var x1=0;x1<A.W;x1++){ var q=y1*A.W+x1, kw=A.w[q]; if(kw>=1) continue; var fx=(x1-0.5)/2, x0=Math.floor(fx), tx=fx-x0, xa=x0<0?0:x0, xb=x0+1>=B.W?B.W-1:x0+1;
+        var a=(ya*B.W+xa)*3, b1=(ya*B.W+xb)*3, c1=(yb*B.W+xa)*3, d1=(yb*B.W+xb)*3;
+        for(var h=0;h<3;h++){ var v=(B.c[a+h]*(1-tx)+B.c[b1+h]*tx)*(1-ty)+(B.c[c1+h]*(1-tx)+B.c[d1+h]*tx)*ty; A.c[q*3+h]=A.c[q*3+h]*kw+v*(1-kw); } } } }
+  return lv[0].c;
+}
+function eraseTick(){
+  if(!ER.on) return; if(ER.skip>0){ ER.skip--; return; }
+  var t0=performance.now();
+  try{
+    var F=frameSrc(), r=subRect(); if(!F||!F.w||!F.h||!r){ ER.cv.hidden=true; return; }
+    var lh=r.spot&&r.lh?r.lh:r.h/2, py=lh*0.45, px=lh*0.9*F.h/F.w;
+    var x=Math.max(0,r.x-px), y=Math.max(0,r.y-py), w=Math.min(1-x,r.w+2*px), h=Math.min(1-y,r.h+2*py);
+    var sx=Math.floor(x*F.w), sy=Math.floor(y*F.h), sw=Math.min(F.w-sx,Math.ceil(w*F.w)), sh=Math.min(F.h-sy,Math.ceil(h*F.h)); if(sw<16||sh<8) return;
+    var k=Math.min(1,640/sw), W=Math.round(sw*k)&~1, H=Math.round(sh*k)&~1, n=W*H, W2=W>>1, H2=H>>1, i, key=[sx,sy,W,H].join();
+    if(ER.key!==key||!ER.acc){ ER.key=key; ER.acc=new Float32Array(n); ER.m2=new Uint8Array(W2*H2); ER.young=2; ER.mAt=0;
+      ER.src.width=ER.mc.width=ER.cv.width=W; ER.src.height=ER.mc.height=ER.cv.height=H; ER.fc.width=W2; ER.fc.height=H2; }
+    /* 1. where the letters are: about 11 times a second (they stand still) */
+    if(t0-ER.mAt>85){ ER.mAt=t0;
+      ER.sg.drawImage(F.el,sx,sy,sw,sh,0,0,W,H);
+      var mi=ER.sg.getImageData(0,0,W,H), d=mi.data, L=new Uint8Array(n), A=new Uint8Array(n), B=new Uint8Array(n), q;
+      for(i=0;i<n;i++){ q=i*4; var m1=d[q]>d[q+1]?d[q]:d[q+1]; L[i]=m1>d[q+2]?m1:d[q+2]; }
+      var lp=lh*F.h*k, kr=Math.max(2,Math.round(lp*0.12)), dl=Math.max(2,Math.round(lp*0.16));   /* dl: the outline and the soft shadow round the letters too */
+      erMM(L,A,W,H,kr,true,false); erMM(A,B,W,H,kr,false,false); erMM(B,A,W,H,kr,true,true); erMM(A,B,W,H,kr,false,true);
+      /* the letters stand still, the scene moves: after the first looks only strokes that stay in place are taken out */
+      var ac=ER.acc; for(i=0;i<n;i++){ var hit=L[i]-B[i]>26&&L[i]>70?1:0; ac[i]+=(hit-ac[i])*(hit?0.3:0.15); A[i]=ac[i]>0.45||hit&&ER.young>0?1:0; }
+      if(ER.young>0) ER.young--;
+      erMM(A,B,W,H,dl,true,true); erMM(B,A,W,H,dl,false,true);
+      var m2=ER.m2; m2.fill(0); for(var yy=0;yy<H;yy++) for(var xx=0;xx<W;xx++) if(A[yy*W+xx]) m2[(yy>>1)*W2+(xx>>1)]=1;
+      /* soft edges: the share of marked points in 5 x 5, full from half of them on */
+      for(yy=0;yy<H;yy++) for(xx=0;xx<W;xx++){ var c=0; for(var a=-2;a<=2;a++){ var Y=yy+a; if(Y<0||Y>=H) continue; for(var b=-2;b<=2;b++){ var X=xx+b; if(X>=0&&X<W) c+=A[Y*W+X]; } } d[(yy*W+xx)*4+3]=c>=13?255:Math.round(c/13*255); }
+      ER.mg.putImageData(mi,0,0); }
+    /* 2. what is behind them: on every frame, at half size (it is a smooth filling) */
+    ER.fg.drawImage(F.el,sx,sy,sw,sh,0,0,W2,H2);
+    var im=ER.fg.getImageData(0,0,W2,H2), e=im.data, f=erFill(e,ER.m2,W2,H2);
+    for(i=0;i<W2*H2;i++) if(ER.m2[i]){ e[i*4]=f[i*3]; e[i*4+1]=f[i*3+1]; e[i*4+2]=f[i*3+2]; }
+    ER.fg.putImageData(im,0,0);
+    var g=ER.g; g.globalCompositeOperation='copy'; g.imageSmoothingEnabled=true; g.drawImage(ER.fc,0,0,W,H); g.globalCompositeOperation='destination-in'; g.drawImage(ER.mc,0,0);
+    var bx=videoBox(), st=$('hsStage').getBoundingClientRect(), pk=[bx.r.left-st.left+bx.l+sx/F.w*bx.w,bx.r.top-st.top+bx.t+sy/F.h*bx.h,sw/F.w*bx.w,sh/F.h*bx.h].map(function(v){ return v.toFixed(2)+'px'; }), cs=ER.cv.style;
+    if(ER.pk!==pk.join()){ ER.pk=pk.join(); cs.left=pk[0]; cs.top=pk[1]; cs.width=pk[2]; cs.height=pk[3]; }
+    ER.cv.hidden=false; ER.bad=0; ER.n++;
+  }catch(err){ if(++ER.bad===3){ log('xóa chữ gốc: không đọc được hình ('+String(err&&err.message||err).slice(0,80)+'), dùng dải nền'); eraseStop(); } return; }
+  ER.last=Date.now(); var ms=performance.now()-t0; ER.ms=ER.ms?ER.ms*0.9+ms*0.1:ms; ER.skip=ER.ms>24?2:ER.ms>14?1:0;
+}
 function coverShow(html,vl){
   var c=coverEl();
   if(vl===undefined) vl=html&&html===S.voHtml?S.voCur:null;
@@ -7543,6 +7620,7 @@ function coverShow(html,vl){
   if(vl&&html){ if(!S.stream||(S.fs&&S.fs.on)||!video.videoWidth){ c.hidden=true; return; } coverVoice(c,html,vl); return; }
   if(!html||!S.stream||!S.region||(S.fs&&S.fs.on)||!video.videoWidth){ c.hidden=true; var bd1=document.getElementById('hsSubBand'); if(bd1) bd1.hidden=true; return; }
   var b=videoBox(), r=subRect()||S.region, st=$('hsStage').getBoundingClientRect(), ox=b.r.left-st.left, oy=b.r.top-st.top;
+  if(!subErase()) eraseStop();
   if(coverAbove()){ coverUp(c,html,b,st,ox,oy); return; }
   var bd0=document.getElementById('hsSubBand'); if(bd0) bd0.hidden=true;
   c.style.borderRadius='';
@@ -7585,7 +7663,8 @@ function coverShow(html,vl){
      them, fading out on all four sides, far more at the left and right. Nothing is blurred any more: a TV cannot blur its
      HDMI picture, so the app and the TV now draw the very same thing (bandLook is the TV page's bandLook, same numbers) */
   var bnd=bandEl();
-  if(coverBand()){ var pL=ox+b.l, pT=oy+b.t, g=bandLook(fs0,parseFloat(c.style.left),parseFloat(c.style.top),c.offsetWidth,c.offsetHeight,pL,pT,b.w,b.h);
+  S.coverHtml=html; if(subErase()&&eraseStart()) bnd.hidden=true;   /* the text's outline set above stays: there is nothing dark behind it */
+  else if(coverBand()){ var pL=ox+b.l, pT=oy+b.t, g=bandLook(fs0,parseFloat(c.style.left),parseFloat(c.style.top),c.offsetWidth,c.offsetHeight,pL,pT,b.w,b.h);
     c.style.background='transparent'; c.style.boxShadow=''; c.style.backdropFilter=c.style.webkitBackdropFilter=''; d.style.textShadow='0 1px 2px rgba(0,0,0,.9),0 0 .1em rgba(0,0,0,.6)';
     bnd.style.left=g.l+'px'; bnd.style.width=g.w+'px'; bnd.style.top=g.t+'px'; bnd.style.height=g.h+'px';
     bnd.style.background=g.bg; bnd.style.backdropFilter=bnd.style.webkitBackdropFilter='';
@@ -7624,7 +7703,7 @@ function coverWait(){ if(coverAt()&&S.running){ coverShow('<span class="wait">&n
   /* on the TV too, the moment the English appears (12/2026: "làm mờ chữ phụ đề gốc hoàn toàn khi xuất hiện"): before,
      the TV hid it only when the Vietnamese came, so each new English line stayed readable for a moment */
   if(coverOn()&&(tvIp()||tvCode().length>=4)) try{ tvSend({vi:'\u200b',en:'',who:'',speak:false}).catch(function(){}); }catch(e){} } }
-function coverHide(){ var c=document.getElementById('hsCoverBox'); if(c) c.hidden=true; var bd=document.getElementById('hsSubBand'); if(bd) bd.hidden=true; S.coverHtml=''; S.coverVl=null; }
+function coverHide(){ eraseStop(); var c=document.getElementById('hsCoverBox'); if(c) c.hidden=true; var bd=document.getElementById('hsSubBand'); if(bd) bd.hidden=true; S.coverHtml=''; S.coverVl=null; }
 window.addEventListener('resize',function(){ if(S.coverHtml) coverShow(S.coverHtml); });
 ['dkWidth','dkBg','hsSize','dkHgt','hsLines'].forEach(function(id){ var el=document.getElementById(id); if(el) el.addEventListener(id==='hsLines'?'change':'input',function(){ setTimeout(function(){ if(S.coverHtml) coverShow(S.coverHtml); },30); }); });
 document.addEventListener('fullscreenchange',function(){ if(S.coverHtml) setTimeout(function(){ coverShow(S.coverHtml); },250); });
@@ -18100,6 +18179,7 @@ function psPaint(){
   if(!PS.cvs){ f.close(); return; }
   if(PS.cvs.width!==f.displayWidth||PS.cvs.height!==f.displayHeight){ PS.cvs.width=f.displayWidth; PS.cvs.height=f.displayHeight; }
   PS.ctx.drawImage(f,0,0); psSharpDraw(f); f.close();
+  if(ER.on&&(!(PH||IOS)||Date.now()-ER.last>28)) eraseTick();   /* "Xóa chữ gốc": in the same frame as the picture; phones at most ~30 a second */
   /* smooth mode: frames that arrived bunched up (network hiccup) are shown one per screen refresh instead of being
      skipped, so the picture does not jump; at most 2 wait, so it adds no more than ~1/30 s */
   if(fq.length&&!document.hidden){ PS.raf=requestAnimationFrame(psPaint); PS.rafT=setTimeout(psPaint,50); }
