@@ -928,11 +928,13 @@ async function aivInstall() {
       pr.on('exit', c => c === 0 ? res() : rej(new Error('Giải nén lỗi (mã ' + c + ') ' + er.trim().split(/\r?\n/).slice(-2).join(' ').slice(0, 200))));
       pr.on('error', rej);
     });
-    try { await unzip(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe'), ['-xf', tmp, '-C', part]); }
+    try { await unzip(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe'), ['-xf', tmp, '-C', part]); if (!fs.existsSync(path.join(part, 'python', 'python.exe'))) throw new Error('tar không mở được gói'); }   /* 25/12/2026: a newer Windows' tar said "done" and wrote nothing */
     catch (e1) {
       fs.rmSync(part, { recursive: true, force: true }); fs.mkdirSync(part, { recursive: true });
       try { await unzip('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "Expand-Archive -LiteralPath '" + tmp.replace(/'/g, "''") + "' -DestinationPath '" + part.replace(/'/g, "''") + "' -Force"]); }
       catch (e2) { throw new Error(e1.message + ' / ' + e2.message); }
+      if (!fs.existsSync(path.join(part, 'python', 'python.exe'))) throw new Error('Giải nén bộ giọng chưa được, thử lại giúp shop.');
+      if (SELFTEST) aiv.how = 'powershell (' + e1.message + ')';
     }
     fs.rmSync(dir, { recursive: true, force: true }); fs.renameSync(part, dir);
     try { fs.unlinkSync(tmp); } catch (e) { /* ignore */ }
@@ -1469,7 +1471,7 @@ async function runSelftest() {
   if (process.env.HS_TEST_AIV === '1') {
     try {
       const t0 = Date.now(); const st = await aivInstall(); log('aiv install', JSON.stringify({ installed: st.installed, err: st.err, ms: Date.now() - t0, mb: Math.round(st.total / 1048576) }));
-      try { const d = aivDir(); log('aiv folder', d, JSON.stringify(fs.existsSync(d) ? fs.readdirSync(d) : null), JSON.stringify(fs.existsSync(path.join(d, 'python')) ? fs.readdirSync(path.join(d, 'python')).slice(0, 12) : null), JSON.stringify(st)); } catch (e) { log('aiv folder ERR', String(e)); }
+      try { const d = aivDir(); log('aiv folder', aiv.how || 'tar', d, JSON.stringify(fs.existsSync(d) ? fs.readdirSync(d) : null), JSON.stringify(fs.existsSync(path.join(d, 'python')) ? fs.readdirSync(path.join(d, 'python')).slice(0, 12) : null), JSON.stringify(st)); } catch (e) { log('aiv folder ERR', String(e)); }
       const t1 = Date.now(); while (!aiv.ready && !aiv.err && Date.now() - t1 < 120000) await new Promise(r => setTimeout(r, 500));
       log('aiv ready', aiv.ready, 'voices', aiv.voices.length, 'start ms', aiv.startMs, aiv.err || '');
       if (aiv.ready) {

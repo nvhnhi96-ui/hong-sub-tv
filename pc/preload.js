@@ -5,7 +5,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 const selftest = process.argv.includes('--hs-selftest');
 let audio = null, seq = 0;
 /* the text reader outside the page (ocrnat.js): its line goes straight to the page */
-ipcRenderer.on('ocr-nat-port', (e, i) => { window.postMessage({ hsOcrPort: i }, '*', e.ports); });
+ipcRenderer.on('ocr-nat-port', (e, m) => { window.postMessage({ hsOcrPort: m.i, tok: m.tok }, '*', e.ports); });
 
 /* ---------- a voice played while it is still being made (25/12/2026) ----------
    The AI voice sends a sentence in small pieces of plain sound. They are joined with no gap and played at the speed of
@@ -364,7 +364,7 @@ const api = {
     unclone: (name) => ipcRenderer.invoke('aiv-unclone', name),
     onState: (cb) => ipcRenderer.on('aiv-state', (e, s) => cb(s))
   },
-  ocrNat: () => ipcRenderer.invoke('ocr-nat'),
+  ocrNat: (tok) => ipcRenderer.invoke('ocr-nat', String(tok || '')),
   ocrNatSay: (ok, why) => ipcRenderer.send('ocr-nat-say', !!ok, String(why || '')),
   onOcrNatGone: (cb) => ipcRenderer.on('ocr-nat-gone', (e, i) => cb(i)),
   update: () => ipcRenderer.invoke('update'),

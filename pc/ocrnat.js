@@ -7,7 +7,7 @@ function setup(o) {
   const P = [null, null]; let err = '', stopping = false;
   const cores = os.cpus().length, two = process.env.HS_OCR_TWO === '1' || (cores >= 4 && os.totalmem() > 5.5e9);
   const say = (t) => { if (log) log('ocr native: ' + t); };
-  const threads = (i) => (i ? (cores >= 8 ? 2 : 1) : (cores >= 8 ? 4 : cores >= 4 ? 2 : Math.max(1, cores - 1)));
+  const threads = (i) => (i ? (cores >= 8 ? 2 : 1) : (cores >= 4 ? 2 : 1));   /* measured on Windows: 3 or 4 are no faster and cost half as much processor again */
   const bad = () => { const b = cfg().ortBad; return !!(b && b.v === ver() && b.n >= 3); };   /* it failed three times in this version: not tried again until the next one */
   const noteBad = () => { const c = cfg(), b = c.ortBad && c.ortBad.v === ver() ? c.ortBad : { v: ver(), n: 0 }; b.n++; c.ortBad = b; saveCfg(); };
   function one(i) {
@@ -24,13 +24,16 @@ function setup(o) {
     });
     return x.ok;
   }
-  ipcMain.handle('ocr-nat', async (e) => {
+  let ask = 0;
+  ipcMain.handle('ocr-nat', async (e, tok) => {
+    const my = ++ask;
     const w = getWin(); if (!w || w.isDestroyed() || e.sender !== w.webContents) return { ok: false, err: 'window' };
     if (!fs.existsSync(path.join(res('ort'), 'onnxruntime-node'))) return { ok: false, err: 'none' };
     if (bad()) return { ok: false, err: 'off' };
     if (!(await one(0))) { noteBad(); return { ok: false, err }; }
     const b = two ? await one(1) : false, n = b ? 2 : 1;
-    for (let i = 0; i < n; i++) { if (!P[i]) return { ok: false, err: 'gone' }; const ch = new MessageChannelMain(); P[i].used = true; P[i].p.postMessage({ c: 'port' }, [ch.port1]); w.webContents.postMessage('ocr-nat-port', i, [ch.port2]); }
+    if (my !== ask) return { ok: false, err: 'none' };   /* the page was opened again meanwhile: the new one has asked too, the line goes to it alone */
+    for (let i = 0; i < n; i++) { if (!P[i]) return { ok: false, err: 'gone' }; const ch = new MessageChannelMain(); P[i].used = true; P[i].p.postMessage({ c: 'port' }, [ch.port1]); w.webContents.postMessage('ocr-nat-port', { i, tok }, [ch.port2]); }
     return { ok: true, n, threads: threads(0) };
   });
   /* the page checked it by reading a line of its own: good for this version / not good */
