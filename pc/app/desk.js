@@ -521,9 +521,14 @@ function code(){
 }
 function openOnTv(){
   msg('','Đang mở Hóng Sub trên TV...');
-  return D.lg.launch(code()).then(function(r){ msg(r&&r.ok?'ok':'err',r&&r.ok?'Đã mở Hóng Sub trên TV.':'Chưa mở được: '+((r&&r.err)||'')+'. Kiểm tra TV đang bật và Developer Mode chưa hết hạn.'); if(A.tvState) A.tvState(); return r; });
+  return D.lg.launch(code(),{hdmi:window.hsLgHdmi?hsLgHdmi():0}).then(function(r){ wayUi(); msg(r&&r.ok?'ok':'err',r&&r.ok?'Đã mở Hóng Sub trên TV'+(r.way==='noi'?' (chữ nổi). TV chưa ở cổng HDMI của PS5 thì chuyển bằng remote.':r.noiFail?' theo cách cũ, vì chữ nổi chưa chạy được trên TV này.':'.'):'Chưa mở được: '+((r&&r.err)||'')+'. Kiểm tra TV đang bật và Developer Mode chưa hết hạn.'); if(A.tvState) A.tvState(); return r; });
 }
+/* how the TV LG shows the letters: by itself (floating letters first, the old app when they do not run), or one of the two */
+function wayUi(){ var s=$('dkLgWay'); if(!s||!D.lg.way) return; D.lg.way().then(function(w){ $('dkLgWayRow').hidden=!w.has; s.value=w.pick;
+  $('dkLgWayNote').textContent=w.pick!=='auto'?'':w.bad?'Chữ nổi không chạy được trên TV này nên đang dùng cách cũ. Chọn "Chữ nổi" để thử lại.':w.way==='noi'?'Đang dùng chữ nổi.':w.way==='cu'?'Đang dùng cách cũ.':''; }).catch(function(){}); }
+if($('dkLgWay')) $('dkLgWay').onchange=function(){ D.lg.way(this.value).then(function(){ wayUi(); openOnTv(); }); };
 function done(st){
+  if(st.installed) wayUi();
   $('dkLgDone').hidden=!st.installed; $('dkLgAutoRow').hidden=!st.installed; $('dkLgAuto').checked=st.auto!==false;
   ['knLg1','knLg2','knLg3'].forEach(function(id){ var el=$(id); if(el) el.className='kn-step'+(st.installed?' ok':''); });
   if(st.installed){
@@ -565,7 +570,7 @@ $('dkLgAuto').onchange=function(){ D.lg.auto(this.checked); };
 D.lg.state().then(function(st){
   done(st);
   /* when the computer app opens, open Hóng Sub on the TV too (TV must be on) */
-  if(st.installed&&st.auto!==false&&!D.selftest&&A.tvType()==='lg') setTimeout(function(){ D.lg.launch(code()).then(function(){ if(A.tvState) A.tvState(); }); },6000);
+  if(st.installed&&st.auto!==false&&!D.selftest&&A.tvType()==='lg') setTimeout(function(){ D.lg.launch(code(),{hdmi:window.hsLgHdmi?hsLgHdmi():0}).then(function(){ if(A.tvState) A.tvState(); }); },6000);
 });
 })();
 

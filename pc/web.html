@@ -3651,6 +3651,13 @@ function keyBad(key,st,msg){
   status('warn','Mã Gemini …'+tail+' không dùng được (Google báo mã không đúng hoặc đã bị khóa). '+(left?'Hóng Sub dùng các mã còn lại.':'Hóng Sub chuyển sang máy dịch miễn phí.')+' Vào Cài đặt › Mã dịch để xóa hoặc dán lại mã này.');
   setTimeout(keyStats,50);
 }
+/* 25/12/2026: a key whose project or account has no money left (402): it rests 10 minutes, the
+   NEXT key takes this same line (402 used to end the line there), and the customer is told which key and why */
+function keyMoney(name,key,cool){
+  cool[key]=Date.now()+600e3; S.monKey=S.monKey||{}; if(S.monKey[key]&&Date.now()-S.monKey[key]<3600e3) return; S.monKey[key]=Date.now();
+  var t='Mã '+name+' …'+String(key).slice(-4)+' hết tiền (dự án của mã đã bật trả tiền). Hóng Sub dùng mã khác, 10 phút sau thử lại mã này.';
+  log(t); status('warn',t); setTimeout(keyStats,50);
+}
 async function geminiOwn(prompt,b64,schema,onDelta){
   if(!gKeys().length){ var nk=new Error(vipOn()?'VIP tạm bận, thử lại sau giây lát':'cool'); nk.cool=true; throw nk; }
   var models=S.models&&S.models.length?S.models:FALLBACK;
@@ -3686,6 +3693,7 @@ async function geminiOwn(prompt,b64,schema,onDelta){
     /* a key Google does not accept (401, 403, or 400 "API key not valid"): skipped for an hour, the next key takes the
        line, and the customer is told which key. 401 used to fall through: the same dead key was asked again every few
        lines, each time losing 5-8 s before the free translator took over (7/12/2026, one iPhone: 21 times) */
+    if(r.status===402){ keyMoney('Gemini',key,S.cool); continue; }
     if(r.status===401||r.status===403||(r.status===400&&/api.?key/i.test(msg))){ keyBad(key,r.status,msg); continue; }
     if(r.status===400){S.cool[key]=Date.now()+3600e3; continue;}
     if(r.status>=500){ S.slow[model]=Date.now()+60e3; continue; }
@@ -3745,6 +3753,7 @@ async function groq(prompt,b64,shape,onDelta){
     if(r.status===400&&/response_format|json/i.test(msg)&&!S.gNoFmt[S.gModel]){S.gNoFmt[S.gModel]=true;continue;}
     if(r.status===429){var m=msg.match(/try again in ([\d.]+)(ms|s|m)/i); var w=m?parseFloat(m[1])*(m[2]==='ms'?1:m[2]==='m'?60000:1000):20000; S.gcool[key]=Date.now()+w; continue;}
     if(r.status===404||(r.status===400&&/model|decommission/i.test(msg))){var k=models.indexOf(S.gModel); S.gModel=models[(k+1)%models.length]; continue;}
+    if(r.status===402){ keyMoney('Groq',key,S.gcool); continue; }
     if(r.status===401||r.status===403){S.gcool[key]=Date.now()+3600e3; continue;}
     if(r.status>=500) continue;
     break;
@@ -4114,7 +4123,7 @@ function tvState(){
   box.className='tvs'+(st.ok?' ok':st.bad?' bad':'');
   /* an LG TV app from before 1.0.450 never updates itself (4/12/2026: TVs still on 1.0.372 with HDMI faults fixed
      since): installed once more, it then opens the newest version by itself */
-  if(S.tvType==='lg'&&S.tvVer&&(function(v){ var p=String(v).split('.'); return (+p[0]||0)*1e8+(+p[1]||0)*1e4+(+p[2]||0); })(S.tvVer)<100000450){
+  if(S.tvType==='lg'&&S.tvVer&&(function(v){ if(/^lite-/.test(v)) return 1e9; var p=String(v).split('.'); return (+p[0]||0)*1e8+(+p[1]||0)*1e4+(+p[2]||0); })(S.tvVer)<100000450){
     var old=' App Hóng Sub trên TV LG đang là bản cũ '+S.tvVer+': cài lại app lên TV một lần (mục Cài app lên TV LG), từ đó TV tự cập nhật bản mới.';
     if(st.html) st.t+=' <b>'+old.trim()+'</b>'; else st.t+=old; }
   /* 19/12/2026 (shop: "làm cả 2"; report 3619): a TV LG / Samsung not found for 30 s under the code in Hóng Sub: the
@@ -4486,6 +4495,8 @@ function liteState(){
 /* what the light TV app says (hello, alive every 20 s, the boxes it missed) */
 function liteBack(j){
   var v=(String(j.vi||'').match(/^tv (lite-\S+)/)||[])[1]; if(!v) return;
+  if(/^lite-noi/.test(v)&&D&&D.lg&&D.lg.noiSeen) D.lg.noiSeen(tvCode(),j.en==='bye');
+  if(j.en==='bye'){ LT.at=0; S.tvByeAt=Date.now(); log('TV LG: chữ nổi được tắt bằng remote'); return; }
   var was=liteTv(); LT.at=Date.now(); LT.ver=v;
   if(!was) log('TV đang chạy app Hóng Sub TV bản nhẹ ('+v+')');
   if(!LT.ready) liteFrame();
@@ -6824,6 +6835,8 @@ function khoWait(){
    into Pragmata's store. A line goes to the shared store only once the game played is sure: 3 lines of the subtitles
    found in this game's store, or the server says the lines waiting are in no other game's store (a new game). Until
    then they wait on this machine; when the game turns out to be another one, they are dropped */
+var HS_THU='';   /* a test build: its version, written by the build on any branch but main */
+if(HS_THU) (function(){ var b=document.createElement('div'); b.id='hsThu'; b.textContent='BẢN THỬ '+HS_THU; b.style.cssText='position:fixed;right:10px;bottom:8px;z-index:99999;background:#C62828;color:#fff;font:700 12px/1.4 Arial,sans-serif;padding:3px 9px;border-radius:6px;pointer-events:none'; document.body.appendChild(b); })();
 S.gdOk={};   /* 16/12/2026: kept here, away from tmFlush: the iPhone build once cut these out along with the tool before it */
 function gdConfirm(g,why){ if(!g||S.gdOk[g]) return; S.gdOk[g]=1; log('đã chắc game đang chơi ('+(gdName(g)||g)+'): '+why+', câu dịch mới được góp vào kho dịch chung'); clearTimeout(S.tm.outT); S.tm.outT=setTimeout(tmFlush,800); }
 async function gdVerify(g,items){
@@ -7528,7 +7541,34 @@ function tmShareJunk(kind,en){
     if(kind==='z'&&/[A-Za-z',]\.\.(\s|$)/.test(t)&&!/\.\.\./.test(t)) return true;   /* a list's preview cut off with ".." (a subtitle may end "Stand by..") */
     var w=t.replace(/\n/g,' ').split(/\s+/); for(var k=1;k<=3&&k<w.length;k++) if(fsNameLn(w.slice(0,k).join(' '))&&/^[A-Z0-9*"“'(]/.test(w[k])&&!/[:,]$/.test(w[k-1])) return true;   /* a name, then a sentence */
     return false; }catch(e){ return false; } }
+/* ---------- 25/12/2026: the AI's own lines kept on this machine ----------
+   Until now they lived in memory only (300 lines) and in the shared store; a game with a whole Việt hóa (GTA VI) does not
+   take AI lines into its store, so the same line went to the AI again at every start. Kept per game AND per settings
+   (tmSig: style, notes, rules, dictionary), 3,000 lines, 60 days. The store always comes first; lines of the free
+   machine translator are never kept. */
+var AIK={sig:'',m:{},t:0};
+function aikMap(){
+  var sig=tmSig(); if(AIK.sig===sig) return AIK.m;
+  if(AIK.t){ clearTimeout(AIK.t); aikSave(); }
+  var A=AIK={sig:sig,m:{},t:0};
+  kvGet('aik|'+sig).then(function(v){ if(AIK!==A||!v) return; var o=null; try{ o=JSON.parse(v); }catch(e){} if(!o) return;
+    var old=Date.now()-60*86400e3, n=0; Object.keys(o).forEach(function(k){ if(!A.m[k]&&o[k]&&o[k][0]&&o[k][3]>old){ A.m[k]=o[k]; n++; } });
+    if(n) log('câu AI đã dịch lần trước có sẵn trên máy: '+n+' câu'); }).catch(function(){});
+  return A.m;
+}
+function aikSave(){ var A=AIK; A.t=0; var ks=Object.keys(A.m);
+  if(ks.length>3000) ks.sort(function(a,b){ return A.m[b][3]-A.m[a][3]; }).slice(3000).forEach(function(k){ delete A.m[k]; });
+  kvSet('aik|'+A.sig,JSON.stringify(A.m)); }
+function aikAdd(en,vi,who,gd,via){
+  if(!/^(gemini|groq|smart|local)$/.test(via||'')||!S.tm.g||S.tm.g.length<2||viShort(en,vi)||junkPair(en,vi)||viLeak(en,vi)) return;
+  var k=trKey(en); if(k.length<4) return; aikMap()[k]=[String(vi),String(who||''),String(gd||''),Date.now()];
+  if(!AIK.t) AIK.t=setTimeout(aikSave,5000);
+}
+function aikFind(t){ if(!S.tm.g||S.tm.g.length<2) return null; var e=aikMap()[trKey(t)]; if(!e) return null; e[3]=Date.now();
+  return {en:String(t).trim(),vi:tmLay(t,e[0]),speaker:e[1],gender:e[2]}; }
+window.addEventListener('pagehide',function(){ if(AIK.t){ clearTimeout(AIK.t); aikSave(); } });
 function tmAdd(kind,en,vi,who,gd,via){
+  if(kind==='s') try{ aikAdd(en,vi,who,gd,via); }catch(e){}
   if(!S.tm.g||S.tm.g.length<2||!en||!vi||creditPair(en,vi)) return;
   /* the store keeps the words, not this machine's way of showing them (12/2026): a subtitle's Vietnamese was asked on as
      many lines as the English showed here ("Xuống dòng giống câu gốc"), and those line breaks went into the store. One
@@ -8640,7 +8680,7 @@ function fullAgain(j,ck,res){
 /* how long a line took, from the moment its English was first seen on screen to the moment the Vietnamese showed:
    reading it, translating it (and by what), waiting to come up in turn. Kept for the report (median, slowest). */
 S.speed=[];
-var VIA_N={tm:'kho dịch chung',gloss:'từ điển',free:'máy dịch miễn phí',groq:'Groq',gemini:'Gemini/VIP',smart:'AI thông minh',local:'AI trên máy'};
+var VIA_N={tm:'kho dịch chung',gloss:'từ điển',free:'máy dịch miễn phí',groq:'Groq',gemini:'Gemini/VIP',smart:'AI thông minh',local:'AI trên máy',mem:'câu đã lưu trên máy'};
 function speedLog(res){
   if(!res||!res._t0) return;
   var now=Date.now(), s1=function(ms){ return (Math.max(0,ms)/1000).toFixed(1); }, via=res._via||S.via||'', vn=VIA_N[via]||via||'?';
@@ -8719,6 +8759,7 @@ async function translateText(j){
     else if(S.tm.loading&&S.tm.g&&!tmNowExact(j.text)&&await tmWait(5000)&&(res=tmFind(j.text))){ S.via='tm'; log('có sẵn trong kho dịch chung, không tốn lượt AI'); tmUi(); res=await tmFit(j,res); }
     else if((res=tmFind(j.text))){ S.via='tm'; log('có sẵn trong kho dịch chung, không tốn lượt AI (0ms)'); tmUi(); res=await tmFit(j,res); }
     else if((res=nearRecent(j.text))){ log('giống câu vừa dịch (chữ trên hình đọc lệch), không gửi AI'); }
+    else if((res=aikFind(j.text))){ S.via='mem'; log('AI đã dịch câu này lần trước, lấy từ máy, không gửi AI (0ms)'); }
     gdSee(j.text,S.via==='tm'||!!gx);
     /* 21/12/2026 (shop: "làm cái phương án dứt điểm này", then "chờ rồi mới gọi AI"): a game with a whole Việt hóa
        (GTA VI): the store has nearly every line of the game, so a text it does not know is most often a text read wrong
@@ -8809,7 +8850,7 @@ function specStart(t){
 function specGo(t){
   if(!S.running||viMode()||Date.now()<S.specOff||S.qActive>=QMAX) return;
   t=String(t||'').trim(); if(wordsOf(t)<4||uiLike(t)||notiSub(t)||flOwns(t)) return;
-  var ck=trKey(t); if(S.trCache[ck]||glossExact(t)||tmFind(t)||nearRecent(t)) return;
+  var ck=trKey(t); if(S.trCache[ck]||glossExact(t)||tmFind(t)||nearRecent(t)||aikFind(t)) return;
   if(!keys().length&&!groqKeys().length&&!orKeys().length&&!localOk()&&!S.allowFree) return;
   var nl=Math.max(1,Math.min(4,S.ocrLines||1)), el=enLinesFor(t,nl);
   var sp={t:t,ck:ck,at:Date.now(),j:null,better:null,bvia:''};
@@ -8870,7 +8911,7 @@ function preferMode(){ return ($('hsPrefer')&&$('hsPrefer').value)||'fast'; }
 function speakPrefer(){ var p=preferMode(); return $('hsSpeak').checked&&fitOn()&&p==='balanced'?'fast':p; }   /* reading aloud: the voice must keep up, take the first good translation */
 function gExpect(){ var ms=S.models&&S.models.length?S.models:FALLBACK; var m=fastOrder(ms)[0]; return S.lat[m]||0; }
 /* how long the machine translation (ready in ~0.6 s) waits for the AI's finished line before it is shown instead */
-var FREE_WAIT=4000;
+var FREE_WAIT=2000;   /* 25/12/2026 (was 4 s): a slow AI leaves the line empty 2 s at most; its own line takes the place when it comes */
 function askText(prompt,text,schema,shape,plain,prefer,upgrade,part){
   schema=schema||SCHEMA_SUB; shape=shape||SHAPE_SUB; prefer=prefer||preferMode();
   var hasG=keys().length>0, hasQ=groqKeys().length>0, hasO=orReady(), hasL=!!text&&shape===SHAPE_SUB&&localOk();
@@ -8895,7 +8936,7 @@ function askText(prompt,text,schema,shape,plain,prefer,upgrade,part){
       if(!done&&partK&&vk!==partK&&!failed[partK]){ if(!alt) alt={r:r,via:via}; return; }
       if(done){ if(upgrade&&tookVia==='free'&&via!=='free'&&!upgraded&&r&&r.vi){ upgraded=true; upgrade(r,via); } return; }   /* the machine translation showed first: the AI's line replaces it */
       /* only the finished translation is shown: the machine translation waits for the AI (up to FREE_WAIT) and shows only when the AI is slow or fails */
-      if(via==='free'&&aiLeft()){ if(!held){ held={r:r,via:via}; tms.push(later(function(){ if(holdFree()) accept(held.r,held.via); },Math.max(0,FREE_WAIT-(Date.now()-t0)))); } return; }
+      if(via==='free'&&aiLeft()){ if(!held){ held={r:r,via:via}; tms.push(later(function(){ if(!holdFree()) return; if(partK&&!failed[partK]){ if(!alt) alt=held; held=null; return; } accept(held.r,held.via); },Math.max(0,FREE_WAIT-(Date.now()-t0))));   /* the AI's first sentence is up already: the machine line only if that AI fails */ } return; }
       if(holdFree()) held=null;
       if(via==='smart'||prefer==='fast'||!started.o||oDead) return accept(r,via);
       if(held) return;
@@ -8930,7 +8971,7 @@ function askText(prompt,text,schema,shape,plain,prefer,upgrade,part){
     if(hasQ&&(hasG||hasO)){ var gx=gExpect(); var qd=vipFirst?VIPW:(prefer==='fast'||!hasG||!gx||gx>1600)?0:Math.round(Math.min(1200,gx+250)); if(qd) tms.push(later(function(){ if(!held||holdFree()) run('q'); },qd)); else run('q'); }
     /* AI on this computer: no quota; the first choice without keys, and a safety net when the online AI is slow */
     if(hasL&&(hasG||hasQ||hasO)) tms.push(later(function(){ if(!held||holdFree()) run('l'); },2500));
-    if(S.allowFree&&(hasG||hasQ||hasO||hasL)){ var fd=vipFirst?VIPW:upgrade&&prefer==='fast'?(hasQ?450:0):3500; if(fd) tms.push(later(function(){ if(!held) run('f'); },fd)); else run('f'); }   /* "Nhanh nhất": the free translator (~0.6s) races the AI (Gemini ~1.2s); Groq (~0.35s) gets a head start */
+    if(S.allowFree&&(hasG||hasQ||hasO||hasL)){ var fd=vipFirst?(upgrade?1200:VIPW):upgrade&&prefer==='fast'?(hasQ?450:0):upgrade&&prefer!=='best'?1200:3500; if(fd) tms.push(later(function(){ if(!held) run('f'); },fd)); else run('f'); }   /* "Nhanh nhất": the free translator (~0.6s) races the AI (Gemini ~1.2s); Groq (~0.35s) gets a head start */
   });
 }
 /* picture of the subtitle area sent to the AI (when the on-device reader is off or sees nothing) */
@@ -16131,11 +16172,27 @@ function psHelperCrash(ev){
 function tvAutoOpen(){
   if(!load('tvAutoOpen',true)||!lanTv()||tvCode().length<4) return;
   if(Date.now()-Math.max(S.tvSeen||0,S.tvLanSeen||0)<30000) return;
-  var f=S.tvType==='lg'?(window.hsLgOpen||(D&&D.lg&&D.lg.launch&&function(){ return D.lg.launch(tvCode()); })):(window.hsTzOpen||(D&&D.tz&&D.tz.launch&&function(){ return D.tz.launch(); }));
+  var f=S.tvType==='lg'?(window.hsLgOpen||(D&&D.lg&&D.lg.launch&&function(){ return D.lg.launch(tvCode(),{hdmi:lgHdmi()}); })):(window.hsTzOpen||(D&&D.tz&&D.tz.launch&&function(){ return D.tz.launch(); }));
   if(!f){ log('chưa tự mở được app trên TV '+(S.tvType==='lg'?'LG':'Samsung')+': máy này chưa cài app lên TV đó'+(S.tvType==='samsung'&&!D?' (bấm Tìm TV Samsung một lần)':'')); return; }
   log('tự mở Hóng Sub trên TV '+(S.tvType==='lg'?'LG':'Samsung')+' (mã '+tvCode()+')');
   try{ Promise.resolve(f()).then(function(r){ log(r&&r.ok?'đã bảo TV mở Hóng Sub':'TV chưa mở Hóng Sub ('+((r&&(r.err||r.status))||'TV tắt hoặc khác mạng')+')'); }).catch(function(){}); }catch(e){}
 }
+/* 25/12/2026: the TV LG app closed itself while the game goes on: opened again. Only while translating, only a TV that was
+   there in this session, silent for 35 s, not when it was closed with the remote, at most 2 times in 10 minutes. The
+   computer also looks at what the TV shows first (pc/lg.js, how:'auto'): never over another app. */
+var LGK={t:[],busy:false,said:0};
+function lgKeepOpen(){
+  if(!S.running||S.tvType!=='lg'||tvCode().length<4||LGK.busy||!load('tvAutoOpen',true)) return;
+  var now=Date.now(), last=Math.max(S.tvSeen||0,S.tvLanSeen||0); if(!last||now-last<35000||now-last>900000||(S.tvByeAt||0)>=last-5000) return;
+  LGK.t=LGK.t.filter(function(x){ return now-x<600000; });
+  if(LGK.t.length>=2){ if(now-LGK.said>600000){ LGK.said=now; log('app trên TV LG đã mở lại 2 lần trong 10 phút, tạm thôi'); } return; }
+  var f=D&&D.lg&&D.lg.launch?function(){ return D.lg.launch(tvCode(),{how:'auto',hdmi:lgHdmi()}); }:window.hsLgOpen; if(!f) return;
+  LGK.busy=true; LGK.t.push(now); log('app trên TV LG im '+Math.round((now-last)/1000)+' giây khi đang chơi: mở lại');
+  Promise.resolve(f()).then(function(r){ log(r&&r.ok?'đã mở lại app trên TV LG'+(r.way?' ('+(r.way==='noi'?'chữ nổi':'cách cũ')+')':''):'chưa mở lại được app TV LG: '+((r&&r.err)||'')); }).catch(function(){}).then(function(){ LGK.busy=false; });
+}
+function lgHdmi(){ var h=$('hsTvHdmi'), n=h?+h.value:0; return n>=1&&n<=4?n:0; }
+window.hsLgHdmi=lgHdmi;
+setInterval(function(){ try{ lgKeepOpen(); }catch(e){} },10000);
 function psInit(){
   window.hsPsT={PS:PS,dps:DPS,ev:psEvent,tick:psWatchTick,dec:psDecoder,ah:psAudioHeader,a:psAudio};   /* for testing */
   if(!DPS) return;

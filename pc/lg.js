@@ -188,7 +188,7 @@ function setup({ ipcMain, app, net, getWin, log }) {
       res.end(c.buf); return;
     }
     if (!/^[A-Z0-9]{4,8}$/.test(code)) { reply(res, 400, { ok: false }); return; }
-    const ver = String(u.searchParams.get('ver') || '').slice(0, 20); if (ver) vers.set(code, ver);   /* which build of the TV app is running */
+    const ver = String(u.searchParams.get('ver') || '').slice(0, 20); if (ver) vers.set(code, ver); if (/^lite-noi/.test(ver)) noiMark(u.searchParams.get('bye') === '1');   /* which build of the TV app is running */
     { const a = String((req.socket && req.socket.remoteAddress) || '').replace(/^::ffff:/, ''); if (/^\d{1,3}(\.\d{1,3}){3}$/.test(a) && a !== '127.0.0.1') addrs.set(code, a); }
     if ((u.pathname === '/alive' || u.pathname === '/sub') && !(Date.now() - (mine.get(code) || 0) < MINE_MS)) { seen.set(code, Date.now()); reply(res, 404, { ok: false, mine: false }); return; }   /* not this computer's TV: the TV keeps its Cloudflare way */
     if (u.pathname === '/alive') { seen.set(code, Date.now()); reply(res, 200, { ok: true }); return; }
@@ -253,6 +253,67 @@ function setup({ ipcMain, app, net, getWin, log }) {
 
   const launchCmd = (code) => { const pc = myAddr(cfg().ip); return LUNA + " -n 1 'luna://com.webos.applicationManager/launch' '" + JSON.stringify({ id: APP_ID, params: code ? Object.assign({ code }, pc ? { pc } : {}) : {} }) + "'"; };
 
+  /* ---------- 25/12/2026: floating letters on the TV's own HDMI picture (shop: "chạy song song 2 cách, cách nào dùng dc thì dùng") ----------
+     A second small package (webos-noi, made by tools/build_noi.py) whose window is an overlay: the TV shows the PS5 on
+     its own HDMI input and only the letters lie on top. The window kind is not one LG documents, so the app in use stays
+     installed and takes over by itself: the overlay did not report within 14 s, or died early, twice. Never both at
+     once: they listen to the same TV code and every line would show twice. */
+  /* 25/12/2026 (shop: first on the shop's own TV, to customers once it holds): the usual way until a person picks
+     "Tự chọn" or "Chữ nổi". For everyone: change NOI_DEF to 'auto' */
+  const NOI_DEF = 'cu';
+  const NOI_ID = 'store.honggame.hongsubtv.noi';
+  const NOI_FILE = path.join(__dirname, 'assets', 'hong-sub-noi.ipk');
+  const noiBuf = () => { try { return fs.readFileSync(NOI_FILE); } catch (e) { return null; } };
+  const noiVer = (b) => require('crypto').createHash('sha1').update(b).digest('hex').slice(0, 10);
+  const noiRun = { t0: 0, at: 0, bye: 0 };
+  const noiSave = (o) => { const k = cfg(); k.noi = Object.assign({}, k.noi, o); saveCfg(k); return k.noi; };
+  function noiMark(bye) { const t = Date.now(); if (bye) { noiRun.bye = t; return; } noiRun.at = t; if (noiRun.t0 && t - noiRun.t0 > 300000 && (cfg().noi || {}).fail) noiSave({ fail: 0 }); }
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const send = (c, uri, o) => run(c, LUNA + " -n 1 'luna://" + uri + "' '" + JSON.stringify(o) + "'", null, null, 12000);
+  const closeApp = (c, id) => send(c, 'com.webos.applicationManager/dev/closeByAppId', { id }).catch(() => '');
+  async function front(c) { const s = await send(c, 'com.webos.applicationManager/getForegroundAppInfo', {}).catch(() => ''); const m = /"appId"\s*:\s*"([^"]*)"/.exec(s); return m ? m[1] : ''; }
+  async function put(c, buf, id, name) {
+    await run(c, '/bin/mkdir -p ' + TEMP, null, null, 15000);
+    await run(c, '/bin/cat > "' + TEMP + '/' + name + '"', buf, null, 60000);
+    let state = '';
+    await run(c, LUNA + " -i 'luna://com.webos.appInstallService/dev/install' '" + JSON.stringify({ id, ipkUrl: TEMP + '/' + name, subscribe: true }) + "'", null, (line) => {
+      let j = null; try { j = JSON.parse(line); } catch (e) { return null; }
+      const s = j && j.details && j.details.state ? String(j.details.state) : ''; if (s) state = s;
+      if (/FAILED/i.test(s) || j.returnValue === false) return new Error((j.details && j.details.reason) || j.errorText || s || 'install');
+      if (/installed|^SUCCESS/i.test(s)) return true;
+      return null;
+    }, 120000);
+    await run(c, '/bin/rm -f "' + TEMP + '/' + name + '"', null, null, 10000).catch(() => {});
+    return state;
+  }
+  /* the floating-letters package is on the TV and is the one that came with this Hóng Sub (put there if not) */
+  async function noiReady(c) {
+    const b = noiBuf(); if (!b) return false; const v = noiVer(b), n = cfg().noi || {};
+    if (n.ver === v) return true;
+    if (n.tried === v && Date.now() - (n.triedAt || 0) < 3600000) return false;
+    noiSave({ tried: v, triedAt: Date.now() });
+    try { progress('Đang cài phần chữ nổi lên TV...'); await put(c, b, NOI_ID, 'hong-sub-noi.ipk'); noiSave({ ver: v, fail: 0, bad: false }); return true; }
+    catch (e) { progress('Chưa cài được phần chữ nổi (' + String(e && e.message || e).slice(0, 80) + '), dùng cách cũ'); return false; }
+  }
+  async function noiStart(c, code, hdmi, fg) {
+    const n = cfg().noi || {};
+    const now = Date.now(), quiet = noiRun.at ? now - noiRun.at : -1;
+    if (noiRun.t0 && !noiRun.bye && quiet >= 0 && quiet < 25000) {   /* it is up: only brought back, not closed and opened */
+      const pc0 = myAddr(cfg().ip); await send(c, 'com.webos.applicationManager/launch', { id: NOI_ID, params: Object.assign({ code }, pc0 ? { pc: pc0 } : {}) }); return true;
+    }
+    if (noiRun.t0 && !noiRun.bye && quiet > 30000 && noiRun.at - noiRun.t0 < 90000) {   /* seen by THIS run of Hóng Sub: it came up, then went silent within 90 s without the remote */
+      const f = (n.fail || 0) + 1; noiSave({ fail: f, bad: f >= 2 }); noiRun.t0 = 0; if (f >= 2 && n.pick !== 'noi') return false; }
+    await closeApp(c, NOI_ID); await closeApp(c, APP_ID);
+    if (hdmi && !new RegExp('hdmi' + hdmi + '$', 'i').test(fg)) { await send(c, 'com.webos.applicationManager/launch', { id: 'com.webos.app.hdmi' + hdmi }).catch(() => ''); await sleep(1800); }
+    const t0 = Date.now(), pc = myAddr(cfg().ip); noiRun.t0 = t0; noiRun.at = 0; noiRun.bye = 0; mine.set(code, t0);
+    await send(c, 'com.webos.applicationManager/launch', { id: NOI_ID, params: Object.assign({ code }, pc ? { pc } : {}) });
+    while (Date.now() - t0 < 14000) { if (noiRun.at > t0) { noiSave({ way: 'noi' }); return true; } await sleep(300); }
+    await closeApp(c, NOI_ID); noiRun.t0 = 0;
+    const f = (cfg().noi.fail || 0) + 1; noiSave({ fail: f, bad: f >= 2 });
+    if (log) log('lg: chữ nổi không báo về sau 14 giây (lần ' + f + '), dùng cách cũ');
+    return false;
+  }
+
   /* saved: update the app with the key kept from the first install (no passphrase, no Key Server needed) */
   async function install(ip, pass, code, saved) {
     if (saved) { const k = cfg(); ip = k.ip; pass = k.pass; if (!k.key) return { ok: false, err: 'no-tv' }; }
@@ -291,17 +352,34 @@ function setup({ ipcMain, app, net, getWin, log }) {
       progress('Đang mở Hóng Sub trên TV...');
       await run(c, launchCmd(code), null, null, 15000).catch(() => {});
       const old = cfg();
-      saveCfg({ ip, key, pass, name: old.ip === ip ? old.name : '', at: Date.now(), auto: old.auto !== false, state });
+      saveCfg({ ip, key, pass, name: old.ip === ip ? old.name : '', at: Date.now(), auto: old.auto !== false, state, noi: old.ip === ip ? Object.assign({}, old.noi, saved ? {} : { ver: '', triedAt: 0 }) : {} });
       return { ok: true };
     } catch (e) {
       return { ok: false, err: String(e && e.message || e).slice(0, 200) };
     } finally { if (c) try { c.end(); } catch (e) { /* ignore */ } }
   }
 
-  async function launch(code) {
+  let launching = null;
+  function launch(code, opt) {   /* one at a time: the app opening and the page ask for it within seconds of each other */
+    if (launching) return launching;
+    launching = launch1(String(code || '').toUpperCase(), opt || {}); const end = () => { launching = null; }; launching.then(end, end); return launching;
+  }
+  async function launch1(code, opt) {
     const k = cfg(); if (!k.ip || !k.key) return { ok: false, err: 'no-tv' };
-    let c = null;
-    try { c = await connect(k.ip, k.key, k.pass); await run(c, launchCmd(code), null, null, 15000); return { ok: true }; }
+    let c = null, noiFail = false;
+    try {
+      c = await connect(k.ip, k.key, k.pass);
+      const n = k.noi || {}, pick = n.pick || NOI_DEF, hdmi = opt.hdmi >= 1 && opt.hdmi <= 4 ? +opt.hdmi : 0, has = !!noiBuf();
+      const fg = (has && pick !== 'cu') || opt.how === 'auto' ? await front(c) : '';
+      if (opt.how === 'auto' && fg && !/hdmi|externalinput|inputcommon|hongsubtv|\.home$|launcher/i.test(fg)) return { ok: false, skip: true, err: 'TV đang mở app khác' };
+      if (has && /^[A-Z0-9]{4,8}$/.test(code) && pick !== 'cu' && (pick === 'noi' || !n.bad)) {
+        const ready = await noiReady(c); if (ready && await noiStart(c, code, hdmi, fg)) return { ok: true, way: 'noi' };
+        noiFail = true;
+      }
+      if (n.ver || noiFail) await closeApp(c, NOI_ID);
+      noiRun.t0 = 0; await run(c, launchCmd(code), null, null, 15000); if (has) noiSave({ way: 'cu' });
+      return { ok: true, way: 'cu', noiFail };
+    }
     catch (e) { return { ok: false, err: String(e && e.message || e).slice(0, 160) }; }
     finally { if (c) try { c.end(); } catch (e) { /* ignore */ } }
   }
@@ -320,9 +398,11 @@ function setup({ ipcMain, app, net, getWin, log }) {
   ipcMain.handle('lg-find', () => find());
   ipcMain.handle('lg-state', () => { const k = cfg(); return { ip: k.ip || '', installed: !!k.key, auto: k.auto !== false, at: k.at || 0 }; });
   ipcMain.handle('lg-install', (e, ip, pass, code) => install(ip, pass, code));
-  ipcMain.handle('lg-launch', (e, code) => launch(code));
+  ipcMain.handle('lg-launch', (e, code, opt) => launch(code, opt));
+  ipcMain.handle('lg-noi-seen', (e, code, bye) => { noiMark(!!bye); return true; });
+  ipcMain.handle('lg-way', (e, w) => { if (w === 'auto' || w === 'noi' || w === 'cu') noiSave({ pick: w, bad: false, fail: 0 }); const n = cfg().noi || {}; return { has: !!noiBuf(), pick: n.pick || NOI_DEF, bad: !!n.bad, way: n.way || '' }; });
   ipcMain.handle('lg-auto', (e, on) => { const k = cfg(); k.auto = !!on; saveCfg(k); return true; });
-  return { find, install, launch, cfg, push, myAddr, clipPut };
+  return { find, install, launch, cfg, push, myAddr, clipPut, noiMark };
 }
 /* self test: the key the TV hands out is a passphrase-locked RSA key; make sure this build can open one */
 function selfTest() {
