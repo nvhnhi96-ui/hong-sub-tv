@@ -9682,6 +9682,25 @@ $('hsRun').addEventListener('click',function(){S.running?stopRun():startRun();})
    another page) the old translation goes away and, once the picture is still again, the new text is read and
    translated. Blocks already translated come from memory at once. */
 var fsLayer=document.createElement('div'); fsLayer.className='hs-fs'; fsLayer.hidden=true; $('hsStage').appendChild(fsLayer);
+/* 25/12/2026 (shop: "cỡ chữ nó thay đổi hoàn toàn, nên nó làm cho các bong bóng chữ đè lên nhau, kiểm tra lại các đo chữ,
+   cần đúng cỡ chữ tiếng Anh gốc"; reports 00:56 and 07:07: every box "cỡ gốc 29 → vẽ 23"): the boxes were laid out in the
+   page's own pixels, with smallest letter sizes in pixels (9 to start with, 7 after shrinking). With the game's picture
+   small on the page (the shop's window: the picture 333 pixels tall) the phone's letters are 5 to 7 pixels there, so the
+   Vietnamese was drawn at 9 (29 on a 1080-line picture): up to twice the English, the boxes over each other; the TV gets
+   those boxes as pictures and showed the same. Everything drawn over the game is now laid out as on a 1080-line picture
+   (fsVB: the video's box in those measures) and the layers are scaled as a whole to the picture's real size (fsLayFit):
+   a small window, a big one, a phone and the TV all show the same thing. fsVR: where a piece is, in those measures. */
+var FSV_H=1080;
+function fsVS(){ var b=videoBox(); return b.h>20?b.h/FSV_H:1; }
+function fsVB(){ var b=videoBox(), s=b.h>20?b.h/FSV_H:1, W=b.r.width/s, H=b.r.height/s; return {l:b.l/s,t:b.t/s,w:b.w/s,h:b.h/s,s:s,r:{left:0,top:0,right:W,bottom:H,width:W,height:H}}; }
+function fsLayFit(){ try{ var b=videoBox(), s=b.h>20?b.h/FSV_H:1;
+  [fsLayer,typeof flLayer!=='undefined'?flLayer:null,typeof flGhost!=='undefined'?flGhost:null].forEach(function(L){ if(!L) return; var st=L.style, k=s.toFixed(5);
+    if(L.dataset.vs===k&&L.dataset.vw===String(Math.round(b.r.width))&&L.dataset.vh===String(Math.round(b.r.height))) return;
+    L.dataset.vs=k; L.dataset.vw=String(Math.round(b.r.width)); L.dataset.vh=String(Math.round(b.r.height));
+    st.right='auto'; st.bottom='auto'; st.width=(b.r.width/s)+'px'; st.height=(b.r.height/s)+'px'; st.transformOrigin='0 0'; st.transform=Math.abs(s-1)<0.0005?'':'scale('+k+')'; }); }catch(e){} }
+function fsVX(){ var b=videoBox(); return {s:b.h>20?b.h/FSV_H:1,x:b.r.left,y:b.r.top}; }
+function fsVR(q,c){ if(q&&q.getBoundingClientRect) q=q.getBoundingClientRect(); if(!q) return q; c=c||fsVX();
+  return {left:(q.left-c.x)/c.s,top:(q.top-c.y)/c.s,right:(q.right-c.x)/c.s,bottom:(q.bottom-c.y)/c.s,width:q.width/c.s,height:q.height/c.s}; }
 var fsv=document.createElement('canvas'), fsSm=document.createElement('canvas'); fsSm.width=160; fsSm.height=90;
 var fsSx=fsSm.getContext('2d',{willReadFrequently:true});
 S.fs={on:false,items:[],busy:false,sig:null,still:0,timer:0,cache:new Map(),seq:0};
@@ -9827,9 +9846,9 @@ function fsSizeMark(layer){ try{ fsPieces(layer).forEach(function(d){ var f=pars
 function fsSizeNote(layer){
   try{
     if(!layer.children.length) return;
-    var b=videoBox(), u=b.h>20?1080/b.h:0, Z=S.fsSz, rows=[]; if(!u) return;   /* the play page is not showing: nothing here has a real size */
+    var b=fsVB(), u=videoBox().h>20?1080/b.h:0, Z=S.fsSz, rows=[]; if(!u) return;   /* the play page is not showing: nothing here has a real size */
     fsPieces(layer).forEach(function(d){
-      var f0=+d.dataset.f0, f1=parseFloat(d.style.fontSize), m=/scaleX\(([\d.]+)\)/.exec(d.style.transform||''), sx=m?+m[1]:1;
+      var f0=+d.dataset.f0, f1=parseFloat(d.style.fontSize), m=/scaleX\(([\d.]+)\)/.exec(d.style.transform||'')||(d.dataset.sq?[0,d.dataset.sq]:null), sx=m?+m[1]:1;
       if(!(f0>0)||!(f1>0)) return;
       var kf=Math.min(1,f1/f0), txt=String(d.textContent||'').replace(/\s+/g,' ').trim().slice(0,40), key=txt+'|'+Math.round(kf*100)+'|'+Math.round(sx*100);
       if(!txt||Z.seen[key]) return;
@@ -9843,7 +9862,8 @@ function fsSizeNote(layer){
 function fsSizeSum(){ var Z=S.fsSz; return Z.n?Z.n+' ô đã vẽ; '+Z.small+' ô thu nhỏ quá 12%; '+Z.sq+' ô bóp ngang dưới 85%; chữ nhỏ nhất còn '+Math.round(Z.minF*100)+'% cỡ gốc; bóp mạnh nhất còn '+Math.round(Z.minS*100)+'%':'chưa vẽ ô nào'; }
 function fsDraw(){
   fsShortUse(S.fs.items);
-  var b=videoBox(), html='', view=S.fs.on?fsView(S.fs.items):[];
+  fsLayFit();
+  var b=fsVB(), html='', view=S.fs.on?fsView(S.fs.items):[];
   view.forEach(function(it){
     var ln=fsLinesHtml(it,b,subFont().replace(/"/g,"'"),view); if(ln){ html+=ln; return; }
     var L=b.l+it.x*b.w, W=Math.max(24,it.w*b.w);
@@ -10157,7 +10177,7 @@ var FS_SQ=0.85, FS_SH=0.88;
    or label no longer grows past the room it has (over another text or a button). It takes smaller letters (down to 75%)
    and is squeezed (down to 70%) to stay in it, and a shorter translation is asked for (fsShorten): the shorter words then
    come back at the right size. Only if even that does not fit, it is longer than its room. */
-var FS_SQ_MIN=0.70, FS_SH_MIN=0.75;
+var FS_SQ_MIN=0.70, FS_SH_MIN=0.75, FS_PH_SQ=0.80;
 function fsFloor2(el,f){ return Math.max(7,(+el.dataset.f0||f)*FS_SH_MIN); }
 /* 24/12/2026 (shop: "bỏ quy tắc viết tắt"; report 20:55: "PHÍM ĐIỀU KHIỂN" -> "PHÍM PHÍM", "KHÔI PHỤC HẾT" -> "Đ.LẠI",
    "XEM TRƯỚC" -> "XEM", "CÀI ĐẶT" -> "CÀI", about 30 calls to the AI in 5 seconds for it): a translation is never made
@@ -10202,7 +10222,7 @@ function fsLineW(d){
 }
 /* a one-line label at its present letter size: squeezed at most 15% into its room, then placed on its side */
 function fsLabelPlace(el,maxW){
-  var b=videoBox(), W=+el.dataset.w, L=+el.dataset.l, al=el.dataset.al;
+  var b=fsVB(), W=+el.dataset.w, L=+el.dataset.l, al=el.dataset.al;
   if(!(maxW>0)) maxW=Math.max(W,+el.dataset.room||W*1.12+8);
   el.style.transform=''; var ow=el.offsetWidth, sx=ow>maxW?Math.max(FS_SQ_MIN,maxW/ow):1, vw=ow*sx; if(sx<FS_SQ-0.005) el.dataset.tight=1;
   if(sx<0.999){ el.style.transform='scaleX('+sx.toFixed(3)+')'; el.style.transformOrigin='0 50%'; }
@@ -10268,7 +10288,7 @@ function fsSameSize(layer){
      beside it, over them): a label more than 30% bigger than two or more labels of one size on its own row, close
      beside it, takes their size */
   var capped=[];
-  P.forEach(function(p){ var r=p.d.getBoundingClientRect(); p.cy=(r.top+r.bottom)/2; p.hh=r.height; p.l=r.left; p.r=r.right; });
+  var rcx0=fsVX(); P.forEach(function(p){ var r=fsVR(p.d,rcx0); p.cy=(r.top+r.bottom)/2; p.hh=r.height; p.l=r.left; p.r=r.right; });
   P.forEach(function(p){ if(!(p.f0>0)) return;
     /* 24/12/2026 (shop: "cỡ chữ chưa đúng"; the chosen tab "HIỂN THỊ", dark letters in its white box, measured a size above
        the tabs beside it): the tabs of one bar (and the labels of one row of hints) are one letter size in the game. There
@@ -10314,7 +10334,7 @@ function fsUntangle(layer){
      two texts drawn line by line could lie over each other: a menu row over the next row) */
   var kids=[];
   [].forEach.call(layer.children,function(el){ if(el.dataset.rot||el.dataset.tilt) return; if(el.dataset.lines){ [].forEach.call(el.children,function(d){ kids.push(d); }); } else kids.push(el); });
-  function rc(el){ return el.getBoundingClientRect(); }
+  function rc(el){ return fsVR(el); }
   function hit(a,b){ var r=rc(a), q=rc(b); return Math.min(r.right,q.right)-Math.max(r.left,q.left)>1&&Math.min(r.bottom,q.bottom)-Math.max(r.top,q.top)>1; }
   /* smaller letters until the text fits its box, at most 30% smaller (never under 7px): past that the box grows to
      hold the words instead of tiny letters nobody can read (12/2026: "Đang nhắm tạm thời giải tán" in 5px letters) */
@@ -10359,7 +10379,7 @@ function fsUntangle(layer){
       }
       lineOff(sl,ot); continue; }
     /* 1. a label made wider goes back to its own width */
-    [a,b].forEach(function(el){ if(el.dataset.one&&el.getBoundingClientRect().width>+el.dataset.w+1){ var f=parseFloat(el.style.fontSize), W=+el.dataset.w, lo=fsFloor(el,f);
+    [a,b].forEach(function(el){ if(el.dataset.one&&fsVR(el).width>+el.dataset.w+1){ var f=parseFloat(el.style.fontSize), W=+el.dataset.w, lo=fsFloor(el,f);
       el.style.transform=''; while(f>lo&&el.offsetWidth*FS_SQ>W){ f-=0.5; el.style.fontSize=f+'px'; } fsLabelPlace(el,W); } });
     if(!hit(a,b)) continue;
     /* 2. the box with less text keeps exactly its own place (no extra height) and gets smaller letters */
@@ -10405,13 +10425,18 @@ function fsLinesOf(it){
    top of the tallest letter and the bottom of the lowest one. With the English words known, the Vietnamese gets the
    letter size that makes the same words exactly that tall in Hóng Sub's font, and sits on the same baseline. */
 var fsInkCv=document.createElement('canvas'), fsInkG=fsInkCv.getContext('2d',{willReadFrequently:true});
-function fsInk(r){
+function fsInk(r,lev){   /* lev {cx,cy,a} (25/12/2026): the line is turned by a round (cx,cy), in the picture's points: it is read turned level (fsTurnInk) */
   try{
     var vw=video.videoWidth, vh=video.videoHeight; if(!vw||!vh) return null;
     var py=r.h*0.35, sx=Math.max(0,r.x*vw), sy=Math.max(0,(r.y-py)*vh), sw=Math.min(vw-sx,r.w*vw), sh=Math.min(vh-sy,(r.h+2*py)*vh);
     if(sw<8||sh<6) return null;
     var k=Math.min(1,600/sw,200/sh), W=Math.max(8,Math.round(sw*k)), H=Math.max(6,Math.round(sh*k));
-    fsInkCv.width=W; fsInkCv.height=H; fsInkG.drawImage(video,sx,sy,sw,sh,0,0,W,H);
+    fsInkCv.width=W; fsInkCv.height=H;
+    if(lev){ var lR=Math.ceil(Math.sqrt(sw*sw+sh*sh)/2)+3, lbx=Math.max(0,Math.floor(lev.cx-lR)), lby=Math.max(0,Math.floor(lev.cy-lR)), lbw=Math.min(vw-lbx,2*lR), lbh=Math.min(vh-lby,2*lR);
+      if(lbw<4||lbh<4) return null;
+      fsInkG.setTransform(k,0,0,k,0,0); fsInkG.translate(lev.cx-sx,lev.cy-sy); fsInkG.rotate(-lev.a); fsInkG.translate(-lev.cx,-lev.cy);
+      fsInkG.drawImage(video,lbx,lby,lbw,lbh,lbx,lby,lbw,lbh); fsInkG.setTransform(1,0,0,1,0,0); }
+    else fsInkG.drawImage(video,sx,sy,sw,sh,0,0,W,H);
     var d=fsInkG.getImageData(0,0,W,H).data;
     /* the background: the most common colour along the left and right ends */
     var bins={}, best=null, bn=0;
@@ -10542,7 +10567,7 @@ function fsInk(r){
         if(g>=(k0?sepMin:0)&&g<=lhp&&closed&&w>=lhp*0.45&&w<=lhp*1.9&&w<=hq*1.7&&w>=hq*0.5&&hq>=hL*1.12) ic=[c.a,c.z]; }   /* right after the words, about as wide as tall, taller than the letters: a button */
       return {ov:ov, ic:ic};
     }
-    var sdL=null, sdR=null; try{ sdL=sideScan(-1); sdR=sideScan(1); }catch(e2){}
+    var sdL=null, sdR=null; if(!lev) try{ sdL=sideScan(-1); sdR=sideScan(1); }catch(e2){}
     var lx=sdL&&sdL.ov?(sx-sdL.ov/k)/vw:null, rx=sdR&&sdR.ov?(sx+sw+sdR.ov/k)/vw:null;
     var oil=sdL&&sdL.ic?[(sx-sdL.ic[1]/k)/vw,(sx-sdL.ic[0]/k)/vw]:null, oir=sdR&&sdR.ic?[(sx+sw+sdR.ic[0]/k)/vw,(sx+sw+sdR.ic[1]/k)/vw]:null;
     return {t:(sy+t/k)/vh, b:(sy+(bt+1)/k)/vh, xt:body.xt, bl:body.bl, kt:kt>=0?(sy+(kt-0.5)/k)/vh:null, kb:kt>=0?(sy+(kb+1.5)/k)/vh:null, lx:lx, rx:rx, oil:oil, oir:oir, nic:nic, il:icon&1?(sx+xa/k)/vw:null, ir:icon&2?(sx+xb/k)/vw:null, ics:ics, tg:tg, tgw:tgw, rn:rn, lhn:lhp/k/vw};
@@ -10695,7 +10720,35 @@ function fsHintSplit(b){
     delete o.et; delete o.ic; delete o.vi;
     return o; });
 }
-function fsInkAll(list){ list.forEach(function(it){ if(fsTurn(it)) return; var E=String(it.en||'').split('\n'), lr=it.lr||(E.length===1?[{x:it.x,y:it.y,w:it.w,h:it.h}]:null); if(!lr||lr.length!==E.length) return; if(!it.lr) it.lr=lr; lr.forEach(function(r){ if(!r.ink) r.ink=fsInk(r); });
+/* 25/12/2026 (shop: "kiểm tra lại các đo chữ, cần đúng cỡ chữ tiếng Anh gốc"): on a phone held turned the letters were
+   never measured. Their size was worked out from the space between two lines (1.32 of the letters on the test phone;
+   the game's own letters are 24 with lines 29 apart: 1.2) and from a line's width against the same words in Hóng Sub's
+   letters (the game's letters are a quarter narrower): the chat came out at 22 for letters of 24, the Messages list at
+   12 for 15. A turned line is now read turned level and measured like any line: the height of its own letters (their
+   body for small letters, the capitals' height for capitals) against the same in Hóng Sub's font. Up to three lines of
+   a text (the first, the middle one, the last), once, when the text is read. it.tf: those sizes, parts of the picture's height */
+function fsInkF(k,en,font,rh){
+  fsMeasG.font='600 100px '+font;
+  var m=fsMeasG.measureText(String(en||'').replace(/\{\{\d+\}\}/g,'').replace(/[^\x20-\x7E]/g,'').replace(/\s+/g,' ').trim()||'Ag'), a=(m.actualBoundingBoxAscent||72)/100, dd=Math.max(0,(m.actualBoundingBoxDescent||0)/100);
+  var iT=k.kt!=null?k.kt:k.t, iB=k.kt!=null?k.kb:k.b, F=(iB-iT)/Math.max(0.3,a+dd);
+  if(k.bl!=null&&/[A-Za-z]/.test(en||'')){ var caps=capsText(en), ref=caps?k.bl-(k.xt!=null?Math.max(iT,k.xt-(k.bl-k.xt)*0.15):iT):k.bl-k.xt, F1=ref/fontRatio(font,caps); if(F1>F*0.72&&F1<F*1.3) F=F1; }
+  return Math.max(rh*0.4,Math.min(F,rh*1.3));
+}
+function fsTurnInk(it,tr){
+  try{ var vw=video.videoWidth, vh=video.videoHeight; if(!vw||!vh||!it.inPh||it.tf) return;
+    var E=String(it.en||'').split('\n'), lr=it.lr&&it.lr.length===E.length?it.lr:(E.length===1?[{x:tr.cx-tr.w/2,y:tr.cy-tr.h/2,w:tr.w,h:tr.h}]:null); if(!lr) return;
+    var idx=[]; E.forEach(function(e,i){ if((String(e).match(/[A-Za-z]/g)||[]).length>=4) idx.push(i); }); if(idx.length>3) idx=[idx[0],idx[idx.length>>1],idx[idx.length-1]];
+    var font=subFont(), out=[], tq=[];
+    idx.forEach(function(i){ var r=lr[i]; if(!r||!(r.w>0)||!(r.h>0)) return;
+      var k=fsInk(r,{cx:(r.x+r.w/2)*vw,cy:(r.y+r.h/2)*vh,a:tr.a}); if(!k) return;
+      var F=fsInkF(k,E[i],font,r.h); if(!(F>0)) return; out.push(F);
+      /* how narrow the game's letters are beside Hóng Sub's: this line's length in the picture against the same words in
+         Hóng Sub's letters at that height (the phone's letters in GTA VI: about 0.8) */
+      var tx=String(E[i]).replace(/[^\x20-\x7E]/g,'').replace(/\s+/g,' ').trim(), mw=tx.length>=8?fsMeasG.measureText(tx).width/100:0;
+      if(mw>0) tq.push(r.w*vw/(mw*F*vh)); });
+    it.tf=out; it.tq=tq;
+  }catch(e){} }
+function fsInkAll(list){ list.forEach(function(it){ var trn=fsTurn(it); if(trn){ fsTurnInk(it,trn); return; } var E=String(it.en||'').split('\n'), lr=it.lr||(E.length===1?[{x:it.x,y:it.y,w:it.w,h:it.h}]:null); if(!lr||lr.length!==E.length) return; if(!it.lr) it.lr=lr; lr.forEach(function(r){ if(!r.ink) r.ink=fsInk(r); });
   /* 24/12/2026 ("đè nút hướng dẫn": "QUAY LẠI" over the ◯ of "BACK ◯"): a one-line label with a button seen in the
      picture right after its words and none before them ends at that button and grows to the left; a button before
      and none after: it starts after the button and grows to the right. The picture decides, whatever the reader made
@@ -10997,20 +11050,26 @@ function fsLinesFit(el){
        title above the paragraph) */
     var m0=Math.ceil(f*0.25); d.style.paddingTop=Math.max(parseFloat(d.style.paddingTop)||0,m0)+'px';
     var wmx=+el.dataset.wmax||0, w0=parseFloat(el.style.width)||0;
+    /* 25/12/2026 (shop: "cần đúng cỡ chữ tiếng Anh gốc"): a phone bubble drawn as a paragraph is written as narrow as the
+       phone's own letters too (S.fl.phQ, like a turned bubble in flDraw): the English's height, about the English's room.
+       The words flow at the box's width over the squeeze, then the whole text is drawn that much narrower */
+    var q=1, qMin=1, sqz=function(v){ q=v; var W=parseFloat(el.style.width)||d.clientWidth; d.style.width=(W/v)+'px'; if(v<0.999){ d.style.transform='scaleX('+v.toFixed(3)+')'; d.style.transformOrigin='0 0'; el.dataset.sq=v.toFixed(3); } else d.style.transform=''; };
+    if(el.dataset.ph){ var pq0=S.fl&&S.fl.phQ>0&&S.fl.phQ<0.96?S.fl.phQ:1; qMin=Math.min(pq0,Math.max(0.72,Math.min(FS_PH_SQ,pq0*0.92))); if(pq0<1) sqz(pq0); }
     /* 9/12/2026 22:13 (shop, the Messages list: "Nóng lòng quá...", "Ừ, cảm ơn, ông bạn" squeezed into a narrow column of
        3 lines over the next contact's name, the row empty to its right): a one-line English on the phone stays one line
        as long as the room on its side allows */
     var oneL=function(){ return el.dataset.ph1&&d.scrollHeight>f*r*1.5+(parseFloat(d.style.paddingTop)||0)+4; };
     if(wmx>w0+2&&(d.scrollHeight>mh+1||oneL())){   /* a phone bubble: wider first (on its own side), up to its limit */
       var l0=parseFloat(el.style.left)||0, st=Math.max(4,(wmx-w0)/10), w=w0;
-      while((d.scrollHeight>mh+1||oneL())&&w<wmx){ w=Math.min(wmx,w+st); el.style.width=d.style.width=w+'px'; if(el.dataset.phr) el.style.left=(l0-(w-w0))+'px'; } }
+      while((d.scrollHeight>mh+1||oneL())&&w<wmx){ w=Math.min(wmx,w+st); el.style.width=w+'px'; d.style.width=(w/q)+'px'; if(el.dataset.phr) el.style.left=(l0-(w-w0))+'px'; } }
+    if(el.dataset.ph) while((d.scrollHeight>mh+1||oneL())&&q>qMin+0.001) sqz(Math.max(qMin,q-0.04));   /* a little narrower still before smaller letters */
     var flo=el.dataset.ph?Math.max(7,(+d.dataset.f0||f)*0.6):fsFloor(d,f); while(d.scrollHeight>mh+1&&f>flo){ f-=0.5; d.style.fontSize=f+'px'; d.style.lineHeight=(f*r).toFixed(1)+'px'; }
     /* 10/12/2026 12:48 (shop, "làm 2"; Astro's Playroom title: "PHÒNG CHƠI" drawn in a narrow column as "PH / ÒN / G /
        CH / ƠI"): a word is never cut over two lines. The box first grows to hold its longest word (on the side the text
        grows to), then the letters get smaller until the longest word fits */
     d.style.overflowWrap='normal';
-    if(d.scrollWidth>d.clientWidth+1){ var wn=parseFloat(el.style.width)||d.clientWidth, cap=Math.max(wmx||0,wn*1.8), need=Math.min(cap,wn+(d.scrollWidth-d.clientWidth)+2), l1=parseFloat(el.style.left)||0;
-      if(need>wn){ el.style.width=d.style.width=need+'px'; if(el.dataset.phr) el.style.left=(l1-(need-wn))+'px'; }
+    if(d.scrollWidth>d.clientWidth+1){ var wn=parseFloat(el.style.width)||d.clientWidth, cap=Math.max(wmx||0,wn*1.8), need=Math.min(cap,wn+(d.scrollWidth-d.clientWidth)*q+2), l1=parseFloat(el.style.left)||0;
+      if(need>wn){ el.style.width=need+'px'; d.style.width=(need/q)+'px'; if(el.dataset.phr) el.style.left=(l1-(need-wn))+'px'; }
       var fmin=Math.max(7,f*0.5); while(d.scrollWidth>d.clientWidth+1&&f>fmin){ f-=0.5; d.style.fontSize=f+'px'; d.style.lineHeight=(f*r).toFixed(1)+'px'; } }
     el.style.height=d.scrollHeight+'px';
     return;
@@ -11080,25 +11139,25 @@ function fsSnap(el,it){
     [[0,0],[W,0],[W,H],[0,H]].forEach(function(q){ var dx=q[0]-ox*W, dy=q[1]-oy*H, X=dx*c-dy*sn, Y=dx*sn+dy*c; mnx=Math.min(mnx,X); mny=Math.min(mny,Y); mxx=Math.max(mxx,X); mxy=Math.max(mxy,Y); });
     var BW=Math.ceil(mxx-mnx), BH=Math.ceil(mxy-mny), out=document.createElement('canvas'); out.width=BW; out.height=BH; var g=out.getContext('2d');
     g.translate(-mnx,-mny); g.rotate(ang); g.drawImage(lv.cv,-ox*W,-oy*H);
-    var vb=videoBox(), pw=lv.w*vb.w, ph=lv.h*vb.h, k=W/Math.max(1,pw), Ox=lv.x*vb.w+ox*pw, Oy=lv.y*vb.h+oy*ph;
+    var vb=fsVB(), pw=lv.w*vb.w, ph=lv.h*vb.h, k=W/Math.max(1,pw), Ox=lv.x*vb.w+ox*pw, Oy=lv.y*vb.h+oy*ph;
     return {img:out.toDataURL('image/png'),x:(Ox+mnx/k)/vb.w,y:(Oy+mny/k)/vb.h,w:BW/k/vb.w,h:BH/k/vb.h};
   }
   var s1=fsSnap1(el,it,false); return s1&&{img:s1.cv.toDataURL('image/png'),x:s1.x,y:s1.y,w:s1.w,h:s1.h};
 }
 function fsSnap1(el,it,raw){
-  var b=videoBox(), r0=el.getBoundingClientRect();
+  var b=fsVB(), rcx=fsVX(), r0=fsVR(el,rcx);
   /* 8/12/2026 20:47 (shop: "TV chưa hiện đúng theo app PC", "Cửa hàng / trò chơi"): a Vietnamese longer than its box runs
      out of it on the page (the lines show in full there), but the picture for the TV was only the box: such boxes were
      not sent as pictures and the TV wrapped the text its own way (a narrow column of smaller letters). The picture
      now takes everything drawn, the box and what runs out of it, so the TV shows what the computer shows */
   var U={l:r0.left,t:r0.top,r:r0.right,b:r0.bottom};
   function ext(q){ if(!q||!(q.width>0)||!(q.height>0)) return; U.l=Math.min(U.l,q.left); U.t=Math.min(U.t,q.top); U.r=Math.max(U.r,q.right); U.b=Math.max(U.b,q.bottom); }
-  try{ [].forEach.call(el.querySelectorAll('*'),function(d){ ext(d.getBoundingClientRect()); }); var rg0=document.createRange(); rg0.selectNodeContents(el); [].forEach.call(rg0.getClientRects(),ext); }catch(e){}
+  try{ [].forEach.call(el.querySelectorAll('*'),function(d){ ext(fsVR(d,rcx)); }); var rg0=document.createRange(); rg0.selectNodeContents(el); [].forEach.call(rg0.getClientRects(),function(q0){ ext(fsVR(q0,rcx)); }); }catch(e){}
   /* 21/12/2026 21:16 (shop, TV Xiaomi, Black Myth: Wukong menu: "Cài đặt" with the "s" of "Settings" showing after it):
      a Vietnamese line shorter than its English line left the English's end uncovered on the TV. The picture also
      covers each English line where it was found on the picture (its letters' left and right end, its line height),
      in the line's own background */
-  var EN=[]; if(el.dataset&&el.dataset.lines) [].forEach.call(el.children,function(d){ var ex=parseFloat(d.dataset.ex), er=parseFloat(d.dataset.er), ey=parseFloat(d.dataset.ey), rh=parseFloat(d.dataset.rh), q=d.getBoundingClientRect();
+  var EN=[]; if(el.dataset&&el.dataset.lines) [].forEach.call(el.children,function(d){ var ex=parseFloat(d.dataset.ex), er=parseFloat(d.dataset.er), ey=parseFloat(d.dataset.ey), rh=parseFloat(d.dataset.rh), q=fsVR(d,rcx);
     if(!(er>ex)||!(rh>0)||isNaN(ey)||d.dataset.tab) return; var e={left:ex-1,right:er+1,top:Math.max(q.top,ey-rh*0.5),bottom:Math.min(q.bottom,ey+rh*0.5),d:d}; e.width=e.right-e.left; e.height=e.bottom-e.top; if(e.height>1&&e.width>1){ EN.push(e); ext(e); } });
   var r={left:U.l,top:U.t,right:U.r,bottom:U.b,width:U.r-U.l,height:U.b-U.t};
   if(!b.w||!b.h||r.width<2||r.height<2) return null;
@@ -11112,7 +11171,7 @@ function fsSnap1(el,it,raw){
      covering: the same colour, nothing of the English left */
   function solid(c){ var m=/^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s\/]+([\d.]+%?))?\s*\)$/i.exec(String(c||'')); if(!m) return c; if(m[4]!=null&&parseFloat(m[4])===0) return c; return 'rgb('+m[1]+','+m[2]+','+m[3]+')'; }
   if(el.dataset&&el.dataset.lines){   /* line by line: only each line's own background, the rest of the picture stays clear */
-    [].forEach.call(el.children,function(d){ var q=d.getBoundingClientRect(), lb=getComputedStyle(d).backgroundColor; g.fillStyle=solid(lb||it.bg||'rgba(12,14,18,.92)'); g.fillRect((q.left-r.left)*k,(q.top-r.top)*k,q.width*k,q.height*k);
+    [].forEach.call(el.children,function(d){ var q=fsVR(d,rcx), lb=getComputedStyle(d).backgroundColor; g.fillStyle=solid(lb||it.bg||'rgba(12,14,18,.92)'); g.fillRect((q.left-r.left)*k,(q.top-r.top)*k,q.width*k,q.height*k);
       EN.forEach(function(e){ if(e.d===d&&!/^rgba\([^)]*,\s*0\s*\)$|^transparent$/i.test(lb||'')) g.fillRect((e.left-r.left)*k,(e.top-r.top)*k,e.width*k,e.height*k); }); });
   } else {
   g.fillStyle=solid(it.bg||cs.backgroundColor||'rgba(12,14,18,.92)');
@@ -11126,10 +11185,10 @@ function fsSnap1(el,it,raw){
   function flush(){ if(cur&&cur.t.trim()) runs.push(cur); cur=null; }
   var tw=document.createTreeWalker(el,NodeFilter.SHOW_TEXT|NodeFilter.SHOW_ELEMENT), n;
   while((n=tw.nextNode())){
-    if(n.nodeType===1){ if(n.tagName==='IMG'){ flush(); var ir=n.getBoundingClientRect(); if(n.complete&&ir.width) try{ g.drawImage(n,(ir.left-r.left)*k,(ir.top-r.top)*k,ir.width*k,ir.height*k); }catch(e){} } else if(n.tagName==='BR') flush(); continue; }
+    if(n.nodeType===1){ if(n.tagName==='IMG'){ flush(); var ir=fsVR(n,rcx); if(n.complete&&ir.width) try{ g.drawImage(n,(ir.left-r.left)*k,(ir.top-r.top)*k,ir.width*k,ir.height*k); }catch(e){} } else if(n.tagName==='BR') flush(); continue; }
     var t=n.nodeValue||'';
     for(var i=0;i<t.length;i++){
-      var ch=t.charAt(i); rg.setStart(n,i); rg.setEnd(n,i+1); var q=rg.getClientRects()[0];
+      var ch=t.charAt(i); rg.setStart(n,i); rg.setEnd(n,i+1); var q=fsVR(rg.getClientRects()[0],rcx);
       if(!q||!q.width){ if(cur) cur.t+=ch; continue; }   /* a mark that sits on the letter before it */
       if(!cur||Math.abs(q.top-cur.top)>q.height*0.5||q.left<cur.right-1){ flush(); cur={t:'',left:q.left,top:q.top,h:q.height,right:q.left,el:n.parentElement}; }
       cur.t+=ch; cur.right=q.right;
@@ -11874,13 +11933,19 @@ function fsPhoneEm(list,vw2h){
       if(lr&&lr.length>=2&&lr.length===E.length){ var pp=[];
         for(var i=1;i<lr.length;i++){ var p=lr[i-1], q=lr[i], dcy=(q.y+q.h/2)-(p.y+p.h/2), dcx=((q.x+q.w/2)-(p.x+p.w/2))*vw2h, pit=(dcy-dcx*ta)*ca;
           if(pit>0&&lett(E[i])&&lett(E[i-1])) pp.push(pit/1.32); }
-        if(pp.length){ pp.sort(function(x,y){ return x-y; }); var md=pp[pp.length>>1]; pp.forEach(function(x){ if(x>md*0.75&&x<md*1.3) vp.push(x); }); return; } }
+        if(pp.length){ pp.sort(function(x,y){ return x-y; }); var md=pp[pp.length>>1]; pp.forEach(function(x){ if(x>md*0.75&&x<md*1.3) vp.push(x); });
+          if(!rt){ var Gm=fsLineGeom(it,vw2h); if(Gm) Gm.forEach(function(g,i){ if(lett(E[i])&&g.f>0&&lr[i]&&lr[i].ink) vi.push(g.f); }); }   /* 25/12/2026: a level bubble's letters were measured (fsInkAll): they count */
+          return; } }
       /* a single line: its English's width in the picture against the same words in Hóng Sub's letters */
       if(E.length===1&&lett(E[0])){ var tw=String(E[0]).replace(/[^\x20-\x7E]/g,'').trim(); fsMeasG.font='400 100px '+subFont(); var mw=fsMeasG.measureText(tw).width/100, bw=(rt?rt.w:(lr&&lr[0]?lr[0].w:it.w))*vw2h;
         if(mw>0&&tw.length>=8) vw.push(bw/mw); }
       if(!rt){ var G=fsLineGeom(it,vw2h); if(G){ G.forEach(function(g,i){ if(!lett(E[i])||!(g.f>0)) return; (lr&&lr[i]&&lr[i].ink?vi:vb).push(g.f); }); } return; }
       if(E.length===1&&lett(E[0])&&rt.h>0) vb.push(rt.h*0.78); });
-    if(window.__hsT) window.__em={vp:vp,vi:vi,vb:vb,vw:vw};
+    /* 25/12/2026: the letters measured on the picture (a level line: fsLineGeom; a turned one: fsTurnInk) say the size by
+       themselves when two or more lines were measured; the space between lines and the widths only without them */
+    var vt=[]; list.forEach(function(it){ if(it&&it.inPh&&it.vi&&it.tf&&it.tf.length) it.tf.forEach(function(x){ if(x>0) vt.push(x); }); });
+    if(window.__hsT) window.__em={vp:vp,vi:vi,vb:vb,vw:vw,vt:vt};
+    var vl=vt.concat(vi); if(vl.length>=2){ vl.sort(function(x,y){ return x-y; }); var mdl=vl[vl.length>>1], wl=vl.filter(function(x){ return x>mdl*0.8&&x<mdl*1.25; }); return wl.length?wl[wl.length>>1]:mdl; }
     var v=vp.concat(vi,vw); if(v.length<2) v=v.concat(vb); if(v.length<2) return 0;
     v.sort(function(x,y){ return x-y; }); var md=v[v.length>>1], w=v.filter(function(x){ return x>md*0.7&&x<md*1.4; });
     return w.length?w[w.length>>1]:md;
@@ -11890,7 +11955,8 @@ function flDraw(){
   fsShortUse(S.fl.items);
   fsHintRowFix(S.fl.items);
   fsAlignGuess(S.fl.items);
-  var b=videoBox(), html='', show=S.fl.on&&!S.fs.on, view=show?fsView(S.fl.items):[];
+  fsLayFit();
+  var b=fsVB(), html='', show=S.fl.on&&!S.fs.on, view=show?fsView(S.fl.items):[];
   /* 18/12/2026 (shop: "làm mượt và nhìn đẹp", "lúc đầu chưa đẹp"): the bubbles of a phone page that has just come up are
      shown together, once each has its Vietnamese (at most 2.2 s after the first was read), not one or two at a time */
   if(show&&flPhHold()) view=view.filter(function(it){ return !it.inPh; });
@@ -11898,6 +11964,17 @@ function flDraw(){
      draw: the letters grew and shrank a little from one read to the next) */
   var pf=view.some(function(it){ return it.inPh; })?fsPhoneEm(view,b.w/b.h):0;
   if(pf>0&&S.fl.phF0>0&&Math.abs(pf-S.fl.phF0)<S.fl.phF0*0.12) pf=S.fl.phF0; S.fl.phF0=pf; S.fl.phF=pf;
+  /* 25/12/2026: and how narrow the phone's own letters are (fsTurnInk): the Vietnamese on the phone is drawn as narrow, so
+     it has the English's height and takes about the English's room. Kept while the new measure is within 0.05 of it */
+  var pq=1; if(pf>0){ var tqs=[], a2h=b.w/b.h; view.forEach(function(it){ if(!it.inPh||!it.vi) return;
+      if(it.tq){ it.tq.forEach(function(x){ if(x>0.5&&x<1.3) tqs.push(x); }); return; }
+      if(fsTurn(it)) return;   /* a phone held level: the same from its lines as measured for drawing (fsLineGeom) */
+      var E=String(it.en||'').split('\n'), lr=it.lr; if(!lr||lr.length!==E.length) return; var G=fsLineGeom(it,a2h); if(!G) return;
+      fsMeasG.font='600 100px '+subFont();
+      G.forEach(function(g,i){ if(!(g.f>0)||!lr[i]||!lr[i].ink) return; var tx=String(E[i]).replace(/[^\x20-\x7E]/g,'').replace(/\s+/g,' ').trim(); if(tx.length<8) return;
+        var mw=fsMeasG.measureText(tx).width/100, x=mw>0?lr[i].w*a2h/(mw*g.f):0; if(x>0.5&&x<1.3) tqs.push(x); }); });
+    if(tqs.length>=2){ tqs.sort(function(x,y){ return x-y; }); pq=tqs[tqs.length>>1]; pq=pq>=0.96?1:Math.max(0.72,pq); } }
+  if(S.fl.phQ0>0&&Math.abs(pq-S.fl.phQ0)<0.05) pq=S.fl.phQ0; S.fl.phQ0=pq; S.fl.phQ=pq;
   var olds=flAnimFrom();
   var flOne=function(it){
     var ln=fsLinesHtml(it,b,subFont().replace(/"/g,"'"),view); if(ln){ html+=ln; return; }   /* each line over its English line */
@@ -11934,25 +12011,35 @@ function flDraw(){
          small bubble. Cut at the right before ("Gặp lại mày vui ghê, ông b"); then grown boxes ran over the next message.
          Now: a bit smaller; then the words flow freely in the box (no English line breaks kept) and smaller still; the box
          grows down only into the free room before the next message, never over it */
-      var inn=el.firstChild, f0=f, over=function(){ return inn.scrollHeight>el.clientHeight+1||inn.scrollWidth>el.clientWidth-4; };
+      /* 25/12/2026 (shop: "cần đúng cỡ chữ tiếng Anh gốc"): the game's phone letters are narrow, Hóng Sub's are a quarter
+         wider and the Vietnamese is longer, so at the English's own height the words did not fit and the letters were made
+         smaller (19 for letters of 24). On the phone the Vietnamese is first drawn narrower (squeezed sideways, down to
+         FS_PH_SQ: about as narrow as the game's own letters), at the English's height; smaller letters only after that */
+      var inn=el.firstChild, f0=f, sq=1, over=function(){ return inn.scrollHeight>el.clientHeight+1||inn.scrollWidth*sq>el.clientWidth-4; };
+      var sqSet=function(v,flow){ sq=v; if(v<0.999){ inn.style.width=flow?((el.clientWidth-6)/v)+'px':''; inn.style.transform='scaleX('+v.toFixed(3)+')'; inn.style.transformOrigin='0 50%'; el.dataset.sq=v.toFixed(3); } else { inn.style.width=''; inn.style.transform=''; delete el.dataset.sq; } };
       var lo=fsFloor(el,f0);
+      var phQ=el.dataset.ph&&S.fl.phQ>0&&S.fl.phQ<0.96?S.fl.phQ:1, phMin=Math.min(phQ,Math.max(0.72,Math.min(FS_PH_SQ,phQ*0.92)));
+      if(phQ<1) sqSet(phQ,true);   /* as narrow as the phone's own letters from the start */
       /* 17/12/2026 22:28 (shop: "cỡ chữ chưa chính xác"; a turned phone: Donnie's long bubble at 11 px beside the others at
          17): on the phone the room is used first (the words flow in the bubble, the box grows down to the next bubble, a
          one-line preview along its line), the letters made smaller only for what still does not fit */
       var phFirst=!!el.dataset.ph;
       if(!phFirst) while(f>lo&&over()){ f-=0.5; el.style.fontSize=f+'px'; }
       /* 9/12/2026 22:13: a one-line preview on a turned phone grows along its line, on its own side, to stay one line */
-      if(el.dataset.ph1&&over()){ inn.innerHTML=inn.innerHTML.replace(/<br\s*\/?>/gi,' '); inn.style.whiteSpace='nowrap';
-        var ra=+el.dataset.a||0, rw0=el.offsetWidth, rw=Math.min(+el.dataset.wmax||rw0,Math.max(rw0,inn.scrollWidth+10));
+      if(el.dataset.ph1&&over()){ inn.innerHTML=inn.innerHTML.replace(/<br\s*\/?>/gi,' '); inn.style.whiteSpace='nowrap'; sqSet(sq,false);
+        var ra=+el.dataset.a||0, rw0=el.offsetWidth, rw=Math.min(+el.dataset.wmax||rw0,Math.max(rw0,inn.scrollWidth*sq+10));
         if(rw>rw0+1){ var dw=rw-rw0, sg=el.dataset.phr?-1:1, rl=parseFloat(el.style.left)||0, rt=parseFloat(el.style.top)||0; el.style.width=rw+'px'; el.style.left=(rl+sg*dw/2*Math.cos(ra)-dw/2)+'px'; el.style.top=(rt+sg*dw/2*Math.sin(ra))+'px'; }
-        if(inn.scrollWidth>el.clientWidth-4) inn.style.whiteSpace='normal'; }
+        if(inn.scrollWidth*sq>el.clientWidth-4){ var q1=(el.clientWidth-4)/inn.scrollWidth;
+          if(q1>=phMin) sqSet(Math.floor(q1*1000)/1000,false);   /* one line still: a little narrower */
+          else { inn.style.whiteSpace='normal'; sqSet(sq,true); } } }
       /* one English line (a label, slightly tilted): the Vietnamese stays one line and the box grows longer on both
          sides of its middle, it is never broken into a narrow column (report 7/12/2026 22:02) */
       if(el.dataset.one1&&over()){ inn.style.whiteSpace='nowrap'; inn.innerHTML=inn.innerHTML.replace(/<br\s*\/?>/gi,' '); el.style.whiteSpace='nowrap';
         var w1=el.offsetWidth, w2=inn.scrollWidth+8; if(w2>w1){ el.style.width=w2+'px'; el.style.left=((parseFloat(el.style.left)||0)-(w2-w1)/2)+'px'; }
         while(f>lo&&inn.scrollHeight>el.clientHeight+1){ f-=0.5; el.style.fontSize=f+'px'; }
         return; }
-      if(over()){ el.style.whiteSpace='normal'; inn.style.whiteSpace='normal'; inn.innerHTML=inn.innerHTML.replace(/<br\s*\/?>/gi,' '); }
+      if(over()){ el.style.whiteSpace='normal'; inn.style.whiteSpace='normal'; inn.innerHTML=inn.innerHTML.replace(/<br\s*\/?>/gi,' '); if(sq<0.999) sqSet(sq,true); }
+      if(phFirst&&over()&&inn.style.whiteSpace!=='nowrap'){ var q2=sq; while(q2>phMin+0.001&&over()){ q2=Math.max(phMin,q2-0.04); sqSet(q2,true); } }
       if(phFirst&&over()){ var t1=parseFloat(el.style.top)||0, l1=parseFloat(el.style.left)||0, w1b=el.offsetWidth, h1=el.clientHeight, room1=1e9;
         [].forEach.call(flLayer.children,function(o){ if(o===el||!o.dataset.rot) return; var ot=parseFloat(o.style.top)||0, ol=parseFloat(o.style.left)||0;
           if(ot>t1&&Math.min(l1+w1b,ol+o.offsetWidth)-Math.max(l1,ol)>4) room1=Math.min(room1,ot-t1-2); });
@@ -11990,7 +12077,7 @@ function flDraw(){
 var FLK=0, flGhost=document.createElement('div'); flGhost.className='hs-fs hs-fl'; flGhost.style.pointerEvents='none'; $('hsStage').appendChild(flGhost);
 function flAnimOn(){ try{ return !(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches); }catch(e){ return true; } }
 function flAnimFrom(){ var o={}; if(flLayer.hidden) return o;
-  [].forEach.call(flLayer.children,function(el){ var k=el.dataset.k; if(!k||el.dataset.gone) return; var r=el.getBoundingClientRect(); o[k]={el:el,cx:r.left+r.width/2,cy:r.top+r.height/2,fi:+el.dataset.fi||0}; });
+  [].forEach.call(flLayer.children,function(el){ var k=el.dataset.k; if(!k||el.dataset.gone) return; var r=fsVR(el); o[k]={el:el,cx:r.left+r.width/2,cy:r.top+r.height/2,fi:+el.dataset.fi||0}; });
   return o; }
 function flAnimTo(olds){
   var on=flAnimOn(), now=Date.now(), seen={};
@@ -11998,7 +12085,7 @@ function flAnimTo(olds){
     if(!o||o.fi&&now-o.fi<220){ var p0=o?Math.min(1,(now-o.fi)/220):0, dur=Math.round(220*(1-p0));   /* new: fades in (a fade cut short by a new draw goes on where it was) */
       el.dataset.fi=o?o.fi:now; el.style.transition='none'; el.style.opacity=String(p0); void el.offsetWidth; el.style.transition='opacity '+dur+'ms ease-out'; el.style.opacity='';
       if(!o) return; }
-    var r=el.getBoundingClientRect(), dx=o.cx-(r.left+r.width/2), dy=o.cy-(r.top+r.height/2);
+    var r=fsVR(el), dx=o.cx-(r.left+r.width/2), dy=o.cy-(r.top+r.height/2);
     if((Math.abs(dx)>1.5||Math.abs(dy)>1.5)&&Math.abs(dx)<260&&Math.abs(dy)<260){ var l=parseFloat(el.style.left)||0, t=parseFloat(el.style.top)||0, tr0=el.style.transition;
       el.style.transition='none'; el.style.left=(l+dx)+'px'; el.style.top=(t+dy)+'px'; void el.offsetWidth;
       el.style.transition=(tr0&&tr0!=='none'?tr0+', ':'')+'left .26s ease-out, top .26s ease-out'; el.style.left=l+'px'; el.style.top=t+'px'; } });
@@ -12028,6 +12115,8 @@ function fsPhSame(layer){ try{
 }catch(e){} }
 if(/[?&]hstest\b/.test(location.search)) window.__hsT={read2:function(a,b){ var pk=function(L){ return L.map(function(q){ return {en:q.en,x:+q.x.toFixed(4),y:+q.y.toFixed(4),w:+q.w.toFixed(4),h:+q.h.toFixed(4)}; }); }; return Promise.all([fsRead.apply(null,a),fsRead.apply(null,b)]).then(function(r){ return [pk(r[0]),pk(r[1])]; }); },inkOf:function(r){ return fsInk(r); },psRtt:function(ms,rem){ PS.last={name:"PS5-330",remote:!!rem}; psRttSeen(ms); return {weak:psWeakNow(),msg:($("hsPsMsg")||{}).textContent||""}; },fsFlank:function(it){ return fsFlank(it); },alignGuess:function(l){ fsAlignGuess(l); },gfList:function(){ return gfList(); },gfArt:function(e){ return gfArt(e); },gfShow:function(p){ S.gfPage=p; fullGamesUi(); },gameName:function(b){ return fsGameName(b); },inkSlope:function(r){ return fsInkSlope(r); },tiltOf:function(it){ var b=videoBox(), G=fsLineGeom(it,b.w/b.h); return {G:G&&G.map(function(g){ return [g.rx,g.ry,g.rw,g.rh,g.lh]; }),t:fsTiltOf(it,G,b),turn:!!fsTurn(it)}; },tmJunk:function(k,e){ return tmShareJunk(k,e); },lblNear:function(t,tab){ return fsLblNear(t,tab); },lblRun:function(b,lz){ return fsLblRun(b,lz); },tabCut:function(b,cv){ return fsTabCut(b,cv); },lblFix:function(n){ return fsLblFix(n); },lblAsk:function(n){ return fsLblAsk(n); },bubCut:function(a,c,t){ return fsBubCut(flc,a,c,t||0); },bubSpan:function(b){ fsBubSpan(b,flc); return b.bubB; },flcGrab:function(){ var sc=Math.min(1,960/video.videoWidth); flc.width=Math.round(video.videoWidth*sc); flc.height=Math.round(video.videoHeight*sc); flcx.drawImage(video,0,0,flc.width,flc.height); FLC_N++; return [flc.width,flc.height]; },viFix:function(it){ fsViFix(it); return it.vi; },dictLoad:function(){ dictLoad(); return !!DICT.common; },nameLn:function(t){ return fsNameLn(t); },picArea:function(){ return picArea(); },camRect:function(r){ return camRect(r); },jlPair:jlPair,jlRole:jlRole,jlVoice:jlVoice,jlVo:function(){ return S.jlVo; },ptPush:function(f,t){ PT.hist.push({t:t||Date.now(),f:f}); },ptClear:function(){ PT.hist.length=0; },sayEn:function(t){ return sayEn(t); },sayAsk:function(){ return sayAsk(); },sayQ:function(){ return SAYQ.slice(); },sameBox:function(a,b){ return fsSameBox(a,b); },noOverlap:function(l){ return fsNoOverlap(l); },hintPlace:function(i,l){ return fsHintPlace(i,l); },hintCut:function(t){ return fsHintCut(t); },hintRow:function(b){ return fsHintRow(b); },btnTail:function(b){ fsBtnTail(b); return b; },noAi:function(k){ return khoNoAi(k); },kHit:function(g,e){ khoHit(g,e); },naw:function(t){ return naWaitOf(t); },snap:function(el,it){ return fsSnap(el,it); },runIcons:function(k){ return fsRunIcons(k); },inkAll:function(l){ fsInkAll(l); return l; },splitList:function(l){ return fsSplitList(l); },dropDist:function(l){ fsDropDist(l); return l; },mergePara:function(l){ var sc=Math.min(1,960/video.videoWidth); flc.width=Math.round(video.videoWidth*sc); flc.height=Math.round(video.videoHeight*sc); flcx.drawImage(video,0,0,flc.width,flc.height); return fsMergePara(l,flc); },fsKnown:fsKnown,fsCache:function(){ return S.fs.cache; },fsReset:fsKnownReset,phFind:function(){ return fsPhoneFind(fsSig()); },phKeep:function(b,P){ S.fph=P; return fsPhoneKeep(b); },phSplit:function(b,P){ S.fph=P; return fsPhoneSplit(b,flc); },phMerge:function(a,P){ S.fph=P; return fsPhoneMerge(a,flc); },flTick:function(){ flTick(S.fl.seq); },flSig:function(it){ return flPatch(fsSig(),it); },dict:function(){ dictLoad(); return !!DICT.common; },fsTabBand:function(b){ return fsTabBand(b); },fsHintSplit:function(b){ return fsHintSplit(b); },fsInk:function(r){ return fsInk(r); },fsEnPieces:function(b){ return fsEnPieces(b); },fsLineGeom:function(it,k){ return fsLineGeom(it,k); },capsText:function(t){ return capsText(t); },tmLoad:function(n){ return tmLoad(n); },tmAsk:function(t,o){ return tmAsk(t,o); },tm:function(){ return {n:S.tm.n,total:S.tm.total,rows:S.tm.rows,loading:S.tm.loading,last:S.tm.last,seq:S.tm.n}; },tmE:function(k){ return tmE(S.tm,k)||null; },tmK:function(i){ return tmK(S.tm,i); },tmI:function(k){ var i=tmI(S.tm,k); return i==null?null:i; },tmFind:function(t){ var r=tmFind(t); return r?r.vi:null; },vbox:function(){ var b=videoBox(); return {l:b.r.left+b.l,t:b.r.top+b.t,w:b.w,h:b.h}; },st:function(){ return S; },shot:function(){ return reportShot(); },reportText:function(){ return reportText(); },fsSig:function(){ return fsSig(); },psGameSeen:function(l){ return psGameSeen(l); },PS:function(){ return PS; },flFine:function(it){ return flFine(it); },flFineCorr:function(a,b){ return flFineCorr(a,b); },flPatch:function(g,it){ return flPatch(g,it); },cover:function(h){ return coverShow(h); },vid:function(){ return video; },tlNote:function(t){ tvTlNote(t); },gtxMany:function(a){ return gtxMany(a); },gtx:function(t){ return gtx(t); },verWall:function(c,e){ return verWall(c,e); },verGate:function(){ return verGate(); },geminiOwn:function(p){ return geminiOwn(p,null,SCHEMA_SUB); },badKeys:function(){ return Object.keys(S.badKey).map(function(k){ return k.slice(-4); }); },logT:function(){ return LOG.slice(-60); },askText:function(){ return askText.apply(null,arguments); },translateText:function(j){ return translateText(j); },textPrompt:function(a,b,c){ return textPrompt(a,b,c); },viSame:viSame,viFitOff:viFitOff,lineMatch:lineMatch,tmEarly:function(t){ return tmEarly(t); },ocrTake:function(t,f,d){ return ocrTake(t,f,d); },dictFixT:function(t){ return dictFix(t); },viPlain:viPlain,micPressed:function(h,o){ micPressed(h,o); },guardKind:guardKind,guardSet:guardSet,voAhead:function(r){ voAhead(r); },voWarm:function(a,b,c,d){ voWarm(a,b,c,d); },S:S,GUARD:GUARD,flDraw:flDraw,fsNoOverlap:fsNoOverlap,fsUntangle:fsUntangle,flLayer:flLayer,videoBox:videoBox,flStart:flStart,flTick:flTick,flRead:flRead,flStill:flStill,fsRead:fsRead,ocrLoad:ocrLoad,video:video,flSkip:flSkip,dictJunk:dictJunk,fsWorth:fsWorth,flOwns:flOwns};   /* only for Hóng Sub's own layout test page */
 window.addEventListener('resize',function(){ if(S.fl.on) flDraw(); });
+try{ if(window.ResizeObserver) new ResizeObserver(function(){ fsLayFit(); }).observe($('hsStage')); }catch(e){}
+window.addEventListener('resize',fsLayFit);
 /* the small picture points under a box (160x90 grey picture) */
 function flRect(it){ var x0=Math.max(0,Math.floor(it.x*160)), y0=Math.max(0,Math.floor(it.y*90)), x1=Math.min(160,Math.ceil((it.x+it.w)*160)), y1=Math.min(90,Math.ceil((it.y+it.h)*90)); return [x0,y0,Math.max(x0+1,x1),Math.max(y0+1,y1)]; }
 function flPatch(g,it){ var r=flRect(it), o=[]; for(var y=r[1];y<r[3];y++) for(var x=r[0];x<r[2];x++) o.push(g[y*160+x]); return o; }
@@ -13609,8 +13698,8 @@ function reportShot(){
     var b=videoBox(), k=W/b.w, ox=b.r.left+b.l, oy=b.r.top+b.t;
     var seen=function(el){ if(!el||el.hidden) return false; var cs=getComputedStyle(el); return cs.display!=='none'&&cs.visibility!=='hidden'&&+cs.opacity!==0; };
     var solid=function(bg){ return !!bg&&!/rgba\(0, 0, 0, 0\)|transparent/.test(bg); };
-    var paint=function(el){
-      if(!seen(el)) return 0; var r=el.getBoundingClientRect(); if(r.width<2||r.height<2) return 0;
+    var paint=function(el,sc){   /* sc: the scale of the layer the piece is in (the boxes over the game are laid out as on a 1080-line picture, fsVB) */
+      sc=sc>0?sc:1; if(!seen(el)) return 0; var r=el.getBoundingClientRect(); if(r.width<2||r.height<2) return 0;
       var cs=getComputedStyle(el), bg=cs.backgroundColor;
       /* the English under the band is blurred on the page: the same on the picture (where the canvas can blur), so a
          line that is hidden on the screen does not look "still showing" in the report */
@@ -13624,7 +13713,7 @@ function reportShot(){
       var tw=document.createTreeWalker(el,NodeFilter.SHOW_TEXT,null), n, rg=document.createRange(), words=0;
       while((n=tw.nextNode())&&words<400){
         var pe=n.parentElement; if(!pe) continue; var ps=getComputedStyle(pe); if(ps.display==='none'||ps.visibility==='hidden') continue;
-        var fs=parseFloat(ps.fontSize)||16, t=n.nodeValue, re=/\S+/g, m;
+        var fs=(parseFloat(ps.fontSize)||16)*sc, t=n.nodeValue, re=/\S+/g, m;
         g.font=(ps.fontStyle==='italic'?'italic ':'')+(ps.fontWeight||'400')+' '+(fs*k).toFixed(1)+'px '+ps.fontFamily; g.fillStyle=ps.color; g.textBaseline='alphabetic';
         var al=1, up=pe; while(up&&up!==el.parentElement){ al*=parseFloat(getComputedStyle(up).opacity)||1; up=up.parentElement; } g.globalAlpha=Math.max(0.15,Math.min(1,al));
         while((m=re.exec(t))&&words<400){ rg.setStart(n,m.index); rg.setEnd(n,m.index+m[0].length); var wr=rg.getBoundingClientRect(); if(!wr.width) continue;
@@ -13633,7 +13722,7 @@ function reportShot(){
       }
       return words; };
     paint(document.getElementById('hsSubBand')); var wSub=paint(document.getElementById('hsCoverBox')), nBox=0;
-    [fsLayer,flLayer].forEach(function(L){ if(seen(L)) [].forEach.call(L.children,function(ch){ if((!ch.dataset||!ch.dataset.gone)&&paint(ch)) nBox++; }); });
+    var lsc=fsVS(); [fsLayer,flLayer].forEach(function(L){ if(seen(L)) [].forEach.call(L.children,function(ch){ if((!ch.dataset||!ch.dataset.gone)&&paint(ch,lsc)) nBox++; }); });
     S.shotHas={sub:wSub>0,box:nBox,away:!!pgc};   /* said in the report: a picture without Vietnamese then means there was none */
     var R=S.region; if(R&&R.w>0){ g.strokeStyle='#39FF88'; g.lineWidth=1.5; g.strokeRect(R.x*W,R.y*H,R.w*W,R.h*H); }   /* the subtitle area the person drew (or Hóng Sub found) */
     (S.zones||[]).forEach(function(z){ if(z&&z.on!==false&&z.w>0){ g.strokeStyle='#4FB3FF'; g.lineWidth=1; g.strokeRect(z.x*W,z.y*H,z.w*W,z.h*H); } });
