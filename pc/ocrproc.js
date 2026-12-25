@@ -31,7 +31,7 @@ async function run(m) {
   throw new Error('cmd');
 }
 let chain = Promise.resolve(), port = null;
-function onMsg(p, m) { chain = chain.then(async () => { let r; try { r = await run(m); } catch (e) { r = { err: String((e && e.message) || e) }; } r.id = m.id; if (port === p) { try { p.postMessage(r); } catch (e) { /* the page is gone */ } } }); }
+function onMsg(p, m) { chain = chain.then(async () => { let r; const t0 = performance.now(); try { r = await run(m); r.ms = performance.now() - t0; } catch (e) { r = { err: String((e && e.message) || e) }; } r.id = m.id; if (port === p) { try { p.postMessage(r); } catch (e) { /* the page is gone */ } } }); }
 up.on('message', (e) => {
   if (e.data && e.data.c === 'port' && e.ports[0]) { if (port) { try { port.close(); } catch (x) { /* ignore */ } } const p = port = e.ports[0]; p.on('message', (q) => onMsg(p, q.data)); p.start(); }
 });

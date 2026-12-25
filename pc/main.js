@@ -1464,20 +1464,12 @@ async function runSelftest() {
       return JSON.stringify(o); })()`);
     log('relay test', rt);
   } catch (e) { log('relay test failed', String(e)); }
-  try {   /* the AI voice played while it is being made, through the page's own player */
-    if (aiv.ready || process.env.HS_TEST_FLOW === '1') {
-      const t9 = Date.now(); if (!aiv.proc) aivStart(); while (!aiv.ready && Date.now() - t9 < 90000) await new Promise(r => setTimeout(r, 300));
-      const say = `(async function(){ var D=window.hsDesktop, T=['Chúng ta phải rời khỏi đây trước khi trời sáng, vì bọn chúng sẽ quay lại rất sớm.','Bám sát vào nhé!','Đừng nói với ai là tôi đã tới đây, kể cả anh trai của cậu, nghe rõ chưa?'], v='ai:'+${JSON.stringify((aiv.voices[0] || {}).id || '')}, t0=Date.now();
-        var S; async function until(n){ for(var k=0;k<240;k++){ await new Promise(function(r){ setTimeout(r,250); }); S=D.speakState(); if(S&&S.tungDoan.cau>=n) break; } }
-        D.speak(T[2],v,1,1,false); await until(1); T.forEach(function(t){ D.speak(t,v,1.3,1,true); }); await until(4); return JSON.stringify({ms:Date.now()-t0,s:S}); })()`;
-      log('flow test', await win.webContents.executeJavaScript(say));
-    }
-  } catch (e) { log('flow test failed', String(e)); }
   try { log('read test', await win.webContents.executeJavaScript('window.hsReadTest()')); } catch (e) { log('read test failed', String(e)); }
   try { log('lg test', JSON.stringify(lgModule.selfTest())); } catch (e) { log('lg test failed', String(e)); }
   if (process.env.HS_TEST_AIV === '1') {
     try {
       const t0 = Date.now(); const st = await aivInstall(); log('aiv install', JSON.stringify({ installed: st.installed, err: st.err, ms: Date.now() - t0, mb: Math.round(st.total / 1048576) }));
+      try { const d = aivDir(); log('aiv folder', d, JSON.stringify(fs.existsSync(d) ? fs.readdirSync(d) : null), JSON.stringify(fs.existsSync(path.join(d, 'python')) ? fs.readdirSync(path.join(d, 'python')).slice(0, 12) : null), JSON.stringify(st)); } catch (e) { log('aiv folder ERR', String(e)); }
       const t1 = Date.now(); while (!aiv.ready && !aiv.err && Date.now() - t1 < 120000) await new Promise(r => setTimeout(r, 500));
       log('aiv ready', aiv.ready, 'voices', aiv.voices.length, 'start ms', aiv.startMs, aiv.err || '');
       if (aiv.ready) {
@@ -1495,6 +1487,15 @@ async function runSelftest() {
       }
     } catch (e) { log('aiv test failed', String(e && e.stack || e)); }
   }
+  try {   /* the AI voice played while it is being made, through the page's own player */
+    if (aiv.ready || process.env.HS_TEST_FLOW === '1') {
+      const t9 = Date.now(); if (!aiv.proc) aivStart(); while (!aiv.ready && Date.now() - t9 < 90000) await new Promise(r => setTimeout(r, 300));
+      const say = `(async function(){ var D=window.hsDesktop, T=['Chúng ta phải rời khỏi đây trước khi trời sáng, vì bọn chúng sẽ quay lại rất sớm.','Bám sát vào nhé!','Đừng nói với ai là tôi đã tới đây, kể cả anh trai của cậu, nghe rõ chưa?'], v='ai:'+${JSON.stringify((aiv.voices[0] || {}).id || '')}, t0=Date.now();
+        var S; async function until(n){ for(var k=0;k<240;k++){ await new Promise(function(r){ setTimeout(r,250); }); S=D.speakState(); if(S&&S.tungDoan.cau>=n) break; } }
+        D.speak(T[2],v,1,1,false); await until(1); T.forEach(function(t){ D.speak(t,v,1.3,1,true); }); await until(4); return JSON.stringify({ms:Date.now()-t0,s:S}); })()`;
+      log('flow test', await win.webContents.executeJavaScript(say));
+    }
+  } catch (e) { log('flow test failed', String(e)); }
   fs.writeFileSync(path.join(out, 'result.json'), JSON.stringify({ visible: s1, minimized: s2, voices: v.voices || v.err, speakOk: typeof sp !== 'undefined' && !!(sp && sp.wav && sp.wav.length > 1000), piperOk: typeof pw !== 'undefined' && !!(pw && pw.wav && pw.wav.length > 1000), remotePlay: rl }, null, 2));
   quitting = true; app.quit();
 }
