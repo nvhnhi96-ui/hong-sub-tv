@@ -433,6 +433,8 @@ public class OverlayService extends Service {
         return Color.rgb(Math.round(Color.red(c) * 0.62f), Math.round(Color.green(c) * 0.62f), Math.round(Color.blue(c) * 0.62f));
     }
 
+    private void oldMeasure(int w) { oldView.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)); }
+
     /** the earlier lines right above the newest one (above its band), as wide as the translation area; under it only when there is no room above */
     private final Runnable placeOld = new Runnable() {
         @Override public void run() {
@@ -455,10 +457,19 @@ public class OverlayService extends Service {
                 if (rim > 0) oldView.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT); else { oldView.setShadowLayer(7f, 0f, 1f, Color.BLACK); oldView.setBackground(null); }
                 for (int i = 0; i < 8; i++) {
                     oldView.setTextSize(TypedValue.COMPLEX_UNIT_PX, f);
-                    oldView.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+                    oldMeasure(w);
                     h = oldView.getMeasuredHeight();
                     if (h <= Math.max(top, dm.heightPixels - bot) || f <= 9) break;
                     f *= 0.92f;
+                }
+                /* one word alone on a second row: a little smaller so the line stays on one row, else two rows about as long (26/12/2026) */
+                int rows0 = oldView.getText().toString().split("\n", -1).length;
+                oldView.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_SIMPLE);
+                if (oldView.getLineCount() > rows0) {
+                    float f1 = f;
+                    for (int i = 0; i < 5 && oldView.getLineCount() > rows0; i++) { f1 *= 0.96f; oldView.setTextSize(TypedValue.COMPLEX_UNIT_PX, f1); oldMeasure(w); }
+                    if (oldView.getLineCount() > rows0) { oldView.setTextSize(TypedValue.COMPLEX_UNIT_PX, f); oldView.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_BALANCED); oldMeasure(w); }
+                    h = oldView.getMeasuredHeight();
                 }
                 boolean spot = cov != null && covSpot;
                 oldView.setGravity(spot && "l".equals(covAl) ? Gravity.LEFT : spot && "r".equals(covAl) ? Gravity.RIGHT : Gravity.CENTER_HORIZONTAL);

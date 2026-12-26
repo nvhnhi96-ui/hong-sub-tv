@@ -324,7 +324,7 @@ function rb393(){ try{
   refresh(function(h){ if(gone2) return; clearTimeout(tw); if(h) fin(h); else giveUp('tải lỗi'); });
   return true; }catch(e){ return false; } }
 if(rb393()) return;
-if(window.HS_VIRTUAL) HS_VIRTUAL.feed=function(j){ try{ handle(j); }catch(e){} };   /* Hóng Sub's own copy of this page: the messages come straight in */
+if(window.HS_VIRTUAL) HS_VIRTUAL.feed=function(j){ try{ handle(JSON.parse(JSON.stringify(j))); }catch(e){} };   /* 26/12/2026: made again in this window: a list made in the other one is not an Array here, so the translation area, the colours of each line and the English rows were ignored */   /* Hóng Sub's own copy of this page: the messages come straight in */
 /* 15/12/2026: the Cloudflare relay for everything (push, pull, voice); honggame.store is not asked any more */
 var RELAY='https://hongsub-relay.nvhnhi96.workers.dev/';
 var ALPHA='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -569,18 +569,23 @@ var HS_OLV='.158,.21,.88';
 window.HS_OL=function(ts){ return String(ts||'').split('rgba').length>24?HS_OLV:''; };
 /* "Phủ hai đầu câu": the Vietnamese of a row a little shorter than its English gets a little room between the letters until it is
    as long; much shorter: the letters stay, a soft shadow goes on to both ends of the English instead */
+function sbCss(t,sx,sy){ return String(t||'').split('/').map(function(r){ var p=r.split(' '); return p.length===4&&+p[2]>0&&+p[3]>0?'radial-gradient('+(p[2]*sx).toFixed(1)+'px '+(p[3]*sy).toFixed(1)+'px at '+(p[0]*sx).toFixed(1)+'px '+(p[1]*sy).toFixed(1)+'px,rgba(0,0,0,.44),rgba(0,0,0,.37) 45%,rgba(0,0,0,.15) 78%,rgba(0,0,0,0))':''; }).filter(function(x){ return x; }).join(','); }
 function erRows(v,px,W){
-  var ew=cov.ew||[], R=v.innerHTML.split(/<br\s*\/?>/i), n=R.length, mx=0, i; for(i=0;i<ew.length;i++) mx=Math.max(mx,ew[i]);
+  var bars=[], ew=cov.ew||[], R=v.innerHTML.split(/<br\s*\/?>/i), n=R.length, mx=0, i; for(i=0;i<ew.length;i++) mx=Math.max(mx,ew[i]);
   v.innerHTML=R.map(function(r){ return '<span style="display:inline-block">'+r+'</span>'; }).join('<br>');
   var S=[].filter.call(v.children,function(e){ return e.tagName==='SPAN'; }); if(S.length!==n) return;
   S.forEach(function(e,i){
     var w=e.offsetWidth, to=(ew.length===n?ew[i]:n===1?mx:0)*W, t=String(e.textContent||'').length; if(!(w>0)||t<2||!(to>w+2)) return;
     if(to/w<=1.1){ var ls=(to-w)/(t-1)/px; e.style.letterSpacing=ls.toFixed(4)+'em'; e.style.marginRight=(-ls).toFixed(4)+'em'; return; }
-    var gap=(to-w)/px, L=cov.al==='l'?0:cov.al==='r'?gap:gap/2, B=function(k,left){ return '<span style="display:inline-block;width:'+k.toFixed(2)+'em;height:1.3em;vertical-align:-.38em;background:radial-gradient(farthest-side at '+(left?'100%':'0%')+' 50%,rgba(0,0,0,.6),rgba(0,0,0,.5) 45%,rgba(0,0,0,.22) 78%,rgba(0,0,0,0))"></span>'; };
-    if(L>.15) e.insertAdjacentHTML('beforebegin',B(L,true)); if(gap-L>.15) e.insertAdjacentHTML('afterend',B(gap-L,false)); });
+    var gap=to-w, L=cov.al==='l'?0:cov.al==='r'?gap:gap/2; bars.push([e,L,gap-L]); });
+  /* the soft shadows over the two ends: one flat ellipse each, from just past the English to a little way under the Vietnamese,
+     faded all around (no straight edge beside the last letter). Behind the letters: the background of the box */
+  var bx=v.parentNode, b=bx.getBoundingClientRect(), out=[]; bars.forEach(function(p){ var q=p[0].getBoundingClientRect(), cy=(q.top+q.bottom)/2-b.top, ry=px*.68, f=function(x0,x1){ out.push([(x0+x1)/2-b.left,cy,(x1-x0)/2,ry].map(function(n){ return Math.round(n); }).join(' ')); };
+    if(p[1]>px*.15) f(q.left-p[1]-px*.35,q.left+px*.5); if(p[2]>px*.15) f(q.right-px*.5,q.right+p[2]+px*.35); });
+  window.HS_BARS=out.join('/'); bx.style.backgroundImage=sbCss(window.HS_BARS,1,1);
 }
 function coverPlace(){
-  bandAt=null; var so0=$('subold'); if(so0) so0.style.textShadow=cov&&cov.er?olCss(HS_OLV):'';
+  bandAt=null; window.HS_BARS=''; var bb0=document.querySelector('#sub .box'); if(bb0) bb0.style.backgroundImage=''; var so0=$('subold'); if(so0) so0.style.textShadow=cov&&cov.er?olCss(HS_OLV):'';
   var s=$('sub'), bx=document.querySelector('#sub .box');
   if(cov) s.style.bottom='';   /* over the original: placed from the top (the place "above the English" set a bottom) */
   if(!cov){ s.style.top=''; s.style.height=''; s.className=s.className.replace(/\s*cov/g,''); $('vi').style.textAlign=''; $('en').style.textAlign=''; if(bx){ bx.style.alignItems=''; bx.style.padding=''; } applyLook(); return; }
@@ -739,6 +744,9 @@ function oldPlace(){
   var w=Math.min(W,Math.max(cov&&cov.rg?cov.rg[1]*W:P.wid/100*W,q.width)), al=cov&&cov.spot?cov.al:'c', l=al==='l'?q.left:al==='r'?q.right-w:q.left+q.width/2-w/2;
   o.style.fontFamily=fontCss(P.font); o.style.color=dark(P.col); o.style.width=w+'px'; o.style.textAlign=al==='l'?'left':al==='r'?'right':'center'; o.style.left=Math.max(0,Math.min(W-w,l))+'px';
   for(var i=0;i<8;i++){ o.style.fontSize=f+'px'; if(o.offsetHeight<=Math.max(t,H-b)||f<=9) break; f*=.92; }
+  /* one word alone on a second row ("... nghe tôi / đâu."): a little smaller so the line stays on one row, else two rows about as long (26/12/2026) */
+  var one=function(){ var k=0; [].forEach.call(o.children,function(c){ if(c.offsetHeight>f*1.9) k++; }); return !k; }, f0=f;
+  if(!one()){ for(i=0;i<5&&!one();i++){ f*=.96; o.style.fontSize=f+'px'; } if(!one()){ f=f0; o.style.fontSize=f+'px'; o.style.textWrap='balance'; } else o.style.textWrap=''; } else o.style.textWrap='';
   var h=o.offsetHeight, y=t-h; if(y<0) y=b+h<=H?b:0; o.style.top=y+'px';
 }
 /* k: how many of the first rows were said before the newest line */

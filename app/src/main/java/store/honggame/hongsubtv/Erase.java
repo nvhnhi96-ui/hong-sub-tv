@@ -242,9 +242,9 @@ final class Erase {
         Paint k = new Paint(Paint.ANTI_ALIAS_FLAG);
         k.setColor(Color.argb(224, 0, 0, 0));
         if (barL != null) for (int i = 0; i < l.getLineCount() && i < barL.length; i++) {
-            float y0 = top + l.getLineTop(i), y1 = top + l.getLineBottom(i), x0 = left + l.getLineLeft(i), x1 = left + l.getLineRight(i);
-            bar(q, x0, y0, y1, -barL[i]);
-            bar(q, x1, y0, y1, barR[i]);
+            float y = top + (l.getLineBaseline(i) - f * 0.33f), x0 = left + l.getLineLeft(i), x1 = left + l.getLineRight(i);
+            if (barL[i] > f * 0.15f) bar(q, x0 - barL[i] - f * 0.35f, x0 + f * 0.5f, y, f * 0.68f);
+            if (barR[i] > f * 0.15f) bar(q, x1 - f * 0.5f, x1 + barR[i] + f * 0.35f, y, f * 0.68f);
         }
         q.drawBitmap(glow, off[0], off[1], k);
         q.drawBitmap(a, 0, 0, k);
@@ -253,17 +253,18 @@ final class Erase {
         return out;
     }
 
-    private static void bar(Canvas c, float x, float y0, float y1, float len) {
-        if (Math.abs(len) < 4) return;
-        float r = Math.abs(len), ry = (y1 - y0) * 0.5f;
-        RadialGradient s = new RadialGradient(0, 0, 1f, new int[]{Color.argb(153, 0, 0, 0), Color.argb(128, 0, 0, 0), Color.argb(56, 0, 0, 0), 0}, new float[]{0f, 0.45f, 0.78f, 1f}, Shader.TileMode.CLAMP);
+    /* one flat ellipse, from just past the English to a little way under the Vietnamese: faded all around, no straight edge beside the last letter */
+    private static void bar(Canvas c, float xa, float xb, float y, float ry) {
+        float r = (xb - xa) / 2;
+        if (r < 2) return;
+        RadialGradient s = new RadialGradient(0, 0, 1f, new int[]{Color.argb(112, 0, 0, 0), Color.argb(94, 0, 0, 0), Color.argb(38, 0, 0, 0), 0}, new float[]{0f, 0.45f, 0.78f, 1f}, Shader.TileMode.CLAMP);
         Matrix m = new Matrix();
         m.setScale(r, ry);
-        m.postTranslate(x, (y0 + y1) / 2);
+        m.postTranslate((xa + xb) / 2, y);
         s.setLocalMatrix(m);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         p.setShader(s);
-        c.drawRect(len < 0 ? x - r : x, y0, len < 0 ? x : x + r, y1, p);
+        c.drawRect(xa, y - ry, xb, y + ry, p);
     }
 
     /** a little room between the letters of one row, so it is as long as its English */
