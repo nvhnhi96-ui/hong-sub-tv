@@ -1451,6 +1451,7 @@ public class OverlayService extends Service {
             nextLay = covEr ? layOf(j) : null;
             lineCols = j.optJSONArray("lc"); nameCols = j.optJSONArray("nc"); whoCol = j.optString("wc", "");
             spkTxt = j.has("spk") ? j.optString("spk", "") : null; boolean rd = read && !again && !(spkTxt != null && spkTxt.isEmpty());
+            if (covEr && cov != null && erase != null) erase.want(true);   // now, not when the screen's thread gets to the line: its strokes come right behind it and were left out (27/12/2026)
             showLine(j.optString("who", ""), vi, j.optString("en", ""), hold, rd);
         }
     }

@@ -6858,18 +6858,12 @@ function liteBox(el,kids){
       return {r:[q.left-b.left,q.top-b.top,q.width,q.height].map(liteR),s:liteCss(c2,false,true),h:liteLines(t,c2)}; }); }
   else o.h=liteLines(el,cs);
   return o; }
-/* the line as laid out here (tvLay): every piece at its own place. First the outlines and soft shadows of all pieces, then all letters: no row's shadow lies on another row's letters */
-function liteLay(l){
-  var P=l.r, x0=1e9, y0=1e9, x1=-1e9, y1=-1e9, ff=FONTS[l.f]&&l.f!=='bevn'?"'HSF-"+l.f+"','HS',sans-serif":"'HSL','HS',sans-serif", K=P.map(function(p){ var a=tvAsc(FONTS[l.f]?FONTS[l.f].css:subFont(),600), t=p[1]-a[0]*p[3], h=(a[0]+a[1])*p[3]; x0=Math.min(x0,p[0]); y0=Math.min(y0,t); x1=Math.max(x1,p[0]+p[2]); y1=Math.max(y1,t+h); return {p:p,t:t,h:h}; });
-  var mk=function(k,sh){ var p=k.p; return {r:[p[0]-x0,k.t-y0,p[2],k.h].map(liteR),w:liteR(p[2]),s:'ff:'+ff+';fz:'+liteR(p[3])+'px;fw:'+(l.f==='bevn'?600:700)+';lh:'+liteR(k.h)+'px;ta:left;'+(sh?'c:transparent;ol:'+l.o+','+l.g+','+l.a:p[4]!=='#ffffff'?'c:'+p[4]:''),h:'<span style="display:inline-block">'+liteEsc(p[5])+'</span>'}; };
-  var o={r:[x0,y0,x1-x0,y1-y0].map(liteR),s:'',c:K.map(function(k){ return mk(k,true); }).concat(K.map(function(k){ return mk(k,false); }))};
-  return o; }
 function liteSnap(){
   var d=LT.doc; if(!d||!d.body) return;
   var now={}, sub=d.querySelector('#sub'), bx=d.querySelector('#sub .box');
   if(sub&&bx&&/(^|\s)on(\s|$)/.test(sub.className)){
     var kids=['vi','en'].map(function(id){ return d.getElementById(id); }).filter(function(e){ return e&&e.style.display!=='none'&&String(e.textContent).trim(); });
-    if(kids.length&&LT.lay&&ertWay()) now.s=liteLay(LT.lay); else {
+    if(kids.length&&LT.lay&&ertWay()) now.s={l:LT.lay}; else {   /* the line as laid out here (tvLay): the TV page puts every piece at its own place (drLay) */
     if(kids.length) now.s=liteBox(bx,kids);
     var od=d.getElementById('subold'); if(kids.length&&od&&od.firstChild) now.o=liteBox(od,null); } }   /* the lines before it, a box of their own (the band's mask would cut them off) */
   [].forEach.call(d.querySelectorAll('#zl .zb'),function(z){ var id=z.getAttribute('data-z'); if(id&&(String(z.textContent).trim()||z.querySelector('img'))) now['z'+id]=liteBox(z,null); });
@@ -7857,9 +7851,12 @@ var ER={cv:null,g:null,src:document.createElement('canvas'),sg:null,mc:document.
 function eraseNew(){ var E={cv:document.createElement('canvas'),src:document.createElement('canvas'),mc:document.createElement('canvas'),fc:document.createElement('canvas'),m2:null,mAt:0,acc:null,W:0,H:0,young:0,key:''}; E.g=E.cv.getContext('2d',{willReadFrequently:true}); E.sg=E.src.getContext('2d',{willReadFrequently:true}); E.mg=E.mc.getContext('2d',{willReadFrequently:true}); E.fg=E.fc.getContext('2d',{willReadFrequently:true}); return E; }   /* all in the ordinary memory: its result is read back every time */
 function eraseCv(){ if(!ER.cv){ ER.cv=document.createElement('canvas'); ER.cv.id='hsSubErase'; ER.cv.hidden=true; ER.cv.style.cssText='position:absolute;z-index:6;pointer-events:none'; ER.g=ER.cv.getContext('2d'); ER.sg=ER.src.getContext('2d',{willReadFrequently:true}); ER.mg=ER.mc.getContext('2d'); ER.fg=ER.fc.getContext('2d',{willReadFrequently:true}); } var c=coverEl(); if(ER.cv.parentNode!==c.parentNode) c.parentNode.insertBefore(ER.cv,c); return ER.cv; }
 function eraseStart(){ if(ER.bad>=3) return false; eraseCv(); if(!ER.on){ ER.on=true; ER.acc=null; ER.skip=0; } if(/class="wait"/.test(S.coverHtml||'')||!ER.acc) ER.young=2; eraseTick(); if(ER.bad>=3) return false; if(!ER.raf) ER.raf=requestAnimationFrame(eraseLoop); return true; }
+/* 27/12/2026: a new English line after a pause: its strokes go as soon as they are seen, not only once the line was read (at most 2.5 s without a Vietnamese line) */
+function eraseNew1(){ if(!subErase()||!coverAt()||!S.stream||S.cam||!S.subBox||Date.now()-S.subBox.at>60000||S.coverHtml||S.fs&&S.fs.on||!video.videoWidth) return; ER.ahead=Date.now(); eraseStart(); }
+function eraseAh(){ return !S.coverHtml&&ER.ahead&&Date.now()-ER.ahead<2500; }
 function eraseStop(){ ER.on=false; ER.acc=null; if(ER.raf){ cancelAnimationFrame(ER.raf); ER.raf=0; } if(ER.cv) ER.cv.hidden=true; }
 function eraseLoop(){ ER.raf=0; if(!ER.on) return; var c=document.getElementById('hsCoverBox');
-  if(!c||c.hidden||!S.coverHtml||S.coverVl||!subErase()||!S.stream){ eraseStop(); return; }
+  if((!c||c.hidden||!S.coverHtml)&&!eraseAh()||S.coverVl||!subErase()||!S.stream){ eraseStop(); return; }
   if(Date.now()-ER.last>28) eraseTick();   /* the PS picture calls eraseTick itself, right after each frame is drawn */
   if(ER.on) ER.raf=requestAnimationFrame(eraseLoop); }
 /* min (or max) over 2k+1 points along rows (dx=1) or columns */
@@ -7945,9 +7942,10 @@ function erFollow(d,L,T,A,Z,W,H,y0,y1,lp,c,xm){ y0=Math.max(0,Math.round(y0)); y
   var go=function(k,t){ var g=0, e=k; while(k>=0&&k<N&&g<=3){ if(ok(k)){ e=k; g=0; } else g++; k+=t; } return e; }, a=go(s,-1), b=go(s,1), f=0; for(i=a;i<=b;i++) if(ok(i)) f++;
   if((b-a+1)*cs<lp*2.2||f<(b-a+1)*0.62) return; if(Math.abs((a+b+1)/2*cs-xm)>W*0.12) return;   /* a subtitle is centred like the one before it */
   /* the name at the start has a colour of its own */
-  var tc=function(i){ var k=0; for(var y=y0;y<y1;y++) for(var x=i*cs;x<i*cs+cs&&x<W;x++) if(T[y*W+x]>58&&L[y*W+x]>105) k++; return k; }, th=cs*(y1-y0)*0.07, na=a, ng=0, le=a, lg=0, k9;
-  for(i=a-1;i>=0&&ng<=3&&a-i<lp*9/cs;i--){ if(tc(i)>=th){ na=i; ng=0; } else ng++; }
-  for(i=a;i<a+(b-a)*0.45&&lg<=2;i++){ k9=tc(i); if(k9>=th&&C[i]<k9*0.62){ le=i+1; lg=0; } else lg++; }   /* a washed-out colour is half taken for white: the name goes on inside */
+  function colN(i){ var k=0; for(var y=y0;y<y1;y++) for(var x=i*cs;x<i*cs+cs&&x<W;x++) if(T[y*W+x]>58&&L[y*W+x]>105) k++; return k; }
+  var th=cs*(y1-y0)*0.07, na=a, ng=0, le=a, lg=0, k9;
+  for(i=a-1;i>=0&&ng<=3&&a-i<lp*9/cs;i--){ if(colN(i)>=th){ na=i; ng=0; } else ng++; }
+  for(i=a;i<a+(b-a)*0.45&&lg<=2;i++){ k9=colN(i); if(k9>=th&&C[i]<k9*0.62){ le=i+1; lg=0; } else lg++; }   /* a washed-out colour is half taken for white: the name goes on inside */
   if(na<le) erHit(d,L,T,A,W,na*cs-cs*0.7,le*cs+cs*0.5,y0,y1,{v:200,r:1,g:1,b:1},2);
   for(y=y0;y<y1;y++) for(x=Math.max(0,a*cs-cs);x<Math.min(W,(b+2)*cs);x++) if(Z[y*W+x]) A[y*W+x]=1; }
 /* for each row of points of a line: which row of the free ground just above (its upper half) or just below (its lower half) lends its
@@ -8115,8 +8113,8 @@ function ertCols(E,M,L,L1){   /* L: under the Vietnamese and its soft shadow; L1
   return C; }
 /* for each cell of the grid: 1 under the letters laid out for the TV, falling to 0 a letter and a half beside them */
 function ertUnder(M){
-  var l=S.lastHtml&&LAYC.v, R=M.tv; if(!l||!R) return null; if(M.uL===l) return M.uW; var w=new Float32Array(M.cw*M.ch), g=l.g+l.o, i=0;
-  for(var y=0;y<M.ch;y++) for(var x=0;x<M.cw;x++,i++){ var X=(R.x+R.w*(x+0.5)/M.cw)*1920, Y=(R.y+R.h*(y+0.5)/M.ch)*1080, b=0; l.r.forEach(function(p){ var f=p[3], dx=Math.max(p[0]-X,X-p[0]-p[2],0), dy=Math.max(p[1]-f*0.95-Y,Y-p[1]-f*0.3,0), d=Math.sqrt(dx*dx+dy*dy)-f*g*0.6; b=Math.max(b,1-Math.max(0,d)/(f*1.2)); }); w[i]=b; }
+  var l=S.lastHtml&&LAYC.html===S.lastHtml?LAYC.v:null, R=M.tv; if(!l||!R) return null; if(M.uL===l) return M.uW; var w=new Float32Array(M.cw*M.ch), g=l.g+l.o, i=0;
+  for(var y=0;y<M.ch;y++) for(var x=0;x<M.cw;x++,i++){ var X=(R.x+R.w*(x+0.5)/M.cw)*1920, Y=(R.y+R.h*(y+0.5)/M.ch)*1080, b=0; l.r.forEach(function(p){ var f=p[3], dx=Math.max(p[0]-X,X-p[0]-p[2],0), dy=Math.max(p[1]-f*0.95-Y,Y-p[1]-f*0.3,0), d=Math.sqrt(dx*dx+dy*dy)-f*g*0.6; b=Math.max(b,1-Math.max(0,d)/(f*0.7)); }); w[i]=b; }
   M.uL=l; M.uW=w; return w; }
 /* how strong the grain of the ground is round the letters (gravel, cloth; 0: smooth): the TV lays as much of its own on the filling, so it is no smooth bar. Once per line */
 function ertGrain(E,M){
@@ -8185,19 +8183,19 @@ function ertMs(t0){ var m=performance.now()-t0; ERT.ms=ERT.ms?ERT.ms*0.9+m*0.1:m
 function ertNote(){ var c=tvColGet(), rt=ERT.rate, n=Date.now(), l5=rt.filter(function(t){ return n-t<3000; }).length/3; return (ertWay()||(subErase()?'dải nền':'không dùng'))+' | TV '+(ERT.cap.k===S.tvType?(ERT.cap.ok?'hiểu':'chưa hiểu')+(ERT.cap.low?', ít bộ nhớ':''):'chưa rõ')+' | gửi '+ERT.n+' (nét chữ '+ERT.nm+', đứng yên '+ERT.same+', chờ '+ERT.skip+', chậm '+ERT.slow+'), màu '+ERT.kb.toFixed(1)+' KB, nét '+ERT.kbm.toFixed(1)+' KB, '+l5.toFixed(1)+' lần/giây, tính '+ERT.ms.toFixed(1)+' ms, trễ '+Math.round(ERT.lag)+'/'+Math.round(ERT.lagMax)+' ms, cách '+ertEv().toFixed(0)+' ms'+(ERT.st?' | TV '+ERT.st:'')+' | màu TV '+(c.m==='h'?'HDR ':'thường ')+c[c.m].join('/')+' '+load('tvErK','vua')+(c.n?' | '+c.n:''); }
 /* ---------- the Vietnamese as it stands on this picture, told to the TV piece by piece (27/12/2026: "app tính vị trí, cỡ chữ, xuống dòng, màu; TV chỉ dán đúng như vậy") ----------
    The line is laid out once more by the very same rules (coverShow, dlgDraw) on a picture of 1920 x 1080 that is not seen; the place, width, letter
-   size and colour of every piece are read from it. {o,g,a: outline, soft shadow, darkness; f: font; r: [[x, baseline, width, letter size, colour,
+   size and colour of every piece are read from it. {o,g,a: outline, soft shadow, darkness; f: font; m: how far its letters reach above and below the baseline; r: [[x, baseline, width, letter size, colour,
    words, 1: the newest line], ...]} in px of 1920 x 1080 */
 var CVX=null, LAYC={};
 function tvLay(html){
-  if(!html||!S.region||!S.stream||S.cam||!subErase()||/class="wait"/.test(html)) return null;
+  if(!html||!S.region||!S.stream||S.cam||!subErase()) return null;
   var A=picArea()||{x:0,y:0,w:1,h:1}, key=[html,DLG.old.map(function(r){ return dlgHtml(r); }).join(),DLG.box,JSON.stringify(subRect()),$('hsSize').value,subFont(),JSON.stringify(load('ovStyle',{})),lineMatch(),load('tvErK','vua'),JSON.stringify(A)].join('|'); if(LAYC.k===key) return LAYC.v;
   var h=LAYC.h; if(!h){ h=LAYC.h=document.createElement('div'); h.setAttribute('aria-hidden','true'); h.style.cssText='position:fixed;left:-30000px;top:0;width:1920px;height:1080px;overflow:hidden;visibility:hidden;pointer-events:none;contain:strict'; h.innerHTML='<div class="hs-cover hs-dlg"></div><div class="hs-cover"><div></div></div>'; ($('hsStage')&&$('hsStage').parentNode||document.body).appendChild(h); }
   var out=null, sv={f:S.fitOut,h:S.coverHtml,v:S.coverVl}; h.style.display='block'; if(h.offsetWidth<100) document.body.appendChild(h);
   try{ var hb=h.getBoundingClientRect(); CVX={c:h.lastChild,o:h.firstChild,b:{l:-A.x/A.w*1920,t:-A.y/A.h*1080,w:1920/A.w,h:1080/A.h,r:hb},st:hb};
     coverShow(html,null); var L=ertLook(), P=[]; [CVX.o,CVX.c].forEach(function(e,i){ if(!e.hidden) P=P.concat(tvPieces(e,hb,i)); });
-    if(P.length) out={o:+L.o.toFixed(3),g:+L.g.toFixed(3),a:0.88,f:subFontKey(),r:P}; }
+    if(P.length) out={o:+L.o.toFixed(3),g:+L.g.toFixed(3),a:0.88,f:subFontKey(),m:tvAsc(FONTS[subFontKey()].css,600).map(function(v){ return +v.toFixed(3); }),r:P}; }
   catch(e){ if(!S.laySaid){ S.laySaid=1; log('dựng câu cho TV lỗi: '+e.message); } } finally{ CVX=null; S.fitOut=sv.f; S.coverHtml=sv.h; S.coverVl=sv.v; h.style.display='none'; }
-  LAYC.k=key; LAYC.v=out; return out; }
+  LAYC.k=key; LAYC.html=html; LAYC.v=out; return out; }
 var LAYG=document.createElement('canvas').getContext('2d'), LAYA={};
 /* how far the baseline is below the top of a letter's box, as a share of the letter size */
 function tvAsc(ff,fw){ var k=fw+ff; if(LAYA[k]) return LAYA[k]; LAYG.font=fw+' 200px '+ff; var m=LAYG.measureText('ÀgÝy'); return LAYA[k]=[(m.fontBoundingBoxAscent||180)/200,(m.fontBoundingBoxDescent||50)/200]; }
@@ -8205,7 +8203,7 @@ function tvAsc(ff,fw){ var k=fw+ff; if(LAYA[k]) return LAYA[k]; LAYG.font=fw+' 2
 function tvLaySame(l,vi,who){ var k=function(t){ return String(t||'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,''); }; return k(l.r.map(function(p){ return p[5]; }).join(' '))===k((who?who+' ':'')+vi); }
 function tvPieces(el,hb,main){
   var out=[], rg=document.createRange(), w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT,null,false), n, r1=function(v){ return Math.round(v*10)/10; };
-  while((n=w.nextNode())){ var s=n.nodeValue; if(!s.trim()) continue; var cs=getComputedStyle(n.parentNode), fz=parseFloat(cs.fontSize), as=tvAsc(cs.fontFamily,cs.fontWeight), cur=null, i, col=(String(cs.color).match(/[\d.]+/g)||[255,255,255]).slice(0,3).map(function(v){ return ('0'+Math.round(+v).toString(16)).slice(-2); }).join('');
+  while((n=w.nextNode())){ var s=n.nodeValue; if(!s.trim()) continue; var cs=getComputedStyle(n.parentNode), fz=parseFloat(cs.fontSize), as=tvAsc(cs.fontFamily,cs.fontWeight), cur=null, i, col=(String(cs.color).match(/[\d.]+/g)||[255,255,255]).slice(0,3).map(function(v){ return ('0'+Math.round(+v*(n.parentNode.className==='wait'?0.6:1)).toString(16)).slice(-2); }).join('');
     var flush=function(){ if(cur&&cur.t.trim()){ var t=cur.t.replace(/\s+$/,''), lead=/^\s+/.exec(t); t=t.trim(); out.push([r1(cur.l-hb.left),r1(cur.y-hb.top),r1(cur.r-cur.l),r1(fz),'#'+col,t,main?1:0]); } cur=null; };
     for(i=0;i<s.length;i++){ rg.setStart(n,i); rg.setEnd(n,i+1); var q=rg.getClientRects(), z=q[q.length-1], sp=/\s/.test(s.charAt(i)); if(!z||!(z.width>0)){ if(cur&&!sp) cur.t+=s.charAt(i); else if(cur&&sp) cur.sp=1; continue; }
       if(cur&&Math.abs(z.top-cur.top)>fz*0.5) flush(); if(!cur){ if(sp) continue; cur={t:'',l:z.left,r:z.right,top:z.top,y:(z.top+z.bottom)/2+(as[0]-as[1])*fz/2}; } cur.t+=sp?' ':s.charAt(i); if(!sp) cur.r=Math.max(cur.r,z.right); }
@@ -12399,7 +12397,7 @@ function smRescue(t){ if(!S.running) return; subMerge(t,S.readT0,S.subLn).then(f
 async function ocrStep(m,force){
   if(m.ink<MW*MH*0.003){ S.subLive=false; var c0=S.cand; S.cand=null; S.ocrMask=m; if(c0&&!S.ocrBusy&&Date.now()-c0.at<5000) ocrTake(c0.t,false,true); if(!S.noInkAt) S.noInkAt=Date.now(); else if(Date.now()-S.noInkAt>600) subGone(); return; }   /* no text on screen: a line read once and gone before a second look (a short "Shit", "Okay") is still a line */
   S.noInkAt=0;
-  if(S.ocrMask&&maskDiff(m,S.ocrMask)>=0.06){ if(Date.now()-(S.subChgAt||0)>250) ertNew(); S.subChgAt=Date.now(); }             /* the subtitle area changed: a line is coming, it goes before the screen text */
+  if(S.ocrMask&&maskDiff(m,S.ocrMask)>=0.06){ if(Date.now()-(S.subChgAt||0)>250){ ertNew(); try{ eraseNew1(); }catch(e){} } S.subChgAt=Date.now(); }             /* the subtitle area changed: a line is coming, it goes before the screen text */
   if(subLocked()||SMG.wait&&!force){ if(!S.quick){ var qw=function(){ if((subLocked()||SMG.wait&&!force)&&S.running){ S.quick=later(qw,30); return; } S.quick=null; tick(force); }; S.quick=later(qw,30); } return; }   /* waits for the reader without copying the picture again each time (13 copies a second while playing, 26/12/2026) */ /* the reader is busy (SMG.wait: the five pictures are about to be read, one more single picture would only come before them) (the screen check, screen text): the subtitle is read the moment it is free */
   var again=S.forceOcr; S.forceOcr=false;
   if(!force&&!again&&S.ocrMask&&maskDiff(m,S.ocrMask)<0.06) return;               /* nothing changed since the last reading */
@@ -14942,10 +14940,10 @@ function fsSnap1(el,it,raw,M){   /* M: no box, only the letters (with a dark out
     }
   }
   flush();
-  var OL=ertLook(), draw=function(t,x,y,f){ if(M&&M.dark){ g.save(); g.lineJoin='round'; g.strokeStyle='rgba(0,0,0,.88)'; g.shadowColor='rgba(0,0,0,.88)'; g.shadowBlur=f*OL.g*1.3; g.lineWidth=f*OL.o*2; g.strokeText(t,x,y); g.shadowBlur=0; g.shadowColor='transparent'; g.restore(); } g.fillText(t,x,y); }, tc=function(c){ if(M&&M.ol) return '#ffffff'; if(!M||M.dark) return c; var q=/^rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)\s*\)$/.exec(String(c)); return tvHex(q?'#'+[q[1],q[2],q[3]].map(function(v){ return ('0'+(+v).toString(16)).slice(-2); }).join(''):c); }; if(M) g.fillStyle=tc(g.fillStyle);
+  var OL=ertLook(), draw=function(t,x,y,f){ if(M&&M.dark){ g.save(); g.lineJoin='round'; g.strokeStyle='rgba(0,0,0,.88)'; g.shadowColor='rgba(0,0,0,.88)'; g.shadowBlur=f*OL.g*1.3; g.lineWidth=f*OL.o*2; g.strokeText(t,x,y); g.shadowBlur=0; g.shadowColor='transparent'; g.restore(); } g.fillText(t,x,y); }, tvc9=function(c){ if(M&&M.ol) return '#ffffff'; if(!M||M.dark) return c; var q=/^rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)\s*\)$/.exec(String(c)); return tvHex(q?'#'+[q[1],q[2],q[3]].map(function(v){ return ('0'+(+v).toString(16)).slice(-2); }).join(''):c); }; if(M) g.fillStyle=tvc9(g.fillStyle);
   runs.forEach(function(u){
     var a=asc, d=dsc, t=u.t.replace(/\s+$/,'');
-    if(u.el&&u.el!==el){ var ce=getComputedStyle(u.el), f2=parseFloat(ce.fontSize)*k; g.font=(ce.fontStyle==='italic'?'italic ':'')+ce.fontWeight+' '+f2+'px '+ce.fontFamily; if(ce.color) g.fillStyle=tc(it.fg||ce.color); var m2=g.measureText('ÀgÝy'); a=m2.fontBoundingBoxAscent||f2*0.9; d=m2.fontBoundingBoxDescent||f2*0.25; }
+    if(u.el&&u.el!==el){ var ce=getComputedStyle(u.el), f2=parseFloat(ce.fontSize)*k; g.font=(ce.fontStyle==='italic'?'italic ':'')+ce.fontWeight+' '+f2+'px '+ce.fontFamily; if(ce.color) g.fillStyle=tvc9(it.fg||ce.color); var m2=g.measureText('ÀgÝy'); a=m2.fontBoundingBoxAscent||f2*0.9; d=m2.fontBoundingBoxDescent||f2*0.25; }
     var y=(u.top-r.top)*k+(u.h*k-(a+d))/2+a, x=(u.left-r.left)*k, mw=g.measureText(t).width, tw=(u.right-u.left)*k, sx=mw>0?tw/mw:1;
     if(Math.abs(sx-1)>0.03&&sx>0.4&&sx<1.2){ g.save(); g.translate(x,y); g.scale(sx,1); draw(t,0,0,u.h*k*0.78); g.restore(); }   /* a line squeezed sideways on the page: the same here */
     else draw(t,x,y,u.h*k*0.78);

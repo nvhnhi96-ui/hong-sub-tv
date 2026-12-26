@@ -123,8 +123,7 @@ final class Erase {
         if (layer == null) return;
         if (j.optInt("lg", 0) > 0) lag = j.optInt("lg", 0);
         if (j.optInt("ah", 0) == 1 && !wanted) { ahAt = t0; main.removeCallbacks(ahEnd); main.postDelayed(ahEnd, AHEAD_MS + 100); }
-        else if (!wanted) { gone++; return; }
-        else if (j.optInt("ah", 0) == 1) ahAt = t0;
+        else if (j.optInt("ah", 0) == 1) ahAt = t0;   // no line up now: the strokes are kept all the same, whether they are shown is seen below, on the screen's thread
         String im = j.optString("im", "");
         byte[] c;
         try {
