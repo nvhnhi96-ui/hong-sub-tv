@@ -423,7 +423,11 @@ function picShown(){ save('picAt',Date.now()); try{ if(window.dbgPic) window.dbg
   save('hdmiCrash',hc); window.hdmiSafe=hc>=(window.tizen?4:2)||!!window.probeDied;   /* Samsung first tries its other ways of opening the picture */
   TL=TL.slice(-25); tlog('--- mở app, bản '+VERSION);
   var s0={start:now,at:now,quit:false,ver:VERSION}; save('sess',s0);
-  setInterval(function(){ var c=load('sess',null)||s0; if(c.quit) return; c.at=Date.now(); save('sess',c); if(srcOk&&c.at-c.start>60000&&+load('hdmiCrash',0)) save('hdmiCrash',0); },3000);
+  /* 26/12/2026: written every 3 s only while it matters to the second (the first minute, and the minute after the game picture came
+     up: a TV that closes the app then is told apart by it), every 20 s after that. The app cut off at any time is still seen at
+     the next start (this note stays without "quit"), at most 20 s off */
+  var sAt=0; setInterval(function(){ var n=Date.now(), pa9=Math.max(+load('picAt',0),+load('picTry',0)); if(n-now>60000&&!(n-pa9<60000)&&n-sAt<19500) return; sAt=n;
+    var c=load('sess',null)||s0; if(c.quit) return; c.at=n; save('sess',c); if(srcOk&&c.at-c.start>60000&&+load('hdmiCrash',0)) save('hdmiCrash',0); },3000);
   window.addEventListener('error',function(e){ tlog('lỗi trang: '+(e&&e.message)+' dòng '+(e&&e.lineno)); });
   /* the app cut off with no warning after 30-40 min on some LG TVs: the memory used goes in the diary every 5 min,
      to see whether it grows until the TV stops the app */
@@ -554,8 +558,29 @@ function scale(){ return Math.max(.5,Math.min(window.innerWidth/1920,window.inne
 var FONTCSS={bevn:"'HS',sans-serif",barlow:"'HSF-barlow','Arial Narrow','HS',sans-serif",arial:"Arial,'HS',sans-serif",notoserif:"'HSF-notoserif',Georgia,serif",oswald:"'HSF-oswald','HS',sans-serif",lora:"'HSF-lora',Georgia,'HS',serif",merriweather:"'HSF-merriweather',Georgia,'HS',serif",playfair:"'HSF-playfair',Georgia,'HS',serif",robotoslab:"'HSF-robotoslab',Georgia,'HS',serif",robotocond:"'HSF-robotocond','Arial Narrow','HS',sans-serif"};
 /* "Đè chữ Việt lên đúng chỗ phụ đề gốc" on the computer: the subtitle box sits over the original one on the HDMI picture */
 var cov=null, bandAt=null;   /* bandAt: the lines' own box inside the band (top, left, width, height) */
+/* the thick dark outline and the soft shadow of a line over erased letters (26/12/2026), measured on letters 38 px tall:
+   outline 6 px, the shadow 8 px further, 88% dark; every size a share of the letters' own size. "ol:.158,.21,.88" */
+function olCss(v){ var p=String(v||'').split(','), o=Math.max(.02,Math.min(.3,+p[0]||.158)), g=Math.max(0,Math.min(.6,+p[1]||.21)), a=Math.max(.2,Math.min(1,+p[2]||.88)), c='rgba(0,0,0,'+a+')', out=[], i, f=function(n){ return (Math.round(n*1000)/1000)+'em'; };
+  for(i=0;i<20;i++) out.push(f(Math.cos(i*Math.PI/10)*o)+' '+f(Math.sin(i*Math.PI/10)*o)+' 0 '+c);
+  for(i=0;i<8;i++) out.push(f(Math.cos(i*Math.PI/4)*o*.5)+' '+f(Math.sin(i*Math.PI/4)*o*.5)+' 0 '+c);
+  out.push('0 0 '+f(o+g)+' '+c); out.push('0 0 '+f(o+g*.6)+' '+c); return out.join(','); }
+var HS_OLV='.158,.21,.88';
+/* asked by Hóng Sub when it measures this page's drawing: is this text's shadow that outline? */
+window.HS_OL=function(ts){ return String(ts||'').split('rgba').length>24?HS_OLV:''; };
+/* "Phủ hai đầu câu": the Vietnamese of a row a little shorter than its English gets a little room between the letters until it is
+   as long; much shorter: the letters stay, a soft shadow goes on to both ends of the English instead */
+function erRows(v,px,W){
+  var ew=cov.ew||[], R=v.innerHTML.split(/<br\s*\/?>/i), n=R.length, mx=0, i; for(i=0;i<ew.length;i++) mx=Math.max(mx,ew[i]);
+  v.innerHTML=R.map(function(r){ return '<span style="display:inline-block">'+r+'</span>'; }).join('<br>');
+  var S=[].filter.call(v.children,function(e){ return e.tagName==='SPAN'; }); if(S.length!==n) return;
+  S.forEach(function(e,i){
+    var w=e.offsetWidth, to=(ew.length===n?ew[i]:n===1?mx:0)*W, t=String(e.textContent||'').length; if(!(w>0)||t<2||!(to>w+2)) return;
+    if(to/w<=1.1){ var ls=(to-w)/(t-1)/px; e.style.letterSpacing=ls.toFixed(4)+'em'; e.style.marginRight=(-ls).toFixed(4)+'em'; return; }
+    var gap=(to-w)/px, L=cov.al==='l'?0:cov.al==='r'?gap:gap/2, B=function(k,left){ return '<span style="display:inline-block;width:'+k.toFixed(2)+'em;height:1.3em;vertical-align:-.38em;background:radial-gradient(farthest-side at '+(left?'100%':'0%')+' 50%,rgba(0,0,0,.6),rgba(0,0,0,.5) 45%,rgba(0,0,0,.22) 78%,rgba(0,0,0,0))"></span>'; };
+    if(L>.15) e.insertAdjacentHTML('beforebegin',B(L,true)); if(gap-L>.15) e.insertAdjacentHTML('afterend',B(gap-L,false)); });
+}
 function coverPlace(){
-  bandAt=null;
+  bandAt=null; var so0=$('subold'); if(so0) so0.style.textShadow=cov&&cov.er?olCss(HS_OLV):'';
   var s=$('sub'), bx=document.querySelector('#sub .box');
   if(cov) s.style.bottom='';   /* over the original: placed from the top (the place "above the English" set a bottom) */
   if(!cov){ s.style.top=''; s.style.height=''; s.className=s.className.replace(/\s*cov/g,''); $('vi').style.textAlign=''; $('en').style.textAlign=''; if(bx){ bx.style.alignItems=''; bx.style.padding=''; } applyLook(); return; }
@@ -617,6 +642,10 @@ function coverPlace(){
   if(bx){ var jc0=bx.style.justifyContent, bp0=bx.style.webkitBoxPack; bx.style.justifyContent='flex-start'; bx.style.webkitBoxPack='start'; var sh0=bx.scrollHeight; bx.style.justifyContent=jc0; bx.style.webkitBoxPack=bp0;
     if(sh0>bh+1){ var nh=Math.min(sh0,Math.max(bh,H*.45)); s.style.height=nh+'px'; s.style.top=Math.max(0,Math.min(H-nh,cy-nh/2))+'px'; } }
   for(var i=0;i<24&&bx&&(bx.scrollHeight>bx.clientHeight+1||bx.scrollWidth>bx.clientWidth+1||v.scrollWidth>v.clientWidth+1)&&px>9;i++){ px*=.92; v.style.fontSize=px+'px'; }
+  /* "Xóa chữ gốc, không nền": no band; the English is hidden by the patch Hóng Sub sends, the letters have the thick outline */
+  if(bx&&cov.er){ v.style.textShadow=olCss(HS_OLV); v.style.overflow=bx.style.overflow='visible';
+    bandAt={t:parseFloat(s.style.top)||0,l:parseFloat(s.style.left)||0,w:parseFloat(s.style.width)||bw,h:parseFloat(s.style.height)||bh}; try{ erRows(v,px,W); }catch(e){} return; }
+  if(bx) v.style.overflow=bx.style.overflow='';
   /* "Dải nền che chữ gốc": the black band around the lines as they now lie. The box grows by the band's fading rims and
      its padding grows by the same, so not a letter moves */
   if(bx&&cov.band){ var cl=parseFloat(s.style.left)||0, ct=parseFloat(s.style.top)||0, cw=parseFloat(s.style.width)||bw, ch=parseFloat(s.style.height)||bh;
@@ -773,6 +802,14 @@ function spotFit(el,j,W,H,f0){
     s.background='rgba('+rgb+','+a+')'; s.color=fgc||'#fff'; s.boxShadow='0 0 '+fe+'px '+Math.round(fe/2)+'px rgba('+rgb+','+a+')'; s.textShadow='0 0 3px rgba('+rgb+',.9)'; s.borderRadius=Math.round(fe/2)+'px'; }
   else { s.color=''; s.boxShadow=''; s.textShadow=''; s.borderRadius=''; }
 }
+/* 26/12/2026: a box of the screen text is a picture of its own and could stay 300 s with no limit on how many: together they
+   take at most the memory of about one and a half full screens (at least 60 boxes always fit in number); over it the boxes that
+   were not heard of for the longest go first. The boxes of the menu that is open were just sent, so they stay */
+var zSeq=0;
+function zoneCap(){ var L=[], sum=0, id, cap=window.innerWidth*window.innerHeight*4*1.5; for(id in zones) if(zones.hasOwnProperty(id)){ var z=zones[id]; L.push(id); sum+=z.mem||0; }
+  if(L.length<=1||sum<=cap&&L.length<=120) return; L.sort(function(a,b){ return (zones[a].seq||0)-(zones[b].seq||0); });
+  while(L.length>1&&(sum>cap||L.length>120)){ id=L.shift(); sum-=zones[id].mem||0; zoneOff(id); } }
+function zoneMem(z){ z.seq=++zSeq; try{ z.mem=Math.max(1,z.el.offsetWidth*z.el.offsetHeight*4); }catch(e){ z.mem=1; } zoneCap(); }
 function zonesClear(){ for(var id in zones) if(zones.hasOwnProperty(id)) zoneOff(id); }
 /* Hóng Sub on the computer says "still here" every 10 s while area boxes are on the TV: when that stops (Hóng Sub
    closed, computer asleep, network gone) the boxes go away by themselves instead of staying for minutes */
@@ -809,7 +846,7 @@ function zoneShow(j,vi){
     z.el.appendChild(im);
     var st=z.el.style; st.left=has('zix',+j.x||0)*W+'px'; st.top=has('ziy',+j.y||0)*H+'px'; st.width=Math.max(.004,has('ziw',+j.w||.1))*W+'px'; st.height=Math.max(.004,has('zih',+j.h||.05))*H+'px';
     st.padding='0'; st.background='transparent'; st.borderRadius='0'; st.overflow='visible'; st.textShadow='none';
-    z.img=true; z.j=null; z.vi=vi; clearTimeout(z.t);
+    z.img=true; z.j=null; z.vi=vi; clearTimeout(z.t); zoneMem(z);
     var hold0=+j.hold||0; z.t=setTimeout(function(){ zoneOff(id); },hold0>0?hold0*1000:300000);
     return;
   }
@@ -836,7 +873,7 @@ function zoneShow(j,vi){
   else if(j.zfit){ var f2=parseFloat(z.el.style.fontSize)||20, f2m=Math.max(6,f2*0.75); for(var q=0;q<24&&z.el.scrollWidth>z.el.clientWidth+1&&f2>f2m;q++){ f2*=.92; z.el.style.fontSize=f2+'px'; }
     if(z.el.scrollWidth>z.el.clientWidth+1){ z.el.style.whiteSpace='pre-wrap'; z.el.style.height='auto'; z.el.style.overflow='visible'; } }   /* 7/12/2026: at most 25% smaller, then the words wrap and the box grows down, no tiny letters */
   z.j=j; z.vi=vi;
-  clearTimeout(z.t);
+  clearTimeout(z.t); zoneMem(z);
   var hold=+j.hold||0;
   z.t=setTimeout(function(){ zoneOff(id); },hold>0?hold*1000:300000);   /* "until it changes": still gone after 5 minutes without news */
 }
@@ -1070,6 +1107,7 @@ function takeAll(j,after,lan){ var rk=lan?'lan':'web';
   if(j.items&&j.items.length){ j.items.forEach(function(it){ if(+it.seq>after){ RX[rk]++; handle(unpack(it)); } }); return; }
   RX[rk]++; handle(unpack(j));
 }
+var erNow=false;   /* the English is erased by a patch from Hóng Sub (only in Hóng Sub's own copy of this page: a TV showing this page itself keeps the band) */
 var mids=[], midsPic=[], sayAt=-600000;
 function handle(j){
   pcAt=Date.now(); if(j.hasOwnProperty('hb')) hbOn=true;
@@ -1093,7 +1131,7 @@ function handle(j){
   if(packaged&&/^\d{1,3}(\.\d{1,3}){3}:\d{2,5}$/.test(j.pc||'')&&j.pc!==P.pc){ P.pc=j.pc; save('pc',P.pc); }
   /* honggame.store/hstv: remember where the computer is, for "Chiếu từ máy tính" */
   if(!packaged&&!cast&&/^\d{1,3}(\.\d{1,3}){3}:\d{2,5}$/.test(j.pc||'')&&j.pc!==load('castPc','')){ save('castPc',j.pc); tlog('máy tính ở '+j.pc); }
-  if(j.hasOwnProperty('cov')){ var c=j.cov; cov=c&&+c.w>0.02&&+c.h>0.02?{x:+c.x,y:+c.y,w:+c.w,h:+c.h,spot:!!j.cspot,al:/^[lcr]$/.test(j.cal||'')?j.cal:'c',fs:+j.cfs||0,rg:(j.creg instanceof Array&&+j.creg[1]>0.05)?[Math.max(0,+j.creg[0]||0),Math.min(1,+j.creg[1])]:null,bg:/^#[0-9A-Fa-f]{6}$/.test(j.cbg||'')?j.cbg:'',band:!!j.cband}:null; }
+  if(j.hasOwnProperty('cov')){ var c=j.cov; cov=c&&+c.w>0.02&&+c.h>0.02?{x:+c.x,y:+c.y,w:+c.w,h:+c.h,spot:!!j.cspot,al:/^[lcr]$/.test(j.cal||'')?j.cal:'c',fs:+j.cfs||0,rg:(j.creg instanceof Array&&+j.creg[1]>0.05)?[Math.max(0,+j.creg[0]||0),Math.min(1,+j.creg[1])]:null,bg:/^#[0-9A-Fa-f]{6}$/.test(j.cbg||'')?j.cbg:'',band:!!j.cband,er:!!j.cband&&+j.cer===1&&!!window.HS_VIRTUAL,ew:j.cew instanceof Array?j.cew.map(Number):null}:null; if(!!(cov&&cov.er)!==erNow){ erNow=!!(cov&&cov.er); changed=true; } }
   if(/^[a-z]{2,12}$/.test(j.font||'')&&j.font!==P.font){ P.font=j.font; save('font',P.font); changed=true; }
   if(/^#[0-9A-Fa-f]{6}$/.test(j.col||'')&&j.col!==P.col){ P.col=j.col; save('col',P.col); changed=true; }
   if(j.hasOwnProperty('bg')&&+j.bg>=0&&+j.bg<=100&&+j.bg!==P.bg){ P.bg=+j.bg; save('bg',P.bg); changed=true; }

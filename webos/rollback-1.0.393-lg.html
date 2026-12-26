@@ -720,7 +720,7 @@ function drGet(path,cb){ var src=['https://raw.githubusercontent.com/nvhnhi96-ui
       if(x.status===200&&t.length<20000&&t.indexOf('<')<0){ cb(t); return; } if(++k<src.length) one(); };
     x.open('GET',src[k]+path+'?t='+Date.now(),true); x.send(); }catch(e){ if(++k<src.length) one(); } })(); }
 var DR={on:false,BX:{},said:0,saidSnd:'',needAt:0,t:0,first:true,layer:null};
-function tvVi(){ if(typeof DR!=='undefined'&&DR&&DR.on){ save('dalive',Date.now()); return 'tv lite-393'; } return 'tv'; }
+function tvVi(){ if(typeof DR!=='undefined'&&DR&&DR.on){ save('dalive',Date.now()); return 'tv lite-393'+(typeof MK!=='undefined'&&MK?mkSay():''); } return 'tv'; }
 (function(){
   /* 14/12: a stop counts only if the app was on the screen when it ended. On LG the TV closes an app left in the back
      (Home, another input) without "pagehide", so two short games in a row turned drawing off for 12 hours (A2ZH8G 13/12
@@ -752,8 +752,57 @@ var DR_AB={mk:'-webkit-mask-image',bg:'background-color',bi:'background-image',b
 function drSx(){ return (window.innerWidth||1920)/1920; }
 function drSy(){ return (window.innerHeight||1080)/1080; }
 /* the look as Hóng Sub measured it at 1920x1080, every size in px scaled to this screen (no CSS scaling of the layer) */
+/* ---------- 26/12/2026: "Xóa chữ gốc, không nền" (shop: "phụ đề trên TV phải giống kiểu Xóa chữ gốc trong app, không còn dải đen") ----------
+   The game picture is on the TV's own layer under this page: it cannot be changed, only covered. Hóng Sub sends a small see-through
+   picture of the English letters' strokes filled with the scene's own colours (box "m", about 320 x 55, at most 5 a second);
+   here it only goes over the English, under the Vietnamese, which has a thick dark outline ("ol").
+   The new one replaces the old one once it is decoded (no blink). Only the newest waits: a TV that falls behind leaves some
+   out, says so to Hóng Sub ("lite-393e:<little memory>:<behind>:<ms>:<shown>:<left out>"), which then sends fewer, and none at
+   all when that is still too many. Not offered by the old TV browsers (before Chrome 68: webOS 4 and older, little memory)
+   unless asked for in Hóng Sub. */
+/* the thick dark outline and the soft shadow of a line over erased letters (26/12/2026), measured on letters 38 px tall:
+   outline 6 px, the shadow 8 px further, 88% dark; every size a share of the letters' own size. "ol:.158,.21,.88" */
+function olCss(v){ var p=String(v||'').split(','), o=Math.max(.02,Math.min(.3,+p[0]||.158)), g=Math.max(0,Math.min(.6,+p[1]||.21)), a=Math.max(.2,Math.min(1,+p[2]||.88)), c='rgba(0,0,0,'+a+')', out=[], i, f=function(n){ return (Math.round(n*1000)/1000)+'em'; };
+  for(i=0;i<20;i++) out.push(f(Math.cos(i*Math.PI/10)*o)+' '+f(Math.sin(i*Math.PI/10)*o)+' 0 '+c);
+  for(i=0;i<8;i++) out.push(f(Math.cos(i*Math.PI/4)*o*.5)+' '+f(Math.sin(i*Math.PI/4)*o*.5)+' 0 '+c);
+  out.push('0 0 '+f(o+g)+' '+c); out.push('0 0 '+f(o+g*.6)+' '+c); return out.join(','); }
+var MK={el:null,q:null,busy:false,n:0,drop:0,ms:0,max:0,lag:0,slow:0,w:[],m0:0,at:0,low:0};
+(function(){ var m=/Chrom(?:e|ium)\/(\d+)/.exec(navigator.userAgent); MK.low=!m||+m[1]<68||(navigator.deviceMemory>0&&navigator.deviceMemory<1)?1:0; })();
+function mkMem(){ try{ var p=performance&&performance.memory; return p?Math.round(p.usedJSHeapSize/1048576):0; }catch(e){ return 0; } }
+function mkOff(){ MK.q=null; if(MK.el&&MK.el.parentNode) MK.el.parentNode.removeChild(MK.el); MK.el=null; if(DR.BX.m) DR.BX.m.el=null; }
+function mkSay(){ return 'e:'+MK.low+':'+MK.slow+':'+Math.round(MK.ms)+':'+MK.n+':'+MK.drop; }
+/* the small form that comes through the relay (ertTiny in Hóng Sub): colours in a grid, the strokes as runs */
+function mkTiny(t){ try{ var p=t.split(':'), z=p[1].split(','), W=+z[0], H=+z[1], cw=+z[2], ch=+z[3], S=atob(p[2]), R=atob(p[3]), c=document.createElement('canvas'), x, y, i, k=0, bit=0, left=0, more=true;
+    if(!(W>0&&W<=400&&H>0&&H<=200&&cw>1&&cw<=32&&ch>1&&ch<=16)||S.length<cw*ch*2) return null; c.width=W; c.height=H; var g=c.getContext('2d'), im=g.createImageData(W,H), d=im.data;
+    var nib=function(){ var b=R.charCodeAt(k>>1); var v=k&1?b&15:b>>4; k++; return isNaN(v)?0:v; }, next=function(){ var n=0, v; do{ v=nib(); n+=v; }while(v===15&&k<R.length*2); return n; };
+    var C=function(q,s){ var n=S.charCodeAt(q*2)<<8|S.charCodeAt(q*2+1); return s===0?(n>>11)*255/31:s===1?(n>>5&63)*255/63:(n&31)*255/31; };
+    left=next(); for(i=0;i<W*H;i++){ while(left===0&&k<=R.length*2){ bit^=1; left=next(); } left--; if(!bit) continue; x=i%W; y=(i/W)|0;
+      var fx=Math.max(0,Math.min(cw-1,(x+.5)*cw/W-.5)), fy=Math.max(0,Math.min(ch-1,(y+.5)*ch/H-.5)), x0=fx|0, y0=fy|0, x1=Math.min(cw-1,x0+1), y1=Math.min(ch-1,y0+1), tx=fx-x0, ty=fy-y0;
+      for(var s=0;s<3;s++) d[i*4+s]=(C(y0*cw+x0,s)*(1-tx)+C(y0*cw+x1,s)*tx)*(1-ty)+(C(y1*cw+x0,s)*(1-tx)+C(y1*cw+x1,s)*tx)*ty; d[i*4+3]=255; }
+    g.putImageData(im,0,0); return c.toDataURL('image/png'); }catch(e){ return null; } }
+function mkTake(j){ var snd=String(j.snd||''), d=+j.d||0, cur=DR.BX.m; if(cur&&cur.snd===snd&&d<=cur.d) return;
+  DR.BX.m={snd:snd,d:d,el:MK.el}; if(!j.g){ mkOff(); return; }
+  if(typeof j.im==='string'&&j.im.indexOf('E1:')===0) j.im=mkTiny(j.im);
+  if(typeof j.im!=='string'||j.im.length>120000||!/^data:image\/(png|webp);base64,[A-Za-z0-9+\/=]+$/.test(j.im)) return;
+  if(MK.q) MK.drop++; MK.q={r:j.r||[0,0,0,0],im:j.im,lg:+j.lg||0,t:Date.now()}; if(!MK.busy) mkPut(); }
+function mkPut(){ var q=MK.q, im; if(!q) return; MK.q=null; MK.busy=true; im=new Image(); im.alt='';
+  var end=function(){ MK.busy=false; if(MK.q) mkPut(); };
+  im.onerror=end; im.onload=function(){ if(!DR.BX.m){ end(); return; } var sx=drSx(), sy=drSy(), r=q.r;
+    im.style.cssText='position:absolute;display:block;margin:0;padding:0;border:0;left:'+(+r[0]*sx).toFixed(1)+'px;top:'+(+r[1]*sy).toFixed(1)+'px;width:'+(+r[2]*sx).toFixed(1)+'px;height:'+(+r[3]*sy).toFixed(1)+'px';
+    var L=drLayer(), old=MK.el; L.insertBefore(im,L.firstChild); if(old&&old.parentNode) old.parentNode.removeChild(old); MK.el=im; DR.BX.m.el=im;
+    var fin=function(){ var ms=Date.now()-q.t; if(!MK.n){ MK.m0=mkMem(); tlog('miếng che chữ gốc: bắt đầu'+(MK.m0?', bộ nhớ '+MK.m0+' MB':'')); } MK.n++; MK.ms=MK.ms?MK.ms*.85+ms*.15:ms; if(ms>MK.max) MK.max=ms; if(q.lg) MK.lag=q.lg; MK.w.push(ms); if(MK.w.length>8) MK.w.shift();
+      /* behind: the last 8 took over 90 ms each in the middle. Told at once, then measured afresh */
+      if(MK.w.length===8&&!MK.slow){ var s8=MK.w.slice().sort(function(a,b){ return a-b; }); if(s8[4]>90){ MK.slow=1; MK.w=[]; tlog('miếng che chữ gốc: TV dán '+s8[4]+' ms một hình, báo Hóng Sub gửi thưa lại'); try{ if(NR.tx) NR.tx.send({kind:'alive',vi:tvVi(),en:'tl '+TL.slice(-6).join(' | ')}); }catch(e){} MK.slow=0; } }
+      if(MK.n===50||Date.now()-MK.at>180000){ MK.at=Date.now(); var m1=mkMem(); tlog('miếng che chữ gốc: '+MK.n+' hình, dán '+Math.round(MK.ms)+' ms (lâu nhất '+MK.max+'), trễ '+Math.round(MK.lag)+' ms, bỏ '+MK.drop+(m1?', bộ nhớ '+MK.m0+' → '+m1+' MB':'')); }
+      end(); };
+    if(window.requestAnimationFrame) requestAnimationFrame(fin); else fin(); };
+  im.src=q.im; }
+/* the screen-text boxes: together at most about 6 MB of pictures and 120 boxes; the ones not heard of for the longest go first (26/12/2026) */
+function drCap(){ var L=[], sum=0, id; for(id in DR.BX) if(DR.BX.hasOwnProperty(id)&&id.charAt(0)==='z'&&DR.BX[id].el){ L.push(id); sum+=DR.BX[id].sz||0; }
+  if(sum<=6e6&&L.length<=120) return; L.sort(function(a,b){ return DR.BX[a].q-DR.BX[b].q; }); while(L.length>1&&(sum>6e6||L.length>120)){ id=L.shift(); sum-=DR.BX[id].sz||0; drOff(id); } }
+var drQ=0;
 function drCss(s){ var out=[], p=String(s||'').split(';'), k=drSx();
-  for(var i=0;i<p.length;i++){ var c=p[i].indexOf(':'); if(c<1) continue; var n=DR_AB[p[i].slice(0,c)], v=p[i].slice(c+1); if(!n||/url\(|expression|[<>{}]/i.test(v)) continue;
+  for(var i=0;i<p.length;i++){ var c=p[i].indexOf(':'); if(c<1) continue; if(p[i].slice(0,c)==='ol'){ out.push('text-shadow:'+olCss(p[i].slice(c+1))); continue; } var n=DR_AB[p[i].slice(0,c)], v=p[i].slice(c+1); if(!n||/url\(|expression|[<>{}]/i.test(v)) continue;
     if(n!=='transform') v=v.replace(/(-?\d*\.?\d+)px/g,function(m,x){ return (Math.round(+x*k*10)/10)+'px'; });
     out.push(n+':'+v); if(n==='transform'||n==='transform-origin') out.push('-webkit-'+n+':'+v); if(n==='-webkit-mask-image') out.push('mask-image:'+v); }
   return out.join(';'); }
@@ -789,14 +838,15 @@ function drMk(it,cls,sx,sy){ var e=document.createElement('div'), r=it.r||[0,0,0
   if(typeof it.h==='string') e.innerHTML=drClean(it.h);
   if(it.c&&it.c.length) for(var i=0;i<it.c.length;i++) e.appendChild(drMk(it.c[i],'t',sx,sy));
   return e; }
-function drOff(id){ var b=DR.BX[id]; if(b&&b.el&&b.el.parentNode) b.el.parentNode.removeChild(b.el); if(b) b.el=null; }
+function drOff(id){ if(id==='m'){ mkOff(); return; } var b=DR.BX[id]; if(b&&b.el&&b.el.parentNode) b.el.parentNode.removeChild(b.el); if(b) b.el=null; }
 function drClear(){ for(var id in DR.BX) if(DR.BX.hasOwnProperty(id)) drOff(id); DR.BX={}; }
 function drBox(j){
+  if(j.b==='m'){ mkTake(j); return; }
   var id=String(j.b).slice(0,40), snd=String(j.snd||''), d=+j.d||0, cur=DR.BX[id];
   if(cur&&cur.snd===snd&&d<=cur.d) return;
   drOff(id); DR.BX[id]={snd:snd,d:d,el:null};
-  if(!j.g) return;
-  var el=drMk(j,'b'+(j.c?'':' t'),drSx(),drSy()); drLayer().appendChild(el); DR.BX[id].el=el; }
+  if(!j.g){ if(id==='s') mkOff(); return; }   /* the line is gone: so is its patch */
+  var el=drMk(j,'b'+(j.c?'':' t'),drSx(),drSy()); drLayer().appendChild(el); DR.BX[id].el=el; if(id.charAt(0)==='z'){ DR.BX[id].q=++drQ; DR.BX[id].sz=(j.h||'').length; drCap(); } }
 /* what Hóng Sub has up now (every 2 s): a box no longer listed goes; one drawn there but not here is asked for again */
 function drAll(j){
   var snd=String(j.snd||''), list={}, need=[], p=String(j.ids||'').split(','), id;

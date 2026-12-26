@@ -78,7 +78,7 @@ final class LanServer {
     private String info() {
         try {
             return new JSONObject().put("app", "hongsubtv").put("name", Build.MANUFACTURER + " " + Build.MODEL)
-                    .put("code", prefs.code()).put("ip", ip()).put("port", HTTP_PORT).put("boot", boot).put("ver", Updater.current(ctx)).put("aud", 2).put("alat", GameSound.latencyMs).put("alat2", GameSound.latencyMs2).toString();   // aud: plays the game's sound sent by the computer
+                    .put("code", prefs.code()).put("ip", ip()).put("port", HTTP_PORT).put("boot", boot).put("ver", Updater.current(ctx)).put("aud", 2).put("er", 1).put("low", Erase.low).put("alat", GameSound.latencyMs).put("alat2", GameSound.latencyMs2).toString();   // aud: plays the game's sound sent by the computer
         } catch (Exception e) { return "{}"; }
     }
 
@@ -178,7 +178,7 @@ final class LanServer {
                 Link.pcIp = from(s); Link.pingAt = Link.lanAt = Link.now();
                 JSONObject j = new JSONObject(new String(body, 0, got, StandardCharsets.UTF_8));
                 listener.onMessage(j);
-                out = new JSONObject().put("ok", true).put("tl", Diag.brief(300)).toString();   // the answer carries what the TV drew last and how many messages it got
+                out = new JSONObject().put("ok", true).put("tl", Diag.brief(300)).put("er", 1).put("low", Erase.low).put("ers", Erase.stat()).toString();   // the answer carries what the TV drew last and how many messages it got
             } else { code = 404; out = "{\"ok\":false}"; }
             byte[] ob = out.getBytes(StandardCharsets.UTF_8);
             String resp = "HTTP/1.1 " + code + (code == 200 ? " OK" : code == 204 ? " No Content" : " Not Found") + "\r\n"

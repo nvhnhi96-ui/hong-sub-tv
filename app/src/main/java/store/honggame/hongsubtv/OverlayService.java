@@ -62,6 +62,7 @@ public class OverlayService extends Service {
     private final Handler main = new Handler(Looper.getMainLooper());
     private WindowManager wm;
     private LinearLayout box;
+    private Erase erase;   // "Xóa chữ gốc": the patches over the English letters
     private TextView viView;
     private TextView enView;
     private TextView oldView;   // the lines said just before the newest one, above it, darker, until they could be read (26/12/2026)
@@ -79,8 +80,8 @@ public class OverlayService extends Service {
     private Prefs prefs;
     private volatile boolean polling;
     private Thread poller;
-    private TextToSpeech tts;
-    private boolean ttsReady;
+    private volatile TextToSpeech tts;
+    private volatile boolean ttsReady;
     /* lines waiting to be read: a new line waits for the one being read, unless two are already waiting */
     private final AtomicInteger ttsPending = new AtomicInteger();
 
@@ -159,6 +160,74 @@ public class OverlayService extends Service {
     }
     private int ttsSeq;
     private void ttsDone() { if (ttsPending.decrementAndGet() < 0) ttsPending.set(0); }
+    /* 26/12/2026: the TV's voice is opened only when this TV is to read aloud (it was opened at every start, some 20-40 MB of
+       the voice's own app with it, though most read on the computer): at the first message that says so, before any line of it.
+       A line that comes while the voice is still opening waits for it, none is lost. Ten minutes without reading: let go of. */
+    private final ArrayDeque<Object[]> ttsWait = new ArrayDeque<>();   // {words, id, is a line}
+    private boolean ttsOpening = false;
+    private long ttsNoneAt = -600000, ttsUsed = 0;   // no Vietnamese voice on this TV: asked again after ten minutes
+    private void ttsOpen() {   // on the main thread
+        ttsUsed = android.os.SystemClock.elapsedRealtime();
+        if (tts != null || ttsOpening || ttsUsed - ttsNoneAt < 600000) return;
+        ttsOpening = true;
+        final long t0 = ttsUsed;
+        final TextToSpeech[] me = new TextToSpeech[1];
+        me[0] = new TextToSpeech(this, status -> safePost(() -> {
+            ttsOpening = false;
+            if (!alive) return;
+            boolean ok = false;
+            if (status == TextToSpeech.SUCCESS && me[0] != null) {
+                int r = me[0].setLanguage(new Locale("vi", "VN"));
+                ok = r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED;
+            }
+            if (!ok) {
+                ttsNoneAt = android.os.SystemClock.elapsedRealtime(); ttsReady = false; tts = null;
+                synchronized (ttsWait) { ttsWait.clear(); }
+                try { if (me[0] != null) me[0].shutdown(); } catch (Exception ignored) { }
+                Diag.log("TV không có giọng đọc tiếng Việt");
+                return;
+            }
+            tts = me[0];
+            try { tts.setSpeechRate(1.2f); } catch (Exception ignored) { }   // the TV's own voice at 1.0 trails behind the character
+            tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                @Override public void onStart(String id) { synchronized (ttsAt) { Long a = ttsAt.pollFirst(); if (a != null) ttsLate = System.currentTimeMillis() - a; } }
+                @Override public void onDone(String id) { ttsDone(); }
+                @Override public void onError(String id) { ttsDone(); }
+                @Override public void onStop(String id, boolean interrupted) { ttsDone(); }
+            });
+            ttsReady = true;
+            int k; Object[] it;
+            synchronized (ttsWait) { k = ttsWait.size(); }
+            Diag.log("mở giọng đọc của TV sau " + (android.os.SystemClock.elapsedRealtime() - t0) + " ms, " + k + " câu đang chờ");
+            while (true) { synchronized (ttsWait) { it = ttsWait.pollFirst(); } if (it == null) break; ttsRead((String) it[0], (String) it[1], (Boolean) it[2]); }
+        }));
+    }
+    /* one text read aloud by the TV's own voice, on the main thread */
+    private void ttsRead(String t, String id, boolean line) {
+        ttsOpen();
+        if (!ttsReady || tts == null) {
+            if (ttsOpening) synchronized (ttsWait) { if (ttsWait.size() >= 12) ttsWait.pollFirst(); ttsWait.addLast(new Object[]{t, id, line}); }
+            return;
+        }
+        int wait = ttsPending.getAndIncrement();   // every line read in full: it waits for the one being read, faster when lines wait
+        if (line) {
+            long now = System.currentTimeMillis(), lag;
+            synchronized (ttsAt) { if (wait == 0) ttsAt.clear(); lag = Math.max(wait > 0 ? ttsLate : 0, ttsAt.isEmpty() ? 0 : now - ttsAt.peekFirst()); ttsAt.addLast(now); }
+            try { tts.setSpeechRate(Math.min(3.5f, ttsBase * boost(lag))); } catch (Exception ignored) { }   // the TV's own voice: the speed set in the app (1.2 by default), faster when lines wait
+        }
+        tts.speak(t, TextToSpeech.QUEUE_ADD, ttsParams(), id);
+    }
+    private void ttsStop() {
+        synchronized (ttsWait) { ttsWait.clear(); }
+        TextToSpeech t = tts;
+        if (t != null) { t.stop(); ttsPending.set(0); }
+    }
+    private void ttsIdle() {
+        if (tts == null || android.os.SystemClock.elapsedRealtime() - ttsUsed < 600000) return;
+        try { tts.shutdown(); } catch (Exception ignored) { }
+        tts = null; ttsReady = false; ttsPending.set(0);
+        Diag.log("10 phút không đọc: đóng giọng đọc của TV cho nhẹ");
+    }
     /* the speed set, and only when the voice is over 5 s late a little faster (1.2x, up to 1.5x at 20 s late) until it
        has caught up (under 2 s late). Every line is read in full, none is left out (the owner's choice, 25/11/2026) */
     private boolean catchOn = false;
@@ -173,7 +242,7 @@ public class OverlayService extends Service {
         return catchOn ? 1.15f + 0.45f * Math.min(1f, Math.max(0, lag - 2500) / 9500f) : 1f;
     }
     private LanServer lan;
-    private final Runnable hideRunnable = () -> { if (box != null) box.setVisibility(View.GONE); if (oldView != null) oldView.setVisibility(View.GONE); };
+    private final Runnable hideRunnable = () -> { if (erase != null) erase.want(false); if (box != null) box.setVisibility(View.GONE); if (oldView != null) oldView.setVisibility(View.GONE); };
 
     @Override
     public IBinder onBind(Intent intent) { return null; }
@@ -204,19 +273,8 @@ public class OverlayService extends Service {
         }
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         buildOverlay();
-        tts = new TextToSpeech(this, status -> {
-            if (status == TextToSpeech.SUCCESS) {
-                int r = tts.setLanguage(new Locale("vi", "VN"));
-                ttsReady = r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED;
-                try { tts.setSpeechRate(1.2f); } catch (Exception ignored) { }   // the TV's own voice at 1.0 trails behind the character
-                tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
-                    @Override public void onStart(String id) { synchronized (ttsAt) { Long a = ttsAt.pollFirst(); if (a != null) ttsLate = System.currentTimeMillis() - a; } }
-                    @Override public void onDone(String id) { ttsDone(); }
-                    @Override public void onError(String id) { ttsDone(); }
-                    @Override public void onStop(String id, boolean interrupted) { ttsDone(); }
-                });
-            }
-        });
+        Erase.look(this);
+        erase = new Erase(this, wm, zoneLayer, () -> { if (erBand) { erBand = false; applyStyle(); } });
         startPolling();
         main.postDelayed(watch, 4000);
         lan = new LanServer(this, prefs, j -> { Diag.rxLan++; handle(j); });
@@ -248,6 +306,7 @@ public class OverlayService extends Service {
     @Override
     public void onTrimMemory(int level) {
         super.onTrimMemory(level);
+        if (level >= 10 && level != 20) safePost(() -> zoneTrim(Long.MAX_VALUE, 120, 45000));   // the boxes of a menu that is open come again every 30 s: only left-over ones go
         if (level >= 10 && level != 20) Diag.log("Android báo TV thiếu bộ nhớ (mức " + level + ")");   // 20: only "the app is not on screen"
     }
 
@@ -391,7 +450,9 @@ public class OverlayService extends Service {
                 oldView.setTypeface(viView.getTypeface());
                 oldView.setMaxWidth(w);
                 float f = fs * 0.88f;
-                int h = 0;
+                int h = 0, rim = er() ? Math.round(f * 0.4f) : 0;   // the outline's room above and below
+                oldView.setPadding(0, rim, 0, rim);
+                if (rim > 0) oldView.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT); else { oldView.setShadowLayer(7f, 0f, 1f, Color.BLACK); oldView.setBackground(null); }
                 for (int i = 0; i < 8; i++) {
                     oldView.setTextSize(TypedValue.COMPLEX_UNIT_PX, f);
                     oldView.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
@@ -405,7 +466,13 @@ public class OverlayService extends Service {
                 int x = spot && "l".equals(covAl) ? xy[0] + rimX + box.getPaddingLeft() - rimX : spot && "r".equals(covAl) ? xy[0] + box.getWidth() - box.getPaddingRight() - w : cx - w / 2;
                 olp.width = w; olp.height = h;
                 olp.x = Math.max(0, Math.min(dm.widthPixels - w, x));
-                olp.y = top - h >= 0 ? top - h : bot + h <= dm.heightPixels ? bot : 0;
+                olp.y = top - h + rim >= 0 ? top - h + rim : bot + h <= dm.heightPixels ? bot - rim : 0;
+                if (rim > 0) {
+                    oldView.layout(0, 0, w, h);
+                    Halo hl = new Halo(0, 0);
+                    hl.bm = Erase.halo(oldView, oldView.getTotalPaddingLeft(), oldView.getTotalPaddingTop(), w, h, null, null);
+                    oldView.setBackground(hl);
+                }
                 wm.updateViewLayout(oldView, olp);
                 oldView.setVisibility(View.VISIBLE);
             } catch (Exception ignored) { }
@@ -455,6 +522,35 @@ public class OverlayService extends Service {
         return out.toString();
     }
 
+    /* 26/12/2026: every box of the screen text is a picture of its own; it could stay 300 s and there was no limit on how many.
+       Together they take at most the memory of one and a half full screens (a whole menu is under one), and 120 boxes; over that
+       the ones not heard of for the longest go first. The boxes of the menu that is open were just sent, so they stay */
+    private final HashMap<String, long[]> zoneMem = new HashMap<>();   // {bytes, order, when}
+    private long zoneSeq = 0;
+    private void zoneNote(String id, long bytes) {
+        zoneMem.put(id, new long[]{bytes, ++zoneSeq, android.os.SystemClock.elapsedRealtime()});
+        DisplayMetrics dm = new DisplayMetrics();
+        try { wm.getDefaultDisplay().getRealMetrics(dm); } catch (Exception e) { dm = getResources().getDisplayMetrics(); }
+        zoneTrim((long) dm.widthPixels * dm.heightPixels * 6, 120, Long.MAX_VALUE);
+    }
+    private void zoneTrim(long cap, int most, long olderMs) {   // on the main thread
+        zoneMem.keySet().retainAll(zoneViews.keySet());
+        java.util.List<String> ids = new java.util.ArrayList<>(zoneMem.keySet());
+        java.util.Collections.sort(ids, (a, b) -> Long.compare(zoneMem.get(a)[1], zoneMem.get(b)[1]));
+        long sum = 0, now = android.os.SystemClock.elapsedRealtime();
+        for (String id : ids) sum += zoneMem.get(id)[0];
+        int n = ids.size(), gone = 0;
+        for (int i = 0; i < ids.size() - 1; i++) {
+            long[] m = zoneMem.get(ids.get(i));
+            if (sum <= cap && n <= most && now - m[2] < olderMs) break;
+            Runnable r = zoneOff.get(ids.get(i));
+            if (r == null) continue;
+            main.removeCallbacks(r); r.run(); zoneMem.remove(ids.get(i)); sum -= m[0]; n--; gone++;
+        }
+        if (gone > 0) Diag.log("chữ trên màn hình: bỏ " + gone + " ô cũ cho nhẹ, còn " + n + " ô, " + (sum / 1048576) + " MB");
+        Diag.boxes = zoneViews.size();
+    }
+
     private void zoneShow(JSONObject j, String vi0) {
         final String id = j.optString("zid", "");
         if (id.isEmpty()) return;
@@ -485,7 +581,11 @@ public class OverlayService extends Service {
         if (!zimg.isEmpty()) {
             try {
                 byte[] d = Base64.decode(zimg.substring(zimg.indexOf(',') + 1), Base64.DEFAULT);
-                bm0 = android.graphics.BitmapFactory.decodeByteArray(d, 0, d.length);
+                android.graphics.BitmapFactory.Options bo = new android.graphics.BitmapFactory.Options();
+                bo.inJustDecodeBounds = true; android.graphics.BitmapFactory.decodeByteArray(d, 0, d.length, bo);
+                int most = Math.round((float) (j.optDouble("ziw", w) * getResources().getDisplayMetrics().widthPixels));
+                bo.inJustDecodeBounds = false; bo.inSampleSize = most > 0 && bo.outWidth >= most * 2 ? 2 : 1;   // drawn far bigger than this TV shows it: half is enough
+                bm0 = android.graphics.BitmapFactory.decodeByteArray(d, 0, d.length, bo);
             } catch (Throwable e) { bm0 = null; }
         }
         final android.graphics.Bitmap bm = bm0;
@@ -528,6 +628,7 @@ public class OverlayService extends Service {
                 final TextView vi2 = tv;
                 Runnable offI = () -> { zoneLayer.removeView(vi2); zoneViews.remove(id); zoneOff.remove(id); };
                 zoneOff.put(id, offI);
+                zoneNote(id, bm.getAllocationByteCount());
                 main.postDelayed(offI, hold > 0 ? hold * 1000L : 300000L);
                 return;
             }
@@ -537,6 +638,7 @@ public class OverlayService extends Service {
                 final TextView vs = tv;
                 Runnable offS = () -> { zoneLayer.removeView(vs); zoneViews.remove(id); zoneOff.remove(id); };
                 zoneOff.put(id, offS);
+                zoneNote(id, 4096);
                 main.postDelayed(offS, hold > 0 ? hold * 1000L : 300000L);
                 return;
             }
@@ -760,6 +862,61 @@ public class OverlayService extends Service {
     private boolean covBand = false;   // "Dải nền che chữ gốc": a band across the whole screen   // the game's colour around the original subtitle (0: none): "Che chữ gốc" hides the English in it
     // the game's own subtitle when the Vietnamese does not cover it: the Vietnamese goes right above it
     private double[] abv = null;
+    /* "Xóa chữ gốc, không nền" (26/12/2026): the English is hidden by the patches Hóng Sub sends (Erase), no band; covEw: how long
+       each English row is (part of the screen's width). erBand: no patch came for this line, so the band after all */
+    private volatile boolean covEr = false, erBand = false;
+    private double[] covEw = null;
+    private float[] barL = null, barR = null;
+    private boolean er() { return covEr && !erBand && cov != null; }
+    private final Runnable erLook = () -> {
+        if (!covEr || erBand || erase == null || erase.up() || box == null || box.getVisibility() != View.VISIBLE) return;
+        erBand = true;
+        Diag.log("miếng che chữ gốc không tới: dùng dải nền cho câu này");
+        applyStyle();
+    };
+    /* the outline of the letters now in the box, once they have their place (before the frame is drawn, so the line never shows without it) */
+    private void drawHalo() {
+        if (box == null || !(box.getBackground() instanceof Halo)) return;
+        try {
+            long t = android.os.SystemClock.elapsedRealtime();
+            ((Halo) box.getBackground()).bm = Erase.halo(viView, viView.getLeft() + viView.getTotalPaddingLeft(), viView.getTop() + viView.getTotalPaddingTop(), box.getWidth(), box.getHeight(), barL, barR);
+            box.getBackground().invalidateSelf();
+            haloMs = (int) (android.os.SystemClock.elapsedRealtime() - t);
+        } catch (Throwable e) { Crash.note(this, e); }
+    }
+    private volatile int haloMs = 0;
+    private boolean haloSoon = false;
+    private void haloNext() {
+        if (haloSoon || box == null) return;
+        haloSoon = true;
+        final android.view.ViewTreeObserver.OnPreDrawListener[] me = new android.view.ViewTreeObserver.OnPreDrawListener[1];
+        me[0] = () -> { haloSoon = false; try { box.getViewTreeObserver().removeOnPreDrawListener(me[0]); } catch (Exception ignored) { } drawHalo(); return true; };
+        box.getViewTreeObserver().addOnPreDrawListener(me[0]);
+        box.invalidate();
+    }
+    /* a row a little shorter than its English gets a little room between its letters until it is as long; much shorter: the letters
+       stay and the soft shadow goes on to both ends of the English */
+    private float eraseRows(int screenW) {
+        barL = barR = null;
+        CharSequence t = viView.getText();
+        if (t instanceof android.text.Spannable) for (Erase.Gap g : ((android.text.Spannable) t).getSpans(0, t.length(), Erase.Gap.class)) ((android.text.Spannable) t).removeSpan(g);
+        if (!er() || covEw == null) return 0;
+        String[] rows = t.toString().split("\n", -1);
+        double mx = 0; for (double v : covEw) mx = Math.max(mx, v);
+        barL = new float[rows.length]; barR = new float[rows.length];
+        float need = 0; int at = 0;
+        for (int i = 0; i < rows.length; i++) {
+            float w = viView.getPaint().measureText(rows[i]), to = (float) ((covEw.length == rows.length ? covEw[i] : rows.length == 1 ? mx : 0) * screenW);
+            int n = rows[i].length();
+            if (n > 1 && w > 0 && to > w + 2) {
+                if (to / w <= 1.1f) { if (t instanceof android.text.Spannable) ((android.text.Spannable) t).setSpan(new Erase.Gap((to - w) / n / viView.getTextSize()), at, at + n, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE); }
+                else { float gap = to - w; barL[i] = "l".equals(covAl) ? 0 : "r".equals(covAl) ? gap : gap / 2; barR[i] = gap - barL[i]; }
+                need = Math.max(need, to);
+            }
+            at += n + 1;
+        }
+        return need;
+    }
     // "đè đúng chỗ từng dòng": over the original text itself, its alignment and its letter size (on a 1080-line screen)
     private boolean covSpot = false; private String covAl = "c"; private int covFs = 0;
     private double[] covReg = null;   // the translation area on the computer (x, width): the box stays inside it (14/12/2026)
@@ -802,8 +959,8 @@ public class OverlayService extends Service {
                    sides, far more at the left and right, as the computer and the LG / Samsung TVs draw it (before: across the
                    whole screen, as dark as "Độ đậm nền sau chữ"). Here the box is still the original line's own; fitLines
                    knows the letters' size and puts the fading rims around it (bandRims) */
-                viView.setShadowLayer(4f, 0f, 1f, Color.BLACK);
-                box.setBackground(new SoftPatch(Color.BLACK, 255, 0, 0, true));
+                if (er()) { viView.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT); box.setBackground(new Halo(0, 0)); }
+                else { viView.setShadowLayer(4f, 0f, 1f, Color.BLACK); box.setBackground(new SoftPatch(Color.BLACK, 255, 0, 0, true)); }
             }
             if (!covBand) {
                 /* "Che chữ gốc" (12/2026): no hard box. The TV's HDMI picture cannot be blurred by an app on Android TV, so the
@@ -838,6 +995,7 @@ public class OverlayService extends Service {
         }
         try { wm.updateViewLayout(box, lp); } catch (Exception ignored) { }
         fitLines();
+        if (er()) { haloNext(); if (oldView != null && oldView.getVisibility() == View.VISIBLE) box.post(placeOld); }
     }
 
     /* "Cỡ chữ" as the computer draws it on its picture: one unit = the screen's height / 540, on every TV. Before, the
@@ -870,7 +1028,7 @@ public class OverlayService extends Service {
                 px = Math.max(px * 0.6f, Math.min(px * 1.5f, want));
             }
             viView.setTextSize(TypedValue.COMPLEX_UNIT_PX, px * k);
-            float need = 0;
+            float need = eraseRows(dm.widthPixels);
             for (String line : viView.getText().toString().split("\\n")) need = Math.max(need, viView.getPaint().measureText(line));
             int base = (int) (cov[2] * dm.widthPixels), maxW = (int) (prefs.width() / 100f * dm.widthPixels);
             // like the computer: inside the translation area; a line wider than that makes the letters smaller (fitLines below)
@@ -886,9 +1044,13 @@ public class OverlayService extends Service {
                    of the screen, so the box is not pushed aside: the lines keep their place and their size */
                 float f0 = px * k;
                 int coreH = Math.max(dp(26), (int) (cov[3] * dm.heightPixels * prefs.boxH() / 100f)), coreT = (int) ((cov[1] + cov[3] / 2) * dm.heightPixels) - coreH / 2;
+                if (er()) {   /* only room for the outline and the shadow round the letters */
+                    int hx = Math.max(0, Math.min(Math.round(f0 * 0.5f), Math.min(x, dm.widthPixels - x - bw))), hy = Math.max(0, Math.min(Math.round(f0 * 0.45f), Math.min(coreT, dm.heightPixels - coreT - coreH)));
+                    box.setBackground(new Halo(hx, hy));
+                } else {
                 int bandX = Math.max(0, Math.min(Math.round(f0 * 6.4f), Math.min(x, dm.widthPixels - x - bw)));
                 int bandY = Math.max(0, Math.min(Math.round(f0 * 0.78f), Math.min(coreT, dm.heightPixels - coreT - coreH)));
-                box.setBackground(new SoftPatch(Color.BLACK, 255, bandX, bandY, true));
+                box.setBackground(new SoftPatch(Color.BLACK, 255, bandX, bandY, true)); }
             }
             android.graphics.drawable.Drawable bgp = box.getBackground();
             int rim = bgp instanceof SoftPatch ? ((SoftPatch) bgp).fx : 0, rimY = bgp instanceof SoftPatch ? ((SoftPatch) bgp).fy : 0;
@@ -1008,24 +1170,22 @@ public class OverlayService extends Service {
                     p += ls[i].length() + 1;
                 }
             }
-            viView.setText(sb);
+            viView.setText(sb, TextView.BufferType.SPANNABLE);
+            if (erase != null) erase.want(covEr && cov != null);
+            erBand = false; main.removeCallbacks(erLook); if (covEr) main.postDelayed(erLook, 1500);
+            if (covBand && cov != null && (box.getBackground() instanceof Halo) != er()) applyStyle();   // the line before had to use the band
             boolean en1 = prefs.showEn() && en != null && !en.isEmpty();
             enView.setText(en1 ? en : "");
             enView.setVisibility(en1 ? View.VISIBLE : View.GONE);
             fitLines();
+            if (er()) haloNext();
             box.setVisibility(View.VISIBLE);
             if (nOld > 0) { box.post(placeOld); main.postDelayed(placeOld, 60); }   // once the newest line has its place
             final long sidNow = subSid;
             box.post(() -> Diag.drew = drewNow(sidNow));   // after the layout: what is really on the screen
             main.removeCallbacks(hideRunnable);
             main.postDelayed(hideRunnable, holdMs);
-            if (speakIt && ttsReady) {   // every line read in full: it waits for the one being read, faster when lines wait
-                int wait = ttsPending.getAndIncrement();
-                long now = System.currentTimeMillis(), lag;
-                synchronized (ttsAt) { if (wait == 0) ttsAt.clear(); lag = Math.max(wait > 0 ? ttsLate : 0, ttsAt.isEmpty() ? 0 : now - ttsAt.peekFirst()); ttsAt.addLast(now); }
-                try { tts.setSpeechRate(Math.min(3.5f, ttsBase * boost(lag))); } catch (Exception ignored) { }   // the TV's own voice: the speed set in the app (1.2 by default), faster when lines wait
-                tts.speak(sp != null ? sp : vi, TextToSpeech.QUEUE_ADD, ttsParams(), "line" + (++ttsSeq));
-            }
+            if (speakIt) ttsRead(sp != null ? sp : vi, "line" + (++ttsSeq), true);
         });
     }
 
@@ -1048,6 +1208,7 @@ public class OverlayService extends Service {
     private final Runnable watch = new Runnable() {
         @Override public void run() {
             if (hbOn && !zoneViews.isEmpty() && android.os.SystemClock.elapsedRealtime() - pcAt > PC_QUIET_MS) zonesClear();
+            ttsIdle();
             main.postDelayed(this, 4000);
         }
     };
@@ -1071,7 +1232,7 @@ public class OverlayService extends Service {
            still up, the TV keeps it (and puts it back if its timer took it off) */
         if (j.has("sv") && sameSnd(j) && j.optInt("sv", 0) == 1 && subSid > 0 && j.optLong("sid", -1) == subSid && !subCleared) {
             main.removeCallbacks(hideRunnable); main.postDelayed(hideRunnable, 9000);
-            safePost(() -> { if (box != null && box.getVisibility() != View.VISIBLE && viView != null && viView.length() > 0) { box.setVisibility(View.VISIBLE); box.post(placeOld); } });
+            safePost(() -> { if (box != null && box.getVisibility() != View.VISIBLE && viView != null && viView.length() > 0) { box.setVisibility(View.VISIBLE); if (erase != null) { erase.want(covEr && cov != null); erase.again(); } box.post(placeOld); } });
         }
         if (j.has("fsn")) {
             final int n = j.optInt("fsn", 0);
@@ -1089,7 +1250,8 @@ public class OverlayService extends Service {
             for (Runnable r : zoneOff.values()) main.removeCallbacks(r);
             zoneOff.clear();
             if (zoneLayer != null) zoneLayer.removeAllViews();
-            zoneViews.clear();
+            zoneViews.clear(); zoneMem.clear(); Diag.boxes = 0;
+            if (erase != null) erase.relay();
         });
     }
 
@@ -1112,7 +1274,8 @@ public class OverlayService extends Service {
                 if (img) { midsImg.add(mid); if (midsImg.size() > 400) midsImg.poll(); }
             }
         }
-        String vi = j.optString("vi", "");
+        if (j.optString("kind", "").equals("er")) { if (erase != null) erase.take(j); return; }   // the patch over the English letters: nothing else is in it
+        final String vi = j.optString("vi", "");
         // text size and position chosen on the computer
         int size = j.optInt("size", 0);
         String pos = j.optString("pos", "");
@@ -1135,6 +1298,10 @@ public class OverlayService extends Service {
             int gb = 0; String cb = j.optString("cbg", ""); if (cb.matches("^#[0-9A-Fa-f]{6}$")) { try { gb = Color.parseColor(cb); } catch (Exception ignored) { } }
             if (gb != covBg) { covBg = gb; changed = true; }
             boolean bn = nc != null && j.optInt("cband", 0) == 1; if (bn != covBand) { covBand = bn; changed = true; }
+            boolean en2 = bn && j.optInt("cer", 0) == 1; if (en2 != covEr) { covEr = en2; erBand = false; changed = true; if (!en2 && erase != null) erase.want(false); }
+            JSONArray ea = en2 ? j.optJSONArray("cew") : null; double[] ew = null;
+            if (ea != null && ea.length() > 0) { ew = new double[ea.length()]; for (int i = 0; i < ew.length; i++) ew[i] = ea.optDouble(i, 0); }
+            if (!java.util.Arrays.equals(ew, covEw)) { covEw = ew; changed = true; }
         }
         if (j.has("abv")) {
             JSONObject c = j.optJSONObject("abv");
@@ -1174,11 +1341,12 @@ public class OverlayService extends Service {
         boolean read = !pcOff && !j.optBoolean("pcv", false) && (j.has("speak") ? j.optBoolean("speak", false) : (prefs.speak() && !clipLive));
         // an area translation or a notice never cuts the line being read; only a subtitle or a setting change does
         boolean stops = pcOff || (j.has("speak") && !read && kind.equals("ctl"));   // 6/12/2026: a line shown but not read (the same line again, a box of several people redrawn) no longer cuts the line being read
-        if (stops && tts != null) { tts.stop(); ttsPending.set(0); }
+        if (stops) ttsStop();
+        if (read && j.has("speak") && !kind.equals("zone")) safePost(this::ttsOpen);   // this TV reads aloud: the voice is opened now, before the first line
         if (pcOff) clipStop();
         if (kind.equals("say")) {   // only the sound of a line, in the voice chosen on the computer
             sayAt = android.os.SystemClock.elapsedRealtime();
-            if (tts != null) { tts.stop(); ttsPending.set(0); }   // the TV's own voice never reads over it
+            ttsStop();   // the TV's own voice never reads over it
             if (!pcOff) clipAdd(j.optString("aud", ""), j.optString("mime", "audio/wav"), (float) Math.max(0.5, Math.min(2.5, j.optDouble("rate", 1))));
             return;
         }
@@ -1195,7 +1363,7 @@ public class OverlayService extends Service {
         else if (kind.equals("zone")) {
             zoneShow(j, vi);   // read aloud only when the area asks for it on the computer
             Diag.boxes = zoneViews.size();
-            if (!vi.isEmpty() && read && ttsReady) { ttsPending.incrementAndGet(); tts.speak(vi.replace("\n", ". ").replace("●", ""), TextToSpeech.QUEUE_ADD, ttsParams(), "zone" + (++ttsSeq)); }
+            if (!vi.isEmpty() && read) safePost(() -> ttsRead(vi.replace("\n", ". ").replace("●", ""), "zone" + (++ttsSeq), false));
         }
         else if (kind.equals("notice")) {
             // a message from Hóng Sub on the computer (app opened, PS5 waking...): shown, not read aloud
@@ -1249,7 +1417,7 @@ public class OverlayService extends Service {
             nr.sync(prefs.code());
             JSONObject x = new JSONObject().put("ip", LanServer.ip());
             if (crash != null && !crash.isEmpty()) x.put("crash", crash.length() > 380 ? crash.substring(0, 380) : crash);
-            x.put("tl", Diag.brief(crash != null && !crash.isEmpty() ? 420 : 800));   // what the TV drew and received, for Hóng Sub's report
+            x.put("er", 1).put("low", Erase.low); x.put("tl", Diag.brief(crash != null && !crash.isEmpty() ? 420 : 800));   // what the TV drew and received, for Hóng Sub's report
             viaNr = nr.tell(new JSONObject().put("kind", kind).put("vi", "tv " + Updater.current(this)).put("en", pack(x)));
         } catch (Exception ignored) { }
         /* honggame.store too, for a computer still on an older Hóng Sub: every hello, every other alive */
@@ -1362,8 +1530,9 @@ public class OverlayService extends Service {
     }
 
     /** a patch of one colour, opaque inside, fading to nothing over the last fx / fy pixels on every side */
-    static final class SoftPatch extends android.graphics.drawable.Drawable {
-        private final int col, alpha, fx, fy;
+    static class SoftPatch extends android.graphics.drawable.Drawable {
+        private final int col, alpha;
+        final int fx, fy;
         private final boolean band;   // the black band of "Dải nền che chữ gốc": an S curve out to the left and right
         private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
         private final android.graphics.Paint m = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
@@ -1402,5 +1571,13 @@ public class OverlayService extends Service {
         @Override public void setAlpha(int a) { }
         @Override public void setColorFilter(android.graphics.ColorFilter cf) { }
         @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+    }
+
+    /** the outline and shadow of the letters behind them (Erase.halo), instead of the band */
+    static final class Halo extends SoftPatch {
+        android.graphics.Bitmap bm = null;
+        private final android.graphics.Paint k = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
+        Halo(int fx, int fy) { super(Color.BLACK, 0, fx, fy, true); k.setColor(Color.BLACK); }
+        @Override public void draw(android.graphics.Canvas c) { if (bm != null) c.drawBitmap(bm, getBounds().left, getBounds().top, k); }
     }
 }

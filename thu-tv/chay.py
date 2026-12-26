@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""The TV app on a made-up Android TV (emulator), driven with the very messages Hóng Sub sends. Only on the test branch.
+python3 chay.py <label> <apk> <new 0|1>   ->  out/<label>_*.png, out/<label>.json"""
+import base64, functools, http.server, json, os, random, re, struct, subprocess, sys, threading, time, urllib.request, zlib
+L, APK, NEW = sys.argv[1], sys.argv[2], sys.argv[3] == '1'
+D = os.path.dirname(os.path.abspath(__file__)); OUT = os.path.join(os.getcwd(), 'out'); os.makedirs(OUT, exist_ok=True)
+P = 'store.honggame.hongsubtv'; R = {'ban': L}
+def adb(*a, t=60, raw=False):
+    r = subprocess.run(['adb', *a], capture_output=True, timeout=t); return r.stdout if raw else (r.stdout + r.stderr).decode('utf-8', 'replace').strip()
+class Q(http.server.SimpleHTTPRequestHandler):
+    def log_message(s, *a): pass
+threading.Thread(target=http.server.ThreadingHTTPServer(('0.0.0.0', 9000), functools.partial(Q, directory=D)).serve_forever, daemon=True).start()
+def post(o, t=8):
+    o = {k: v for k, v in o.items() if v is not None}; t0 = time.time()
+    q = urllib.request.Request('http://127.0.0.1:8765/sub', json.dumps(o).encode(), {'Content-Type': 'application/json'})
+    j = json.loads(urllib.request.urlopen(q, timeout=t).read()); j['_ms'] = round((time.time() - t0) * 1000, 1); return j
+def pss():
+    t = adb('shell', 'dumpsys', 'meminfo', P); g = lambda k: int((re.search(k + r':?\s+(\d+)', t) or [0, 0])[1]); return {'tong': round(g('TOTAL PSS') / 1024, 1) or round(g('TOTAL') / 1024, 1), 'java': round(g('Java Heap') / 1024, 1), 'native': round(g('Native Heap') / 1024, 1), 'do_hoa': round(g('Graphics') / 1024, 1)}
+def shot(n): open(f'{OUT}/{L}_{n}.png', 'wb').write(adb('exec-out', 'screencap', '-p', raw=True))
+def nen(n): adb('shell', 'am', 'start', '-n', 'store.thu.nen/.A', '--es', 'u', f'http://10.0.2.2:9000/{n}.jpg'); time.sleep(2.0)
+print(adb('uninstall', P)); print(adb('install', '-r', '-g', APK, t=240)); adb('root'); time.sleep(3); adb('wait-for-device')
+print(adb('shell', 'appops', 'set', P, 'SYSTEM_ALERT_WINDOW', 'allow')); adb('logcat', '-c')
+print(adb('shell', 'am', 'start-foreground-service', '-n', P + '/.OverlayService')); adb('forward', 'tcp:8765', 'tcp:8765'); time.sleep(12)
+R['ping'] = json.loads(urllib.request.urlopen('http://127.0.0.1:8765/ping', timeout=10).read()); print(R['ping'])
+R['luong'] = len(adb('shell', f'ls /proc/$(pidof {P})/task').split()); R['mem_mo'] = pss(); print('mem', R['mem_mo'], 'luong', R['luong'])
+T = json.load(open(D + '/tin.json')); sid = 100; n = 0; M = {}
+def sub(m, **k):
+    global sid; sid += 1; o = dict(m); o.update(sid=sid, mid='m%d%d' % (sid, int(time.time()))); o.update(k); return post(o)
+def er(m, **k):
+    global n; n += 1; o = dict(m); o.update(n=n, sid=sid); o.update(k); return post(o)
+for m in T:
+    nen(m['name']); shot(m['name'] + '_goc'); a = sub(m['sub'][1]); b = er(m['er'][1]) if NEW else None; time.sleep(0.9); shot(m['name']); M[m['name']] = [a['_ms'], b and b['_ms'], b and b.get('ers'), a.get('tl', '')[:200]]; post({'kind': 'clr', 'vi': '', 'sid': sid}); time.sleep(.3)
+R['cau'] = M; R['mem_sau_cau'] = pss()
+# a line whose patch never comes: the band after 1.5 s
+if NEW: m = T[-1]; nen(m['name']); sub(m['sub'][1]); time.sleep(2.2); shot('khong_mieng'); er(m['er'][1]); time.sleep(.6); shot('co_mieng_lai')
+# how long a line takes to be on the screen, alone and with five patches a second
+def appear(k):
+    s = sub(T[k % len(T)]['sub'][1]); t0 = time.time() - s['_ms'] / 1000
+    while time.time() - t0 < 4:
+        j = post({'kind': 'hb', 'hb': 3, 'vi': ''})
+        if 've sid %d ' % sid in j.get('tl', ''): return round((time.time() - t0) * 1000)
+        time.sleep(.01)
+    return None
+md = lambda l: sorted(x for x in l if x is not None)[len(l) // 2] if any(x is not None for x in l) else None
+A = [];
+for k in range(16): A.append(appear(k)); time.sleep(.5)
+R['hien_cau_ms'] = {'giua': md(A), 'lau_nhat': max(x or 0 for x in A)}
+if NEW:
+    stop = []; E = []
+    def flow():
+        k = 0
+        while not stop:
+            t0 = time.time()
+            try: E.append(er(T[k // 5 % len(T)]['er'][1])['_ms'])
+            except Exception as e: E.append(None)
+            k += 1; time.sleep(max(0, .2 - (time.time() - t0)))
+    th = threading.Thread(target=flow); th.start(); B = []
+    for k in range(24): B.append(appear(k)); time.sleep(.7)
+    stop.append(1); th.join(); j = er(T[0]['er'][1]); R['hien_cau_co_mieng_ms'] = {'giua': md(B), 'lau_nhat': max(x or 0 for x in B)}; R['mieng'] = {'gui': len(E), 'tra_loi_giua': md(E), 'lau_nhat': max(x or 0 for x in E), 'ers': j.get('ers')}
+R['mem_sau_mieng'] = pss(); post({'kind': 'clr', 'vi': '', 'sid': sid + 1})
+# the screen text: 5 menus of 60 boxes each as pictures, new names every time as a run of menus leaves them, then the menu is closed
+def png(w, h, c):
+    r = b''.join(b'\0' + bytes(c) * w for _ in range(h)); k = lambda t, d: struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d)); return 'data:image/png;base64,' + base64.b64encode(b'\x89PNG\r\n\x1a\n' + k(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 6, 0, 0, 0)) + k(b'IDAT', zlib.compress(r)) + k(b'IEND', b'')).decode()
+z = [png(620, 64, (40 + i * 30, 90, 160, 230)) for i in range(5)]
+for a in range(5):
+    for i in range(60): post({'kind': 'zone', 'zid': 'z%d_%d' % (a, i), 'vi': 'x', 'x': .05 + (i % 3) * .31, 'y': .02 + (i // 3) * .048, 'w': .29, 'h': .04, 'zimg': z[a], 'zix': .05 + (i % 3) * .31, 'ziy': .02 + (i // 3) * .048, 'ziw': .29, 'zih': .04})
+    if a == 0: time.sleep(1); R['mem_1_menu'] = pss()
+time.sleep(1.5); R['mem_5_menu'] = pss(); shot('menu'); R['o_con'] = post({'kind': 'hb', 'hb': 3, 'vi': ''}).get('tl', '')[:420]
+post({'kind': 'zone', 'zclr': 1, 'vi': ''}); time.sleep(1); adb('shell', f'kill -10 $(pidof {P})'); time.sleep(4); R['mem_dong_menu'] = pss()
+# reading aloud: the voice opens at the first word of it
+post({'kind': 'ctl', 'vi': '', 'speak': True, 'rd': True}); sub(T[0]['sub'][1], speak=True, rd=True); time.sleep(6); R['luong_cuoi'] = len(adb('shell', f'ls /proc/$(pidof {P})/task').split())
+time.sleep(50); R['nhat_ky'] = adb('shell', f'cat /data/data/{P}/shared_prefs/*.xml')[-6000:]; R['loi'] = [l for l in adb('logcat', '-d', '-s', 'AndroidRuntime:E', 'System.err:W').split('\n') if P in l or 'Exception' in l][:20]; R['song'] = bool(adb('shell', 'pidof', P))
+json.dump(R, open(f'{OUT}/{L}.json', 'w'), ensure_ascii=False, indent=1); print(json.dumps(R, ensure_ascii=False, indent=1))
