@@ -625,7 +625,8 @@ public class OverlayService extends Service {
                 bg.setCornerRadius(dp(5));
                 tv.setBackground(bg);
                 zoneViews.put(id, tv);
-                zoneLayer.addView(tv);
+                if (zonesHid) tv.setVisibility(View.INVISIBLE);
+                zoneLayer.addView(tv, layV != null && zoneLayer.indexOfChild(layV) >= 0 ? zoneLayer.indexOfChild(layV) : zoneLayer.getChildCount());   // under the subtitle
             }
             if (bm != null) {
                 DisplayMetrics dmi = new DisplayMetrics();
@@ -1287,6 +1288,17 @@ public class OverlayService extends Service {
         }
     }
 
+    /* while a menu's list rolls in the game Hóng Sub has the texts hidden (27/12/2026): the Vietnamese would stand on other rows; when it stands
+       still they get their new places and are shown again. Never longer than 3 s without a word */
+    private boolean zonesHid = false;
+    private final Runnable zonesBack = () -> zonesHide(false);
+    private void zonesHide(boolean on) {
+        zonesHid = on;
+        main.removeCallbacks(zonesBack);
+        if (on) main.postDelayed(zonesBack, 3000);
+        for (View v : zoneViews.values()) v.setVisibility(on ? View.INVISIBLE : View.VISIBLE);
+    }
+
     /** every area box off the TV (on the main thread) */
     private void zonesClear() {
         safePost(() -> {
@@ -1406,6 +1418,7 @@ public class OverlayService extends Service {
             if (!stale) { subCleared = true; main.removeCallbacks(hideRunnable); safePost(hideRunnable); } else Diag.dup++;
         }   // the game's own subtitle is gone: so is the Vietnamese
         else if (kind.equals("zone") && j.optInt("zclr", 0) == 1) zonesClear();   // Hóng Sub stopped: every area box off
+        else if (kind.equals("zone") && j.has("zhid")) { final boolean hid = j.optInt("zhid", 0) == 1; safePost(() -> zonesHide(hid)); }   // a list rolls: hidden until it stands
         else if (kind.equals("zone")) {
             zoneShow(j, vi);   // read aloud only when the area asks for it on the computer
             Diag.boxes = zoneViews.size();

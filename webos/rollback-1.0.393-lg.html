@@ -830,7 +830,7 @@ function drClean(h){
         else { var keep={}, st=c.getAttribute('style'), cl=c.getAttribute('class'), src=c.getAttribute('src');
           if(st&&!/url\(|expression|[<>]/i.test(st)) keep.style=st;
           if(cl==='who'||cl==='key') keep['class']=cl;
-          if(t==='IMG'&&src&&/^data:image\/(png|jpeg);base64,[A-Za-z0-9+\/=]+$/.test(src)) keep.src=src;
+          if(t==='IMG'&&src&&/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+\/=]+$/.test(src)) keep.src=src;
           while(c.attributes.length) c.removeAttribute(c.attributes[0].name);
           for(var a in keep) if(keep.hasOwnProperty(a)) c.setAttribute(a,keep[a]);
           if(t==='IMG'&&!keep.src) el.removeChild(c); else walk(c); } }
@@ -840,7 +840,7 @@ function drClean(h){
 function drLayer(){
   if(DR.layer) return DR.layer;
   var st=document.createElement('style');
-  st.textContent='#drw{position:fixed;left:0;top:0;width:100%;height:100%;pointer-events:none;overflow:hidden}#drw .b{position:absolute;box-sizing:border-box;margin:0;padding:0;overflow:visible}'
+  st.textContent='#drw{position:fixed;left:0;top:0;width:100%;height:100%;pointer-events:none;overflow:hidden}#drw.zh .z{visibility:hidden}#drw .b{position:absolute;box-sizing:border-box;margin:0;padding:0;overflow:visible}'
     +'#drw .t{position:absolute;box-sizing:border-box;margin:0;padding:0;white-space:nowrap;font-weight:700;color:#fff;text-align:center;overflow:visible}#drw .who{color:#FFC400;margin-right:.3em}'
     +'#drw .key{display:inline-block;height:1.08em;width:1.08em;vertical-align:-.2em;margin:0 .08em;border-radius:.2em}#drw span.key{height:auto;width:auto;padding:0 .3em;font-size:.82em;line-height:1.25;border:.1em solid currentColor;border-radius:.35em;vertical-align:.05em}';
   document.head.appendChild(st);
@@ -855,15 +855,18 @@ function drMk(it,cls,sx,sy){ var e=document.createElement('div'), r=it.r||[0,0,0
   return e; }
 /* every piece exactly as wide as in Hóng Sub: this TV's own letters may come out a hair wider or narrower */
 function drWide(el){ var L=el.querySelectorAll('[data-w]'), W=[], i, k; for(i=0;i<L.length;i++) W[i]=L[i].firstChild&&L[i].firstChild.offsetWidth||0; for(i=0;i<L.length;i++){ k=W[i]>0?+L[i].getAttribute('data-w')/W[i]:1; if(k>.8&&k<1.25&&Math.abs(k-1)>.002){ L[i].style.webkitTransformOrigin=L[i].style.transformOrigin='0 50%'; L[i].style.webkitTransform=L[i].style.transform='scaleX('+k.toFixed(4)+')'; } } }
+function drHide(on){ clearTimeout(DR.ht); drLayer().className=on?'zh':''; if(on) DR.ht=setTimeout(function(){ drLayer().className=''; },3000); }
 function drOff(id){ if(id==='m'){ mkOff(); return; } var b=DR.BX[id]; if(b&&b.el&&b.el.parentNode) b.el.parentNode.removeChild(b.el); if(b) b.el=null; }
 function drClear(){ for(var id in DR.BX) if(DR.BX.hasOwnProperty(id)) drOff(id); DR.BX={}; }
 function drBox(j){
   if(j.b==='m'){ mkTake(j); return; }
+  if(j.b==='@'){ if(String(j.snd||'')!==DR.hs||+j.d>(DR.hd||0)){ DR.hs=String(j.snd||''); DR.hd=+j.d||0; drHide(!j.g); } return; }   /* a list rolls: the screen texts are hidden until it stands */
   var id=String(j.b).slice(0,40), snd=String(j.snd||''), d=+j.d||0, cur=DR.BX[id];
   if(cur&&cur.snd===snd&&d<=cur.d) return;
-  drOff(id); DR.BX[id]={snd:snd,d:d,el:null};
+  /* a screen text's new picture: the old one stays until the new one can be seen */
+  var pic=id.charAt(0)==='z'&&j.g&&cur&&cur.el&&/<img/.test(j.h||'')?cur.el:null; if(pic) DR.BX[id].el=null; else drOff(id); DR.BX[id]={snd:snd,d:d,el:null};
   if(!j.g){ if(id==='s'&&!mkAh()) mkOff(); return; }   /* the line is gone: so is its patch, unless it is already the next line's */
-  var el=drMk(j,'b'+(j.c?'':' t'),drSx(),drSy()); drLayer().appendChild(el); drWide(el); if(id==='s') MK.ah=0; DR.BX[id].el=el; if(id.charAt(0)==='z'){ DR.BX[id].q=++drQ; DR.BX[id].sz=(j.h||'').length; drCap(); } }
+  var el=drMk(j,'b'+(j.c?'':' t'),drSx(),drSy()); drLayer().appendChild(el); if(id.charAt(0)==='z') el.className+=' z'; if(pic){ var gone=0, old9=function(){ if(gone) return; gone=1; if(pic.parentNode) pic.parentNode.removeChild(pic); }, im9=el.querySelector('img'); if(im9&&!im9.complete){ im9.onload=im9.onerror=old9; setTimeout(old9,250); } else old9(); } drWide(el); if(id==='s') MK.ah=0; DR.BX[id].el=el; if(id.charAt(0)==='z'){ DR.BX[id].q=++drQ; DR.BX[id].sz=(j.h||'').length; drCap(); } }
 /* what Hóng Sub has up now (every 2 s): a box no longer listed goes; one drawn there but not here is asked for again */
 function drAll(j){
   var snd=String(j.snd||''), list={}, need=[], p=String(j.ids||'').split(','), id;
