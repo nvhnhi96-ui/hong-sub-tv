@@ -1059,18 +1059,23 @@ function setupIpc() {
       const t0 = Date.now(), wait = setInterval(() => { if ((next >= ips.length && open === 0) || Date.now() - t0 > 9000) { clearInterval(wait); setTimeout(() => resolve(Object.values(found)), 900); } }, 200);
     }, 1800);
   }));
-  function tvHttp(ip, pathname, body) {
+  /* the colours behind the erased letters go 10 times a second: one connection kept open for them, not a new one each time (27/12/2026) */
+  let tvKeep = null;
+  function tvHttp(ip, pathname, body, again) {
     return new Promise((resolve) => {
       const http = require('http');
+      const keep = !again && !!body && body.kind === 'er';
+      if (keep && !tvKeep) tvKeep = new http.Agent({ keepAlive: true, maxSockets: 2, maxFreeSockets: 1, timeout: 8000 });
       if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(String(ip || ''))) return resolve({ ok: false, err: 'ip' });
       const data = body ? Buffer.from(JSON.stringify(body)) : null;
       const req = http.request({ host: ip, port: 8765, path: pathname, method: data ? 'POST' : 'GET', timeout: 3000,
-        headers: data ? { 'Content-Type': 'application/json', 'Content-Length': data.length } : {} }, (res) => {
+        ...(keep ? { agent: tvKeep } : {}),
+        headers: data ? { 'Content-Type': 'application/json', 'Content-Length': data.length, ...(keep ? { 'X-HS-Keep': '1' } : {}) } : {} }, (res) => {
         let t = ''; res.on('data', (c) => { t += c; });
         res.on('end', () => { try { resolve(Object.assign({ ok: res.statusCode === 200 }, JSON.parse(t || '{}'))); } catch (e) { resolve({ ok: res.statusCode === 200 }); } });
       });
       req.on('timeout', () => { req.destroy(); resolve({ ok: false, err: 'timeout' }); });
-      req.on('error', (e) => resolve({ ok: false, err: e.code || e.message }));
+      req.on('error', (e) => { if (keep && req.reusedSocket) { tvHttp(ip, pathname, body, true).then(resolve); return; } resolve({ ok: false, err: e.code || e.message }); });   /* the TV had just closed the kept connection: once more on a new one */
       if (data) req.write(data);
       req.end();
     });

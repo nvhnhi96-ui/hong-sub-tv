@@ -3,7 +3,6 @@ package store.honggame.hongsubtv;
 import android.app.ActivityManager;
 import android.content.Context;
 import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.graphics.BlurMaskFilter;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -29,21 +28,24 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * "Xóa chữ gốc, không nền" on this TV (26/12/2026, shop: "phụ đề trên TV phải giống kiểu Xóa chữ gốc trong app, không còn dải đen").
- * The game comes straight from the PS5 over HDMI: an app cannot change that picture, only lie on top of it.
- *  - the patch: Hóng Sub sends a small see-through picture (about 320 x 55) of the English letters' strokes filled with the
- *    colours of the scene around them, at most 5 a second; it is put exactly over the English, under the Vietnamese
- *  - the Vietnamese gets a thick dark outline and a soft shadow, drawn once for each line (Halo)
- * How long each patch took from arriving here to being on the screen is kept, told to Hóng Sub with every answer and written
- * in the diary; a TV that falls behind says so and gets fewer, then none (the black band again).
+ * "Xóa chữ gốc, không nền" on this TV (26/12/2026; made anew 27/12/2026, shop: "TV hiển thị giống app nhất có thể").
+ * The game comes straight from the PS5 over HDMI: an app cannot change that picture, only lie on top of it. Everything is worked out in
+ * Hóng Sub; here it is only put where it says:
+ *  - the strokes of the English letters, once for each line ("E1": a grid of colours, and the strokes as runs of no / yes), as soon as
+ *    Hóng Sub sees them, also before the Vietnamese is there (ah: they stay up to 4 s without a line)
+ *  - then only the grid of colours behind the strokes (c), 10 a second while the scene moves, nothing while it stands still. It is laid
+ *    smoothly over the strokes kept here
+ *  - the Vietnamese, piece by piece (Lay)
+ * How long each one took from arriving here to being on the screen is kept, told to Hóng Sub with every answer and written in the diary;
+ * a TV that falls behind says so and gets fewer, then none (the black band again).
  */
 final class Erase {
-    /* told to Hóng Sub: this app knows the patch; little memory (off unless asked for); slow, ms, longest, shown, left out */
-    static volatile int low = 0, slow = 0, ms = 0, max = 0, shown = 0, drop = 0, lag = 0;
+    /* told to Hóng Sub: little memory (off unless asked for); slow, ms, longest, shown, came late (an older one after a newer), for a line already gone; need: these strokes are not here, once more */
+    static volatile int low = 0, slow = 0, ms = 0, max = 0, shown = 0, late = 0, gone = 0, lag = 0, need = 0;
 
     static JSONArray stat() {
         JSONArray a = new JSONArray();
-        a.put(slow).put(ms).put(max).put(shown).put(drop);
+        a.put(slow).put(ms).put(max).put(shown).put(late).put(gone);
         slow = 0;   // told once
         return a;
     }
@@ -59,19 +61,26 @@ final class Erase {
         } catch (Throwable ignored) { }
     }
 
+    private static final long AHEAD_MS = 4000;
     private final Context ctx;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final WindowManager wm;
     private final FrameLayout layer;
     private final Runnable onShown;     // the first patch of a line is up
     private ImageView view;
-    /* three pictures in turn: one on the screen, one that may still be drawn by the last frame, one to decode into. No new
-       memory for each patch (5 a second would keep the TV's memory cleaner busy) */
+    /* three pictures in turn: one on the screen, one that may still be drawn by the last frame, one to work on. No new
+       memory for each grid of colours (10 a second would keep the TV's memory cleaner busy) */
     private final Bitmap[] buf = new Bitmap[3];
     private int turn = 0;
     private String snd = "";
-    private long lastN = 0;
+    private long lastN = 0, key = -1;
+    private int W, H, cw, ch, gr;       // the strokes: points, the grid of colours over them, how grainy the ground is
+    private byte[] mask, noise;         // how much of each point is covered (0..5), its own grain
+    private int[] px, xi, xf;
+    private double rx, ry, rw, rh;      // their place, parts of the screen
     private volatile long upAt = 0;     // when the patch now up was put there; 0: none
+    private volatile long heardAt = 0;  // the last word about the strokes, "none" too
+    private volatile long ahAt = 0;     // strokes of a line that is still on its way
     private volatile boolean wanted = false;
     private final long[] last = new long[8];
     private int nLast = 0;
@@ -81,12 +90,18 @@ final class Erase {
     Erase(Context c, WindowManager w, FrameLayout l, Runnable shown) { ctx = c; wm = w; layer = l; onShown = shown; }
 
     boolean up() { return upAt > 0; }
+    /** Hóng Sub said something about the strokes of this line (also "none to cover") in the last while */
+    boolean heard(long ms) { return heardAt > 0 && SystemClock.elapsedRealtime() - heardAt < ms; }
 
-    /** a line is up whose English is to be erased (true), or none is (false: the patch goes too) */
-    void want(boolean on) { wanted = on; if (!on) hide(); }
-
-    /** every view of the layer was taken off: the patch's own goes back in at the next patch */
-    void relay() { view = null; upAt = 0; }
+    /** a line is up whose English is to be erased (true), or none is (false: the patch goes too, unless it is already the next line's) */
+    void want(boolean on) {
+        wanted = on;
+        if (on) { ahAt = 0; return; }
+        long left = AHEAD_MS - (SystemClock.elapsedRealtime() - ahAt);
+        if (ahAt > 0 && left > 0) { main.removeCallbacks(ahEnd); main.postDelayed(ahEnd, left + 100); return; }
+        hide();
+    }
+    private final Runnable ahEnd = () -> { if (!wanted && SystemClock.elapsedRealtime() - ahAt >= AHEAD_MS) hide(); };
 
     void hide() {
         upAt = 0;
@@ -96,44 +111,40 @@ final class Erase {
     /** the same line is put back (this TV's own timer had taken it off): its patch too. Hóng Sub sends no new one while the colours are the same */
     void again() { main.post(() -> { if (wanted && view != null && upAt == 0 && view.getDrawable() != null) { view.setVisibility(View.VISIBLE); upAt = SystemClock.elapsedRealtime(); } }); }
 
-    /** one patch, on the network's thread: made into a picture here, the screen's thread only puts it up */
+    /** one message, on the network's thread: made into a picture here, the screen's thread only puts it up */
     synchronized void take(JSONObject j) {
         final long t0 = SystemClock.elapsedRealtime();
         String s = j.optString("snd", "");
         long n = j.optLong("n", 0);
-        if (s.equals(snd) && n > 0 && n <= lastN && lastN - n < 1000) { drop++; return; }   // an older one arriving late
-        snd = s; lastN = n;
-        if (j.optInt("off", 0) == 1) { hide(); return; }
+        if (s.equals(snd) && n > 0 && n <= lastN && lastN - n < 1000) { late++; return; }   // an older one arriving after a newer
+        if (!s.equals(snd)) key = -1;
+        snd = s; lastN = n; heardAt = t0;
+        if (j.optInt("off", 0) == 1) { key = -1; ahAt = 0; hide(); return; }
         if (layer == null) return;
-        String im = j.optString("im", "");
-        final boolean tiny = im.startsWith("E1:");
-        int c = im.indexOf("base64,");
-        if (!tiny && c < 0 || im.length() > 120_000) return;
-        final double x = j.optDouble("x", 0), y = j.optDouble("y", 0), w = j.optDouble("w", 0), h = j.optDouble("h", 0);
-        if (!(w > 0.005 && w < 1.2 && h > 0.005 && h < 0.6)) return;
         if (j.optInt("lg", 0) > 0) lag = j.optInt("lg", 0);
-        final Bitmap bm;
+        if (j.optInt("ah", 0) == 1 && !wanted) { ahAt = t0; main.removeCallbacks(ahEnd); main.postDelayed(ahEnd, AHEAD_MS + 100); }
+        else if (!wanted) { gone++; return; }
+        else if (j.optInt("ah", 0) == 1) ahAt = t0;
+        String im = j.optString("im", "");
+        byte[] c;
         try {
-            if (tiny) {
-                Bitmap t = tiny(im);
-                if (t == null) return;
-                bm = t;
+            if (!im.isEmpty()) {
+                c = im.length() < 120_000 && im.startsWith("E1:") ? strokes(im, j.optInt("gr", 0)) : null;
+                if (c == null) return;
+                key = j.optLong("k", 0);
+                rx = j.optDouble("x", 0); ry = j.optDouble("y", 0); rw = j.optDouble("w", 0); rh = j.optDouble("h", 0);
+                if (!(rw > 0.005 && rw < 1.2 && rh > 0.005 && rh < 0.6)) { key = -1; return; }
             } else {
-            byte[] d = Base64.decode(im.substring(c + 7), Base64.DEFAULT);
-            turn = (turn + 1) % buf.length;
-            BitmapFactory.Options o = new BitmapFactory.Options();
-            o.inMutable = true;
-            o.inSampleSize = 1;
-            o.inBitmap = buf[turn];
-            Bitmap b;
-            try { b = BitmapFactory.decodeByteArray(d, 0, d.length, o); }
-            catch (IllegalArgumentException e) { o.inBitmap = null; b = BitmapFactory.decodeByteArray(d, 0, d.length, o); }   // this one is bigger than the picture kept for it
-            if (b == null) return;
-            buf[turn] = bm = b;
+                if (key < 0 || key != j.optLong("k", -2)) { need = 1; return; }   // this app started again meanwhile: the strokes once more
+                c = Base64.decode(j.optString("c", ""), Base64.DEFAULT);
             }
         } catch (Throwable e) { return; }
+        final Bitmap bm;
+        try { bm = lay(c); } catch (Throwable e) { return; }
+        if (bm == null) return;
+        final double x = rx, y = ry, w = rw, h = rh;
         main.post(() -> {
-            if (!wanted) { drop++; return; }
+            if (!wanted && !(ahAt > 0 && SystemClock.elapsedRealtime() - ahAt < AHEAD_MS)) { gone++; return; }
             try {
                 DisplayMetrics dm = new DisplayMetrics();
                 wm.getDefaultDisplay().getRealMetrics(dm);
@@ -142,10 +153,10 @@ final class Erase {
                     view.setScaleType(ImageView.ScaleType.FIT_XY);
                     layer.addView(view, 0);
                 }
-                int L = (int) Math.round(x * dm.widthPixels), T = (int) Math.round(y * dm.heightPixels), W = Math.max(1, (int) Math.round(w * dm.widthPixels)), H = Math.max(1, (int) Math.round(h * dm.heightPixels));
+                int L = (int) Math.round(x * dm.widthPixels), T = (int) Math.round(y * dm.heightPixels), Wp = Math.max(1, (int) Math.round(w * dm.widthPixels)), Hp = Math.max(1, (int) Math.round(h * dm.heightPixels));
                 FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) view.getLayoutParams();
-                if (lp.width != W || lp.height != H || lp.leftMargin != L || lp.topMargin != T) {
-                    lp.width = W; lp.height = H; lp.leftMargin = L; lp.topMargin = T;
+                if (lp.width != Wp || lp.height != Hp || lp.leftMargin != L || lp.topMargin != T) {
+                    lp.width = Wp; lp.height = Hp; lp.leftMargin = L; lp.topMargin = T;
                     view.setLayoutParams(lp);
                 }
                 android.graphics.drawable.BitmapDrawable bd = new android.graphics.drawable.BitmapDrawable(ctx.getResources(), bm);
@@ -160,33 +171,66 @@ final class Erase {
         });
     }
 
-    /** the small form that comes through the Cloudflare relay, one per line (ertTiny in Hóng Sub): a grid of colours, and the strokes as runs of no / yes, half a byte each */
-    private static Bitmap tiny(String t) {
-        try {
-            String[] p = t.split(":"), z = p[1].split(",");
-            int W = Integer.parseInt(z[0]), H = Integer.parseInt(z[1]), cw = Integer.parseInt(z[2]), ch = Integer.parseInt(z[3]);
-            byte[] s = Base64.decode(p[2], Base64.DEFAULT), r = Base64.decode(p[3], Base64.DEFAULT);
-            if (W < 1 || W > 400 || H < 1 || H > 200 || cw < 2 || cw > 32 || ch < 2 || ch > 16 || s.length < cw * ch * 2) return null;
-            float[][] c = new float[cw * ch][3];
-            for (int i = 0; i < c.length; i++) { int n = (s[i * 2] & 255) << 8 | (s[i * 2 + 1] & 255); c[i][0] = (n >> 11) * 255f / 31; c[i][1] = (n >> 5 & 63) * 255f / 63; c[i][2] = (n & 31) * 255f / 31; }
-            int[] px = new int[W * H];
-            int k = 0, bit = 0, i = 0, all = r.length * 2;
-            while (i < px.length && k < all) {
-                int n = 0, v;
-                do { v = (k & 1) == 0 ? (r[k >> 1] >> 4) & 15 : r[k >> 1] & 15; k++; n += v; } while (v == 15 && k < all);
-                for (int e = Math.min(px.length, i + n); i < e; i++) {
-                    if (bit == 0) continue;
-                    float fx = Math.max(0, Math.min(cw - 1, (i % W + .5f) * cw / W - .5f)), fy = Math.max(0, Math.min(ch - 1, (i / W + .5f) * ch / H - .5f));
-                    int x0 = (int) fx, y0 = (int) fy, x1 = Math.min(cw - 1, x0 + 1), y1 = Math.min(ch - 1, y0 + 1);
-                    float tx = fx - x0, ty = fy - y0;
-                    int q = 0xFF;
-                    for (int j = 0; j < 3; j++) q = q << 8 | Math.round((c[y0 * cw + x0][j] * (1 - tx) + c[y0 * cw + x1][j] * tx) * (1 - ty) + (c[y1 * cw + x0][j] * (1 - tx) + c[y1 * cw + x1][j] * tx) * ty);
-                    px[i] = q;
-                }
-                bit ^= 1;
+    /** "E1:width,height,columns,rows:colours:runs" (ertE1 in Hóng Sub), half a byte a run: the strokes are kept, the colours given back */
+    private byte[] strokes(String t, int grain) {
+        String[] p = t.split(":"), z = p[1].split(",");
+        int w = Integer.parseInt(z[0]), h = Integer.parseInt(z[1]), gw = Integer.parseInt(z[2]), gh = Integer.parseInt(z[3]);
+        byte[] s = Base64.decode(p[2], Base64.DEFAULT), r = Base64.decode(p[3], Base64.DEFAULT);
+        if (w < 1 || w > 800 || h < 1 || h > 320 || gw < 2 || gw > 32 || gh < 2 || gh > 16 || s.length < gw * gh * 2) return null;
+        int n = w * h, k = 0, bit = 0, i = 0, all = r.length * 2;
+        byte[] a = new byte[n];
+        while (i < n && k < all) {
+            int m = 0, v;
+            do { v = (k & 1) == 0 ? (r[k >> 1] >> 4) & 15 : r[k >> 1] & 15; k++; m += v; } while (v == 15 && k < all);
+            int e = Math.min(n, i + m);
+            if (bit == 1) java.util.Arrays.fill(a, i, e, (byte) 1);
+            i = e; bit ^= 1;
+        }
+        W = w; H = h; cw = gw; ch = gh; gr = Math.max(0, Math.min(20, grain));
+        if (mask == null || mask.length < n) { mask = new byte[n]; px = new int[n]; }
+        for (int y = 0, o = 0; y < h; y++) for (int x = 0; x < w; x++, o++) {   // a little soft at the edges: how many of the 9 points round it are strokes
+            int c = 0;
+            for (int q = Math.max(0, y - 1); q <= y + 1 && q < h; q++) { int b = q * w + x; c += a[b] + (x > 0 ? a[b - 1] : 0) + (x < w - 1 ? a[b + 1] : 0); }
+            mask[o] = (byte) Math.min(5, c);
+        }
+        if (gr > 0) {
+            if (noise == null) { noise = new byte[4099]; java.util.Random rd = new java.util.Random(7); for (int q = 0; q < noise.length; q++) noise[q] = (byte) Math.round((rd.nextFloat() + rd.nextFloat() - 1) * 39); }   // sixteenths: 2.45 times the strength at most
+        }
+        if (xi == null || xi.length < w) { xi = new int[w]; xf = new int[w]; }
+        for (int x = 0; x < w; x++) { float f = Math.max(0, Math.min(cw - 1, (x + .5f) * cw / w - .5f)); xi[x] = (int) f; xf[x] = Math.round((f - (int) f) * 256); }
+        return s;
+    }
+
+    /** the grid of colours laid smoothly over the strokes: 3 bytes a colour, or 2 (through the relay) */
+    private Bitmap lay(byte[] c) {
+        int n = cw * ch;
+        boolean three = c.length >= n * 3;
+        if (c.length < n * 2 || mask == null) return null;
+        int[] g = new int[n * 3], row = new int[cw * 3];
+        for (int i = 0; i < n; i++) {
+            if (three) { g[i * 3] = c[i * 3] & 255; g[i * 3 + 1] = c[i * 3 + 1] & 255; g[i * 3 + 2] = c[i * 3 + 2] & 255; }
+            else { int q = (c[i * 2] & 255) << 8 | (c[i * 2 + 1] & 255); g[i * 3] = (q >> 11) * 255 / 31; g[i * 3 + 1] = (q >> 5 & 63) * 255 / 63; g[i * 3 + 2] = (q & 31) * 255 / 31; }
+        }
+        for (int y = 0, i = 0; y < H; y++) {
+            float f = Math.max(0, Math.min(ch - 1, (y + .5f) * ch / H - .5f));
+            int y0 = (int) f, y1 = Math.min(ch - 1, y0 + 1), t = Math.round((f - y0) * 256);
+            for (int q = 0; q < row.length; q++) row[q] = g[y0 * cw * 3 + q] * (256 - t) + g[y1 * cw * 3 + q] * t;
+            for (int x = 0; x < W; x++, i++) {
+                int m = mask[i];
+                if (m == 0) { px[i] = 0; continue; }
+                int a = xi[x] * 3, b = Math.min(cw - 1, xi[x] + 1) * 3, u = xf[x], nz = gr > 0 ? noise[(int) ((i * 31L + y * 7L) % 4099)] * gr / 16 : 0;
+                int R = ((row[a] * (256 - u) + row[b] * u) >> 16) + nz, G = ((row[a + 1] * (256 - u) + row[b + 1] * u) >> 16) + nz, B = ((row[a + 2] * (256 - u) + row[b + 2] * u) >> 16) + nz;
+                px[i] = (m * 51) << 24 | (R < 0 ? 0 : R > 255 ? 255 : R) << 16 | (G < 0 ? 0 : G > 255 ? 255 : G) << 8 | (B < 0 ? 0 : B > 255 ? 255 : B);
             }
-            return Bitmap.createBitmap(px, W, H, Bitmap.Config.ARGB_8888);
-        } catch (Throwable e) { return null; }
+        }
+        turn = (turn + 1) % buf.length;
+        Bitmap b = buf[turn];
+        if (b == null || b.getWidth() != W || b.getHeight() != H) {
+            if (b != null && b.getAllocationByteCount() >= W * H * 4) b.reconfigure(W, H, Bitmap.Config.ARGB_8888);
+            else buf[turn] = b = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
+        }
+        b.setPixels(px, 0, W, 0, 0, W, H);
+        return b;
     }
 
     /** on the screen: how long it took from arriving */
@@ -198,7 +242,7 @@ final class Erase {
         if (nLast >= last.length) {
             long[] s = last.clone();
             java.util.Arrays.sort(s);
-            if (s[4] > 90) { slow = 1; nLast = 0; Diag.log("miếng che chữ gốc: TV dán " + s[4] + " ms một hình, báo Hóng Sub gửi thưa lại"); }
+            if (s[4] > 90) { slow = 1; nLast = 0; Diag.log("miếng che chữ gốc: TV dán " + s[4] + " ms một lần, báo Hóng Sub gửi thưa lại"); }
         }
         final long now = SystemClock.elapsedRealtime();
         if (shown == 1 || shown == 50 || now - saidAt > 300_000) {
@@ -207,7 +251,7 @@ final class Erase {
             new Thread(() -> {   // measuring the memory takes a few dozen ms: not on the screen's thread
                 int m = (int) (android.os.Debug.getPss() / 1024);
                 if (start) { mem0 = m; Diag.log("miếng che chữ gốc: bắt đầu, app dùng " + m + " MB"); }
-                else Diag.log("miếng che chữ gốc: " + shown + " hình, dán " + ms + " ms (lâu nhất " + max + "), trễ " + lag + " ms, bỏ " + drop + ", bộ nhớ " + mem0 + " → " + m + " MB");
+                else Diag.log("miếng che chữ gốc: " + shown + " lần, dán " + ms + " ms (lâu nhất " + max + "), trễ " + lag + " ms, đến muộn " + late + ", câu đã tắt " + gone + ", bộ nhớ " + mem0 + " → " + m + " MB");
             }, "hs-erase-mem").start();
         }
     }

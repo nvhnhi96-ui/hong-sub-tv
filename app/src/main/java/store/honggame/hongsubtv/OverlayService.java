@@ -274,7 +274,7 @@ public class OverlayService extends Service {
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         buildOverlay();
         Erase.look(this);
-        erase = new Erase(this, wm, zoneLayer, () -> { if (erBand) { erBand = false; applyStyle(); } });
+        erase = new Erase(this, wm, zoneLayer, () -> { if (erBand) { erBand = false; applyStyle(); laySync(); } });
         startPolling();
         main.postDelayed(watch, 4000);
         lan = new LanServer(this, prefs, j -> { Diag.rxLan++; handle(j); });
@@ -369,7 +369,7 @@ public class OverlayService extends Service {
     }
 
     private void buildOverlay() {
-        box = new LinearLayout(this);
+        box = new LinearLayout(this) { @Override public void setVisibility(int v) { super.setVisibility(v); laySync(); } };
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER_HORIZONTAL);
         box.setPadding(dp(22), dp(10), dp(22), dp(12));
@@ -412,6 +412,7 @@ public class OverlayService extends Service {
                 PixelFormat.TRANSLUCENT);
         zlp.gravity = Gravity.TOP | Gravity.START;
         try { wm.addView(zoneLayer, zlp); } catch (Exception e) { zoneLayer = null; }
+        if (zoneLayer != null) { layV = new Lay(this); zoneLayer.addView(layV, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)); }
         wm.addView(box, lp);
         oldView = new TextView(this);
         oldView.setTypeface(Typeface.DEFAULT_BOLD);
@@ -438,7 +439,7 @@ public class OverlayService extends Service {
     /** the earlier lines right above the newest one (above its band), as wide as the translation area; under it only when there is no room above */
     private final Runnable placeOld = new Runnable() {
         @Override public void run() {
-            if (oldView == null || box == null || oldView.length() == 0 || box.getVisibility() != View.VISIBLE) return;
+            if (oldView == null || box == null || oldView.length() == 0 || box.getVisibility() != View.VISIBLE || layOn && er()) return;
             try {
                 DisplayMetrics dm = new DisplayMetrics();
                 wm.getDefaultDisplay().getRealMetrics(dm);
@@ -885,15 +886,36 @@ public class OverlayService extends Service {
     private double[] covEw = null;
     private float[] barL = null, barR = null;
     private boolean er() { return covEr && !erBand && cov != null; }
+    /* the line exactly as Hóng Sub laid it out (27/12/2026): drawn by Lay in the place of the box, which stays as it is but unseen: it keeps the
+       line's time, and is what shows when the band has to be used after all */
+    private Lay layV = null;
+    private volatile Lay.Set nextLay = null;
+    private boolean layOn = false;
+    private void laySync() {
+        if (box == null || layV == null) return;
+        boolean v = layOn && er() && box.getVisibility() == View.VISIBLE;
+        layV.setVisibility(v ? View.VISIBLE : View.GONE);
+        if (v && zoneLayer != null && zoneLayer.indexOfChild(layV) != zoneLayer.getChildCount() - 1) layV.bringToFront();
+        float a = layOn && er() ? 0f : 1f;
+        if (box.getAlpha() != a) box.setAlpha(a);
+        if (oldView != null && oldView.getAlpha() != a) oldView.setAlpha(a);
+    }
+    private Lay.Set layOf(JSONObject j) {
+        JSONObject l = j.optJSONObject("lay");
+        if (l == null || layV == null) return null;
+        DisplayMetrics dm = new DisplayMetrics();
+        try { wm.getDefaultDisplay().getRealMetrics(dm); } catch (Exception e) { return null; }
+        return Lay.make(l, faceSemi(l.optString("f", prefs.font())), dm.widthPixels, dm.heightPixels);
+    }
     private final Runnable erLook = () -> {
-        if (!covEr || erBand || erase == null || erase.up() || box == null || box.getVisibility() != View.VISIBLE) return;
-        erBand = true;
+        if (!covEr || erBand || erase == null || erase.up() || erase.heard(3000) || box == null || box.getVisibility() != View.VISIBLE) return;
+        erBand = true; laySync();
         Diag.log("miếng che chữ gốc không tới: dùng dải nền cho câu này");
-        applyStyle();
+        applyStyle(); box.post(placeOld);
     };
     /* the outline of the letters now in the box, once they have their place (before the frame is drawn, so the line never shows without it) */
     private void drawHalo() {
-        if (box == null || !(box.getBackground() instanceof Halo)) return;
+        if (box == null || layOn || !(box.getBackground() instanceof Halo)) return;
         try {
             long t = android.os.SystemClock.elapsedRealtime();
             ((Halo) box.getBackground()).bm = Erase.halo(viView, viView.getLeft() + viView.getTotalPaddingLeft(), viView.getTop() + viView.getTotalPaddingTop(), box.getWidth(), box.getHeight(), barL, barR);
@@ -1013,6 +1035,7 @@ public class OverlayService extends Service {
         try { wm.updateViewLayout(box, lp); } catch (Exception ignored) { }
         fitLines();
         if (er()) { haloNext(); if (oldView != null && oldView.getVisibility() == View.VISIBLE) box.post(placeOld); }
+        laySync();
     }
 
     /* "Cỡ chữ" as the computer draws it on its picture: one unit = the screen's height / 540, on every TV. Before, the
@@ -1147,7 +1170,7 @@ public class OverlayService extends Service {
     private static boolean okCol(String c) { return c != null && c.matches("#[0-9A-Fa-f]{6}"); }
 
     private void showLine(String who, String vi0, String en, long holdMs, boolean speakIt) {
-        final JSONArray lc = lineCols, nc = nameCols; final String wc = whoCol, sp = spkTxt; lineCols = null; nameCols = null; whoCol = ""; spkTxt = null;
+        final JSONArray lc = lineCols, nc = nameCols; final String wc = whoCol, sp = spkTxt; final Lay.Set laid = nextLay; nextLay = null; lineCols = null; nameCols = null; whoCol = ""; spkTxt = null;
         final String[] all = vi0.split("\n", -1);
         final int nOld = oldRows > 0 && oldRows < all.length ? oldRows : 0; oldRows = 0;
         final String vi = nOld > 0 ? android.text.TextUtils.join("\n", java.util.Arrays.copyOfRange(all, nOld, all.length)) : vi0;
@@ -1189,6 +1212,7 @@ public class OverlayService extends Service {
             }
             viView.setText(sb, TextView.BufferType.SPANNABLE);
             if (erase != null) erase.want(covEr && cov != null);
+            layOn = laid != null; if (layV != null) layV.put(laid);
             erBand = false; main.removeCallbacks(erLook); if (covEr) main.postDelayed(erLook, 1500);
             if (covBand && cov != null && (box.getBackground() instanceof Halo) != er()) applyStyle();   // the line before had to use the band
             boolean en1 = prefs.showEn() && en != null && !en.isEmpty();
@@ -1196,7 +1220,7 @@ public class OverlayService extends Service {
             enView.setVisibility(en1 ? View.VISIBLE : View.GONE);
             fitLines();
             if (er()) haloNext();
-            box.setVisibility(View.VISIBLE);
+            box.setVisibility(View.VISIBLE);   // laySync with it
             if (nOld > 0) { box.post(placeOld); main.postDelayed(placeOld, 60); }   // once the newest line has its place
             final long sidNow = subSid;
             box.post(() -> Diag.drew = drewNow(sidNow));   // after the layout: what is really on the screen
@@ -1212,6 +1236,8 @@ public class OverlayService extends Service {
             int[] xy = new int[2];
             box.getLocationOnScreen(xy);
             android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+            Lay.Set q = layOn && er() && layV != null ? layV.now() : null;
+            if (q != null) return "ve sid " + sid + " mau " + String.format(java.util.Locale.US, "#%06x", viView.getCurrentTextColor() & 0xFFFFFF) + " co " + Math.round(q.f[q.f.length - 1]) + "px o " + q.l + "," + q.tp + " " + (q.r - q.l) + "x" + (q.b - q.tp) + " theo app, viền " + q.ms + " ms, man " + m.widthPixels + "x" + m.heightPixels;
             return "ve sid " + sid + " mau " + String.format(java.util.Locale.US, "#%06x", viView.getCurrentTextColor() & 0xFFFFFF) + " co " + Math.round(viView.getTextSize())
                     + "px o " + xy[0] + "," + xy[1] + " " + box.getWidth() + "x" + box.getHeight() + " dong " + viView.getLineCount() + " man " + m.widthPixels + "x" + m.heightPixels;
         } catch (Throwable e) { return ""; }
@@ -1266,9 +1292,8 @@ public class OverlayService extends Service {
         safePost(() -> {
             for (Runnable r : zoneOff.values()) main.removeCallbacks(r);
             zoneOff.clear();
-            if (zoneLayer != null) zoneLayer.removeAllViews();
+            if (zoneLayer != null) for (View v : zoneViews.values()) zoneLayer.removeView(v);   // the line and its patch lie in the same layer: they stay
             zoneViews.clear(); zoneMem.clear(); Diag.boxes = 0;
-            if (erase != null) erase.relay();
         });
     }
 
@@ -1367,6 +1392,10 @@ public class OverlayService extends Service {
             if (!pcOff) clipAdd(j.optString("aud", ""), j.optString("mime", "audio/wav"), (float) Math.max(0.5, Math.min(2.5, j.optDouble("rate", 1))));
             return;
         }
+        if (kind.equals("ctl") && covEr && j.has("lay") && j.optLong("lsid", -1) == subSid && sameSnd(j)) {   // the line that is up got another place or look
+            final Lay.Set ns = layOf(j);
+            if (ns != null) safePost(() -> { if (layV != null && (layV.now() == null || !ns.key.equals(layV.now().key))) { layOn = true; layV.put(ns); laySync(); } });
+        }
         if (kind.equals("hello") || kind.equals("ctl") || kind.equals("alive")) { /* nothing to show */ }
         else if (kind.equals("hb")) { syncState(j); }   // "still here", with what should be on the TV now
         else if (kind.equals("clr")) {
@@ -1406,6 +1435,7 @@ public class OverlayService extends Service {
             subAt = android.os.SystemClock.elapsedRealtime();
             long hold = Math.max(4500, Math.min(12000, vi.length() * 110L));
             oldRows = j.optInt("dl", 0);
+            nextLay = covEr ? layOf(j) : null;
             lineCols = j.optJSONArray("lc"); nameCols = j.optJSONArray("nc"); whoCol = j.optString("wc", "");
             spkTxt = j.has("spk") ? j.optString("spk", "") : null; boolean rd = read && !again && !(spkTxt != null && spkTxt.isEmpty());
             showLine(j.optString("who", ""), vi, j.optString("en", ""), hold, rd);
@@ -1434,7 +1464,7 @@ public class OverlayService extends Service {
             nr.sync(prefs.code());
             JSONObject x = new JSONObject().put("ip", LanServer.ip());
             if (crash != null && !crash.isEmpty()) x.put("crash", crash.length() > 380 ? crash.substring(0, 380) : crash);
-            x.put("er", 1).put("low", Erase.low); x.put("tl", Diag.brief(crash != null && !crash.isEmpty() ? 420 : 800));   // what the TV drew and received, for Hóng Sub's report
+            x.put("er", 2).put("model", android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL).put("low", Erase.low); x.put("tl", Diag.brief(crash != null && !crash.isEmpty() ? 420 : 800));   // what the TV drew and received, for Hóng Sub's report
             viaNr = nr.tell(new JSONObject().put("kind", kind).put("vi", "tv " + Updater.current(this)).put("en", pack(x)));
         } catch (Exception ignored) { }
         /* honggame.store too, for a computer still on an older Hóng Sub: every hello, every other alive */

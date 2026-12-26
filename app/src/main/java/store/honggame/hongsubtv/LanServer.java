@@ -78,7 +78,7 @@ final class LanServer {
     private String info() {
         try {
             return new JSONObject().put("app", "hongsubtv").put("name", Build.MANUFACTURER + " " + Build.MODEL)
-                    .put("code", prefs.code()).put("ip", ip()).put("port", HTTP_PORT).put("boot", boot).put("ver", Updater.current(ctx)).put("aud", 2).put("er", 1).put("low", Erase.low).put("alat", GameSound.latencyMs).put("alat2", GameSound.latencyMs2).toString();   // aud: plays the game's sound sent by the computer
+                    .put("code", prefs.code()).put("ip", ip()).put("port", HTTP_PORT).put("boot", boot).put("ver", Updater.current(ctx)).put("aud", 2).put("er", 2).put("low", Erase.low).put("alat", GameSound.latencyMs).put("alat2", GameSound.latencyMs2).toString();   // aud: plays the game's sound sent by the computer
         } catch (Exception e) { return "{}"; }
     }
 
@@ -148,7 +148,10 @@ final class LanServer {
     private void serve(Socket s) {
         try {
             s.setSoTimeout(5000);
-            InputStream in = s.getInputStream();
+            s.setTcpNoDelay(true);
+            InputStream in = new java.io.BufferedInputStream(s.getInputStream(), 8192);
+            for (int turn = 0; ; turn++) {   // the computer keeps one connection open for the colours behind the letters (X-HS-Keep), 10 a second
+            if (turn > 0) s.setSoTimeout(15000);
             ByteArrayOutputStream head = new ByteArrayOutputStream();
             int c, state = 0;
             while ((c = in.read()) != -1) {           // read until the blank line after the headers
@@ -157,13 +160,16 @@ final class LanServer {
                 if (state >= 4 || head.size() > 16384) break;
                 if (state == 2 && head.toString("UTF-8").endsWith("\n\n")) break;
             }
+            if (turn > 0 && head.size() == 0) break;
+            s.setSoTimeout(5000);
             String h = head.toString("UTF-8");
             String first = h.split("\r?\n", 2)[0];
             String[] parts = first.split(" ");
             String method = parts.length > 0 ? parts[0] : "", path = parts.length > 1 ? parts[1] : "/";
-            int len = 0;
+            int len = 0; boolean keep = false;
             for (String line : h.split("\r?\n")) {
                 int k = line.indexOf(':');
+                if (k > 0 && line.substring(0, k).trim().equalsIgnoreCase("x-hs-keep")) keep = true;
                 if (k > 0 && line.substring(0, k).trim().equalsIgnoreCase("content-length")) {
                     try { len = Integer.parseInt(line.substring(k + 1).trim()); } catch (Exception ignored) { }
                 }
@@ -178,18 +184,21 @@ final class LanServer {
                 Link.pcIp = from(s); Link.pingAt = Link.lanAt = Link.now();
                 JSONObject j = new JSONObject(new String(body, 0, got, StandardCharsets.UTF_8));
                 listener.onMessage(j);
-                out = new JSONObject().put("ok", true).put("tl", Diag.brief(300)).put("er", 1).put("low", Erase.low).put("ers", Erase.stat()).toString();   // the answer carries what the TV drew last and how many messages it got
+                out = new JSONObject().put("ok", true).put("tl", Diag.brief(300)).put("er", 2).put("low", Erase.low).put("ers", Erase.stat()).toString(); if (Erase.need == 1) { Erase.need = 0; out = out.replaceFirst("\\{", "{\"ern\":1,"); }   // the answer carries what the TV drew last and how many messages it got
             } else { code = 404; out = "{\"ok\":false}"; }
             byte[] ob = out.getBytes(StandardCharsets.UTF_8);
             String resp = "HTTP/1.1 " + code + (code == 200 ? " OK" : code == 204 ? " No Content" : " Not Found") + "\r\n"
                     + "Content-Type: application/json; charset=utf-8\r\n"
                     + "Access-Control-Allow-Origin: *\r\nAccess-Control-Allow-Headers: *\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\n"
                     + "Access-Control-Allow-Private-Network: true\r\n"
-                    + "Content-Length: " + ob.length + "\r\nConnection: close\r\n\r\n";
+                    + "Content-Length: " + ob.length + "\r\nConnection: " + (keep ? "keep-alive" : "close") + "\r\n\r\n";
             OutputStream os = s.getOutputStream();
-            os.write(resp.getBytes(StandardCharsets.UTF_8));
-            os.write(ob);
+            byte[] hb = resp.getBytes(StandardCharsets.UTF_8), all = new byte[hb.length + ob.length];   // in one piece
+            System.arraycopy(hb, 0, all, 0, hb.length); System.arraycopy(ob, 0, all, hb.length, ob.length);
+            os.write(all);
             os.flush();
+            if (!keep || !on) break;
+            }
         } catch (Exception ignored) {
         } finally {
             try { s.close(); } catch (Exception ignored) { }
