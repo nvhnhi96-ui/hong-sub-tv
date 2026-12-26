@@ -4613,7 +4613,7 @@ function tvPush(vi,en,who,manual,vl,mcol,lcs,ex){
   try{ if(vi){ var sp0=ex&&typeof ex.spk==='string'?ex.spk:null; if(sp0!==''){ var sp1=sayEn(glossSay(sp0!=null?sp0:String(vi))); if(sp1!==(sp0!=null?sp0:String(vi))) ex=Object.assign({},ex||{},{spk:sp1}); } } }catch(e){}   /* 9/12: English words read as they are said, by the TV's own voice too */
   if(vi&&!vl){ ERT.subAt=Date.now(); ertGo(); }
   tvSend({vi:vi,en:en||'',who:who||'',vo:vl||undefined,mcol:mcol||undefined,lc:lcs||undefined,wc:ex&&/^#[0-9A-Fa-f]{6}$/.test(ex.wc||'')?ex.wc:undefined,nc:ex&&ex.nc&&ex.nc.some(Boolean)?ex.nc:undefined,sid:vi?S.tvSid:undefined,spk:ex&&typeof ex.spk==='string'?ex.spk:undefined,dl:ex&&ex.dl?ex.dl:undefined,vku:vi&&!(ex&&ex.spk==='')?vkTvUrls(vi,en):undefined})
-    .then(function(){ tvFails=0; ERT.subAt=0; if(manual) tvMsg('ok','Đã gửi. Nếu TV chưa hiện chữ: '+(lanTv()?'trên TV mở app Hóng Sub, kiểm tra mã trên TV đúng là '+tvCode()+'.':S.tvType==='web'?'trên TV mở honggame.store/lg, kiểm tra mã trên TV đúng là '+tvCode()+'.':'trên TV mở app Hóng Sub TV và bấm "Bật phụ đề".')); })
+    .then(function(){ tvFails=0; ERT.subAt=0; if(vi&&!vl) ertNow(); if(manual) tvMsg('ok','Đã gửi. Nếu TV chưa hiện chữ: '+(lanTv()?'trên TV mở app Hóng Sub, kiểm tra mã trên TV đúng là '+tvCode()+'.':S.tvType==='web'?'trên TV mở honggame.store/lg, kiểm tra mã trên TV đúng là '+tvCode()+'.':'trên TV mở app Hóng Sub TV và bấm "Bật phụ đề".')); })
     .catch(function(){ if(swLocked()) return; tvFails++; ERT.subAt=0; if(manual||tvFails===3) tvMsg('err',tvIp()?'TV không trả lời. Kiểm tra TV đã mở app Hóng Sub TV, và '+(PH||IOS?'điện thoại':''+(PH||IOS?'điện thoại':'máy tính')+'')+' với TV dùng chung một mạng.':'Không gửi được lên TV. Kiểm tra mạng rồi thử lại.'); });
 }
 /* why the TV on the home network does not answer: no app listening there (refused), or nothing reaches it (timeout:
@@ -5586,6 +5586,9 @@ function ertWay(){
   if(S.tvType==='lg'){ if(!liteUse()||!(LT.win&&LT.win.HS_OL)) return ''; } else if(S.tvType!=='android') return '';
   return tvLanOk()?'lan':nrTv()?'relay':''; }
 function ertGo(){ if(ertWay()&&!ERT.t){ ERT.from=ERT.from||Date.now(); ERT.t=later(ertTick,30); } }
+/* a new line is on the TV: its patch goes right behind it, not at the next turn (0.1 s later on average: the English could be seen
+   under the Vietnamese for a moment) */
+function ertNow(){ if(!ertWay()) return; if(ERT.t){ if(WT) WT.clear(ERT.t); else clearTimeout(ERT.t); ERT.t=0; } ERT.from=ERT.from||Date.now(); ERT.t=later(ertTick,1); }
 function ertStop(){ if(ERT.t){ if(WT) WT.clear(ERT.t); else clearTimeout(ERT.t); ERT.t=0; } ERT.last=null; ERT.one=''; if(ERT.E){ ERT.E.acc=null; ERT.E.key=''; }
   if(!ERT.up) return; ERT.up=false; ERT.busy=false; ertOut(null); }
 /* the TV fell behind (its own word, or its answer took long): half as many, and after three times that the band */
@@ -5656,7 +5659,7 @@ function ertTick(){
   if(!way||!html){ ertStop(); return; }
   var again=function(ms){ ERT.t=later(ertTick,Math.max(20,ms)); };
   if(ERT.subAt&&now-ERT.subAt<600){ again(40); return; }   /* the line first */
-  if(ERT.busy){ if(now-ERT.busyAt<3500){ ERT.skip++; if(now-ERT.busyAt>700) ertSlow('TV trả lời chậm'); again(60); return; } ERT.busy=false; }
+  if(ERT.busy){ if(now-ERT.busyAt<3500){ ERT.skip++; if(now-ERT.busyAt>700) ertSlow('TV trả lời chậm'); again(ERT.up?25:60); return; } ERT.busy=false; }
   if(way==='relay'&&ERT.one===html){ again(400); return; }
   if(way==='lan'&&S.ocrBusy&&ERT.chg&&ERT.chg===S.subChgAt&&S.subChgAt>(S.subReadEnd||0)&&now-S.subChgAt<900){ again(70); return; }   /* a new English line is being read: its own patch is on the TV already, the reading goes first */
   var t0=performance.now(), o=null;
