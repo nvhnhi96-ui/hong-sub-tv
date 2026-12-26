@@ -247,7 +247,10 @@ function setup({ ipcMain, app, net, getWin, log }) {
     code = String(code || '').toUpperCase(); if (!/^[A-Z0-9]{4,8}$/.test(code)) return false;
     lastCode = code; mine.set(code, Date.now());
     const b = box(code); b.seq++; b.msg = Object.assign({}, msg, { seq: b.seq });
-    if (msg && msg.b === 'm') b.items = b.items.filter((m) => m.b !== 'm');   /* 26/12/2026: the patch over the erased letters: only the newest waits, it never pushes a box of the menu out of the list */
+    /* 26/12/2026: the patch over the erased letters: only the newest waits, it never pushes a box of the menu out of the list.
+       27/12/2026: the strokes travel once a line, then only their colours: colours take the place of older colours, never
+       of the strokes the TV has not fetched yet (a TV 0.13 s behind lost the patch of one line in three, at 0.2 s of all) */
+    if (msg && msg.b === 'm') b.items = b.items.filter((m) => m.b !== 'm' || (typeof msg.c === 'string' && typeof m.im === 'string' && m.k === msg.k));
     b.items.push(b.msg); if (b.items.length > 48) b.items.shift();   /* a menu of thirty boxes sent at once: none lost before the TV asks */
     const ws = b.waiters; b.waiters = [];
     ws.forEach((w) => { clearTimeout(w.t); try { answer(w.res, b, w.since); } catch (e) { /* ignore */ } });

@@ -710,6 +710,7 @@ refresh();
     document.querySelectorAll('[data-pcinfo]').forEach(function(el){ el.innerHTML=html; el.hidden=false; });
     ['hsTvGuidePcIp','dkTzPcIp'].forEach(function(id){ var el=document.getElementById(id); if(el) el.textContent=n.ip; });
     window.hsPcIp=n.ip;
+    var th=document.getElementById('knAndThu'); if(th){ th.hidden=!(n.thu&&n.port); document.getElementById('knAndThuUrl').textContent=n.ip+':'+n.port+'/tv'; }   /* 27/12/2026: a test build hands out its own TV app from this computer */
   }
   function look(){ var t=document.getElementById('hsTvIp'), z=document.getElementById('dkTzIp'), A=window.hsApi, sam=A&&A.tvType&&A.tvType()==='samsung';
     var tv=sam?((z&&z.value.trim())||(t&&t.value.trim())):((t&&t.value.trim())||(z&&z.value.trim()));   /* the TV being set up decides which of this computer's addresses to show */

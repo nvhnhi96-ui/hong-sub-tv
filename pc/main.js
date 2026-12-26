@@ -1291,7 +1291,7 @@ function setupIpc() {
     const all = require('./lg').homeIps(tvIp);
     const a = await pcAddr(tvIp);
     const pre = tvIp.split('.').slice(0, 3).join('.') + '.';
-    return { ip: a ? a.split(':')[0] : (all[0] || ''), port: a ? +a.split(':')[1] : 0, all, sameNet: tvIp ? all.some((x) => x.startsWith(pre)) : null };
+    return { ip: a ? a.split(':')[0] : (all[0] || ''), port: a ? +a.split(':')[1] : 0, thu: fs.existsSync(path.join(ROOT, 'assets', 'thu', 'tv.apk')), all, sameNet: tvIp ? all.some((x) => x.startsWith(pre)) : null };
   });
   ipcMain.handle('update', () => checkUpdate());
   /* what changed: the change notes between this version and the newest one (or the latest changes up to this version) */
