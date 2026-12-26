@@ -526,7 +526,7 @@ public class OverlayService extends Service {
        Together they take at most the memory of one and a half full screens (a whole menu is under one), and 120 boxes; over that
        the ones not heard of for the longest go first. The boxes of the menu that is open were just sent, so they stay */
     private final HashMap<String, long[]> zoneMem = new HashMap<>();   // {bytes, order, when}
-    private long zoneSeq = 0;
+    private long zoneSeq = 0, zoneSaid = -60000; private int zoneGone = 0;
     private void zoneNote(String id, long bytes) {
         zoneMem.put(id, new long[]{bytes, ++zoneSeq, android.os.SystemClock.elapsedRealtime()});
         DisplayMetrics dm = new DisplayMetrics();
@@ -547,7 +547,12 @@ public class OverlayService extends Service {
             if (r == null) continue;
             main.removeCallbacks(r); r.run(); zoneMem.remove(ids.get(i)); sum -= m[0]; n--; gone++;
         }
-        if (gone > 0) Diag.log("chữ trên màn hình: bỏ " + gone + " ô cũ cho nhẹ, còn " + n + " ô, " + (sum / 1048576) + " MB");
+        zoneGone += gone;
+        if (zoneGone > 0 && now - zoneSaid > 60000) {   // at most one line a minute in the diary
+            zoneSaid = now;
+            Diag.log("chữ trên màn hình: bỏ " + zoneGone + " ô cũ cho nhẹ, còn " + n + " ô, " + (sum / 1048576) + " MB");
+            zoneGone = 0;
+        }
         Diag.boxes = zoneViews.size();
     }
 
