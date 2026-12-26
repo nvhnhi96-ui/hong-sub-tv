@@ -73,5 +73,19 @@ time.sleep(1.5); R['mem_5_menu'] = pss(); shot('menu'); R['o_con'] = post({'kind
 post({'kind': 'zone', 'zclr': 1, 'vi': ''}); time.sleep(1); adb('shell', 'am', 'send-trim-memory', P, 'RUNNING_LOW'); time.sleep(6); R['mem_dong_menu'] = pss()
 # reading aloud: the voice opens at the first word of it
 post({'kind': 'ctl', 'vi': '', 'speak': True, 'rd': True}); sub(T[0]['sub'][1], speak=True, rd=True); time.sleep(6); R['luong_cuoi'] = len(adb('shell', f'ls /proc/$(pidof {P})/task').split())
+# started afresh again and again, a line with its patch at once each time: does it ever fall over?
+R['chet'] = 0
+if NEW:
+    for k in range(8):
+        adb('shell', 'am', 'force-stop', P); time.sleep(1); adb('shell', 'am', 'start', '-n', P + '/.MainActivity')
+        for i in range(60):
+            try: urllib.request.urlopen('http://127.0.0.1:8765/ping', timeout=3).read(); break
+            except Exception: time.sleep(.5)
+        nen(T[k % len(T)]['name'])
+        try:
+            for i in range(4): m = T[(k + i) % len(T)]; sub(m['sub'][1]); er(m['er'][1]); time.sleep(.9); (shot('lai') if i == 1 else None); post({'kind': 'clr', 'vi': '', 'sid': sid}); time.sleep(.2)
+        except Exception as e:
+            R['chet'] += 1; print('CHET lan', k, 'cau', i, e, 'pid', adb('shell', 'pidof', P)); print(adb('logcat', '-d', '-b', 'crash')[-3000:]); print('\n'.join(l for l in adb('logcat', '-d').split('\n') if 'hongsub' in l or 'lowmemory' in l or 'am_kill' in l)[-5000:])
+    print('KHOI DONG LAI 8 lan, chet', R['chet'])
 post({'kind': 'hb', 'hb': 3, 'vi': ''}); R['nhat_ky'] = LOG; R['loi'] = [l for l in adb('logcat', '-d', '-s', 'AndroidRuntime:E', 'System.err:W').split('\n') if P in l or 'Exception' in l][:20]; R['song'] = bool(adb('shell', 'pidof', P))
 json.dump(R, open(f'{OUT}/{L}.json', 'w'), ensure_ascii=False, indent=1); print(json.dumps(R, ensure_ascii=False, indent=1))

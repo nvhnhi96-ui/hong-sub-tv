@@ -465,6 +465,7 @@ public class OverlayService extends Service {
                 /* one word alone on a second row: a little smaller so the line stays on one row, else two rows about as long (26/12/2026) */
                 int rows0 = oldView.getText().toString().split("\n", -1).length;
                 oldView.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_SIMPLE);
+                oldMeasure(w);   // changing the strategy throws the laid out lines away
                 if (oldView.getLineCount() > rows0) {
                     float f1 = f;
                     for (int i = 0; i < 5 && oldView.getLineCount() > rows0; i++) { f1 *= 0.96f; oldView.setTextSize(TypedValue.COMPLEX_UNIT_PX, f1); oldMeasure(w); }
