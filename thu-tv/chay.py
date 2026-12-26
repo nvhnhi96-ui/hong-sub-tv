@@ -10,17 +10,18 @@ def adb(*a, t=60, raw=False):
 class Q(http.server.SimpleHTTPRequestHandler):
     def log_message(s, *a): pass
 threading.Thread(target=http.server.ThreadingHTTPServer(('0.0.0.0', 9000), functools.partial(Q, directory=D)).serve_forever, daemon=True).start()
+LOG = []   # the TV's own diary, as it comes back with every answer
 def post(o, t=8):
     o = {k: v for k, v in o.items() if v is not None}; t0 = time.time()
     q = urllib.request.Request('http://127.0.0.1:8765/sub', json.dumps(o).encode(), {'Content-Type': 'application/json'})
-    j = json.loads(urllib.request.urlopen(q, timeout=t).read()); j['_ms'] = round((time.time() - t0) * 1000, 1); return j
+    j = json.loads(urllib.request.urlopen(q, timeout=t).read()); [LOG.append(x) for x in str(j.get('tl', '')).split(' | ') if x[2:3] == ':' and x not in LOG]; j['_ms'] = round((time.time() - t0) * 1000, 1); return j
 def pss():
     t = adb('shell', 'dumpsys', 'meminfo', P); g = lambda k: int((re.search(k + r':?\s+(\d+)', t) or [0, 0])[1]); return {'tong': round(g('TOTAL PSS') / 1024, 1) or round(g('TOTAL') / 1024, 1), 'java': round(g('Java Heap') / 1024, 1), 'native': round(g('Native Heap') / 1024, 1), 'do_hoa': round(g('Graphics') / 1024, 1)}
 def shot(n): open(f'{OUT}/{L}_{n}.png', 'wb').write(adb('exec-out', 'screencap', '-p', raw=True))
 def nen(n): adb('shell', 'am', 'start', '-n', 'store.thu.nen/.A', '--es', 'u', f'http://10.0.2.2:9000/{n}.jpg'); time.sleep(2.0)
-print(adb('uninstall', P)); print(adb('install', '-r', '-g', APK, t=240)); adb('root'); time.sleep(3); adb('wait-for-device')
+adb('shell', 'am', 'force-stop', P); print(adb('uninstall', P)); print(adb('install', '-r', '-g', APK, t=240))
 print(adb('shell', 'appops', 'set', P, 'SYSTEM_ALERT_WINDOW', 'allow')); adb('logcat', '-c')
-print(adb('shell', 'am', 'start-foreground-service', '-n', P + '/.OverlayService')); adb('forward', 'tcp:8765', 'tcp:8765'); time.sleep(12)
+print(adb('shell', 'am', 'start', '-n', P + '/.MainActivity')); time.sleep(5); adb('forward', 'tcp:8765', 'tcp:8765'); nen('e_toi_3.4'); time.sleep(12); shot('mo')
 R['ping'] = json.loads(urllib.request.urlopen('http://127.0.0.1:8765/ping', timeout=10).read()); print(R['ping'])
 R['luong'] = len(adb('shell', f'ls /proc/$(pidof {P})/task').split()); R['mem_mo'] = pss(); print('mem', R['mem_mo'], 'luong', R['luong'])
 T = json.load(open(D + '/tin.json')); sid = 100; n = 0; M = {}
@@ -66,8 +67,8 @@ for a in range(5):
     for i in range(60): post({'kind': 'zone', 'zid': 'z%d_%d' % (a, i), 'vi': 'x', 'x': .05 + (i % 3) * .31, 'y': .02 + (i // 3) * .048, 'w': .29, 'h': .04, 'zimg': z[a], 'zix': .05 + (i % 3) * .31, 'ziy': .02 + (i // 3) * .048, 'ziw': .29, 'zih': .04})
     if a == 0: time.sleep(1); R['mem_1_menu'] = pss()
 time.sleep(1.5); R['mem_5_menu'] = pss(); shot('menu'); R['o_con'] = post({'kind': 'hb', 'hb': 3, 'vi': ''}).get('tl', '')[:420]
-post({'kind': 'zone', 'zclr': 1, 'vi': ''}); time.sleep(1); adb('shell', f'kill -10 $(pidof {P})'); time.sleep(4); R['mem_dong_menu'] = pss()
+post({'kind': 'zone', 'zclr': 1, 'vi': ''}); time.sleep(1); adb('shell', 'am', 'send-trim-memory', P, 'RUNNING_LOW'); time.sleep(6); R['mem_dong_menu'] = pss()
 # reading aloud: the voice opens at the first word of it
 post({'kind': 'ctl', 'vi': '', 'speak': True, 'rd': True}); sub(T[0]['sub'][1], speak=True, rd=True); time.sleep(6); R['luong_cuoi'] = len(adb('shell', f'ls /proc/$(pidof {P})/task').split())
-time.sleep(50); R['nhat_ky'] = adb('shell', f'cat /data/data/{P}/shared_prefs/*.xml')[-6000:]; R['loi'] = [l for l in adb('logcat', '-d', '-s', 'AndroidRuntime:E', 'System.err:W').split('\n') if P in l or 'Exception' in l][:20]; R['song'] = bool(adb('shell', 'pidof', P))
+post({'kind': 'hb', 'hb': 3, 'vi': ''}); R['nhat_ky'] = LOG; R['loi'] = [l for l in adb('logcat', '-d', '-s', 'AndroidRuntime:E', 'System.err:W').split('\n') if P in l or 'Exception' in l][:20]; R['song'] = bool(adb('shell', 'pidof', P))
 json.dump(R, open(f'{OUT}/{L}.json', 'w'), ensure_ascii=False, indent=1); print(json.dumps(R, ensure_ascii=False, indent=1))

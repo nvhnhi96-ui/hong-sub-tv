@@ -44,6 +44,8 @@ const sshLib = () => (ssh2 = ssh2 || require('./vendor/ssh2.js'));   /* loaded o
 
 const APP_ID = 'store.honggame.hongsubtv';
 const IPK_URL = 'https://github.com/nvhnhi96-ui/hong-sub-tv/releases/latest/download/hong-sub-lg.ipk';
+/* a test build carries the TV apps of the same build (.github/workflows/build.yml) */
+const THU = (f) => { try { return fs.readFileSync(path.join(__dirname, 'assets', 'thu', f)); } catch (e) { return null; } };
 const TEMP = '/media/developer/temp';
 const LUNA = '/usr/bin/luna-send-pub';
 
@@ -151,10 +153,15 @@ function setup({ ipcMain, app, net, getWin, log }) {
   }
   /* everything after what the TV already has: a subtitle and an area translation sent together both arrive */
   /* you: the TV's own address on the home network, so the TV app can show it */
-  function answer(res, b, since) { const you = String((res.socket && res.socket.remoteAddress) || '').replace(/^::ffff:/, ''); reply(res, 200, Object.assign({}, b.msg || {}, { seq: b.seq, you, items: since >= 0 ? b.items.filter((m) => m.seq > since) : [] })); }
+  function answer(res, b, since) { const you = String((res.socket && res.socket.remoteAddress) || '').replace(/^::ffff:/, ''); reply(res, 200, Object.assign({}, b.msg && b.msg.b !== 'm' ? b.msg : {}, { seq: b.seq, you, items: since >= 0 ? b.items.filter((m) => m.seq > since) : [] })); }
   const server = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x'), code = String(u.searchParams.get('code') || '').toUpperCase();
     if (req.method === 'OPTIONS') { reply(res, 204, {}); return; }
+    if (u.pathname === '/tv' || u.pathname === '/tv.apk') {   /* a test build: its Android TV app, for Downloader on the TV */
+      const b = THU('tv.apk'); if (!b) { reply(res, 404, { ok: false }); return; }
+      if (u.pathname === '/tv') { res.writeHead(302, { Location: '/tv.apk', 'Cache-Control': 'no-store' }); res.end(); return; }
+      res.writeHead(200, { 'Content-Type': 'application/vnd.android.package-archive', 'Content-Disposition': 'attachment; filename="hong-sub-tv-thu.apk"', 'Content-Length': b.length, 'Cache-Control': 'no-store' }); res.end(b); return;
+    }
     if (u.pathname === '/ping') { reply(res, 200, { app: 'hongsub-pc', ok: true }); return; }
     /* ---- "chiếu từ máy tính": a TV that cannot have the Hóng Sub app opens this computer's address in its own web
        browser and gets the PS5 picture from here (JPEG frames) with the Vietnamese subtitles on top. A temporary way:
@@ -240,6 +247,7 @@ function setup({ ipcMain, app, net, getWin, log }) {
     code = String(code || '').toUpperCase(); if (!/^[A-Z0-9]{4,8}$/.test(code)) return false;
     lastCode = code; mine.set(code, Date.now());
     const b = box(code); b.seq++; b.msg = Object.assign({}, msg, { seq: b.seq });
+    if (msg && msg.b === 'm') b.items = b.items.filter((m) => m.b !== 'm');   /* 26/12/2026: the patch over the erased letters: only the newest waits, it never pushes a box of the menu out of the list */
     b.items.push(b.msg); if (b.items.length > 48) b.items.shift();   /* a menu of thirty boxes sent at once: none lost before the TV asks */
     const ws = b.waiters; b.waiters = [];
     ws.forEach((w) => { clearTimeout(w.t); try { answer(w.res, b, w.since); } catch (e) { /* ignore */ } });
@@ -332,9 +340,12 @@ function setup({ ipcMain, app, net, getWin, log }) {
         return { ok: false, err: 'Không kết nối được TV (' + m.slice(0, 80) + '). Kiểm tra TV và máy tính cùng mạng, Dev Mode Status đang bật.' };
       }
       progress('Đang tải app Hóng Sub cho TV LG...');
-      const r = await net.fetch(IPK_URL);
-      if (!r.ok) return { ok: false, err: 'Không tải được app (HTTP ' + r.status + '). Kiểm tra mạng của máy tính.' };
-      const ipk = Buffer.from(await r.arrayBuffer());
+      let ipk = THU('lg.ipk');
+      if (!ipk) {
+        const r = await net.fetch(IPK_URL);
+        if (!r.ok) return { ok: false, err: 'Không tải được app (HTTP ' + r.status + '). Kiểm tra mạng của máy tính.' };
+        ipk = Buffer.from(await r.arrayBuffer());
+      } else if (log) log('lg: cài app TV LG của bản thử này');
       progress('Đang chép app lên TV...');
       await run(c, '/bin/mkdir -p ' + TEMP, null, null, 15000);
       await run(c, '/bin/cat > "' + TEMP + '/hong-sub-lg.ipk"', ipk, null, 60000);
