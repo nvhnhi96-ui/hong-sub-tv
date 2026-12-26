@@ -3027,7 +3027,10 @@ function drawFor(z){ if(window.hsGo) hsGo('choi'); drawTarget=z; setDraw(true); 
 var ZBTN=/(^|[^A-Za-z0-9])(?:[LR][123]|[LR]B|[LR]T|[LR]S|ZL|ZR|[△○×□✕◯⨯⭘])(?![A-Za-z0-9])/g;
 var ZPROMPT=/^(?:restart|retry|resume|start|pause|load|save|delete|yes|no|ok|back|select|confirm|cancel|close|exit|return|track|untrack|details?|zoom|move|scroll|sort|filter|equip|unequip|use|drop|discard|inspect|view|map|menu|options|toggle|skip|next|prev(?:ious)?|page|tab|hold|press|rotate|info|more|compare|mark|unmark|buy|sell|collect|read|open|show|hide|set|waypoint|navigate|change|switch|upgrade|craft|dismantle|favorite|favourite|lock|unlock|accept|decline|continue|quit|help|controls|legend|quests?|journal|inventory|camera|reset|aim|fire|shoot|sprint|run|walk|jump|crouch|attack|heavy|light|dodge|roll|block|parry|reload|interact|climb|swim|dive|throw|heal|whistle|call|mount|dismount|ride|lock|target|vision|scan|focus|sneak|loot|pick|up|on|off|and|or|to|the|a|of|all)$/i;
 function zBtnLine(s,inPara){
-  var n=(String(s).match(/\uE000/g)||[]).length; s=String(s).replace(/\uE000/g,' ').replace(ZBTN,function(m,a){ n++; return a+' '; }).replace(/[()\[\]{}<>|]+\s*[()\[\]{}<>|]*/g,function(x){ return /\w/.test(x)?x:' '; }).replace(/\s+/g,' ').trim();
+  var n=(String(s).match(/\uE000/g)||[]).length;
+  /* 26/12/2026 (shop, GTA VI's camera settings: "Chiều Cao (Khi Đi Bộ" without its last bracket): brackets round words
+     belong to the label ("Height (On Foot)"); only the stray ones a button leaves behind are taken out */
+  s=String(s).replace(/\(([^()]*[A-Za-z]{2}[^()]*)\)/g,'\uE010$1\uE011').replace(/\uE000/g,' ').replace(ZBTN,function(m,a){ n++; return a+' '; }).replace(/[()\[\]{}<>|]+\s*[()\[\]{}<>|]*/g,function(x){ return /\w/.test(x)?x:' '; }).replace(/\uE010\s*/g,'(').replace(/\s*\uE011/g,')').replace(/\s+/g,' ').trim();
   if(!S.hintSkip) return /[A-Za-z]{2}/.test(s)?s:'';   /* button hints ("✕ Chọn  ○ Quay lại", "Nhấn R3 để theo dõi") are translated too, their icons kept in place */
   var after=(s.match(/\bto\b\s+(.*)$/i)||[])[1]||'', shortHint=after.split(/\s+/).filter(Boolean).length<=2;   /* "Press R3 to track", not "Hold to Charge and Build Up Focus" */
   if(!inPara&&shortHint&&(/^(?:press|hold|tap|mash|use|click)\b.{0,40}\bto\b/i.test(s)&&n||/^(?:press|hold|tap|mash)\s+(?:\S{1,3}\s+)?to\b/i.test(s))) return '';
@@ -5081,7 +5084,7 @@ function histPut(res,en,vi,who,role){
    dimmed, until its time is over: 3 rows, a 4th for a moment when the oldest has not had its time. A line still being
    translated keeps its place as "…". Nothing here runs for one person talking at an ordinary pace: dlgView gives null
    and show() does what it always did. */
-var DLG={L:[],old:[],box:0,key:'',t:0,tvT:0,up:false,n:0,in:0,w:0};
+var DLG={stay:3500,fast:0,L:[],old:[],box:0,key:'',t:0,tvT:0,up:false,n:0,in:0,w:0};
 /* a line said before the newest one is darker, its speaker's name too (shop, 26/12/2026: "câu trước phải tối màu hơn chữ câu
    mới"). A darker colour, not a see-through one: over a bright scene a see-through line looked as bright as the new one */
 function dlgDark(c){ var m=/^#([0-9A-Fa-f]{6})$/.exec(c||''), v=parseInt(m?m[1]:'FFFFFF',16); return '#'+[16,8,0].map(function(b){ return ('0'+Math.round((v>>b&255)*0.62).toString(16)).slice(-2); }).join(''); }
@@ -5122,6 +5125,11 @@ function dlgRows(e,p,dim){
 }
 function dlgHtml(r){ var nc=r.dim?dlgDark(r.nc||'#FFC400'):r.nc, h=(r.nm?'<span class="who"'+(nc?' style="color:'+nc+'"':'')+'>'+esc(r.nm)+':</span> ':'')+esc(r.vi); if(r.w) h='<span class="wait">'+h+'</span>';
   return r.dim?'<span class="hs-old" style="color:'+(r.c?dlgDark(r.c):dlgCol())+'">'+h+'</span>':r.c?'<span style="color:'+r.c+'">'+h+'</span>':h; }
+/* people answering each other: the line before goes up dimmed every time, also when its reading time is just over (at 2.6-3.2 s
+   a line every second one vanished at once and the others stayed: 26/12/2026). Another name than the new line's, or lines
+   came too fast in the last 8 s. One person talking at an ordinary pace: as always, one line */
+function dlgName(e){ var m=SPK_LAB.exec(String(e.raw||'').trim()); return m?m[0].replace(/:\s*$/,'').toLowerCase():''; }
+function dlgTalk(e,nw,n){ if(e.up||e.wait||e===nw||n-e.shownAt>9000||nw.seq-e.seq>1.5) return false; var a=dlgName(e), b=dlgName(nw); return !!(a&&b&&a!==b||DLG.fast&&n-DLG.fast<8000); }
 /* what is to be seen now; null: the last line alone (or nothing) */
 function dlgView(){
   var n=Date.now(), sh=DLG.L.filter(function(e){ return e.vi&&!e.hid; }), wt=DLG.L.filter(function(e){ return dlgWt(e,n); });
@@ -5131,13 +5139,15 @@ function dlgView(){
     if(main.length<2||used.length<2||used.every(function(e){ return e.wait; })&&!sh.length){ main=[]; used=[]; } }   /* one entry's own lines: shown as that line always was */
   if(!main.length){ main=[{e:nw,p:-1}]; used=[nw]; }
   var top=used.reduce(function(a,e){ return Math.max(a,e.seq); },0);
-  var left=function(e){ return Math.max(e.shownAt+e.need,e.up?e.up+700:0)-n; };
-  var old=all.filter(function(e){ return used.indexOf(e)<0&&e.seq<top&&(e.wait||left(e)>(e.up?0:250)); });   /* a quarter of a second short: read; no line jumps up just to go at once */
+  /* 26/12/2026 (shop, playing with it: "chữ mờ cần giữ lâu thêm"): a line that went up stays there DLG.stay more, not only the
+     rest of its reading time. Only its reading time is certain: with 3 rows up, an older line that had it makes room */
+  var left=function(e){ return Math.max(e.shownAt+e.need,e.up?e.up+DLG.stay:0)-n; }, must=function(e){ return Math.max(e.shownAt+e.need,e.up?e.up+700:0)-n; };
+  var old=all.filter(function(e){ return used.indexOf(e)<0&&e.seq<top&&(e.wait||left(e)>(e.up?0:250)||dlgTalk(e,nw,n)); });   /* a quarter of a second short: read; no line jumps up just to go at once */
   sh.forEach(function(e){ if(used.indexOf(e)<0&&old.indexOf(e)<0&&e.seq<top) e.hid=1; });
   var rn=function(e,p){ return dlgRows(e,p).length; }, cnt=main.reduce(function(a,m){ return a+rn(m.e,m.p); },0)+old.reduce(function(a,e){ return a+(e.wait?0:rn(e,-1)); },0);
-  for(var i=0;i<old.length&&cnt>4;i++){ var x=old[i]; if(x.wait||n-x.shownAt<1500) continue; cnt-=rn(x,-1); x.hid=1; old.splice(i,1); i--; }
+  for(var i=0;i<old.length&&cnt>3;i++){ var x=old[i]; if(x.wait||(cnt>4?n-x.shownAt<1500:must(x)>0)) continue; cnt-=rn(x,-1); x.hid=1; old.splice(i,1); i--; }
   if(used.length===1&&(!old.length||nw.wait&&!old.some(function(e){ return !e.wait; }))) return null;   /* one line, or nothing translated yet: the empty place, as always */
-  old.forEach(function(e){ if(!e.wait&&!e.up) e.up=n; });
+  old.forEach(function(e){ if(!e.wait&&!e.up){ if(left(e)>250) DLG.fast=n; e.up=n; } });
   /* bright: what the game showed last (lines seen in one reading are equally new) */
   var t9=used.reduce(function(a,e){ return Math.max(a,e.t0); },0), mr=[], or=[];
   main.forEach(function(m){ mr=mr.concat(dlgRows(m.e,m.p,used.length>1&&m.e.t0<t9-400)); }); old.forEach(function(e){ or=or.concat(dlgRows(e,-1,true)); });
@@ -5224,10 +5234,12 @@ function subGone(){
      letters a second, 1.5 to 4 s from when it came up), when the game takes its line away sooner */
   var vl0=String(($('hsVi')||{}).textContent||'').replace(/\s+/g,' ').length, need=readNeed(vl0);
   var wait=Math.max(0,need-(Date.now()-(S.lastShownAt||0)));
-  if(DLG.up){ var n9=Date.now(); wait=DLG.L.reduce(function(a,e){ return e.vi&&!e.hid?Math.max(a,e.shownAt+e.need-n9):dlgWt(e,n9)?Math.max(a,700):a; },0); }
+  if(DLG.up){ var n9=Date.now(); wait=DLG.L.reduce(function(a,e){ return e.vi&&!e.hid?Math.max(a,e.shownAt+e.need-n9,e.up?e.up+DLG.stay-n9:0):dlgWt(e,n9)?Math.max(a,700):a; },0); }
   else if(DLG.late>S.lastShownAt) wait=Math.max(0,need-(Date.now()-DLG.late));   /* a line that came late has its time too */   /* several lines up: each has its own time; one still being translated is waited for */
+  var g0=Date.now();
   S.goneT=setTimeout(function(){ S.goneT=null; if(!S.lastHtml||S.voCur) return; if((S.subLive||S.subMiss===0)&&!S.noInkAt&&Date.now()-S.lastShownAt>200) return;   /* text came back meanwhile: keep it */
-    if(DLG.up&&DLG.L.some(function(e){ return e.vi&&!e.hid&&e.shownAt+e.need-Date.now()>60||dlgWt(e,Date.now()); })){ subGone(); return; }
+    if(S.lastShownAt>g0){ subGone(); return; }   /* another line came up since this was set (26/12/2026: a line shown in the very moment the one before it ran out was taken off with it, never seen): it has its own time */
+    if(DLG.up&&DLG.L.some(function(e){ return e.vi&&!e.hid&&Math.max(e.shownAt+e.need,e.up?e.up+DLG.stay:0)-Date.now()>60||dlgWt(e,Date.now()); })){ subGone(); return; }
     clearTimeout(S.holdT); $('hsVi').innerHTML=''; $('hsEn').textContent=''; pipRender('',''); coverHide(); S.lastHtml=''; S.spkBox=null; if(D) D.sub({html:'',en:''}); phSub({vi:''});
     if(tvIp()||tvCode().length>=4) tvSend({kind:'clr',vi:'',sid:S.tvSid||0}).catch(function(){}); },wait);
 }
@@ -5463,10 +5475,23 @@ function eraseStart(){ if(ER.bad>=3) return false; eraseCv(); if(!ER.on){ ER.on=
 function eraseStop(){ ER.on=false; ER.acc=null; if(ER.raf){ cancelAnimationFrame(ER.raf); ER.raf=0; } if(ER.cv) ER.cv.hidden=true; }
 function eraseLoop(){ ER.raf=0; if(!ER.on) return; var c=document.getElementById('hsCoverBox');
   if(!c||c.hidden||!S.coverHtml||S.coverVl||!subErase()||!S.stream){ eraseStop(); return; }
-  if(Date.now()-ER.last>14) eraseTick();   /* the PS picture calls eraseTick itself, right after each frame is drawn */
+  if(Date.now()-ER.last>28) eraseTick();   /* the PS picture calls eraseTick itself, right after each frame is drawn */
   if(ER.on) ER.raf=requestAnimationFrame(eraseLoop); }
 /* min (or max) over 2k+1 points along rows (dx=1) or columns */
-function erMM(a,o,W,H,k,row,mx){ var n=row?H:W, m=row?W:H, st=row?1:W, ln=row?W:1; for(var i=0;i<n;i++){ var b=i*ln; for(var j=0;j<m;j++){ var v=a[b+j*st], lo=j-k<0?0:j-k, hi=j+k>=m?m-1:j+k; for(var q=lo;q<=hi;q++){ var x=a[b+q*st]; if(mx?x>v:x<v) v=x; } o[b+j*st]=v; } } }
+var erG=new Uint8Array(0);
+function erMM(a,o,W,H,k,row,mx){   /* the least of 1, 2, 4, 8… points in a row, then two of those side by side: the same result, 3 to 6 times faster (26/12/2026) */
+  var n=W*H, z=2*k+1, m=row?W:H, st=row?1:W, w=1, i, j, y, p, e, x, q, v; if(erG.length<n) erG=new Uint8Array(n);
+  var g=erG, s=a;
+  while(w*2<=z){ var d=w*st;
+    if(row) for(y=0;y<H;y++){ p=y*W; e=p+W-w; for(i=p;i<e;i++){ v=s[i+d]; x=s[i]-v; g[i]=mx?v+x-(x&(x>>31)):v+(x&(x>>31)); } for(i=Math.max(p,e),e=p+W;i<e;i++) g[i]=s[i]; }
+    else{ e=Math.max(0,n-d); for(i=0;i<e;i++){ v=s[i+d]; x=s[i]-v; g[i]=mx?v+x-(x&(x>>31)):v+(x&(x>>31)); } for(i=e;i<n;i++) g[i]=s[i]; }
+    s=g; w*=2; }
+  var f=(z-w)*st, bk=k*st;
+  for(y=0;y<(row?H:1);y++){ p=y*W; e=row?p+W:n; var c=Math.min(e,row?p+k:bk), r=Math.max(c,Math.min(e,e+bk-f));   /* from r on the second one would begin past the end */
+    for(i=c;i<r;i++){ v=s[i-bk+f]; x=s[i-bk]-v; o[i]=mx?v+x-(x&(x>>31)):v+(x&(x>>31)); }
+    for(i=r;i<e;i++) o[i]=s[i-bk];
+    for(i=p;i<c;i++){ var j0=row?i-p:(i/W)|0, b=row?p:i-j0*W, hi=j0+k>=m?m-1:j0+k; v=a[b]; for(j=1,q=b+st;j<=hi;j++,q+=st) if(mx?a[q]>v:a[q]<v) v=a[q]; o[i]=v; } }   /* the first k: their windows begin at the edge */
+}
 /* fill the marked points (m=1) of d (RGBA) from the others: averages of the known points on smaller and smaller pictures,
    then back up */
 function erFill(d,m,W,H){
@@ -5508,7 +5533,8 @@ function eraseTick(){
       erMM(A,B,W,H,dl,true,true); erMM(B,A,W,H,dl,false,true);
       var m2=ER.m2; m2.fill(0); for(var yy=0;yy<H;yy++) for(var xx=0;xx<W;xx++) if(A[yy*W+xx]) m2[(yy>>1)*W2+(xx>>1)]=1;
       /* soft edges: the share of marked points in 5 x 5, full from half of them on */
-      for(yy=0;yy<H;yy++) for(xx=0;xx<W;xx++){ var c=0; for(var a=-2;a<=2;a++){ var Y=yy+a; if(Y<0||Y>=H) continue; for(var b=-2;b<=2;b++){ var X=xx+b; if(X>=0&&X<W) c+=A[Y*W+X]; } } d[(yy*W+xx)*4+3]=c>=13?255:Math.round(c/13*255); }
+      for(yy=0;yy<H;yy++){ var c=0, o5=yy*W; for(xx=0;xx<2&&xx<W;xx++) c+=A[o5+xx]; for(xx=0;xx<W;xx++){ if(xx+2<W) c+=A[o5+xx+2]; if(xx>2) c-=A[o5+xx-3]; B[o5+xx]=c; } }   /* rows first, then columns: 4 sums a point, not 25 */
+      for(xx=0;xx<W;xx++){ c=0; for(yy=0;yy<2&&yy<H;yy++) c+=B[yy*W+xx]; for(yy=0;yy<H;yy++){ if(yy+2<H) c+=B[(yy+2)*W+xx]; if(yy>2) c-=B[(yy-3)*W+xx]; d[(yy*W+xx)*4+3]=c>=13?255:Math.round(c/13*255); } }
       ER.mg.putImageData(mi,0,0); }
     /* 2. what is behind them: on every frame, at half size (it is a smooth filling) */
     ER.fg.drawImage(F.el,sx,sy,sw,sh,0,0,W2,H2);
@@ -6994,6 +7020,8 @@ function punctLine(en,vi){
   else if(!pe){ if(pv==='.'||pv===','||pv===';'||pv==='...'||pv==='…') end=''; }   /* a line that goes on in the next one: no "...", no "," the AI added (12/2026 "Cửa hàng quà lưu niệm ven nước bán , ...") */                               /* no mark in the original (the sentence goes on): no full stop */
   var q=qv;
   if(qe&&!qv) q=qe; else if(!qe&&qv&&!/^["“'‘«(\[]/.test(v)) q='';
+  var op=function(t,a,b){ return t.split(a).length-t.split(b).length; };   /* 26/12/2026: a bracket opened inside the line is closed in it, whatever the reader saw of the English */
+  if(op(body+q,'(',')')>0&&(qv.indexOf(')')>=0||e.indexOf('(')>0)) q=')'+q; if(op(body+q,'[',']')>0&&qv.indexOf(']')>=0) q=']'+q;
   var out=body+end+q;
   var oe=e.match(/^["“'‘«(\[]+/), ov=out.match(/^["“'‘«(\[]+/);
   if(oe&&!ov) out=oe[0]+out;
@@ -7005,6 +7033,7 @@ function caseKind(e){
   var w=String(e||'').replace(/\{\{\d+\}\}|\uE000/g,' ').split(/\s+/).filter(function(x){ return /[A-Za-z]{2}/.test(x); });
   if(!w.length) return '';
   var L=w.join(''); if(L.replace(/[^A-Za-z]/g,'').length>=3&&!/[a-z]/.test(L)) return 'up';
+  if(w.length>=3&&/^[a-z]/.test(w[0])&&!SMALLW.test(w[0])&&w.slice(1).filter(function(x){ return /^[^A-Za-z]*[A-Z]/.test(x); }).length>=2) w=w.slice(1);   /* "ertical Follow Speed": its first letter was not seen */
   if(w.length>=2&&w.length<=7&&!/[.!?…]$/.test(String(e).trim())&&w.every(function(x){ return /^[^A-Za-z]*[A-Z0-9]/.test(x)||SMALLW.test(x); })) return 'title';
   return '';
 }
@@ -9447,6 +9476,21 @@ function edgeBetter(a,b){
   var set={}; B.forEach(function(w){ set[w]=1; }); var hit=A.filter(function(w){ return set[w]; }).length, L=function(x){ return x.replace(/[^A-Za-zÀ-ỹ]/g,'').length; };
   return hit/A.length>=(A.length<=4?0.5:0.75)&&L(b)>=L(a)+1;
 }
+/* 26/12/2026 (fast talk: "This is the worst plan you have ever had." read whole and thrown away): the wider strip is a
+   later picture than the first one, the game may show the next line by then. A strip with other words is that next line:
+   nothing of it goes into this line, it is kept and taken right after it */
+function edgeNext(o,rows,ox,oy,W,H){
+  var one=function(L){ return L.map(function(l){ return l.text; }).join(' ').replace(/\s+/g,' ').trim(); };
+  var R=rows.filter(function(r){ var y=r.y-oy+r.h/2, x=r.x-ox+r.w/2; return !r.rot&&r.conf>=0.6&&y>0&&y<H&&x>0&&x<W; }); if(!R.length) return false;
+  var a=one(o.lines.filter(function(l){ return !l.rot&&l.conf>=0.5; })), b=one(R); if(wordsOf(a)<2||wordsOf(b)<2||dice(a,b)>=0.35) return false;
+  if(a.split(/\s+/).some(function(w){ return w.length>3&&b.indexOf(w)>=0; })&&dice(a,b)>=0.2) return false;   /* maybe the same line with a part of it read badly */
+  S.edgeNx={lines:R.map(function(r){ var c={}; for(var z in r) c[z]=r[z]; c.x=r.x-ox; c.y=r.y-oy; return c; }),ox:ox,oy:oy,W:W,H:H,at:Date.now()}; return true;
+}
+function edgeTake(x){
+  if(!x||!S.running||Date.now()-x.at>2000) return; ocx2.drawImage(wdv,x.ox,x.oy,x.W,x.H,0,0,x.W,x.H);   /* names in colour are looked for in the picture the lines came from */
+  S.subLn={L:x.lines.filter(function(l){ return l.w>8; }).map(function(l){ return {x:l.x,y:l.y,w:l.w,h:l.h}; }),at:x.at,W:x.W,H:x.H}; S.readT0=x.at;
+  var t=capsSpeaker(dictFix(ocrText(x))); if(!t||!subLike(t)) return; log('câu mới đã hiện trong lúc đọc lại câu trước: lấy luôn'); subBoxFrom(x,x.W,x.H); subSeen(t); ocrTake(t,false);
+}
 async function edgeRead(o){
   try{
     var R=S.region, W=ocv.width, H=ocv.height, fs0=frameSrc(); if(!R||!fs0||!fs0.w||!o||!o.lines||!W) return o;
@@ -9456,7 +9500,8 @@ async function edgeRead(o){
     if(!C||C.k!==key){
       var x0=lf?Math.max(0,R.x-R.w*0.3):R.x, x1=rt?Math.min(1,R.x+R.w+R.w*0.3):R.x+R.w, k=W/(R.w*fs0.w), ox=(R.x-x0)*fs0.w*k;
       wdv.width=Math.round((x1-x0)*fs0.w*k); wdv.height=H; wdx.drawImage(fs0.el,x0*fs0.w,R.y*fs0.h,(x1-x0)*fs0.w,R.h*fs0.h,0,0,wdv.width,H);
-      var q=await HsOcr.read(wdv,{raw:true,sub:true}), ins=function(b){ return Math.min(b.x+b.w,ox+W)-Math.max(b.x,ox); };
+      var q=await HsOcr.read(wdv,{raw:true,sub:true}); if(edgeNext(o,HsOcr.lineUp(q.items.filter(function(b){ return !b.rot&&b.conf>=0.6&&b.x+b.w/2>ox&&b.x+b.w/2<ox+W; })),ox,0,W,H)) return o;
+      var ins=function(b){ return Math.min(b.x+b.w,ox+W)-Math.max(b.x,ox); };
       /* text beside the area (a map, a list) is not the line going on: only what touches the line's own boxes */
       var keep=q.items.filter(function(b){ return !b.rot&&b.conf>=0.6&&ins(b)>=b.w*0.3; }), more=true;
       while(more){ more=false; q.items.forEach(function(b){ if(b.rot||b.conf<0.6||keep.indexOf(b)>=0) return;
@@ -9492,9 +9537,10 @@ async function edgeReadV(o,m){
     if(!up&&!dn) return o;
     var key=(up?'^':'')+(dn?'v':'')+trKey(o.text), C=S.edgeV;
     if(!C||C.k!==key){
+      if(DLG.up&&S.lastOcr&&similar(o.text.replace(/\s+/g,' '),String(S.lastOcr).replace(/\s+/g,' '))) return o;   /* fast talk, and this line is translated already: the reader goes on to the next line */
       var k=W/(R.w*fs0.w), add=lh*1.6/k/fs0.h, y0=up?Math.max(0,R.y-add):R.y, y1=dn?Math.min(1,R.y+R.h+add):R.y+R.h, oy=(R.y-y0)*fs0.h*k;
       wdv.width=W; wdv.height=Math.round((y1-y0)*fs0.h*k); wdx.drawImage(fs0.el,R.x*fs0.w,y0*fs0.h,R.w*fs0.w,(y1-y0)*fs0.h,0,0,W,wdv.height);
-      var q=await HsOcr.read(wdv); C=S.edgeV={k:key,rows:q.lines.filter(function(r){ return !r.rot&&r.conf>=0.6&&langOk(r.text,3,0.6)&&!actPrompt(r.text); }).map(function(r){ var c={}; for(var z in r) c[z]=r[z]; c.y=r.y-oy; return c; })};
+      var q=await HsOcr.read(wdv); if(edgeNext(o,q.lines,0,oy,W,H)) return o; C=S.edgeV={k:key,rows:q.lines.filter(function(r){ return !r.rot&&r.conf>=0.6&&langOk(r.text,3,0.6)&&!actPrompt(r.text); }).map(function(r){ var c={}; for(var z in r) c[z]=r[z]; c.y=r.y-oy; return c; })};
     }
     var used=[], n=0, ov=function(a,b){ return Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y); }, xo=function(a,b){ return Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x); };
     var out=o.lines.map(function(l){
@@ -9662,10 +9708,11 @@ async function ocrStep(m,force){
      busy machine): a subtitle that waited over 1.2 s for the reader pushes the screen text back 8 s, so the subtitles,
      which matter most, come first; the screen text goes on after */
   var sw0=S.subChgAt&&S.subChgAt>(S.subReadEnd||0)&&S.readT0-S.subChgAt; if(sw0>1200&&sw0<30000&&S.fl&&S.fl.on){ S.fsHold=S.readT0+8000; if(Date.now()-(S.fsHoldSaid||0)>60000){ S.fsHoldSaid=Date.now(); log('máy bận: phụ đề chờ '+(sw0/1000).toFixed(1)+' giây, chữ trên màn hình đọc thưa lại 8 giây'); } }
-  try{ o=await HsOcr.read(ocv); o=await edgeRead(o); o=await edgeReadV(o,m); }catch(e){ OCR.fails++; log('đọc chữ lỗi: '+e.message); S.ocrBusy=false; if(SEQ.pred) seqCheck(''); return; }
+  try{ S.edgeNx=null; o=await HsOcr.read(ocv); o=await edgeRead(o); if(!S.edgeNx) o=await edgeReadV(o,m); }catch(e){ OCR.fails++; log('đọc chữ lỗi: '+e.message); S.ocrBusy=false; if(SEQ.pred) seqCheck(''); return; }
   S.ocrBusy=false; S.subReadEnd=Date.now(); S.perf.o=o.ms; S.ocrMask=m;
   S.subLn={L:o.lines.filter(function(l){ return !l.rot&&l.conf>=0.5&&l.w>8; }).map(function(l){ return {x:l.x,y:l.y,w:l.w,h:l.h}; }),at:S.readT0,W:ocv.width,H:ocv.height};
   var txt=capsSpeaker(dictFix(ocrText(o)));
+  var nx=S.edgeNx; S.edgeNx=null;
   if(SEQ.pred&&seqCheck(txt)){ S.subLive=true; S.subMiss=0; subBoxFrom(o,ocv.width,ocv.height); return; }
   var tk=String(txt||'').toLowerCase().replace(/[^a-z0-9]+/g,''); S.subSame=tk===S.subLastK?(S.subSame||0)+1:0; S.subLastK=tk;
   S.subLive=!!(txt&&subLike(txt));
@@ -9681,7 +9728,7 @@ async function ocrStep(m,force){
        Two looks that find nothing: it was the whole line */
     var c9=S.cand, a9=c9?Date.now()-c9.at:0; if(c9&&a9<5000&&S.subMiss<2) return;
     S.cand=null; if(c9&&a9<5000&&(wordsOf(c9.t)>=3||talkWord(c9.t)||tmFind(c9.t))) ocrTake(c9.t,false,true); return; }   /* a scrap read in the scenery is still nothing */
-  ocrTake(txt,force);
+  ocrTake(txt,force); edgeTake(nx);
 }
 /* only button prompts ("Skip  Restart", "✕ Select  ○ Back"): every word a prompt word, two words or more */
 /* a menu's row of button hints with its title ("PHOTO STUDIO ○ SELECT ✕ BACK ○"): at least two prompt words, and
@@ -10419,7 +10466,7 @@ function fsStoreExact(text){
 }
 function fsStore(en){ var k=String(en||''), m=FSK.get(k), now=Date.now(); if(m&&now-m.t<60000) return m.v;
   var v=fsStoreExact(en)||''; if(v&&!hasTok(v)) v=caseFix(en,punctFix(en,v));
-  if(!v) v=fsGlossOrd(en)||'';
+  if(!v){ v=fsGlossOrd(en)||''; if(v&&!hasTok(v)) v=caseFix(en,v); }   /* 26/12/2026: capitals as in the game here too ("Tốc độ bám dọc" stood among "Tốc Độ Bám Ngang") */
   if(!v) v=tmZone(en)||'';
   if(v&&fsSameEn(en,v)&&!(S.tm&&S.tm.zlk&&S.tm.zlk[trKey(en)])) v=''; if(FSK.size>3000) FSK.clear(); FSK.set(k,{v:v,t:now}); return v; }
 function fsKnown(b){ var ic=b.ic&&b.ic.length;
@@ -11005,9 +11052,12 @@ function fsListSize(P){
          width of the English says whether a row is really smaller or bigger than its list (data-fw: the width of its
          letters, one letter size taken): then it keeps its own size; only a wrong measure takes the list's */
       var fwA=g.map(function(p){ return +p.d.dataset.fw||0; }).filter(function(v){ return v>0; }).sort(function(a,b){ return a-b; }), fwM=fwA.length>=3?fwA[fwA.length>>1]:0;
-      g.forEach(function(p){ if(!(p.f0<md*0.9&&p.f0>=md*0.45||p.f0>md*1.06&&p.f0<=md*2.5)) return;
-        var to=md, fw=+p.d.dataset.fw||0; if(fwM>0&&fw>0){ var rl=fw/fwM, rf=p.f0/md; if(Math.abs(rl-1)>0.09&&Math.abs(rl-rf)<Math.abs(rl-1)){ if(Math.abs(rl-rf)<=rl*0.1) return; to=md*rl; } }   /* another size, but measured wrong (a "J", a "/"): the size its width says */
-        var d=p.d; d.dataset.f0=to; p.f0=to;
+      /* 26/12/2026 (shop, GTA VI's camera settings: rows of one list some narrow, some wide): how narrow the game's letters
+         are is one number for a list too, the middle one (each row's was measured on its own height, a few % off) */
+      var qG=fwM>0?fwM/md:0; qG=qG>0?(qG<0.97&&qG>0.45?Math.max(0.76,qG):1):0;
+      g.forEach(function(p){ var bad=p.f0<md*0.9&&p.f0>=md*0.45||p.f0>md*1.06&&p.f0<=md*2.5, qo=+p.d.dataset.q||0, qn=qG&&qo&&p.d.dataset.fw&&Math.abs(+p.d.dataset.fw/fwM-1)<0.14&&Math.abs(qo-qG)>0.015?qG:0; if(!bad&&!qn) return; if(qn) p.d.dataset.q=qn.toFixed(3);
+        var to=bad?md:p.f0, fw=+p.d.dataset.fw||0; if(bad&&fwM>0&&fw>0){ var rl=fw/fwM, rf=p.f0/md; if(Math.abs(rl-1)>0.09&&Math.abs(rl-rf)<Math.abs(rl-1)){ if(Math.abs(rl-rf)<=rl*0.1) return; to=md*rl; } }   /* another size, but measured wrong (a "J", a "/"): the size its width says */
+        var d=p.d; if(!bad){ if(p.box) to=parseFloat(d.style.fontSize)||to; else return; } else { d.dataset.f0=to; p.f0=to; }   /* only the narrowness changes: the letters keep the size they are drawn at */
         if(p.box){ d.style.fontSize=to.toFixed(1)+'px'; var W0=+d.dataset.w, Wmax=W0+(+d.dataset.room||0), f=to, flo=fsFloor2(d,f);
           d.style.width='auto'; d.style.minWidth='0'; d.style.transform=''; if(d.dataset.pl0!=null){ d.style.paddingLeft=d.dataset.pl0+'px'; d.style.paddingRight=d.dataset.pr0+'px'; } var nw=d.scrollWidth; d.dataset.need=nw; d.dataset.roomw=Wmax;
           while(nw*fsSqTo(d)>Wmax&&f>flo){ f-=0.5; d.style.fontSize=f+'px'; nw=d.scrollWidth; }
@@ -11016,7 +11066,7 @@ function fsListSize(P){
         else if(d.dataset.one){ d.style.fontSize=to.toFixed(1)+'px'; var mw=Math.max(+d.dataset.w,+d.dataset.room||0), f2=to, lo2=fsFloor2(d,f2);
           d.style.transform=''; while(f2>lo2&&d.offsetWidth*FS_SQ>mw){ f2-=0.5; d.style.fontSize=f2+'px'; } fsLabelPlace(d,mw); }
         p.f=parseFloat(d.style.fontSize)||to;
-        if(!S.fl.lsLog||Date.now()-S.fl.lsLog>20000){ S.fl.lsLog=Date.now(); log('chữ trên màn hình: dòng "'+String(d.textContent||'').trim().slice(0,30)+'" đo lệch cỡ so với các dòng cùng danh sách, vẽ bằng cỡ chung của danh sách'); } }); });
+        if(bad&&(!S.fl.lsLog||Date.now()-S.fl.lsLog>20000)){ S.fl.lsLog=Date.now(); log('chữ trên màn hình: dòng "'+String(d.textContent||'').trim().slice(0,30)+'" đo lệch cỡ so với các dòng cùng danh sách, vẽ bằng cỡ chung của danh sách'); } }); });
   }catch(e){}
 }
 function fsSameSize(layer){
@@ -11566,7 +11616,25 @@ function fsBtnTrim(b){
   var ny=r.y, nh=r.h; if(ty>=0&&by-ty>h*0.2&&by-ty<h*0.8){ var lh1=(by-ty+1)/k/vh; ny=(Y+ty/k)/vh-lh1*0.16; nh=lh1*1.32; }
   if(l>0) b.al='l'; else b.al='r';
   b.x=nx0; b.w=nx1-nx0; b.y=ny; b.h=nh; b.lh=nh; b.lr=[{x:nx0,y:ny,w:nx1-nx0,h:nh}]; if(nh!==r.h&&capsText(b.en)) b.xb=nh/1.32; delete b.rot; delete b.col; b._bg=undefined; b.btn=l>0&&e<n-1?3:l>0?1:2; }
+/* 26/12/2026 (shop, GTA VI's camera settings: "Trung bình 2/3" beside the game's own "2 / 3"): the choice of a setting and
+   its counter ("Medium   2 / 3   < >") are read as one text. The counter stands apart, further than one word from the
+   next: it is the game's, not translated and not covered. The words end where they end in the picture and the
+   Vietnamese grows to the left. "Slot 2", "Chapter 3" (an ordinary space) stay whole */
+function fsCountCut(b){
+  if(!b||b.inPh||b.hint||b.hbar||b.tab||b.cntT||fsTurn(b)||/\uE000/.test(b.en||"")||String(b.en||'').indexOf('\n')>=0) return; var m=/^(.*[A-Za-zÀ-ỹ]{2}[^\d]*?)\s+(\d{1,3}(?:\s*\/\s*\d{0,3})?|\d{0,3}\s*\/\s*\d{1,3})[^A-Za-z0-9]*$/.exec(String(b.en||'').trim()); if(!m) return; b.cntT=1;
+  var vw=video.videoWidth, vh=video.videoHeight, r=b.lr&&b.lr[0]||b; if(!vw||!vh||r.h*vh<10) return;
+  /* looked at a little past the box's end: the box is often cut before the counter already, only its words were left */
+  var X=Math.max(0,Math.floor(r.x*vw)), Y=Math.max(0,Math.floor((r.y+r.h*0.1)*vh)), W=Math.min(vw-X,Math.ceil(r.w*vw+r.h*vh*3)), H=Math.min(vh-Y,Math.ceil(r.h*0.8*vh)); if(W<H*2||H<8) return;
+  var k=Math.min(1,1600/W,48/H), w=Math.round(W*k), h=Math.round(H*k); fsBtCv.width=w; fsBtCv.height=h; fsBtG.drawImage(video,X,Y,W,H,0,0,w,h); var d=fsBtG.getImageData(0,0,w,h).data, x, y, col=[], v=[];
+  for(x=0;x<w;x++){ var lo=255, hi=0; for(y=0;y<h;y++){ var o=(y*w+x)*4, l=d[o]*0.3+d[o+1]*0.6+d[o+2]*0.1; if(l<lo) lo=l; if(l>hi) hi=l; } col.push(hi-lo); v.push(hi-lo); }
+  v.sort(function(a,c){ return c-a; }); var th=Math.max(24,v[Math.floor(v.length*0.12)]*0.35), G=[], st=-1, last=-99; for(x=0;x<w;x++) if(col[x]>th){ if(x-last>h*0.42){ if(st>=0) G.push([st,last]); st=x; } last=x; } if(st>=0) G.push([st,last]);   /* pieces with more than an ordinary space between them */
+  if(G.length<2) return;
+  /* the words may have a wide space in them too: the cut is the wide gap nearest to where words of this many letters end */
+  fsMeasG.font='600 100px '+subFont(); var want=fsMeasG.measureText(m[1].trim()).width/100*r.h*vh*0.68*k, best=-1, bd=1e9, i; for(i=0;i<G.length-1;i++){ var q=Math.abs(G[i][1]-want); if(q<bd){ bd=q; best=i; } } if(best<0||bd>want*0.45) return;
+  var x1=(X+(G[best][1]+1)/k)/vw, nw=x1-r.x+r.h*0.06*vh/vw; if(!(nw>r.h*vh/vw)||nw>r.w*1.12) return;
+  b.en=m[1].trim(); if(b.et) b.et=b.en; delete b.vi; b.w=nw; b.lr=[{x:r.x,y:r.y,w:nw,h:r.h}]; b.al='r'; b.alI=1; b.cnt=1; delete b.col; b._bg=undefined; }
 function fsInkAll(list){
+  try{ (list||[]).forEach(fsCountCut); }catch(e){}
   try{ (list||[]).forEach(fsBtnTrim); }catch(e){}
  return list&&list.length>=3?fsInkBatch(function(){ fsInkAll0(list); }):fsInkAll0(list); }   /* one or two texts: their small pieces straight from the video, as before */
 function fsInkAll0(list){ list.forEach(function(it){ var trn=fsTurn(it); if(trn){ fsTurnInk(it,trn); return; } var E=String(it.en||'').split('\n'), lr=it.lr||(E.length===1?[{x:it.x,y:it.y,w:it.w,h:it.h}]:null); if(!lr||lr.length!==E.length) return; if(!it.lr) it.lr=lr; lr.forEach(function(r){ if(!r.ink) r.ink=fsInk(r); });
@@ -13189,10 +13257,24 @@ function mnMove(it,y0){ var dy=(y0-it.mnT.y0)/MN.H; if(!dy) return; flShift(it,0
 function mnTone(T){ var L=MN.L, W=MN.W, s=0, n=0; for(var y=0;y<T.h;y+=2) for(var x=0;x<T.w;x+=3){ s+=L[(T.y0+y)*W+T.x0+x]; n++; } return n?s/n:0; }
 var mnCc=document.createElement('canvas'), mnCg=mnCc.getContext('2d',{willReadFrequently:true}), mnCat=0;
 function mnColor(it){ try{ var F=frameSrc(), t=performance.now(); if(t-mnCat>40){ mnCat=t; var k=Math.min(1,1280/F.w); mnCc.width=Math.round(F.w*k); mnCc.height=Math.round(F.h*k); mnCg.drawImage(F.el,0,0,mnCc.width,mnCc.height); }   /* sharp enough for the letters' own colour */
-  var c=zColors(mnCc,it); if(c&&c.bg&&c.plain>=FS_PLAIN){ it.bg=c.bg; it.fg=c.fg||''; it.lc=null; it.lcN=0; } }catch(e){} it.mnL=mnTone(it.mnT); }
+  var c=zColors(mnCc,it); if(c&&c.bg&&c.plain>=FS_PLAIN){ it.bg=c.bg; it.fg=c.fg||''; it.lc=null; it.lcN=0; } }catch(e){} if(it.mnT) it.mnL=mnTone(it.mnT); }
+/* 26/12/2026 (shop, GTA VI's camera settings: the chosen row's Vietnamese white on white): a row that is chosen while the
+   page is being read, or as it comes back from memory, kept the colours it had before. Its background is looked at in
+   every picture that changed, and once more a moment after (the letters turn dark a little later than the row turns
+   white): not the one its colours were taken from: taken again */
+function mnBgL(it){ var L=MN.L, W=MN.W, H=MN.H, v=[], y0=Math.max(0,Math.round(it.y*H)-1), y1=Math.min(H-1,Math.round((it.y+it.h)*H)+1), x0=Math.max(0,Math.round(it.x*W)-2), x1=Math.min(W-1,Math.round((it.x+it.w)*W)+2); if(x1-x0<6||y1-y0<3) return null;
+  [y0,y0+1,y1-1,y1].forEach(function(y){ for(var x=x0;x<=x1;x+=2) v.push(L[y*W+x]); }); v.sort(function(a,b){ return a-b; }); return v[v.length>>1]; }
+function mnHue(now){ var ch=false; if(!MN.L) return ch;
+  S.fl.items.forEach(function(it){ if(!it.vi||it.hid||it.inPh||it.pv||fsTurn(it)) return; var no=!it.bg||it.bg===FS_DARK; if(no&&!mnIt(it)) return; var l=mnBgL(it); if(l==null) return;
+    var off=it._hl==null?no||Math.abs(l-mnLum(it.bg))>26:Math.abs(l-it._hl)>12; if(!off&&!(it._h2&&now>=it._h2)) return; if(off&&now-(it._ht||0)<90) return;
+    var a=it.fg+it.bg; it._ht=now; it._h2=off?now+280:0; it._hl=l; mnColor(it);
+    /* the picture round it is no plain colour (the row fades out to one side): dark letters on light, light on dark */
+    if(!no&&Math.abs(l-mnLum(it.bg))>45){ it.bg='#'+[l,l,l].map(function(c){ return ('0'+Math.round(c).toString(16)).slice(-2); }).join(''); it.fg=l>150?'#14101a':'#ffffff'; it.lc=null; it.lcN=0; }
+    if(it.fg+it.bg!==a) ch=true; });
+  return ch; }
 function mnKeep(it){ if(!it.vi||!it.mnT||it.keepAt||it.hid) return; var x=it.mnT.x0, k=norm(it.en), m=null; for(var i=0;i<MN.mem.length;i++){ var q=MN.mem[i]; if(q.k===k&&Math.abs(q.T.x0-x)<3&&Math.abs(q.T.w-it.mnT.w)<6){ m=q; break; } }
   if(m){ m.at=Date.now(); if(m.it.vi!==it.vi) m.it.vi=it.vi; return; }
-  var c=Object.assign({},it); ['sig','fine','chk','hid','pv','vAt','memAt','soft','miss','okN','memBack','sigX','keepAt','_k','_pr','_mk','_mnUp'].forEach(function(f){ delete c[f]; }); if(it.lr) c.lr=JSON.parse(JSON.stringify(it.lr)); if(it.hint) c.hint=Object.assign({},it.hint);
+  var c=Object.assign({},it); ['sig','fine','chk','hid','pv','vAt','memAt','soft','miss','okN','memBack','sigX','keepAt','_k','_pr','_mk','_mnUp','_hl','_h2','_ht'].forEach(function(f){ delete c[f]; }); if(it.lr) c.lr=JSON.parse(JSON.stringify(it.lr)); if(it.hint) c.hint=Object.assign({},it.hint);
   /* a piece of the same text at the same place read before ("ne overall volume of the"): the whole one takes its place */
   MN.mem=MN.mem.filter(function(q){ var a=q.k; if(a===k||a.length<3) return a!==k||Math.abs(q.T.x0-x)>=3||Math.abs(q.T.w-it.mnT.w)>=6||Math.abs(q.T.y0-it.mnT.y0)>4; return !(k.length>a.length&&k.indexOf(a)>=0&&q.T.x0>=x-4&&q.T.x0+q.T.w<=x+it.mnT.w+4&&Math.abs(q.T.h-it.mnT.h)<=4&&Math.abs(q.T.y0-it.mnT.y0)<=4); });
   MN.mem.unshift({k:k,it:c,T:it.mnT,at:Date.now()}); if(MN.mem.length>900){ MN.mem.sort(function(a,b){ return b.at-a.at; }); MN.mem.length=800; } mnSaveSoon(); }
@@ -13242,7 +13324,7 @@ function mnTick(force,fr){
   /* 26/12/2026: the game is being played (a good part of the picture moves) and no menu text is on the screen: nothing to look for. A menu stands still: looked for in the first two pictures that do */
   MN.any=any; MN.mv=ch/(L.length/3); if(!any&&!force&&(!P||MN.mv>0.12)){ if(MN.cv&&!MN.cv.hidden) mnPaint(false); return; }
    /* sp: the same places to be looked at again; ps: the whole height (0: from the start, 1: under way, 2: done). A little moving scenery behind a menu does not start it over */
-  if(!force&&P&&ch<12&&MN.sp&&((MN.ps||0)>=2||!S.fl.items.length)&&!S.fl.items.some(function(it){ return it.keepAt||it.vi&&it.mnT&&!it._mk; })){ mnPaint(ch>0); mnAsk(now); return; }
+  if(!force&&P&&ch<12&&MN.sp&&((MN.ps||0)>=2||!S.fl.items.length)&&!S.fl.items.some(function(it){ return it.keepAt||it.vi&&it.mnT&&!it._mk; })){ var hu=mnHue(now); if(hu) flDraw(); mnPaint(ch>0||hu); mnAsk(now); return; }
   if(!fr) mnEdge();
   var ii=null, drew=false, its=S.fl.items, mine=its.filter(mnIt), lost=[], ok=[];
   function sum(){ return ii||(ii=mnSum()); }
@@ -13276,6 +13358,7 @@ function mnTick(force,fr){
   if(out.length){ S.fl.items=S.fl.items.filter(function(it){ return out.indexOf(it)<0; }); drew=true; }
   ok.forEach(function(it){ var t=mnTone(it.mnT); if(it.mnL==null) it.mnL=t; else if(Math.abs(t-it.mnL)>10){ mnColor(it); drew=true; } mnKeep(it); it._mk=1;
     if(S.fl.dirty){ var r=flRect(it); for(var y=r[1];y<r[3];y++) for(var x=r[0];x<r[2];x++) S.fl.dirty[y*160+x]=0; if(S.fl.prev) it.sig=flPatch(S.fl.prev,it); } });   /* nothing to read there again */
+  if(mnHue(now)) drew=true;
   if(drew) flDraw(); mnPaint(true);
   mnAsk(now);
   MN.ms=MN.ms*0.9+(performance.now()-t0)*0.1;
@@ -16888,7 +16971,7 @@ function psPaint(){
   if(!PS.cvs){ f.close(); return; }
   if(PS.cvs.width!==f.displayWidth||PS.cvs.height!==f.displayHeight){ PS.cvs.width=f.displayWidth; PS.cvs.height=f.displayHeight; }
   PS.ctx.drawImage(f,0,0); psSharpDraw(f); f.close(); smoPaint();
-  if(ER.on&&(!(PH||IOS)||Date.now()-ER.last>28)) eraseTick();   /* "Xóa chữ gốc": in the same frame as the picture; phones at most ~30 a second */
+  if(ER.on&&Date.now()-ER.last>28) eraseTick();   /* "Xóa chữ gốc": in the same frame as the picture, at most ~30 a second (computers too since 26/12/2026: fetching the picture 60 times a second made the game stutter) */
   /* smooth mode: frames that arrived bunched up (network hiccup) are shown one per screen refresh instead of being
      skipped, so the picture does not jump; at most 2 wait, so it adds no more than ~1/30 s */
   if(fq.length&&!document.hidden){ PS.raf=requestAnimationFrame(psPaint); PS.rafT=setTimeout(psPaint,50); }
