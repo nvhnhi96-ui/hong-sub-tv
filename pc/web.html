@@ -5156,6 +5156,11 @@ function dlgNew(seq,text,t0){ var n=Date.now(), e={seq:seq,k:spkKey(text),k2:'',
 function dlgDown(){ DLG.old=[]; DLG.box=0; DLG.key=''; DLG.up=false; clearTimeout(DLG.t); clearTimeout(DLG.tvT); DLG.tvT=0; }
 function dlgClear(){ DLG.L.forEach(function(e){ if(e.vi) e.hid=1; }); dlgDown(); var o=document.getElementById('hsCoverOld'); if(o) o.hidden=true; }
 /* still coming: being translated, or its speaker is being looked up; after 8 s it goes to "Các câu trước" only */
+/* 26/12/2026: "Hiện phía trên": a line of the store has its Vietnamese 0.1-0.3 s after it was read. For that moment the line on screen
+   went up small and dark and "…" stood in its place, then the new line came: two changes for one line. Now "…" comes only after
+   0.45 s; nothing English is hidden in this style, so nothing is missing meanwhile */
+var DLG_GR=450;
+function dlgGr(e,n){ return e.wait&&coverAbove()&&n-e.at<DLG_GR?DLG_GR-(n-e.at):0; }
 function dlgWt(e,n){ return e.wait&&(S.live[e.seq]||e.hold>n)&&n-e.t0<8000; }
 /* no translation came of it (read wrong, the same line again, nothing to translate): its place is given back */
 function dlgGone(seq){ var e=dlgAt(seq); if(!e||e.vi) return; DLG.L.splice(DLG.L.indexOf(e),1); if(DLG.up) dlgPaint(2); }
@@ -5191,10 +5196,10 @@ function dlgName(e){ var m=SPK_LAB.exec(String(e.raw||'').trim()); return m?m[0]
 function dlgTalk(e,nw,n){ if(e.up||e.wait||e===nw||n-e.shownAt>9000||nw.seq-e.seq>1.5) return false; var a=dlgName(e), b=dlgName(nw); return !!(a&&b&&a!==b||DLG.fast&&n-DLG.fast<8000); }
 /* what is to be seen now; null: the last line alone (or nothing) */
 function dlgView(){
-  var n=Date.now(), sh=DLG.L.filter(function(e){ return e.vi&&!e.hid; }), wt=DLG.L.filter(function(e){ return dlgWt(e,n); });
+  var n=Date.now(), sh=DLG.L.filter(function(e){ return e.vi&&!e.hid; }), wt=DLG.L.filter(function(e){ return dlgWt(e,n)&&!(sh.length&&dlgGr(e,n)); });
   if(!sh.length&&!wt.length) return null;
   var sg=S.spkBox&&n-S.spkBox.at<15000&&S.spkBox.segs.length>1?S.spkBox.segs:null, main=[], used=[], all=sh.concat(wt).sort(function(a,b){ return a.seq-b.seq; }), nw=all[all.length-1];
-  if(sg){ sg.forEach(function(t){ var f=dlgFind(t); if(!f||f.e.hid&&!f.e.vi||f.e.wait&&!dlgWt(f.e,n)) return; if(main.some(function(m){ return m.e===f.e&&m.p===f.p; })) return; main.push(f); if(used.indexOf(f.e)<0) used.push(f.e); });
+  if(sg){ sg.forEach(function(t){ var f=dlgFind(t); if(!f||f.e.hid&&!f.e.vi||f.e.wait&&(!dlgWt(f.e,n)||sh.length&&dlgGr(f.e,n))) return; if(main.some(function(m){ return m.e===f.e&&m.p===f.p; })) return; main.push(f); if(used.indexOf(f.e)<0) used.push(f.e); });
     if(main.length<2||used.length<2||used.every(function(e){ return e.wait; })&&!sh.length){ main=[]; used=[]; } }   /* one entry's own lines: shown as that line always was */
   if(!main.length){ main=[{e:nw,p:-1}]; used=[nw]; }
   var top=used.reduce(function(a,e){ return Math.max(a,e.seq); },0);
@@ -5256,7 +5261,9 @@ function dlgOne(e,spk){
 }
 /* a new English line was read, its Vietnamese is not here yet. The line before still needs its time: it goes up and the
    place says "…"; else as before: the English is covered, the place stays empty */
-function dlgWait(){ if(!S.running||S.voCur) return coverWait(); var V=dlgView(); if(V) dlgOut(V,null,'',false); else { if(DLG.up) dlgDown(); coverWait(); } }
+function dlgWait(){ if(!S.running||S.voCur) return coverWait(); var n8=Date.now(), g8=0; if(coverAbove()&&DLG.L.some(function(e){ return e.vi&&!e.hid; })) DLG.L.forEach(function(e){ if(dlgWt(e,n8)) g8=Math.max(g8,dlgGr(e,n8)); });
+  if(g8>0){ clearTimeout(DLG.gt); DLG.gt=setTimeout(function(){ var n7=Date.now(); if(DLG.L.some(function(e){ return dlgWt(e,n7); })) dlgWait(); },g8+15); if(DLG.up) dlgPaint(); return; }
+  var V=dlgView(); if(V) dlgOut(V,null,'',false); else { if(DLG.up) dlgDown(); coverWait(); } }
 /* the reading voice is not changed by any of this (shop, 26/12/2026): a line shown before its turn is read aloud when
    its turn comes, in the old order and at the old pace (flushReady) */
 function dlgVoice(e,res,vi,en){
@@ -7062,6 +7069,12 @@ function enLinesFor(text,nl){
   var out=[], at=0; wc.forEach(function(c){ out.push(tw.slice(at,at+c).join(' ')); at+=c; });
   return out;
 }
+/* 26/12/2026: several people's lines in one box: a line of one of them has its own rows only (one, most of the time), not all the rows
+   of the box. It was broken in as many: "Thôi nào, bỏ tao ra! / Là con đó làm!" on two rows over one English row, which also moved
+   the line up. How many rows of the box this text is */
+function enRowsOf(text,nl){ var L=S.ocrLineTexts, k=norm(text); if(nl<2||!L||L.length<2||!k) return nl;
+  for(var i=0;i<L.length;i++){ var t=''; for(var j=i;j<L.length;j++){ t+=(t?' ':'')+L[j]; if(i===0&&j===L.length-1) break; var q=norm(t); if(q===k||q.length>7&&k.length>7&&dice(q,k)>=0.88) return j-i+1; if(q.length>k.length*1.3) break; } }
+  return nl; }
 /* the Vietnamese broken where the English subtitle breaks. A break after the end of an English sentence goes after
    the same Vietnamese sentence; a sentence that runs on to the next line is cut at the same share of its length,
    on a space, preferring a comma close by. When the sentences do not pair up, the break goes at the same share of
@@ -9316,7 +9329,7 @@ function enqueue(text,seenAt){
   if(flOwns(text)){ S.saved++; if(!S.flOwnLog||Date.now()-S.flOwnLog>10000){ S.flOwnLog=Date.now(); log('phụ đề: dòng này là một phần chữ trên màn hình (điện thoại, thư...), để phần dịch chữ trên màn hình lo'); } return; }
   if(S.busyTexts.some(function(x){return sameLine(text,x);})||S.q.some(function(j){return sameLine(text,j.text);})){ S.saved++; return; }
   var ek=trKey(text); if(S.emptyTx[ek]&&Date.now()-S.emptyTx[ek]<180000){ S.saved++; return; }   /* the AI found nothing to translate here a moment ago */
-  var nl=Math.max(1,Math.min(4,S.ocrLines||1)), el=enLinesFor(text,nl);
+  var nl=Math.max(1,Math.min(4,S.ocrLines||1)), el=enLinesFor(text,nl); if(!el) nl=enRowsOf(text,nl);
   var pr=S.ocrParts, lp=el&&pr&&pr.n>1&&pr.lp.length>=el.length?pr.lp.slice(0,el.length):null;
   S.q.push({seq:++S.seq,text:text,nl:el?el.length:nl,enl:el,lp:lp,pc:lp?pr.pc.slice():null,t0:seenAt||Date.now(),tq:Date.now(),bx:S.subLn,sp:lp||SPK_LAB.test(text)?null:dlgSplit(el)}); liveAdd(S.seq);
   dlgNew(S.seq,text,seenAt); if(S.spkBox&&!S.spkBox.un) spkTake(text);
@@ -9546,7 +9559,7 @@ function specGo(t){
   t=String(t||'').trim(); if(wordsOf(t)<4||uiLike(t)||notiSub(t)||flOwns(t)) return;
   var ck=trKey(t); if(S.trCache[ck]||glossExact(t)||tmFind(t)||nearRecent(t)||aikFind(t)) return;
   if(!keys().length&&!groqKeys().length&&!orKeys().length&&!localOk()&&!S.allowFree) return;
-  var nl=Math.max(1,Math.min(4,S.ocrLines||1)), el=enLinesFor(t,nl);
+  var nl=Math.max(1,Math.min(4,S.ocrLines||1)), el=enLinesFor(t,nl); if(!el) nl=enRowsOf(t,nl);
   var sp={t:t,ck:ck,at:Date.now(),j:null,better:null,bvia:''};
   sp.p=askText(textPrompt(t,el?el.length:nl,el),t,null,null,false,speakPrefer(),function(r2,via2){ if(sp.j) aiUpgrade(sp.j,ck,r2,via2); else { sp.better=r2; sp.bvia=via2; } }).then(function(r){ sp.via=S.via; return r; });
   sp.p.catch(function(){});
