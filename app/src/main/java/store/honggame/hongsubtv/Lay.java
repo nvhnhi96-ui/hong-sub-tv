@@ -36,7 +36,15 @@ final class Lay extends View {
     Lay(Context c) { super(c); k.setColor(Color.BLACK); setVisibility(GONE); }
 
     Set now() { return s; }
-    void put(Set n) { s = n; invalidate(); }
+    void put(Set n) {
+        s = n;
+        if (n != null && n.halo != null && getLayoutParams() instanceof android.widget.FrameLayout.LayoutParams) {   // only as large as the line: the TV draws no more than that anew
+            android.widget.FrameLayout.LayoutParams lp = (android.widget.FrameLayout.LayoutParams) getLayoutParams();
+            int w = n.halo.getWidth(), h = n.halo.getHeight();
+            if (lp.width != w || lp.height != h || lp.leftMargin != n.hx || lp.topMargin != n.hy) { lp.width = w; lp.height = h; lp.leftMargin = n.hx; lp.topMargin = n.hy; setLayoutParams(lp); }
+        }
+        invalidate();
+    }
 
     /** made ready on the network's thread */
     static Set make(JSONObject j, Typeface face, int W, int H) {
@@ -68,7 +76,7 @@ final class Lay extends View {
             float m = big * (o + g * 2.2f) + 2;
             s.l = Math.round(x0); s.tp = Math.round(y0); s.r = Math.round(x1); s.b = Math.round(y1);
             int bx = Math.max(0, (int) (x0 - m)), by = Math.max(0, (int) (y0 - m)), bw = Math.min(W, (int) Math.ceil(x1 + m)) - bx, bh = Math.min(H, (int) Math.ceil(y1 + m)) - by;
-            if (bw < 4 || bh < 4 || (long) bw * bh > 4_000_000L) return s;
+            if (bw < 4 || bh < 4 || (long) bw * bh > 4_000_000L) return null;
             Bitmap a = Bitmap.createBitmap(bw, bh, Bitmap.Config.ALPHA_8);
             Canvas c = new Canvas(a);
             c.translate(-bx, -by);
@@ -97,7 +105,9 @@ final class Lay extends View {
     @Override protected void onDraw(Canvas c) {
         Set q = s;
         if (q == null) return;
-        if (q.halo != null) c.drawBitmap(q.halo, q.hx, q.hy, k);
+        if (q.halo == null) return;
+        c.translate(-q.hx, -q.hy);
+        c.drawBitmap(q.halo, q.hx, q.hy, k);
         p.setTypeface(q.face);
         for (int i = 0; i < q.t.length; i++) { p.setTextSize(q.f[i]); p.setTextScaleX(q.k[i]); p.setColor(q.c[i]); c.drawText(q.t[i], q.x[i], q.y[i], p); }
     }
