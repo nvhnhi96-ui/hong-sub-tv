@@ -24,6 +24,9 @@ print(adb('shell', 'appops', 'set', P, 'SYSTEM_ALERT_WINDOW', 'allow')); adb('lo
 print(adb('shell', 'am', 'start', '-n', P + '/.MainActivity')); time.sleep(5); adb('forward', 'tcp:8765', 'tcp:8765'); nen('e_toi_3.4'); time.sleep(12); shot('mo')
 R['ping'] = json.loads(urllib.request.urlopen('http://127.0.0.1:8765/ping', timeout=10).read()); print(R['ping'])
 R['luong'] = len(adb('shell', f'ls /proc/$(pidof {P})/task').split()); R['mem_mo'] = pss(); print('mem', R['mem_mo'], 'luong', R['luong'])
+def hong(t, v, b):   # what the TV said when something goes wrong here
+    import traceback; traceback.print_exception(t, v, b); print('LOI TV ----'); print(adb('shell', 'pidof', P)); print(adb('logcat', '-d', '-b', 'crash')[-6000:]); print('\n'.join(l for l in adb('logcat', '-d').split('\n') if 'hongsub' in l or 'DEBUG' in l or 'lowmemory' in l or 'AndroidRuntime' in l)[-9000:])
+sys.excepthook = hong
 T = json.load(open(D + '/tin.json')); sid = 100; n = 0; M = {}
 def sub(m, **k):
     global sid; sid += 1; o = dict(m); o.update(sid=sid, mid='m%d%d' % (sid, int(time.time()))); o.update(k); return post(o)
