@@ -970,15 +970,15 @@ public class OverlayService extends Service {
     private void showLine(String who, String vi0, String en, long holdMs, boolean speakIt) {
         final JSONArray lc = lineCols, nc = nameCols; final String wc = whoCol, sp = spkTxt; lineCols = null; nameCols = null; whoCol = ""; spkTxt = null;
         final String[] all = vi0.split("\n", -1);
-        final int k = oldRows > 0 && oldRows < all.length ? oldRows : 0; oldRows = 0;
-        final String vi = k > 0 ? android.text.TextUtils.join("\n", java.util.Arrays.copyOfRange(all, k, all.length)) : vi0;
+        final int nOld = oldRows > 0 && oldRows < all.length ? oldRows : 0; oldRows = 0;
+        final String vi = nOld > 0 ? android.text.TextUtils.join("\n", java.util.Arrays.copyOfRange(all, nOld, all.length)) : vi0;
         safePost(() -> {
             if (box == null) return;
             if (oldView != null) {
                 SpannableStringBuilder so = new SpannableStringBuilder();
                 int base = Color.WHITE;
                 try { base = Color.parseColor(prefs.color()); } catch (Exception ignored) { }
-                for (int i = 0; i < k; i++) {
+                for (int i = 0; i < nOld; i++) {
                     if (i > 0) so.append("\n");
                     int p = so.length();
                     so.append(all[i]);
@@ -988,7 +988,7 @@ public class OverlayService extends Service {
                     if (okCol(n) && q > 0 && q <= 40) so.setSpan(new ForegroundColorSpan(dark(Color.parseColor(n))), p, p + q + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 }
                 oldView.setText(so);
-                if (k == 0) oldView.setVisibility(View.GONE);
+                if (nOld == 0) oldView.setVisibility(View.GONE);
             }
             SpannableStringBuilder sb = new SpannableStringBuilder();
             if (who != null && !who.isEmpty()) {
@@ -1001,8 +1001,8 @@ public class OverlayService extends Service {
                 String[] ls = vi.split("\n", -1);
                 int p = at;
                 for (int i = 0; i < ls.length; i++) {
-                    String c = lc != null && i + k < lc.length() ? lc.optString(i + k, "") : "";
-                    String n = nc != null && i + k < nc.length() ? nc.optString(i + k, "") : "";
+                    String c = lc != null && i + nOld < lc.length() ? lc.optString(i + nOld, "") : "";
+                    String n = nc != null && i + nOld < nc.length() ? nc.optString(i + nOld, "") : "";
                     if (okCol(c)) sb.setSpan(new ForegroundColorSpan(Color.parseColor(c)), p, p + ls[i].length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     else if (okCol(n)) { int k = ls[i].indexOf(": "); if (k > 0 && k <= 40) sb.setSpan(new ForegroundColorSpan(Color.parseColor(n)), p, p + k + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE); }
                     p += ls[i].length() + 1;
@@ -1014,7 +1014,7 @@ public class OverlayService extends Service {
             enView.setVisibility(en1 ? View.VISIBLE : View.GONE);
             fitLines();
             box.setVisibility(View.VISIBLE);
-            if (k > 0) { box.post(placeOld); main.postDelayed(placeOld, 60); }   // once the newest line has its place
+            if (nOld > 0) { box.post(placeOld); main.postDelayed(placeOld, 60); }   // once the newest line has its place
             final long sidNow = subSid;
             box.post(() -> Diag.drew = drewNow(sidNow));   // after the layout: what is really on the screen
             main.removeCallbacks(hideRunnable);
