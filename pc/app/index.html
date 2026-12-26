@@ -3577,6 +3577,48 @@ function rotUnion(lines){
   var uc=(u0+u1)/2, vc=(v0+v1)/2;
   return {a:A,cx:uc*c-vc*sn,cy:uc*sn+vc*c,w:u1-u0,h:v1-v0};
 }
+/* 26/12/2026 20:43 (shop, GTA VI: "đoạn thoại nhiều thì nó hiện không kịp"): with three people talking the game keeps two
+   lines on screen, moved up one row, while the third comes. Every look read all three again letter by letter, so the new
+   line waited for the two old ones (test machine: 1 second a look instead of 0.4). A line read surely a moment ago is now
+   known by its picture wherever it stands and is not read again: only the new one is. Known means: the same letters all
+   along (every stretch about a letter wide is compared), the same length, seen in the look before this one, at its place
+   or higher up, and not brighter than when it was read (a line still fading in is read again) */
+var RK=[], rkCv=document.createElement('canvas'), rkCx=rkCv.getContext('2d',{willReadFrequently:true}), RKP=6, RKS=0.9, RKE=0.02, RKN=0, RKZ='';
+function rkPix(src,x,y,w,h){
+  rkCv.width=w; rkCv.height=h; rkCx.imageSmoothingEnabled=true; rkCx.imageSmoothingQuality='high'; return function(k){
+    rkCx.fillStyle='#000'; rkCx.fillRect(0,0,w,h); rkCx.drawImage(src,x,y,w/k,h/k,0,0,w,h); var d=rkCx.getImageData(0,0,w,h).data, n=w*h, g=new Float32Array(n), H=new Int32Array(256), i, v;
+    for(i=0;i<n;i++){ v=d[i*4]*0.3+d[i*4+1]*0.59+d[i*4+2]*0.11; g[i]=v; H[v|0]++; }
+    var c=0, hi=255; for(;hi>0;hi--){ c+=H[hi]; if(c>=n*0.04) break; }
+    if(hi<50) return null; var lo=hi*0.45, q=1/(hi-lo); for(i=0;i<n;i++){ v=(g[i]-lo)*q; g[i]=v<0?0:v>1?1:v; }   /* only the letters count, not the scenery behind them */
+    return {g:g,hi:hi,w:w,h:h}; };
+}
+function rkPut(src,b,r){
+  if(!r.text||r.conf<0.9||b.rot||r.text.replace(/[^A-Za-zÀ-ỹ0-9]/g,'').length<5||b.h<10||b.x<1.5||b.y<1.5||b.x+b.w>src.width-1.5||b.y+b.h>src.height-1.5) return;   /* a line cut by the edge of the area is read again in the wider strip */
+  var k=28/b.h, w=Math.min(1600,Math.round(b.w*k)), h=28, p=rkPix(src,b.x,b.y,w,h)(k); if(!p) return;
+  var two=r.conf>=0.96||RK.some(function(e){ return e.text===r.text; });   /* read less surely: only after a second look found the same words */
+  RK=RK.filter(function(e){ return e.text!==r.text; }); RK.push({sure:two,text:r.text,conf:r.conf,d0:r.x0!=null?r.x0-b.x:null,d1:r.x1!=null?r.x1-b.x:null,k:k,w:w,h:h,bw:b.w,bh:b.h,g:p.g,hi:p.hi,y:b.y,n:RKN,at:Date.now(),lang:recLang}); if(RK.length>8) RK.shift();
+}
+function rkSame(e,p,dx,dy){   /* the worst stretch of the line, each compared at this shift and one point around it (rows move by parts of a point) */
+  var W=p.w, a=e.g, b=p.g, sw=Math.max(8,Math.round(e.h*RKS)), n=Math.max(1,Math.round(e.w/sw)), min=1, sum=0, cnt=0;
+  for(var s=0;s<n;s++){ var x0=Math.round(s*e.w/n), x1=Math.round((s+1)*e.w/n), top=null;
+    for(var v1=-1;v1<=1;v1++) for(var u1=-1;u1<=1;u1++){ var X=dx+u1, Y=dy+v1; if(Y<-1||Y+e.h-1>p.h||X<-x0||X+x1>W) continue;
+      var sa=0,sb=0,aa=0,bb=0,ab=0,m=0;
+      for(var y=1;y<e.h-1;y++){ var i=y*e.w+x0, j=(y+Y)*W+x0+X; for(var x=x0;x<x1;x++,i++,j++){ var u=a[i], v=b[j]; sa+=u; sb+=v; aa+=u*u; bb+=v*v; ab+=u*v; m++; } }
+      var va=aa-sa*sa/m, vb=bb-sb*sb/m; if(va<m*RKE&&vb<m*RKE){ top=null; break; }   /* a space in both */
+      var c=(ab-sa*sb/m)/Math.sqrt(Math.max(va,m*RKE)*Math.max(vb,m*RKE)); if(top===null||c>top) top=c; }
+    if(top===null) continue; cnt++; sum+=top; if(top<min) min=top; }
+  return {min:min,avg:cnt?sum/cnt:0,n:cnt};
+}
+function rkFind(src,b,strip){   /* strip: the wider picture read right after the area itself, the same lines stand elsewhere in it */
+  var now=Date.now(); RK=RK.filter(function(e){ return now-e.at<9000&&e.lang===recLang&&RKN-e.n<=2; }); if(b.rot) return null; var best=null;
+  for(var q=RK.length-1;q>=0;q--){ var e=RK[q]; if(strip?e.n!==RKN:!e.sure||e.n===RKN||b.y>e.y+e.bh*0.4) continue;   /* each line once, and never one that stands lower than before: new lines come at the bottom */
+    if(Math.abs(b.w-e.bw)>Math.max(3,e.bh*0.25)||Math.abs(b.h-e.bh)>e.bh*0.3) continue;
+    var P=RKP, X=b.x+b.w/2-e.bw/2-P/e.k, Y=b.y+b.h/2-e.bh/2-P/e.k, p=rkPix(src,X,Y,e.w+2*P,e.h+2*P)(e.k); if(!p||p.hi>e.hi*1.08) continue;
+    var top=null, tx=0, ty=0, W=p.w; for(var dy=0;dy<=2*P;dy++) for(var dx=0;dx<=2*P;dx++){ var t=0; for(var y=2;y<e.h-2;y+=3){ var i=y*e.w, j=(y+dy)*W+dx; for(var x=0;x<e.w;x+=2) t-=Math.abs(e.g[i+x]-p.g[j+x]); } if(top===null||t>top){ top=t; tx=dx; ty=dy; } }
+    var r=rkSame(e,p,tx,ty); if(window.__rkdbg) window.__rkdbg.push([e.text,+r.min.toFixed(2),+r.avg.toFixed(3),r.n]);
+    if(r.avg>0.74&&r.min>0.45&&r.n>=4&&(!best||r.avg>best.a)) best={a:r.avg,e:e,x:X+tx/e.k}; }
+  if(!best) return null; var z=best.e; z.at=now; if(!strip){ z.n=RKN; z.y=b.y; } return {text:z.text,conf:z.conf,x0:z.d0!=null?best.x+z.d0:null,x1:z.d1!=null?best.x+z.d1:null,slots:[],known:true};
+}
 async function read(src,opts){
   if(nxDowning) await nxDowning;
   if(!det||!rec) throw new Error('OCR chưa sẵn sàng');
@@ -3585,7 +3627,8 @@ async function read(src,opts){
   var lane=opts&&(opts.blocks||opts.raw)&&!opts.sub?1:0, boxes=await detect(src,W,H,lane), items=[], pz=opts&&opts.pause;   /* pause: a longer reading (the whole screen) steps aside between its boxes for a subtitle line */
   if(opts&&opts.maxBoxes) boxes=boxes.slice(0,opts.maxBoxes);
   var ic=!!(opts&&opts.icons);
-  for(var i=0;i<boxes.length;i++){ if(pz) await pz(); var r=await recognize(src,boxes[i],ic,lane); if(r.text){ boxes[i].text=r.text; boxes[i].conf=r.conf; boxes[i].x0=r.x0; boxes[i].x1=r.x1; boxes[i].slots=r.slots||[]; items.push(boxes[i]); } }
+  var kw=opts&&opts.known||0; if(kw===1){ RKN++; if(RKZ!==W+'x'+H){ RKZ=W+'x'+H; RK=[]; } }
+  for(var i=0;i<boxes.length;i++){ if(pz) await pz(); var kn=kw?rkFind(src,boxes[i],kw===2):null, r=kn||await recognize(src,boxes[i],ic,lane); if(!kn&&kw===1) rkPut(src,boxes[i],r); if(r.text){ boxes[i].text=r.text; boxes[i].conf=r.conf; boxes[i].x0=r.x0; boxes[i].x1=r.x1; boxes[i].slots=r.slots||[]; items.push(boxes[i]); } }
   return readOut(src,items,opts,t0);
 }
 function readOut(src,items,opts,t0){
@@ -11968,7 +12011,7 @@ async function edgeRead(o){
     if(!C||C.k!==key){
       var x0=lf?Math.max(0,R.x-R.w*0.3):R.x, x1=rt?Math.min(1,R.x+R.w+R.w*0.3):R.x+R.w, k=W/(R.w*fs0.w), ox=(R.x-x0)*fs0.w*k;
       wdv.width=Math.round((x1-x0)*fs0.w*k); wdv.height=H; wdx.drawImage(fs0.el,x0*fs0.w,R.y*fs0.h,(x1-x0)*fs0.w,R.h*fs0.h,0,0,wdv.width,H);
-      var q=await HsOcr.read(wdv,{raw:true,sub:true}); if(edgeNext(o,HsOcr.lineUp(q.items.filter(function(b){ return !b.rot&&b.conf>=0.6&&b.x+b.w/2>ox&&b.x+b.w/2<ox+W; })),ox,0,W,H)) return o;
+      var q=await HsOcr.read(wdv,{raw:true,sub:true,known:2}); if(edgeNext(o,HsOcr.lineUp(q.items.filter(function(b){ return !b.rot&&b.conf>=0.6&&b.x+b.w/2>ox&&b.x+b.w/2<ox+W; })),ox,0,W,H)) return o;
       var ins=function(b){ return Math.min(b.x+b.w,ox+W)-Math.max(b.x,ox); };
       /* text beside the area (a map, a list) is not the line going on: only what touches the line's own boxes */
       var keep=q.items.filter(function(b){ return !b.rot&&b.conf>=0.6&&ins(b)>=b.w*0.3; }), more=true;
@@ -12008,7 +12051,7 @@ async function edgeReadV(o,m){
       if(DLG.up&&S.lastOcr&&similar(o.text.replace(/\s+/g,' '),String(S.lastOcr).replace(/\s+/g,' '))) return o;   /* fast talk, and this line is translated already: the reader goes on to the next line */
       var k=W/(R.w*fs0.w), add=lh*1.6/k/fs0.h, y0=up?Math.max(0,R.y-add):R.y, y1=dn?Math.min(1,R.y+R.h+add):R.y+R.h, oy=(R.y-y0)*fs0.h*k;
       wdv.width=W; wdv.height=Math.round((y1-y0)*fs0.h*k); wdx.drawImage(fs0.el,R.x*fs0.w,y0*fs0.h,R.w*fs0.w,(y1-y0)*fs0.h,0,0,W,wdv.height);
-      var q=await HsOcr.read(wdv); if(edgeNext(o,q.lines,0,oy,W,H)) return o; C=S.edgeV={k:key,rows:q.lines.filter(function(r){ return !r.rot&&r.conf>=0.6&&langOk(r.text,3,0.6)&&!actPrompt(r.text); }).map(function(r){ var c={}; for(var z in r) c[z]=r[z]; c.y=r.y-oy; return c; })};
+      var q=await HsOcr.read(wdv,{known:2}); if(edgeNext(o,q.lines,0,oy,W,H)) return o; C=S.edgeV={k:key,rows:q.lines.filter(function(r){ return !r.rot&&r.conf>=0.6&&langOk(r.text,3,0.6)&&!actPrompt(r.text); }).map(function(r){ var c={}; for(var z in r) c[z]=r[z]; c.y=r.y-oy; return c; })};
     }
     var used=[], n=0, ov=function(a,b){ return Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y); }, xo=function(a,b){ return Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x); };
     var out=o.lines.map(function(l){
@@ -12176,13 +12219,13 @@ async function ocrStep(m,force){
      busy machine): a subtitle that waited over 1.2 s for the reader pushes the screen text back 8 s, so the subtitles,
      which matter most, come first; the screen text goes on after */
   var sw0=S.subChgAt&&S.subChgAt>(S.subReadEnd||0)&&S.readT0-S.subChgAt; if(sw0>1200&&sw0<30000&&S.fl&&S.fl.on){ S.fsHold=S.readT0+8000; if(Date.now()-(S.fsHoldSaid||0)>60000){ S.fsHoldSaid=Date.now(); log('máy bận: phụ đề chờ '+(sw0/1000).toFixed(1)+' giây, chữ trên màn hình đọc thưa lại 8 giây'); } }
-  try{ S.edgeNx=null; o=await HsOcr.read(ocv); o=await edgeRead(o); if(!S.edgeNx) o=await edgeReadV(o,m); }catch(e){ OCR.fails++; log('đọc chữ lỗi: '+e.message); S.ocrBusy=false; if(SEQ.pred) seqCheck(''); return; }
+  try{ S.edgeNx=null; o=await HsOcr.read(ocv,{known:1}); o=await edgeRead(o); if(!S.edgeNx) o=await edgeReadV(o,m); }catch(e){ OCR.fails++; log('đọc chữ lỗi: '+e.message); S.ocrBusy=false; if(SEQ.pred) seqCheck(''); return; }
   S.ocrBusy=false; S.subReadEnd=Date.now(); S.perf.o=o.ms; S.ocrMask=m;
   S.subLn={L:o.lines.filter(function(l){ return !l.rot&&l.conf>=0.5&&l.w>8; }).map(function(l){ return {x:l.x,y:l.y,w:l.w,h:l.h}; }),at:S.readT0,W:ocv.width,H:ocv.height};
   var txt=capsSpeaker(dictFix(ocrText(o)));
   var nx=S.edgeNx; S.edgeNx=null;
   if(SEQ.pred&&seqCheck(txt)){ S.subLive=true; S.subMiss=0; subBoxFrom(o,ocv.width,ocv.height); return; }
-  var tk=String(txt||'').toLowerCase().replace(/[^a-z0-9]+/g,''); S.subSame=tk===S.subLastK?(S.subSame||0)+1:0; S.subLastK=tk;
+  var tk=String(txt||'').toLowerCase().replace(/[^a-z0-9]+/g,''); if(tk!==S.subLastK){ S.subSame=0; S.subSameAt=S.subReadEnd; } else if(S.subReadEnd-(S.subSameAt||0)>=400){ S.subSame=(S.subSame||0)+1; S.subSameAt=S.subReadEnd; } S.subLastK=tk;   /* a line known by its picture is looked at in 0.1 s: "the same again" is counted by time, else the whole screen took the reader right after a line came */
   S.subLive=!!(txt&&subLike(txt));
   if(txt){ subBoxFrom(o,ocv.width,ocv.height); if(S.subLive) subSeen(txt); }
   if(!txt){ S.subMiss=(S.subMiss||0)+1; if(S.subMiss>=3&&S.maskShown&&maskDiff(m,S.maskShown)>0.25) subGone(); else if(S.subMiss<3) S.forceOcr=true; } else S.subMiss=0;   /* empty readings AND the text area looks different from when the line came: the original is gone (a reader that misses a line now and then no longer takes the Vietnamese away) */
