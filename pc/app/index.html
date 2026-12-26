@@ -13543,6 +13543,13 @@ function fsLinesBox(el){
    other, starting at the same place or ending at the same place, the reader's line boxes about as tall) are one letter
    size in the game. A row whose letters were measured more than 10% smaller than the middle size of its list (a
    letter's body not found right) takes the list's size; it is then fitted into its room again like any line */
+/* 26/12/2026: the size of a list is measured once and kept while its rows come and go: the middle one of the rows on the screen was
+   taken anew at each draw, so the letters of the whole list grew and shrank by up to 6% while it rolled */
+var LSZ=[];
+function fsListKeep(g,md){ var now=Date.now(), W=flLayer.clientWidth, a=g[0], h=a.rh, e=null; LSZ=LSZ.filter(function(o){ return now-o.at<15000&&o.W===W; });
+  LSZ.forEach(function(o){ if(!e&&o.cp===a.d.dataset.cp&&Math.abs(o.rh-h)<=h*0.18&&(Math.abs(o.ex-a.ex)<=Math.max(4,h*0.45)||Math.abs(o.er-a.er)<=Math.max(4,h*0.45))&&Math.abs(md/o.fs-1)<0.1) e=o; });
+  if(e){ e.at=now; if(g.length>e.n){ e.n=g.length; if(Math.abs(md/e.fs-1)>0.03) e.fs=md; } return e.fs; }
+  LSZ.push({cp:a.d.dataset.cp,rh:h,ex:a.ex,er:a.er,fs:md,n:g.length,W:W,at:now}); return md; }
 function fsListSize(P){
   try{
     var R=P.filter(function(p){ var d=p.d.dataset; return p.f0>0&&+d.rh>0&&d.ex!=null&&!d.tab&&!d.hbar&&String(p.d.textContent||'').trim(); });
@@ -13556,7 +13563,7 @@ function fsListSize(P){
       var ra=root(a), rc=root(c); if(ra!==rc) rc.grp=ra.k; }
     var G={}; R.forEach(function(p){ var r=root(p).k; (G[r]||(G[r]=[])).push(p); });
     Object.keys(G).forEach(function(k){ var g=G[k]; if(g.length<3) return;
-      var fs=g.map(function(p){ return p.f0; }).sort(function(a,b){ return a-b; }), md=fs[g.length>>1];
+      var fs=g.map(function(p){ return p.f0; }).sort(function(a,b){ return a-b; }), md=fs[g.length>>1]; md=fsListKeep(g,md);
       /* 21/12/2026 17:54 (shop, GTA VI map: "THOÁT" for "EXIT" drawn nearly twice the size of the other hints of the
          column, the round button beside it measured as part of its letters): a row measured bigger than its list (more
          than 6%: "GÓC NHÌN 2D" a size above the rows round it) takes the list's size too */
@@ -13568,7 +13575,7 @@ function fsListSize(P){
          are is one number for a list too, the middle one (each row's was measured on its own height, a few % off) */
       var qG=fwM>0?fwM/md:0; qG=qG>0?(qG<0.97&&qG>0.45?Math.max(0.76,qG):1):0;
       g.forEach(function(p){ var fwS=fwM>0&&+p.d.dataset.fw>0&&Math.abs(+p.d.dataset.fw/fwM-1)<0.09,   /* 26/12/2026 20:43 (the shop's picture 1: "Tài Khoản Rockstar Games" and "Cảnh Báo Máu" of one list in two looks): the width of its English says it is the list's size: then every row takes the very same size, also one only 3% off */
-        bad=p.f0<md*0.9&&p.f0>=md*0.45||p.f0>md*1.06&&p.f0<=md*2.5||fwS&&Math.abs(p.f0/md-1)>0.02&&p.f0>=md*0.45&&p.f0<=md*2.5, qo=+p.d.dataset.q||0, qn=qG&&qo&&p.d.dataset.fw&&Math.abs(+p.d.dataset.fw/fwM-1)<0.14&&Math.abs(qo-qG)>0.015?qG:0; if(!bad&&!qn) return; if(qn) p.d.dataset.q=qn.toFixed(3);
+        bad=p.f0<md*0.9&&p.f0>=md*0.45||p.f0>md*1.06&&p.f0<=md*2.5||fwS&&Math.abs(p.f0/md-1)>0.004&&p.f0>=md*0.45&&p.f0<=md*2.5, qo=+p.d.dataset.q||0, qn=qG&&qo&&p.d.dataset.fw&&Math.abs(+p.d.dataset.fw/fwM-1)<0.14&&Math.abs(qo-qG)>0.015?qG:0; if(!bad&&!qn) return; if(qn) p.d.dataset.q=qn.toFixed(3);
         var to=bad?md:p.f0, fw=+p.d.dataset.fw||0; if(bad&&fwM>0&&fw>0){ var rl=fw/fwM, rf=p.f0/md; if(Math.abs(rl-1)>0.09&&Math.abs(rl-rf)<Math.abs(rl-1)){ if(Math.abs(rl-rf)<=rl*0.1) return; to=md*rl; } }   /* another size, but measured wrong (a "J", a "/"): the size its width says */
         var d=p.d; if(!bad){ if(p.box) to=parseFloat(d.style.fontSize)||to; else return; } else { d.dataset.f0=to; p.f0=to; }   /* only the narrowness changes: the letters keep the size they are drawn at */
         if(p.box){ d.style.fontSize=to.toFixed(1)+'px'; var W0=+d.dataset.w, Wmax=W0+(+d.dataset.room||0), f=to, flo=fsFloor2(d,f);
@@ -14739,18 +14746,29 @@ function fsRmPic(){ var now=Date.now(); if(now-fsRmAt<400&&fsRmCv.width>0) retur
 function fsPlainSide(it,dir,max){
   try{
     var hex=it&&it.bg; if(!hex||hex===FS_DARK||fsTurn(it)) return null;
+    /* 26/12/2026: while a list rolls the picture looked at is a moment older than the place of the row, so another row's letters
+       or a line between rows stood "beside" it: no room, and the row was drawn small and squeezed until the list stood again.
+       What was found while the list stood is kept for the time it rolls */
+    if(MN.mvAt&&Date.now()-MN.mvAt<450){ var kp=it._prM&&it._prM[dir]; return kp==null?null:Math.min(max,kp); }
     var cv=fsRmPic(); if(!cv) return null;
     var key=dir+'|'+fsRmAt+'|'+hex; if(it._pr&&it._pr.k===key) return Math.min(max,it._pr.v);
     var l0=it.lr&&it.lr[0]||it, W=cv.width, H=cv.height, bg=hexRgb(hex), lh=it.lh||it.h;
     var y0=Math.max(0,Math.round((l0.y+lh*0.12)*H)), y1=Math.min(H,Math.round((l0.y+lh*0.88)*H)); if(y1-y0<2) return null;
-    var stepPx=Math.max(2,Math.round(lh*H*0.15)), got=0, x=dir>0?Math.round((it.x+it.w)*W):Math.round(it.x*W)-stepPx;
+    var lm=bg, stepPx=Math.max(2,Math.round(lh*H*0.15)), got=0, x=dir>0?Math.round((it.x+it.w)*W):Math.round(it.x*W)-stepPx;
     while(got/W<max&&x>=0&&x+stepPx<=W){
       var d=fsRmG.getImageData(x,y0,stepPx,y1-y0).data, bad=0, n=d.length/4;
       for(var i=0;i<d.length;i+=4) if(Math.abs(d[i]-bg[0])+Math.abs(d[i+1]-bg[1])+Math.abs(d[i+2]-bg[2])>80) bad++;
-      if(bad>n*0.04) break;
+      if(bad>n*0.04){   /* the bar of the chosen row that fades out to the right is still plain ground: the colour goes over step by step, nothing stands in it */
+        var m0=0,m1=0,m2=0,far=0; for(i=0;i<d.length;i+=4){ m0+=d[i]; m1+=d[i+1]; m2+=d[i+2]; } m0/=n; m1/=n; m2/=n;
+        for(i=0;i<d.length;i+=4) if(Math.abs(d[i]-m0)+Math.abs(d[i+1]-m1)+Math.abs(d[i+2]-m2)>48) far++;
+        if(far>n*0.04||Math.abs(m0-lm[0])+Math.abs(m1-lm[1])+Math.abs(m2-lm[2])>60) break; bg=[m0,m1,m2]; lm=bg; }
+      else { var q0=0,q1=0,q2=0; for(i=0;i<d.length;i+=16){ q0+=d[i]; q1+=d[i+1]; q2+=d[i+2]; } var nq=Math.ceil(d.length/16); lm=[q0/nq,q1/nq,q2/nq]; }
       got+=stepPx; x+=dir*stepPx; }
     var v=Math.max(0,(got-stepPx)/W);   /* stops a step short of what it ran into */
-    it._pr={k:key,v:v}; return Math.min(max,v);
+    /* suddenly much less room beside a row of a menu: most of the time the picture has begun to roll and the row was not moved yet.
+       Taken only when it is still so 0.7 s later */
+    var M9=it._prM||(it._prM={}), o9=M9[dir], n9=Date.now(); if(it.mnT&&o9!=null&&v<o9*0.75&&v<max){ if(!it._prS||n9-it._prS>4000) it._prS=n9; if(n9-it._prS<700) return Math.min(max,o9); } else it._prS=0;
+    it._pr={k:key,v:v}; M9[dir]=v; return Math.min(max,v);
   }catch(e){ return null; }
 }
 function fsFree(it,list){
@@ -15931,7 +15949,7 @@ function mnTick(force,fr){
      - the edge of the chosen row's bar passes under it, no letters: a line is not a text (_lt);
      - the other rows of its list have just rolled and it was not found among them: it rolled out of the list;
      - another text's Vietnamese stands there now, or the same words stand a few rows away (it is that row) */
-  var rl=0; mvd.forEach(function(a){ var n=mvd.filter(function(b){ return Math.abs(b.d-a.d)<=1; }).length; if(n>=2) rl=a.d; }); if(rl){ MN.rlAt=now; MN.rlX=mvd.map(function(a){ return a.x; }); }
+  if(mvd.length) MN.mvAt=now; var rl=0; mvd.forEach(function(a){ var n=mvd.filter(function(b){ return Math.abs(b.d-a.d)<=1; }).length; if(n>=2) rl=a.d; }); if(rl){ MN.rlAt=now; MN.rlX=mvd.map(function(a){ return a.x; }); }
   var out=lost.filter(function(it){ if(S.fl.items.indexOf(it)<0) return false; var T=it.mnT, cy=it.y+it.h/2, k=norm(it.en); if(it._in<T.m*0.3||it._lt<0.14) return true;
     if(rolledOut.indexOf(it)>=0||rl&&MN.rlX.some(function(x){ return Math.abs(x-T.x0)<14; })) return true;
     if(ok.some(function(o){ var dy=Math.abs(o.y+o.h/2-cy), wx=Math.min(o.x+o.w,it.x+it.w)-Math.max(o.x,it.x); return dy<(o.h+it.h)*0.62&&wx>Math.min(o.w,it.w)*0.2||o.mnT&&Math.abs(o.mnT.x0-T.x0)<8&&dy<it.h*7&&norm(o.en)===k; })) return true;
