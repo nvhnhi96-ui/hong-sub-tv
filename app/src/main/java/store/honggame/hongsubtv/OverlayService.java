@@ -64,6 +64,9 @@ public class OverlayService extends Service {
     private LinearLayout box;
     private TextView viView;
     private TextView enView;
+    private TextView oldView;   // the lines said just before the newest one, above it, darker, until they could be read (26/12/2026)
+    private WindowManager.LayoutParams olp;
+    private volatile int oldRows = 0;   // how many of the message's first rows are such lines
     private WindowManager.LayoutParams lp;
     /* translations of the extra areas (quests, items...), drawn at the same place as on the computer */
     private FrameLayout zoneLayer;
@@ -170,7 +173,7 @@ public class OverlayService extends Service {
         return catchOn ? 1.15f + 0.45f * Math.min(1f, Math.max(0, lag - 2500) / 9500f) : 1f;
     }
     private LanServer lan;
-    private final Runnable hideRunnable = () -> { if (box != null) box.setVisibility(View.GONE); };
+    private final Runnable hideRunnable = () -> { if (box != null) box.setVisibility(View.GONE); if (oldView != null) oldView.setVisibility(View.GONE); };
 
     @Override
     public IBinder onBind(Intent intent) { return null; }
@@ -267,6 +270,7 @@ public class OverlayService extends Service {
         main.removeCallbacksAndMessages(null);
         if (box != null && wm != null) {
             try { wm.removeView(box); } catch (Exception ignored) { }
+            try { if (oldView != null) wm.removeView(oldView); } catch (Exception ignored) { }
         }
         if (zoneLayer != null && wm != null) {
             try { wm.removeView(zoneLayer); } catch (Exception ignored) { }
@@ -350,7 +354,63 @@ public class OverlayService extends Service {
         zlp.gravity = Gravity.TOP | Gravity.START;
         try { wm.addView(zoneLayer, zlp); } catch (Exception e) { zoneLayer = null; }
         wm.addView(box, lp);
+        oldView = new TextView(this);
+        oldView.setTypeface(Typeface.DEFAULT_BOLD);
+        oldView.setGravity(Gravity.CENTER_HORIZONTAL);
+        oldView.setIncludeFontPadding(false);
+        oldView.setShadowLayer(7f, 0f, 1f, Color.BLACK);
+        olp = new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, type,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT);
+        olp.gravity = Gravity.TOP | Gravity.LEFT;
+        oldView.setVisibility(View.GONE);
+        try { wm.addView(oldView, olp); } catch (Exception e) { oldView = null; }
     }
+
+    /** a colour made darker: a line said before the newest one, and its speaker's name (the numbers of dlgDark on the computer) */
+    private static int dark(int c) {
+        return Color.rgb(Math.round(Color.red(c) * 0.62f), Math.round(Color.green(c) * 0.62f), Math.round(Color.blue(c) * 0.62f));
+    }
+
+    /** the earlier lines right above the newest one (above its band), as wide as the translation area; under it only when there is no room above */
+    private final Runnable placeOld = new Runnable() {
+        @Override public void run() {
+            if (oldView == null || box == null || oldView.length() == 0 || box.getVisibility() != View.VISIBLE) return;
+            try {
+                DisplayMetrics dm = new DisplayMetrics();
+                wm.getDefaultDisplay().getRealMetrics(dm);
+                int[] xy = new int[2];
+                box.getLocationOnScreen(xy);
+                android.graphics.drawable.Drawable bg = box.getBackground();
+                float fs = viView.getTextSize();
+                int rimY = bg instanceof SoftPatch ? ((SoftPatch) bg).fy : cov == null ? box.getPaddingTop() * 6 / 10 : 0;
+                int top = xy[1] + rimY - Math.round(fs * 0.12f), bot = xy[1] + box.getHeight() - (bg instanceof SoftPatch ? ((SoftPatch) bg).fy : 0) + Math.round(fs * 0.3f);
+                int w = Math.min(dm.widthPixels, Math.max(box.getWidth(), (int) ((cov != null && covReg != null ? covReg[1] : prefs.width() / 100f) * dm.widthPixels)));
+                oldView.setTypeface(viView.getTypeface());
+                oldView.setMaxWidth(w);
+                float f = fs * 0.88f;
+                int h = 0;
+                for (int i = 0; i < 8; i++) {
+                    oldView.setTextSize(TypedValue.COMPLEX_UNIT_PX, f);
+                    oldView.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+                    h = oldView.getMeasuredHeight();
+                    if (h <= Math.max(top, dm.heightPixels - bot) || f <= 9) break;
+                    f *= 0.92f;
+                }
+                boolean spot = cov != null && covSpot;
+                oldView.setGravity(spot && "l".equals(covAl) ? Gravity.LEFT : spot && "r".equals(covAl) ? Gravity.RIGHT : Gravity.CENTER_HORIZONTAL);
+                int cx = xy[0] + box.getWidth() / 2, rimX = bg instanceof SoftPatch ? ((SoftPatch) bg).fx : 0;
+                int x = spot && "l".equals(covAl) ? xy[0] + rimX + box.getPaddingLeft() - rimX : spot && "r".equals(covAl) ? xy[0] + box.getWidth() - box.getPaddingRight() - w : cx - w / 2;
+                olp.width = w; olp.height = h;
+                olp.x = Math.max(0, Math.min(dm.widthPixels - w, x));
+                olp.y = top - h >= 0 ? top - h : bot + h <= dm.heightPixels ? bot : 0;
+                wm.updateViewLayout(oldView, olp);
+                oldView.setVisibility(View.VISIBLE);
+            } catch (Exception ignored) { }
+        }
+    };
 
     /** {{1}}, {{2}}... in an area translation: the button icons cut from the game picture, or a button name like R3 */
     private CharSequence iconText(String raw, JSONArray zic, float px) {
@@ -907,10 +967,29 @@ public class OverlayService extends Service {
     private volatile String spkTxt = null;
     private static boolean okCol(String c) { return c != null && c.matches("#[0-9A-Fa-f]{6}"); }
 
-    private void showLine(String who, String vi, String en, long holdMs, boolean speakIt) {
+    private void showLine(String who, String vi0, String en, long holdMs, boolean speakIt) {
         final JSONArray lc = lineCols, nc = nameCols; final String wc = whoCol, sp = spkTxt; lineCols = null; nameCols = null; whoCol = ""; spkTxt = null;
+        final String[] all = vi0.split("\n", -1);
+        final int k = oldRows > 0 && oldRows < all.length ? oldRows : 0; oldRows = 0;
+        final String vi = k > 0 ? android.text.TextUtils.join("\n", java.util.Arrays.copyOfRange(all, k, all.length)) : vi0;
         safePost(() -> {
             if (box == null) return;
+            if (oldView != null) {
+                SpannableStringBuilder so = new SpannableStringBuilder();
+                int base = Color.WHITE;
+                try { base = Color.parseColor(prefs.color()); } catch (Exception ignored) { }
+                for (int i = 0; i < k; i++) {
+                    if (i > 0) so.append("\n");
+                    int p = so.length();
+                    so.append(all[i]);
+                    String c = lc != null && i < lc.length() ? lc.optString(i, "") : "", n = nc != null && i < nc.length() ? nc.optString(i, "") : "";
+                    so.setSpan(new ForegroundColorSpan(okCol(c) ? Color.parseColor(c) : dark(base)), p, so.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    int q = all[i].indexOf(": ");
+                    if (okCol(n) && q > 0 && q <= 40) so.setSpan(new ForegroundColorSpan(dark(Color.parseColor(n))), p, p + q + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                }
+                oldView.setText(so);
+                if (k == 0) oldView.setVisibility(View.GONE);
+            }
             SpannableStringBuilder sb = new SpannableStringBuilder();
             if (who != null && !who.isEmpty()) {
                 sb.append(who).append(": ");
@@ -922,8 +1001,8 @@ public class OverlayService extends Service {
                 String[] ls = vi.split("\n", -1);
                 int p = at;
                 for (int i = 0; i < ls.length; i++) {
-                    String c = lc != null && i < lc.length() ? lc.optString(i, "") : "";
-                    String n = nc != null && i < nc.length() ? nc.optString(i, "") : "";
+                    String c = lc != null && i + k < lc.length() ? lc.optString(i + k, "") : "";
+                    String n = nc != null && i + k < nc.length() ? nc.optString(i + k, "") : "";
                     if (okCol(c)) sb.setSpan(new ForegroundColorSpan(Color.parseColor(c)), p, p + ls[i].length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     else if (okCol(n)) { int k = ls[i].indexOf(": "); if (k > 0 && k <= 40) sb.setSpan(new ForegroundColorSpan(Color.parseColor(n)), p, p + k + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE); }
                     p += ls[i].length() + 1;
@@ -935,6 +1014,7 @@ public class OverlayService extends Service {
             enView.setVisibility(en1 ? View.VISIBLE : View.GONE);
             fitLines();
             box.setVisibility(View.VISIBLE);
+            if (k > 0) { box.post(placeOld); main.postDelayed(placeOld, 60); }   // once the newest line has its place
             final long sidNow = subSid;
             box.post(() -> Diag.drew = drewNow(sidNow));   // after the layout: what is really on the screen
             main.removeCallbacks(hideRunnable);
@@ -991,7 +1071,7 @@ public class OverlayService extends Service {
            still up, the TV keeps it (and puts it back if its timer took it off) */
         if (j.has("sv") && sameSnd(j) && j.optInt("sv", 0) == 1 && subSid > 0 && j.optLong("sid", -1) == subSid && !subCleared) {
             main.removeCallbacks(hideRunnable); main.postDelayed(hideRunnable, 9000);
-            safePost(() -> { if (box != null && box.getVisibility() != View.VISIBLE && viView != null && viView.length() > 0) box.setVisibility(View.VISIBLE); });
+            safePost(() -> { if (box != null && box.getVisibility() != View.VISIBLE && viView != null && viView.length() > 0) { box.setVisibility(View.VISIBLE); box.post(placeOld); } });
         }
         if (j.has("fsn")) {
             final int n = j.optInt("fsn", 0);
@@ -1140,6 +1220,7 @@ public class OverlayService extends Service {
             Diag.subs++;
             subAt = android.os.SystemClock.elapsedRealtime();
             long hold = Math.max(4500, Math.min(12000, vi.length() * 110L));
+            oldRows = j.optInt("dl", 0);
             lineCols = j.optJSONArray("lc"); nameCols = j.optJSONArray("nc"); whoCol = j.optString("wc", "");
             spkTxt = j.has("spk") ? j.optString("spk", "") : null; boolean rd = read && !again && !(spkTxt != null && spkTxt.isEmpty());
             showLine(j.optString("who", ""), vi, j.optString("en", ""), hold, rd);

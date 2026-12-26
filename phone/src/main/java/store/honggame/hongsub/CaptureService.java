@@ -365,6 +365,7 @@ public class CaptureService extends Service {
         bg.setColor(j.optBoolean("running") ? Color.rgb(61, 220, 132) : YELLOW);
     }
 
+    private int subOld = 0;   // rows above the newest line
     private final Runnable subHide = () -> { if (subBox != null) subBox.setVisibility(View.GONE); };
 
     private void sub(JSONObject j) {
@@ -381,6 +382,25 @@ public class CaptureService extends Service {
             sb.setSpan(new ForegroundColorSpan(c), 0, who.length() + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         sb.append(vi);
+        /* 26/12/2026: the first "dl" rows were said before the newest line: above it, a little smaller and darker, until they could be read */
+        subOld = j.optInt("dl", 0);
+        if (subOld > 0) {
+            JSONArray lc = j.optJSONArray("lc"), nc = j.optJSONArray("nc");
+            String[] rows = vi.split("\n", -1);
+            int p = sb.length() - vi.length();
+            for (int i = 0; i < rows.length; i++) {
+                boolean old = i < subOld;
+                String c = lc != null ? lc.optString(i, "") : "", n = nc != null ? nc.optString(i, "") : "";
+                try {
+                    if (old) sb.setSpan(new android.text.style.RelativeSizeSpan(0.88f), p, p + rows[i].length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    if (c.startsWith("#")) sb.setSpan(new ForegroundColorSpan(Color.parseColor(c)), p, p + rows[i].length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    int q = rows[i].indexOf(": ");
+                    if (n.startsWith("#") && q > 0 && q <= 40) { int k = Color.parseColor(n); if (old) k = Color.rgb(Math.round(Color.red(k) * .62f), Math.round(Color.green(k) * .62f), Math.round(Color.blue(k) * .62f));
+                        sb.setSpan(new ForegroundColorSpan(k), p, p + q + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE); }
+                } catch (Exception ignored) { }
+                p += rows[i].length() + 1;
+            }
+        }
         subVi.setText(sb);
         String en = j.optString("en", "");
         subEn.setText(en); subEn.setVisibility(en.isEmpty() ? View.GONE : View.VISIBLE);
@@ -411,8 +431,8 @@ public class CaptureService extends Service {
             int bw = Math.max(dp(120), wid);
             int cx = (int) ((place.optDouble("x") + place.optDouble("w") / 2) * sw);
             subLp.gravity = Gravity.TOP | Gravity.LEFT; subLp.width = bw; subLp.height = WindowManager.LayoutParams.WRAP_CONTENT;
-            subLp.x = Math.max(0, Math.min(sw - bw, cx - bw / 2)); subLp.y = (int) (place.optDouble("y") * sh);
-            subBox.setMinimumHeight((int) (place.optDouble("h") * sh));
+            subLp.x = Math.max(0, Math.min(sw - bw, cx - bw / 2)); subLp.y = Math.max(0, (int) (place.optDouble("y") * sh) - (subOld > 0 ? Math.round(subOld * subVi.getLineHeight() * 0.9f) : 0));   // the newest line stays on the English, the earlier ones go above it
+            subBox.setMinimumHeight(subOld > 0 ? 0 : (int) (place.optDouble("h") * sh));
             subBox.setGravity(Gravity.CENTER);
         } else {
             subLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL; subLp.width = WindowManager.LayoutParams.WRAP_CONTENT; subLp.height = WindowManager.LayoutParams.WRAP_CONTENT;
