@@ -250,7 +250,7 @@ function applyPlace() {
     if (subPlace.spot && subPlace.al === 'l') left = b.x + subPlace.x * b.width;
     if (subPlace.spot && subPlace.al === 'r') left = b.x + (subPlace.x + subPlace.w) * b.width - bw;
     const fpx = subPlace.spot ? (subPlace.fz > 0 ? subPlace.fz : subPlace.lh * 0.82) * b.height * Math.max(0.4, Math.min(2.5, subSize / 28)) : subSize;
-    let oh = subOldN > 0 ? Math.round(subOldN * fpx * 0.88 * 1.28 + 3) : 0, ow = bw;
+    let oh = subOldN > 0 ? Math.round(subOldN * fpx * 0.78 * 1.28 + 3) : 0, ow = bw;
     if (oh) { oh = Math.min(oh, Math.max(0, Math.round(cy - bh / 2 - b.y))); ow = Math.max(bw, Math.round(Math.min(pct, 0.8) * b.width)); if (subPlace.al !== 'l' || !subPlace.spot) left = Math.max(b.x, Math.min(b.x + b.width - ow, cx - ow / 2)); }
     overlay.setBounds({ x: Math.round(Math.max(b.x, Math.min(b.x + b.width - ow, left))), y: Math.round(cy - bh / 2) - oh,
       width: ow, height: bh + oh });

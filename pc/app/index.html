@@ -2786,6 +2786,7 @@ img.me-gi.shop{object-view-box:inset(15% 7% 13% 7%);object-position:center 40%}
               </div>
               <p class="hs-note" style="margin-top:6px">Mỗi kiểu nhớ cài đặt hiển thị riêng (cỡ chữ, màu, kiểu chữ, độ đậm nền, độ rộng, độ cao và các công tắc bên dưới). Chỉnh khi đang chọn kiểu nào thì chỉ đổi cho kiểu đó.</p>
             </div>
+            <div class="dk-set"><label class="lab" for="hsAbvN">Chỗ đứng của câu Việt (kiểu "Hiện phía trên")</label><select class="hs-in" id="hsAbvN"><option value="auto">Tự động (GTA VI: chừa sẵn 3 dòng, đứng yên một chỗ)</option><option value="0">Sát ngay trên câu Anh, đi theo câu Anh</option><option value="2">Chừa sẵn 2 dòng, đứng yên một chỗ</option><option value="3">Chừa sẵn 3 dòng, đứng yên một chỗ</option></select><p class="hs-note">Khi nhiều người nói cùng lúc, câu Anh nhiều dòng lên. Chừa sẵn chỗ thì câu Việt không đè lên câu Anh và không nhảy lên nhảy xuống.</p></div>
             <label class="hs-sw dk-sw dk-only">Hiện phụ đề nổi trên game <input type="checkbox" id="dkOvl" checked></label>
             <label class="hs-sw dk-sw">Đè chữ Việt lên chỗ phụ đề gốc (trên hình game và TV) <input type="checkbox" id="hsCover" checked></label>
             <label class="hs-sw dk-sw">Khung ôm sát từng dòng chữ gốc (Cỡ chữ 28 là bằng chữ gốc) <input type="checkbox" id="hsSubSpot" checked></label>
@@ -7139,6 +7140,7 @@ function tvLanInit(){
 }
 tvLanInit();   /* the phone apps call it again once their core is there */
 /* every TV setting lives here on the computer; the TV app only connects and follows */
+(function(){ var e=$('hsAbvN'); if(!e) return; e.value=String(load('abvN','auto')); if(!e.value) e.value='auto'; e.addEventListener('change',function(){ save('abvN',this.value); S.abvSt=null; if(S.coverHtml&&coverAbove()) coverShow(S.coverHtml,S.coverVl||null); if((tvIp()||tvCode().length>=4)&&!coverOn()) tvSend({kind:'ctl',vi:''}).catch(function(){}); }); })();   /* where the Vietnamese stands above the English (abvN) */
 (function(){ var e1=$('hsTvEr'), e2=$('hsTvErL'), e3=$('hsTvErLV'); if(!e1||!e2) return; e1.value=ertSet(); e2.value=String(load('tvErL',100)); var lb=function(){ if(e3) e3.textContent=e2.value+'%'; }; lb();
   e1.addEventListener('change',function(){ save('tvErase',this.value); ERT.off=0; ERT.bad=0; ERT.every=200; ertStop(); if(tvIp()||tvCode().length>=4) tvSend({kind:'ctl',vi:''}).catch(function(){}); if(S.lastHtml) ertGo(); });
   e2.addEventListener('input',function(){ save('tvErL',+this.value); lb(); ERT.last=null; ERT.one=''; }); })();
@@ -7387,7 +7389,11 @@ function histPut(res,en,vi,who,role){
 var DLG={stay:3500,fast:0,L:[],old:[],box:0,key:'',t:0,tvT:0,up:false,n:0,in:0,w:0};
 /* a line said before the newest one is darker, its speaker's name too (shop, 26/12/2026: "câu trước phải tối màu hơn chữ câu
    mới"). A darker colour, not a see-through one: over a bright scene a see-through line looked as bright as the new one */
-function dlgDark(c){ var m=/^#([0-9A-Fa-f]{6})$/.exec(c||''), v=parseInt(m?m[1]:'FFFFFF',16); return '#'+[16,8,0].map(function(b){ return ('0'+Math.round((v>>b&255)*0.62).toString(16)).slice(-2); }).join(''); }
+/* 26/12/2026 20:43 (shop: "làm cỡ chữ câu mới sáng và to hơn cỡ chữ câu trước để dễ phân biệt"): the earlier lines were 0.88 of the new
+   one's size and 0.62 as light: side by side they still looked alike. DLG_F, DLG_K: the same numbers in webos/index.html (oldPlace, dark),
+   OverlayService (placeOld, dark), CaptureService (the phone's floating subtitle) and pc/main.js (the height kept for them) */
+var DLG_F=0.78, DLG_K=0.55;
+function dlgDark(c){ var m=/^#([0-9A-Fa-f]{6})$/.exec(c||''), v=parseInt(m?m[1]:'FFFFFF',16); return '#'+[16,8,0].map(function(b){ return ('0'+Math.round((v>>b&255)*DLG_K).toString(16)).slice(-2); }).join(''); }
 function dlgCol(){ return dlgDark(load('ovStyle',{}).color); }
 function readNeed(n){ return Math.max(1500,Math.min(4000,n*70)); }   /* about 14 letters a second, 1.5 to 4 s */
 function dlgAt(seq){ if(!seq) return null; for(var i=DLG.L.length-1;i>=0;i--) if(DLG.L[i].seq===seq) return DLG.L[i]; return null; }
@@ -7424,7 +7430,7 @@ function dlgRows(e,p,dim){
   return L.map(function(t,i){ return {vi:t,nm:i===0?e.who:'',nc:nc,c:e.lcs&&e.lcs[i]||e.mcol||'',dim:dim}; });
 }
 function dlgHtml(r){ var nc=r.dim?dlgDark(r.nc||'#FFC400'):r.nc, h=(r.nm?'<span class="who"'+(nc?' style="color:'+nc+'"':'')+'>'+esc(r.nm)+':</span> ':'')+esc(r.vi); if(r.w) h='<span class="wait">'+h+'</span>';
-  return r.dim?'<span class="hs-old" style="color:'+(r.c?dlgDark(r.c):dlgCol())+'">'+h+'</span>':r.c?'<span style="color:'+r.c+'">'+h+'</span>':h; }
+  return r.dim?'<span class="hs-old" style="'+(r.in?'font-size:.84em;':'')+'color:'+(r.c?dlgDark(r.c):dlgCol())+'">'+h+'</span>':r.c?'<span style="color:'+r.c+'">'+h+'</span>':h; }
 /* people answering each other: the line before goes up dimmed every time, also when its reading time is just over (at 2.6-3.2 s
    a line every second one vanished at once and the others stayed: 26/12/2026). Another name than the new line's, or lines
    came too fast in the last 8 s. One person talking at an ordinary pace: as always, one line */
@@ -7450,11 +7456,16 @@ function dlgView(){
   old.forEach(function(e){ if(!e.wait&&!e.up){ if(left(e)>250) DLG.fast=n; e.up=n; } });
   /* bright: what the game showed last (lines seen in one reading are equally new) */
   var t9=used.reduce(function(a,e){ return Math.max(a,e.t0); },0), mr=[], or=[];
-  main.forEach(function(m){ mr=mr.concat(dlgRows(m.e,m.p,used.length>1&&m.e.t0<t9-400)); }); old.forEach(function(e){ or=or.concat(dlgRows(e,-1,true)); });
+  /* 26/12/2026 20:43 (the shop's picture 4): "Hiện phía trên": the Vietnamese does not stand on the English rows, so the lines the game
+     still shows but said earlier go up with the earlier ones, small and dark; the new line alone keeps the place right above the English */
+  if(coverAbove()&&used.length>1){ var pre=main.filter(function(m){ return m.e.t0<t9-400; }); if(pre.length&&pre.length<main.length){ main=main.filter(function(m){ return pre.indexOf(m)<0; });
+    old.map(function(e){ return {e:e,p:-1}; }).concat(pre).sort(function(a,b){ return a.e.seq-b.e.seq; }).forEach(function(m){ or=or.concat(dlgRows(m.e,m.p,true)); }); old=old.concat(pre.map(function(m){ return m.e; })); used=main.map(function(m){ return m.e; }).filter(function(e,i,a){ return a.indexOf(e)===i; }); mr=null; } }
+  if(mr) old.forEach(function(e){ or=or.concat(dlgRows(e,-1,true)); }); else mr=[];
+  main.forEach(function(m){ mr=mr.concat(dlgRows(m.e,m.p,used.length>1&&m.e.t0<t9-400).map(function(r){ if(r.dim) r.in=1; return r; })); });
   var rows=or.concat(mr), txt=function(r){ return (r.nm?r.nm+': ':'')+r.vi; }, html=mr.map(function(r){ return dlgHtml(r); }).join('<br>');
-  return {n:mr.length,k:or.length,box:used.length>1?mr.length:0,html:html,old:or,oldHtml:or.map(function(r){ return '<div style="font-size:.88em;line-height:1.28">'+dlgHtml(r)+'</div>'; }).join(''),
+  return {n:mr.length,k:or.length,box:used.length>1?mr.length:0,html:html,old:or,oldHtml:or.map(function(r){ return '<div style="font-size:'+DLG_F+'em;line-height:1.28">'+dlgHtml(r)+'</div>'; }).join(''),
     vi:rows.map(txt).join('\n'),cols:rows.some(function(r){ return r.dim||r.c; })?rows.map(function(r){ return r.dim?(r.c?dlgDark(r.c):dlgCol()):r.c||''; }):null,ncs:rows.map(function(r){ return r.nm?r.nc||'':''; }),
-    next:old.reduce(function(a,e){ return e.wait?Math.min(a,e.t0+8000-n):Math.min(a,left(e)); },9000)};
+    next:old.reduce(function(a,e){ return e.wait||!e.up&&left(e)<=0?Math.min(a,e.t0+8000-n):Math.min(a,left(e)); },9000)};
 }
 /* draw a view everywhere: the panel, the floating window, the picture, the Windows floating subtitle, the phone, the TV.
    spk: the words the TV reads with its own voice ('' none) */
@@ -7516,7 +7527,7 @@ function dlgSplit(el){
 function dlgDraw(c,b,ox,oy,fs,top,bottom,al){
   var o=document.getElementById('hsCoverOld'); if(!DLG.old.length||c.hidden){ if(o) o.hidden=true; return top; }
   if(!o){ o=document.createElement('div'); o.id='hsCoverOld'; o.className='hs-cover hs-dlg'; c.parentNode.insertBefore(o,c); }
-  var d=c.firstChild, w=Math.min(b.w,Math.max(c.offsetWidth,(S.region?S.region.w:.8)*b.w)), f=fs*0.88, i, cl=parseFloat(c.style.left)||0, cw=c.offsetWidth;
+  var d=c.firstChild, w=Math.min(b.w,Math.max(c.offsetWidth,(S.region?S.region.w:.8)*b.w)), f=fs*DLG_F, i, cl=parseFloat(c.style.left)||0, cw=c.offsetWidth;
   o.innerHTML=DLG.old.map(function(r){ return '<div>'+dlgHtml(r)+'</div>'; }).join(''); o.hidden=false;
   [].forEach.call(o.children,function(x){ x.style.fontFamily=d.style.fontFamily; x.style.color=d.style.color; x.style.textShadow='0 0 .1em #000,0 0 .12em #000,0 0 .2em rgba(0,0,0,.9),.04em .06em .1em #000'; });
   o.style.width=w+'px'; o.style.height='auto'; o.style.textAlign=al==='l'?'left':al==='r'?'right':'center';
@@ -9111,7 +9122,7 @@ function subBoxFrom(o,W,H){
 /* where the game's subtitle lines are now (the lines found lately), else the subtitle area */
 function subAbove(){
   var R0=S.region; if(!R0) return null; var b=S.subBox;
-  if(!b||Date.now()-b.at>60000) return {x:R0.x,y:R0.y,w:R0.w,h:R0.h};
+  if(!b||Date.now()-b.at>60000){ var n0=abvN(), q0=n0>1?abvFix(null,0.03,n0):null; return q0||{x:R0.x,y:R0.y,w:R0.w,h:R0.h}; }
   return aboveSteady({x:R0.x+b.x*R0.w,y:R0.y+b.y*R0.h,w:b.w*R0.w,h:b.h*R0.h},(b.lh||b.h/Math.max(1,b.n||1))*R0.h);
 }
 /* where the Vietnamese sits above the English: its last line a set, small distance above the FIRST line of the English
@@ -9119,7 +9130,44 @@ function subAbove(){
    most lines seen in the last 30 s (to keep it still, 25/11), so after a 2-3 line subtitle a 1-line one had one or two
    empty lines between the two. Now it follows the English top; it stays still while that top moves by less than about
    half a line (reading wobble, a taller letter), and is never over the English shown now. */
+/* ---------- a fixed place in GTA VI (26/12/2026 20:43, the shop's picture 4 and report 19:08) ----------
+   Shop: "đoạn thoại nhiều thì nó hiện k kịp nên chữ tiếng việt che chữ tiếng anh ... có nên chừa 1 khoảng cách nhất định để câu mới
+   của câu tiếng việt và câu tiếng anh 1 khoảng đối vs GTA 6 để câu dịch mới không bị nhảy lên nhảy xuống các câu dịch".
+   The game writes a new line at the bottom and pushes the others up, up to three people's lines. The Vietnamese stood right above the
+   first of them, so it went up and down with every line, and until the new reading was done (0.3-1.4 s) the English had already
+   grown into it. Now room for three rows is kept above the game's lowest row, whatever it shows: the new Vietnamese line always
+   comes at the same height and three English rows never reach it. Only four rows or more push it up, for 20 s.
+   ABV: yl the top of the lowest row, p from one row to the next (both parts of the picture, kept for the game) */
+var ABV={g:'',yl:0,p:0,ps:[],at:0,lo:0,hi:0,hy:0,up:0,upAt:0};
+function abvGta(){ return /grand\s*theft\s*auto\s*(vi|6)\b|\bgta\s*-?\s*(vi|6)\b/i.test(($('hsGame')&&$('hsGame').value)||''); }
+function abvN(){ var v=load('abvN','auto'); return v==='auto'?(abvGta()?3:0):+v||0; }
+function abvTake(){ var b=S.subBox, R=S.region, g=gameKey(($('hsGame')&&$('hsGame').value)||''); if(!R) return false;
+  if(ABV.g!==g){ var o=load('abvAt',{})[g]; ABV={g:g,yl:o&&o.yl>0?o.yl:0,p:o&&o.p>0?o.p:0,ps:[],at:0,lo:0,hi:0,hy:0,up:0,upAt:0}; }
+  if(!b||!b.rb||!b.rb.length||ABV.at===b.at) return ABV.yl>0; ABV.at=b.at;
+  var lh=Math.max(0.005,(b.lh||0.1)*R.h), L=b.rb.map(function(r){ return {y:R.y+r.y*R.h,h:r.h*R.h}; }), t=L[L.length-1].y, y0=ABV.yl, p0=ABV.p;
+  for(var i=0;i+1<L.length;i++){ var d=L[i+1].y-L[i].y; if(d>lh*0.95&&d<lh*2.6) ABV.ps.push(d); } if(ABV.ps.length>15) ABV.ps=ABV.ps.slice(-15);
+  if(ABV.ps.length>=2){ var s=ABV.ps.slice().sort(function(a,b){ return a-b; }), q=s[Math.floor((s.length-1)*0.7)]; if(!ABV.p||Math.abs(q-ABV.p)>lh*0.12) ABV.p=q; } else if(!ABV.p) ABV.p=lh*1.5;
+  if(!ABV.yl) ABV.yl=t; else if(Math.abs(t-ABV.yl)<lh*0.5){ if(Math.abs(t-ABV.yl)>lh*0.2) ABV.yl+=(t-ABV.yl)*0.15; ABV.lo=ABV.hi=0; }
+  else if(t>ABV.yl){ ABV.hi=0; if(++ABV.lo>=2){ ABV.yl=t; ABV.lo=0; } }   /* lower than known, twice: that is the lowest row */
+  else { ABV.lo=0; ABV.hi=Math.abs(t-ABV.hy)<lh*0.5?ABV.hi+1:1; ABV.hy=t; if(ABV.hi>=14){ ABV.yl=t; ABV.hi=0; } }   /* always higher now (another place for the subtitles) */
+  if(Math.abs(ABV.yl-y0)>0.003||Math.abs(ABV.p-p0)>0.003) try{ var all=load('abvAt',{}); all[g]={yl:+ABV.yl.toFixed(4),p:+ABV.p.toFixed(4)}; save('abvAt',all); }catch(e){}
+  return true; }
+/* the top of the room kept for the English; 0: not known yet */
+function abvTop(n){ return ABV.yl>0?Math.max(0.05,ABV.yl-(n-1)*ABV.p):0; }
+function abvFix(r,lh,n){ if(!abvTake()) return null; var now=Date.now(), T=abvTop(n), y;
+  if(r&&r.y<T-lh*0.25){ if(!(ABV.up>0&&ABV.up<=r.y+lh*0.3)) ABV.up=r.y; ABV.upAt=now; }
+  if(ABV.up>0&&now-ABV.upAt>20000) ABV.up=0; y=ABV.up>0?Math.min(T,ABV.up):T;
+  var w=r?r.w:S.region.w, cx=r?r.x+r.w/2:0.5; if(Math.abs(cx-0.5)<0.06) cx=0.5;   /* the lines are centred on the picture */
+  return {x:Math.max(0,cx-w/2),y:y,w:w,h:Math.max(0.01,(r?r.y+r.h:ABV.yl+ABV.p*0.7)-y)}; }
+/* and the area that is read reaches up to the third row: a row outside it was read only in a second, wider look (1.0-1.4 s in the
+   report). For this session only, the drawn area stays as saved. Between two readings: nothing holds places inside the old area */
+function abvGrow(){ var n=abvN(), R=S.region; if(n<2||!R||S.ocrBusy||S.offlineDemo||coverAt()&&!DLG.up&&!ABV.wide||!abvTake()) return; var lh=S.subBox?S.subBox.lh*R.h:ABV.p*0.65, T=Math.max(0,abvTop(n)-lh*0.55), d=R.y-T; if(d<0.004||d>0.2||R.h+d>0.36) return;
+  var o=R.h, h=R.h+d, k=o/h, N={x:R.x,y:R.y-d,w:R.w,h:h}, b=S.subBox; S.region=N;
+  if(b){ b.y=(b.y*o+d)/h; b.h*=k; b.lh*=k; b.xb*=k; (b.rb||[]).forEach(function(r){ r.y=(r.y*o+d)/h; r.h*=k; }); }
+  S.lhs=(S.lhs||[]).map(function(v){ return v*k; }); S.xbs=(S.xbs||[]).map(function(e){ return {v:e.v*k,c:e.c}; }); S.ocrMask=null; S.sentMask=null; S.prevMask=null; S.lastSig=null; S.edgeV=null; if(typeof SMG!=='undefined') SMG.f=[];
+  try{ showRegion(); }catch(e){} log('vùng đọc phụ đề nới lên cho đủ '+n+' dòng thoại cùng lúc (chỉ trong lần mở app này)'); }
 function aboveSteady(r,lh){
+  var nF=abvN(); if(nF>1){ var qF=abvFix(r,Math.max(0.005,lh||r.h),nF); if(qF) return qF; }
   var now=Date.now(), St=S.abvSt, cx=r.x+r.w/2; lh=Math.max(0.005,lh||r.h);
   if(!St||now-St.at>45000||Math.abs(r.y-St.y)>0.55*lh||Math.abs(cx-St.cx)>0.12){ St=S.abvSt={y:r.y,cx:cx,lh:lh,at:now}; }
   else St.at=now;
@@ -12697,7 +12745,7 @@ async function guardProbe(){
 async function tick(force){
   if(S.running&&Date.now()-S.warmAt>45e3) warmNet(true);
   if((!S.running&&force!==true)||!S.stream) return;
-  force=force===true;
+  force=force===true; if(!force) try{ abvGrow(); }catch(e){}
   if(!grab(S.region,ocrOn()?1280:900)) return;
   if(S.offlineDemo&&S.demo){
     var L=S.demo.line(); if(similar(L.en,S.lastEn)) return; S.lastEn=L.en; show({en:L.en,vi:L.vi}); status('run','Đang dịch (câu mẫu)'); return;

@@ -392,7 +392,7 @@ public class CaptureService extends Service {
                 boolean old = i < subOld;
                 String c = lc != null ? lc.optString(i, "") : "", n = nc != null ? nc.optString(i, "") : "";
                 try {
-                    if (old) sb.setSpan(new android.text.style.RelativeSizeSpan(0.88f), p, p + rows[i].length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    if (old) sb.setSpan(new android.text.style.RelativeSizeSpan(0.78f), p, p + rows[i].length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     if (c.startsWith("#")) sb.setSpan(new ForegroundColorSpan(Color.parseColor(c)), p, p + rows[i].length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     int q = rows[i].indexOf(": ");
                     if (n.startsWith("#") && q > 0 && q <= 40) { int k = Color.parseColor(n); if (old) k = Color.rgb(Math.round(Color.red(k) * .62f), Math.round(Color.green(k) * .62f), Math.round(Color.blue(k) * .62f));

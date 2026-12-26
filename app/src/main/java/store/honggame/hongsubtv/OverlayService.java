@@ -430,7 +430,7 @@ public class OverlayService extends Service {
 
     /** a colour made darker: a line said before the newest one, and its speaker's name (the numbers of dlgDark on the computer) */
     private static int dark(int c) {
-        return Color.rgb(Math.round(Color.red(c) * 0.62f), Math.round(Color.green(c) * 0.62f), Math.round(Color.blue(c) * 0.62f));
+        return Color.rgb(Math.round(Color.red(c) * 0.55f), Math.round(Color.green(c) * 0.55f), Math.round(Color.blue(c) * 0.55f));
     }
 
     private void oldMeasure(int w) { oldView.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)); }
@@ -451,7 +451,7 @@ public class OverlayService extends Service {
                 int w = Math.min(dm.widthPixels, Math.max(box.getWidth(), (int) ((cov != null && covReg != null ? covReg[1] : prefs.width() / 100f) * dm.widthPixels)));
                 oldView.setTypeface(viView.getTypeface());
                 oldView.setMaxWidth(w);
-                float f = fs * 0.88f;
+                float f = fs * 0.78f;
                 int h = 0, rim = er() ? Math.round(f * 0.4f) : 0;   // the outline's room above and below
                 oldView.setPadding(0, rim, 0, rim);
                 if (rim > 0) oldView.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT); else { oldView.setShadowLayer(7f, 0f, 1f, Color.BLACK); oldView.setBackground(null); }
