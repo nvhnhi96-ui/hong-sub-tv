@@ -282,9 +282,48 @@ def verify(P, N):
         if x >= 0.99: st['nothing heard'] += 1
     print('VERIFY part', P, 'of', N, json.dumps(st), 'misheard avg %.1f%%' % (100 * sum(ws) / max(len(ws), 1)))
 
+def diag(P, N):
+    """read back a live part and write, encrypted, what the recogniser heard for each line (small and medium), with clip length"""
+    global SR, ASR
+    import numpy as np, soundfile as sf
+    from faster_whisper import WhisperModel
+    SR = 24000
+    S, K = spec(), kho()
+    mine = part_of([s for s in S if s[0] in K], P, N)
+    out = []; clips = {}
+    for h, v, e, n in mine:
+        try: b = urllib.request.urlopen(urllib.request.Request(build.STORE + '/a/' + urllib.parse.quote(GAME) + '/' + h + '?v=' + str(int(time.time())), headers=build.UA), timeout=60).read()
+        except Exception as ex: out.append({'h': h, 'err': str(ex)[:80]}); continue
+        with tempfile.TemporaryDirectory() as td:
+            open(td + '/a.mp3', 'wb').write(b)
+            subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-i', td + '/a.mp3', '-ar', str(SR), '-ac', '1', td + '/a.wav'], check=True)
+            w = sf.read(td + '/a.wav', dtype='float32')[0].reshape(-1)
+        clips[h] = w
+        speech = re.sub(r'\s+', ' ', re.sub(r'\[[^\]]*\]', ' ', K[h])).strip()
+        hs = heard(w)
+        out.append({'h': h, 'v': v, 'e': e, 'text': K[h], 'sec': round(len(w) / SR, 2), 'words': len(words(speech)),
+                    'peak': round(float(np.abs(w).max()), 3), 'rms': round(float(np.sqrt((w ** 2).mean())), 4),
+                    'small': hs, 'wer_small': round(wer(speech, hs), 3)})
+    ASR = WhisperModel('medium', device='cpu', compute_type='int8', cpu_threads=4)
+    for o in out:
+        if o.get('wer_small', 0) > BAD:
+            speech = re.sub(r'\s+', ' ', re.sub(r'\[[^\]]*\]', ' ', o['text'])).strip()
+            hm = heard(clips[o['h']]); o['medium'] = hm; o['wer_medium'] = round(wer(speech, hm), 3)
+    bad = [o for o in out if o.get('wer_small', 0) > BAD]
+    print('DIAG part', P, 'lines', len(out), 'over', len(bad), 'medium also over', sum(1 for o in bad if o['wer_medium'] > BAD),
+          'medium avg on those %.1f%%' % (100 * sum(o['wer_medium'] for o in bad) / max(len(bad), 1)))
+    with open('/tmp/diag.jsonl', 'w') as f:
+        for o in out: f.write(json.dumps(o, ensure_ascii=False) + '\n')
+    pick = [o['h'] for o in bad][:40]
+    if pick:
+        sf.write('/tmp/bad.wav', np.concatenate([np.concatenate([clips[h], np.zeros(int(SR * 0.7), 'float32')]) for h in pick]), SR)
+        subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-i', '/tmp/bad.wav', '-b:a', '64k', '/tmp/bad.mp3'], check=True)
+    encrypt(['/tmp/diag.jsonl'] + (['/tmp/bad.mp3'] if pick else []), 'enc', 'key')
+
 if __name__ == '__main__':
     a = sys.argv[1]
     if a == 'check': check()
     elif a == 'backup': backup(int(sys.argv[2]), int(sys.argv[3]))
     elif a == 'voice': voice(int(sys.argv[2]), int(sys.argv[3]))
     elif a == 'verify': verify(int(sys.argv[2]), int(sys.argv[3]))
+    elif a == 'diag': diag(int(sys.argv[2]), int(sys.argv[3]))
