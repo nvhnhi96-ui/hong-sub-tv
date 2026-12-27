@@ -1,4 +1,4 @@
-# Read-only test (27/12/2026): can the GTA VI lines carry real emotion? Same lines of Jason and Lucia read several ways,
+# Read-only test (27/12/2026, lần 2: chỉ giữ cách khác rõ): can the GTA VI lines carry real emotion? Same lines of Jason and Lucia read several ways,
 # each measured (speed, words misheard by an independent recogniser). Nothing goes to the voice store or the kho; the spec
 # holds hashes only (public repository), the text comes from the kho, the result leaves encrypted (nghe27.pub.pem).
 #   A  ZeroTTS plain                      B  ZeroTTS + strong per-emotion processing (+ VieNeu laugh/sigh sound)
@@ -72,13 +72,13 @@ def stats(w):
 lab = lambda t: zsay(t, 'quangminh')
 gap = lambda s: np.zeros(int(SR * s), np.float32)
 clips, lines, tot = [], [], {}
-NAMES = {'A': 'Thường', 'B': 'Cách một, chỉnh mạnh', 'C': 'Cách hai, đọc phóng khoáng', 'D': 'Cách ba, bộ giọng VieNeu có tiếng cười, thở dài'}
+NAMES = {'A': 'Thường', 'B': 'Bản cảm xúc', 'C': 'Cách hai, đọc phóng khoáng', 'D': 'Cách ba, bộ giọng VieNeu có tiếng cười, thở dài'}
 for i, s in enumerate(spec):
     x = K.get(s['h'])
     if not x: print('MISSING', i); continue
     txt = spoken(x['vi']); e = s['e']
     clips += [lab('Câu %d. %s.' % (i + 1, s['lab'])), gap(0.4)]; lines.append('Câu %d (%s, %s): %s' % (i + 1, 'Jason' if s['v'] == 'giahuy' else 'Lucia', s['lab'], x['vi']))
-    for m in ('A', 'B', 'C', 'D'):
+    for m in ('A', 'B'):
         if m == 'D' and e not in ('laugh', 'sigh'): continue
         t0 = time.time()
         if m == 'A': w = zsay(txt, s['v'])
