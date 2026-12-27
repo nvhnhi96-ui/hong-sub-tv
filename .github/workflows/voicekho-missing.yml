@@ -1,0 +1,44 @@
+name: Kho long tieng - tim cau chua co giong (chi doc)
+# Read-only (27/12/2026): which lines of the game's kho have no clip in the voice store. Leaves artifact "lines"
+# (missing dialogue lines) that voicekho.yml can reuse with run.json "lines_run".
+on:
+  push:
+    branches: [ kho-long-tieng ]
+    paths: [ 'voicekho/missing.py' ]
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  dump:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env: { PYTHONIOENCODING: utf-8, PYTHONUNBUFFERED: '1', KHO_GH: '1' }
+        run: python voicekho/missing.py dump "grand theft auto vi" all.json
+      - uses: actions/upload-artifact@v4
+        with: { name: all, path: all.json, retention-days: 3 }
+  check:
+    needs: dump
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: { part: [0, 1, 2, 3, 4, 5] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: all }
+      - env: { PYTHONIOENCODING: utf-8, PYTHONUNBUFFERED: '1' }
+        run: python voicekho/missing.py check all.json ${{ matrix.part }} 6
+      - uses: actions/upload-artifact@v4
+        with: { name: 'miss-${{ matrix.part }}', path: 'miss-${{ matrix.part }}.json', retention-days: 3 }
+  merge:
+    needs: check
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+      - env: { PYTHONIOENCODING: utf-8, PYTHONUNBUFFERED: '1' }
+        run: python voicekho/missing.py merge all/all.json
+      - uses: actions/upload-artifact@v4
+        with: { name: lines, path: lines.json, retention-days: 3 }
