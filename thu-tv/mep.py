@@ -35,7 +35,7 @@ for k, Z in J.items():
 # the patch of a subtitle line, its strokes and colours told the three ways, over black (the colours as handed over) and over its scene as the TV shows it
 T = json.load(open(D + '/tin.json'))['cau']; m = next(q for q in T if q['name'] == 'canh_toi') if any(q['name'] == 'canh_toi' for q in T) else T[0]; sid = 900
 for n in (0, 1, 2):
-    sid += 1; post(dict(m['sub'][1], sid=sid, mid='mm%d' % sid)); e = dict(m['er'][1], n=sid, sid=sid, np=n); e.pop('ah', None); e['k'] = 7000 + n; post(e); time.sleep(.6); nen('den'); A = shot(); post(e | {'n': sid + 100}); nen('xam'); G = shot(); a = np.clip(1 - (G - A).mean(2) / np.maximum(1, xam0 - den0).mean(2), 0, 1)
+    sid += 1; post(dict(m['sub'][1], sid=sid, mid='mm%d' % sid)); e = dict(m['er'][1], n=2000 + n * 10, sid=sid, np=n); e.pop('ah', None); e['k'] = 7000 + n; post(e); time.sleep(.6); nen('den'); A = shot(); post(e | {'n': 2001 + n * 10}); nen('xam'); G = shot(); a = np.clip(1 - (G - A).mean(2) / np.maximum(1, xam0 - den0).mean(2), 0, 1); a[A.max(2) > 174] = 1
     g = np.array(Image.open(f"{D}/{m['name']}.jpg").convert('RGB').resize((1920, 1080))).astype(np.float32); y, x = np.where(a > .1); R['thoai_np%d' % n] = [int(len(y)), [int(v) for v in (x.min(), y.min(), x.max(), y.max())] if len(y) else None, float(A.max())]
     if len(y): Y = max(0, int(y.min()) - 40); X = max(0, (int(x.min()) + int(x.max())) // 2 - 420); Image.fromarray(gia_tv.tv(A, a, g)[Y * 2:Y * 2 + 720, X * 2:X * 2 + 1280].astype(np.uint8)).save(f'{OUT}/mep_thoai_np{n}.png')
     post({'kind': 'clr', 'vi': '', 'sid': sid}); time.sleep(.5)
