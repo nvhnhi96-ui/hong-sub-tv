@@ -160,7 +160,7 @@ function setup({ ipcMain, app, net, getWin, log }) {
     if (u.pathname === '/tv' || u.pathname === '/tv.apk') {   /* a test build: its Android TV app, for Downloader on the TV */
       const b = THU('tv.apk'); if (!b) { reply(res, 404, { ok: false }); return; }
       if (u.pathname === '/tv') { res.writeHead(302, { Location: '/tv.apk', 'Cache-Control': 'no-store' }); res.end(); return; }
-      res.writeHead(200, { 'Content-Type': 'application/vnd.android.package-archive', 'Content-Disposition': 'attachment; filename="hong-sub-tv-thu.apk"', 'Content-Length': b.length, 'Cache-Control': 'no-store' }); res.end(b); return;
+      res.writeHead(200, { 'Content-Type': 'application/vnd.android.package-archive', 'Content-Disposition': 'attachment; filename="hong-sub-tv-thu-' + String(app && app.getVersion ? app.getVersion() : '').replace(/[^\d.]/g, '') + '.apk"', 'Content-Length': b.length, 'Cache-Control': 'no-store' }); res.end(b); return;
     }
     if (u.pathname === '/ping') { reply(res, 200, { app: 'hongsub-pc', ok: true }); return; }
     /* ---- "chiếu từ máy tính": a TV that cannot have the Hóng Sub app opens this computer's address in its own web
