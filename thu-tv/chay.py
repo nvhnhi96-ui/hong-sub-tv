@@ -48,11 +48,15 @@ def va(m):   # the strokes, then the newest colours
 for m in T:
     nen(m['name']); shot(m['name'] + '_goc'); a = sub(m['sub'][1]); b = va(m) if NEW else None; time.sleep(0.9); shot(m['name']); M[m['name']] = [a['_ms'], b and b['_ms'], b and b.get('ers'), a.get('tl', '')[:200]]; post({'kind': 'clr', 'vi': '', 'sid': sid}); time.sleep(.3)
 R['cau'] = M; R['mem_sau_cau'] = pss()
-# a line whose patch never comes: the band after 1.5 s
+# a line whose patch never comes: it stands without one, no band (27/12/2026)
 if NEW: m = T[-1]; nen(m['name']); sub(m['sub'][1]); time.sleep(3.6); shot('khong_mieng'); va(m); time.sleep(.6); shot('co_mieng_lai')
 if NEW:   # the strokes of a line that is still on its way; its colours alone after the app forgot the strokes; the game took the line away
     post({'kind': 'clr', 'vi': '', 'sid': sid}); time.sleep(.5); m = T[2]; nen(m['name']); er(m['er'][1], ah=1); time.sleep(.5); shot('truoc_cau'); sub(m['sub'][1]); time.sleep(.6); shot('truoc_cau_co_cau'); post({'kind': 'clr', 'vi': '', 'sid': sid}); time.sleep(.5); shot('sau_cau')
     er(m['er'][1], ah=1); time.sleep(5); shot('het_han'); c = dict(m['er'][1]); c.pop('im'); c['c'] = m['er'][1]['im'].split(':')[2]; c['k'] = 987654; R['hoi_lai_net'] = sub(m['sub'][1]) and er(c).get('ern'); er({'kind': 'er', 'vi': '', 'snd': c['snd'], 'off': 1}); time.sleep(2.2); shot('khong_net_nao')
+if NEW:   # "Dải nền che chữ gốc" as Hóng Sub lays it out: the newest line in its black band, the ones before it dim above it; then a line over a patch again
+    m = next(q for q in T if q['name'] == 'thoai_don'); o = json.loads(json.dumps(m['sub'][1])); [o.pop(k, None) for k in ('cer', 'cew')]; ly = o['lay']; nw = [p for p in ly['r'] if p[6]] or ly['r'][-2:]; fz = nw[-1][3]
+    x0 = min(p[0] for p in nw); x1 = max(p[0] + p[2] for p in nw); y0 = min(p[1] for p in nw) - fz * 1.05; y1 = max(p[1] for p in nw) + fz * .3; ly.update(o=.09, g=.12, bd=[round(x0 - fz * 6.4, 1), round(y0 - fz * .78, 1), round(x1 - x0 + fz * 12.8, 1), round(y1 - y0 + fz * 1.56, 1), fz])
+    post({'kind': 'clr', 'vi': '', 'sid': sid}); time.sleep(.5); nen(m['name']); R['dai_nen'] = [post({'kind': 'ping', 'vi': ''}).get('er'), sub(o)['_ms']]; time.sleep(1.2); shot('dai_nen_theo_app'); sub(m['sub'][1]); va(m); time.sleep(1); shot('sau_dai_nen')
 # how long a line takes to be on the screen, alone and with five patches a second
 def appear(k):
     s = sub(T[k % len(T)]['sub'][1]); t0 = time.time() - s['_ms'] / 1000
