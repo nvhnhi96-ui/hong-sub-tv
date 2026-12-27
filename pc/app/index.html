@@ -5225,7 +5225,8 @@ function zColors(cv,it){
   var d=zccx.getImageData(0,0,zcc.width,zcc.height).data, cw=zcc.width, ch=zcc.height;
   var by=Math.max(1,Math.round(ch*0.14)), bx=Math.max(1,Math.round(cw*0.03));
   var hb=[new Uint32Array(256),new Uint32Array(256),new Uint32Array(256)], nb=0, px=[];
-  for(var y=0;y<ch;y++) for(var x=0;x<cw;x++){ var i=(y*cw+x)*4, edge=y<by||y>=ch-by||x<bx||x>=cw-bx;
+  for(var y=0;y<ch;y++) for(var x=0;x<cw;x++){ var i=(y*cw+x)*4, tb=it.tab, edge=tb?x>cw*0.2&&x<cw*0.8&&(y>=ch*0.1&&y<ch*0.2||y>=ch*0.8&&y<ch*0.88):y<by||y>=ch-by||x<bx||x>=cw-bx;   /* 27/12/2026: a tab: the strips just over and under its letters, inside the tab. The rim of the box is half tab, half page: a white tab came out grey, a big grey block under it */
+    if(tb&&!edge&&(y<ch*0.2||y>=ch*0.8||x<cw*0.05||x>=cw*0.95)) continue;
     if(edge){ hb[0][d[i]]++; hb[1][d[i+1]]++; hb[2][d[i+2]]++; nb++; } else px.push(i); }
   if(!nb) return {};
   function med(hh){ var half=nb/2, s=0; for(var v=0;v<256;v++){ s+=hh[v]; if(s>=half) return v; } return 255; }
@@ -5256,7 +5257,7 @@ function zColors(cv,it){
   var fgFound=!!fg&&contrast(fg)>=2;
   if(!fg||contrast(fg)<3&&!fgFound) fg=lb>0.4?[17,17,20]:[255,255,255];   /* never letters that are hard to read */
   function hex(c){ return '#'+c.map(function(v){ return ('0'+Math.max(0,Math.min(255,Math.round(v))).toString(16)).slice(-2); }).join(''); }
-  var near=0; for(var yy=0;yy<ch;yy++) for(var xx=0;xx<cw;xx++){ if(!(yy<by||yy>=ch-by||xx<bx||xx>=cw-bx)) continue; var j=(yy*cw+xx)*4, e0=d[j]-bg[0], e1=d[j+1]-bg[1], e2=d[j+2]-bg[2]; if(e0*e0+e1*e1+e2*e2<1600) near++; }
+  var near=0; for(var yy=0;yy<ch;yy++) for(var xx=0;xx<cw;xx++){ if(it.tab?!(xx>cw*0.2&&xx<cw*0.8&&(yy>=ch*0.1&&yy<ch*0.2||yy>=ch*0.8&&yy<ch*0.88)):!(yy<by||yy>=ch-by||xx<bx||xx>=cw-bx)) continue; var j=(yy*cw+xx)*4, e0=d[j]-bg[0], e1=d[j+1]-bg[1], e2=d[j+2]-bg[2]; if(e0*e0+e1*e1+e2*e2<1600) near++; }
   return {bg:hex(bg),fg:hex(fg),plain:near/nb};   /* plain: share of the edge that is the background colour (a panel, a phone screen: high; scenery: low) */
 }
 /* a menu where only the highlight moved: the words are the same, the colours are not. Each check looks at the colours
@@ -13479,7 +13480,7 @@ function fsNoOverlap(list){
   return keep.map(function(v){
     v.h=Math.max(0.002,v.h-(v.ext||0));   /* the bubble's end was counted only to keep other boxes off it */
     var o=v.x===v.it.x&&v.y===v.it.y&&v.w===v.it.w&&v.h===v.it.h?v.it:Object.create(v.it);
-    if(o!==v.it){ o.x=v.x; o.y=v.y; o.w=v.w; o.h=v.h; }
+    if(o!==v.it){ o._o=v.it;   /* 27/12/2026: the text itself. A mark set on this trimmed copy (hintOffVi, shortTried) was gone at the next draw, which set it and asked for another draw: more than 100 draws a second for as long as the page stood (iPhone report 08:52: "2D VIEW"; the subtitle waited 5.7 s behind it) */ o.x=v.x; o.y=v.y; o.w=v.w; o.h=v.h; }
     var gb=1;
     keep.forEach(function(k){ if(k===v) return; var ix=Math.min(v.x+v.w,k.x+k.w)-Math.max(v.x,k.x); if(ix>0.002&&k.y>=v.y+v.h-0.002) gb=Math.min(gb,Math.max(0,k.y-(v.y+v.h))); });
     o.gb=gb; return o;
@@ -13767,7 +13768,7 @@ function fsFloor2(el,f){ return Math.max(7,(+el.dataset.f0||f)*FS_SH_MIN); }
    other label keeps its letter size and runs past its English. */
 var VI_ICR=/(\{\{\d+\}\}|\[(?:CROSS|CIRCLE|SQUARE|TRIANGLE|L[123]|R[123]|LSTICK|RSTICK|UP|DOWN|LEFT|RIGHT|TOUCHPAD|OPTIONS|CREATE|PS)\]|)/;
 function viVisLen(v){ return String(v||'').split(VI_ICR).reduce(function(a,p,i){ return a+(i%2?2:p.length); },0); }
-function fsShorten(it){ if(!it||it.shortTried) return; it.shortTried=1; later(function(){ S.fs.on?fsDraw():flDraw(); },0); }   /* only the mark: it was tried at the limits; the tab / hint rule then decides */
+function fsShorten(it){ if(!it||it.shortTried) return; it.shortTried=1; if(it._o) it._o.shortTried=1; later(function(){ S.fs.on?fsDraw():flDraw(); },0); }   /* only the mark: it was tried at the limits; the tab / hint rule then decides */
 /* the pieces that did not fit at the usual limits ask for shorter words: a one-line text or a label */
 function fsShortAsk(layer,view){
   try{
@@ -13776,8 +13777,8 @@ function fsShortAsk(layer,view){
       /* 14:21: a button-hint label that still runs past its buttons after being made smaller, squeezed and shortened:
          not translated, the game's English and buttons stay as they are */
       if(it.tab){ var dt=el.dataset.lines?el.children[0]:el; if(dt&&dt.dataset.over&&(it.shortTried&&!it.shortWait||wordsOf(it.vi)<2)){ var TO=S.tabOff||(S.tabOff={}), tk=it.tab+'|'+norm(it.en); if(!TO[tk]||Date.now()-TO[tk]>600000){ TO[tk]=Date.now(); log('chữ trên màn hình: tab "'+String(it.en).slice(0,24)+'" không đủ chỗ, giữ nguyên tiếng Anh tab này'); later(function(){ S.fs.on?fsDraw():flDraw(); },0); } return; } }
-      if(it.hbar){ var dh=el.dataset.lines?el.children[0]:el; if(dh&&dh.dataset.over&&it.hintOffVi!==it.vi){ it.hintOffVi=it.vi; log('chữ trên màn hình: "'+String(it.en).slice(0,30)+'" không vừa chỗ giữa các nút ở cỡ chữ 85%, giữ nguyên tiếng Anh'); later(function(){ S.fs.on?fsDraw():flDraw(); },0); } return; }   /* 00:13: never shortened by the AI */
-      if(it.hint&&it.shortTried&&!it.shortWait){ var dd=el.dataset.lines?el.children[0]:el; if(dd&&dd.dataset.over&&it.hintOffVi!==it.vi){ it.hintOffVi=it.vi; log('chữ trên màn hình: "'+String(it.en).slice(0,30)+'" không đủ chỗ giữa các nút, giữ nguyên tiếng Anh'); later(function(){ S.fs.on?fsDraw():flDraw(); },0); } return; }
+      if(it.hbar){ var dh=el.dataset.lines?el.children[0]:el; if(dh&&dh.dataset.over&&it.hintOffVi!==it.vi){ it.hintOffVi=it.vi; if(it._o) it._o.hintOffVi=it.vi; log('chữ trên màn hình: "'+String(it.en).slice(0,30)+'" không vừa chỗ giữa các nút ở cỡ chữ 85%, giữ nguyên tiếng Anh'); later(function(){ S.fs.on?fsDraw():flDraw(); },0); } return; }   /* 00:13: never shortened by the AI */
+      if(it.hint&&it.shortTried&&!it.shortWait){ var dd=el.dataset.lines?el.children[0]:el; if(dd&&dd.dataset.over&&it.hintOffVi!==it.vi){ it.hintOffVi=it.vi; if(it._o) it._o.hintOffVi=it.vi; log('chữ trên màn hình: "'+String(it.en).slice(0,30)+'" không đủ chỗ giữa các nút, giữ nguyên tiếng Anh'); later(function(){ S.fs.on?fsDraw():flDraw(); },0); } return; }
       if(it.shortTried) return;
       var pcs=el.dataset.lines?[].slice.call(el.children):[el]; if(pcs.length!==1||el.dataset.para) return; var d=pcs[0]; if(!d.dataset.tight) return;
       var need=+d.dataset.need||0, room=+d.dataset.roomw||0; if(!(need>0&&room>0)) return;
@@ -14052,10 +14053,26 @@ function fsInkSrc(){
   return fsInkSrcCv;
 }
 function fsInkBatch(fn){ if(++fsInkSrcOn===1) fsInkSrcOk=false; try{ return fn(); } finally { fsInkSrcOn--; } }
+/* 27/12/2026 (the shop's rule: "những gì liên quan đến PS mới gọi là nút"): only a PlayStation button is a button: the signs in their ring, L1/R1/L2/R2/L3/R3, OPTIONS... in
+   their cap. All of them have a shell closed all round: what the outside cannot flow into fills most of the piece's box. A letter ("y", "n", "ty") is open: it is a word's end */
+function psCap(d,W,x0,x1,y0,y1,bg,ar){   /* ar: the piece's own area, when a point more is looked at on each side (a thin ring's faint edge) */
+  var w=x1-x0+2, h=y1-y0+2, m=new Uint8Array(w*h), st=[0], n=1, x, y, i; if(w<6||h<6) return false;
+  for(y=1;y<h-1;y++) for(x=1;x<w-1;x++){ i=((y0+y-1)*W+x0+x-1)*4; if(Math.abs(d[i]-bg[0])+Math.abs(d[i+1]-bg[1])+Math.abs(d[i+2]-bg[2])>70) m[y*w+x]=1; }
+  if(ar&&x1>=W) for(y=1;y<h-1;y++) m[y*w+w-1]=1; if(ar&&x0<=0) for(y=1;y<h-1;y++) m[y*w]=1;   /* cut by the end of the reader's box: that side counts as closed */
+  m[0]=2; while(st.length){ i=st.pop(); x=i%w; y=(i/w)|0; if(x>0&&!m[i-1]){ m[i-1]=2; n++; st.push(i-1); } if(x<w-1&&!m[i+1]){ m[i+1]=2; n++; st.push(i+1); } if(y>0&&!m[i-w]){ m[i-w]=2; n++; st.push(i-w); } if(y<h-1&&!m[i+w]){ m[i+w]=2; n++; st.push(i+w); } }
+  return (w*h-n)/(ar||(w-2)*(h-2))>=0.68; }
+/* a sign drawn without a ring or a cap: ✕ and the direction keys (the same turned over and mirrored), △ (mirrored, wide at its foot, a point at its top).
+   Only asked where the piece stands apart and higher than the letters */
+function psSign(d,W,x0,x1,y0,y1,bg,lm){
+  var w=x1-x0, h=y1-y0, m=new Uint8Array(w*h), x, y, i, n=0, a=0, b=0, up=0, dn=0, q=Math.max(1,Math.round(h*0.25)); if(w<7||h<7) return false;
+  for(y=0;y<h;y++) for(x=0;x<w;x++){ i=((y0+y)*W+x0+x)*4; if(Math.abs(d[i]-bg[0])+Math.abs(d[i+1]-bg[1])+Math.abs(d[i+2]-bg[2])>110){ m[y*w+x]=1; n++; } } if(n<w*h*0.12) return false;
+  var at=function(x,y){ for(var j=-1;j<2;j++) for(var k=-1;k<2;k++) if(x+k>=0&&x+k<w&&y+j>=0&&y+j<h&&m[(y+j)*w+x+k]) return 1; return 0; }, sp=function(y0,y1){ var l=w, r=-1; for(var y=y0;y<y1;y++) for(var x=0;x<w;x++) if(m[y*w+x]){ if(x<l) l=x; if(x>r) r=x; } return r-l+1; };
+  for(y=0;y<h;y++) for(x=0;x<w;x++) if(m[y*w+x]){ a+=at(w-1-x,y); b+=at(x,h-1-y); } lm=lm||0.93; if(a<n*lm) return false;
+  up=sp(0,q); dn=sp(h-q,h); return b>=n*lm||dn>=w*0.85&&up<=w*0.55; }
 function fsInk(r,lev){   /* lev {cx,cy,a} (25/12/2026): the line is turned by a round (cx,cy), in the picture's points: it is read turned level (fsTurnInk) */
   try{
     var vw=video.videoWidth, vh=video.videoHeight; if(!vw||!vh) return null;
-    var py=r.h*0.35, sx=Math.max(0,r.x*vw), sy=Math.max(0,(r.y-py)*vh), sw=Math.min(vw-sx,r.w*vw), sh=Math.min(vh-sy,(r.h+2*py)*vh);
+    var py=r._in?0:r.h*0.35, sx=Math.max(0,r.x*vw), sy=Math.max(0,(r.y-py)*vh), sw=Math.min(vw-sx,r.w*vw), sh=Math.min(vh-sy,(r.h+2*py)*vh);
     if(sw<8||sh<6) return null;
     var k=Math.min(1,600/sw,200/sh), W=Math.max(8,Math.round(sw*k)), H=Math.max(6,Math.round(sh*k));
     fsInkCv.width=W; fsInkCv.height=H;
@@ -14070,7 +14087,7 @@ function fsInk(r,lev){   /* lev {cx,cy,a} (25/12/2026): the line is turned by a 
     for(var y=0;y<H;y++) [0,1,W-2,W-1].forEach(function(x){ var o=(y*W+x)*4, key=(d[o]>>4)+','+(d[o+1]>>4)+','+(d[o+2]>>4); bins[key]=(bins[key]||0)+1; if(bins[key]>bn){ bn=bins[key]; best=[d[o],d[o+1],d[o+2]]; } });
     if(!best) return null;
     var near=0; for(var y3=0;y3<H;y3++) [0,1,W-2,W-1].forEach(function(x){ var o=(y3*W+x)*4; if(Math.abs(d[o]-best[0])+Math.abs(d[o+1]-best[1])+Math.abs(d[o+2]-best[2])<70) near++; });
-    if(near<H*4*0.5) return null;                                         /* no plain background around the line: not measured */
+    if(near<H*4*0.5) return r._in||lev?null:fsInk({x:r.x,y:r.y+r.h*0.07,w:r.w,h:r.h*0.86,_in:1});   /* 27/12/2026: the chosen tab is a white bar hardly taller than its words: looked at inside the bar alone */                                         /* no plain background around the line: not measured */
     var ink=new Uint8Array(W*H);
     for(var y2=0;y2<H;y2++) for(var x=0;x<W;x++){ var o2=(y2*W+x)*4; if(Math.abs(d[o2]-best[0])+Math.abs(d[o2+1]-best[1])+Math.abs(d[o2+2]-best[2])>110) ink[y2*W+x]=1; }
     /* a button icon at either end of the line (a round or square picture set apart from the words) is taller than the
@@ -14097,7 +14114,7 @@ function fsInk(r,lev){   /* lev {cx,cy,a} (25/12/2026): the line is turned by a 
        than "the letters" and was missed ("PHOTO STUDIO □ SELECT" became one label). */
     var gaps=[]; for(var gi=1;gi<runs.length;gi++) gaps.push(runs[gi][0]-runs[gi-1][1]);
     var gs=gaps.slice().sort(function(a,b){ return a-b; }), medGap=gs.length?gs[Math.floor(gs.length/2)]:0, sep=Math.max(lhp*0.08,medGap*2,2);
-    var rv=runs.map(vext), isIc=runs.map(function(){ return false; });
+    var psb=[], vtop=function(q){ for(var yy=0;yy<H;yy++) for(var xx=q[0];xx<q[1];xx++) if(ink[yy*W+xx]) return yy; return 0; }, rv=runs.map(vext), isIc=runs.map(function(){ return false; });
     /* 9/12/2026 (GTA VI settings: "RESTORE ALL △": a stray point one column before the ring made the space before the
        button look like the space between two letters): a sliver (one or two columns, lower than the letters) is not a
        neighbour */
@@ -14107,7 +14124,8 @@ function fsInk(r,lev){   /* lev {cx,cy,a} (25/12/2026): the line is turned by a 
       var next=runs.map(function(q,i){ if(runs.length<2) return false; var w=q[1]-q[0], hq=rv[i];
         var o=rv.filter(function(v,j){ return j!==i&&!isIc[j]; }).sort(function(a,b){ return a-b; }), hr=o[Math.min(o.length-1,Math.floor(o.length*0.9))]||0;
         if(slv[i]) return false; var pj=nb(i,-1), nj=nb(i,1), gl=pj>=0?q[0]-runs[pj][1]:1e9, gr=nj>=0?runs[nj][0]-q[1]:1e9;
-        return w>=lhp*0.45&&w<=lhp*1.9&&w<=hq*1.7&&w>=hq*0.5&&hr>0&&hq>=hr*1.12&&gl>=sep&&gr>=sep; });
+        if(!(w>=lhp*0.45&&w<=lhp*1.9&&w<=hq*1.7&&w>=hq*0.5&&hr>0&&hq>=hr*1.12&&gl>=sep&&gr>=sep)) return false;
+        if(psb[i]===undefined){ var e0=vtop(q); psb[i]=psCap(d,W,Math.max(0,q[0]-1),Math.min(W,q[1]+1),Math.max(0,e0-1),Math.min(H,e0+hq+1),best,(q[1]-q[0])*hq)||psSign(d,W,q[0],q[1],e0,e0+hq,best,0.86); } return psb[i]; });   /* 27/12/2026 (the shop's rule): only what looks like a PlayStation button is one */
       var same=next.every(function(v,i){ return v===isIc[i]; }); isIc=next; if(same) break; }
     if(isIc.every(Boolean)) isIc=isIc.map(function(){ return false; });   /* nothing but "icons": they are the letters */
     var fi=isIc.indexOf(false), li=isIc.lastIndexOf(false), skip=new Uint8Array(W), nic=0;
@@ -14121,8 +14139,8 @@ function fsInk(r,lev){   /* lev {cx,cy,a} (25/12/2026): the line is turned by a 
     var nbar=0; runs.forEach(function(q,i){ if(isIc[i]||runs.length<4||q[1]-q[0]>Math.max(2,lhp*0.12)) return;
       var o=rv.filter(function(v,j){ return j!==i&&!isIc[j]; }).sort(function(a,b){ return a-b; }), p9=o[Math.min(o.length-1,Math.floor(o.length*0.9))]||0;
       if(p9>0&&rv[i]>p9*1.2){ nbar++; for(var xs2=q[0];xs2<q[1];xs2++) skip[xs2]=1; } });
-    var rows=[], cnt=[], need=Math.max(2,(xb-xa)*0.01), wid=0; for(var xw=xa;xw<xb;xw++) if(!skip[xw]) wid++;
-    for(var y4=0;y4<H;y4++){ var c=0; for(var x4=xa;x4<xb;x4++) if(!skip[x4]) c+=ink[y4*W+x4]; var rule=wid>20&&c>=wid*0.85; cnt.push(rule?0:c); rows.push(c>=need&&!rule); }
+    var rul=new Uint8Array(H), rows=[], cnt=[], need=Math.max(2,(xb-xa)*0.01), wid=0;   /* rul: a line drawn along the row (the frame of a tab): it goes on beside the box too */ for(var xw=xa;xw<xb;xw++) if(!skip[xw]) wid++;
+    for(var y4=0;y4<H;y4++){ var c=0; for(var x4=xa;x4<xb;x4++) if(!skip[x4]) c+=ink[y4*W+x4]; var rule=wid>20&&c>=wid*0.85; rul[y4]=rule?1:0; cnt.push(rule?0:c); rows.push(c>=need&&!rule); }
     /* the band of letter rows nearest the middle (small gaps inside allowed) */
     var mid=Math.round(H/2), t=-1, bt=-1;
     for(var a=0;a<H;a++){ if(!rows[a]) continue; var e=a; while(e+1<H&&(rows[e+1]||rows[e+2]&&e+2<H)) e++; if(a<=mid+H*0.2&&e>=mid-H*0.2&&(t<0||e-a>bt-t)){ t=a; bt=e; } a=e; }
@@ -14180,7 +14198,7 @@ function fsInk(r,lev){   /* lev {cx,cy,a} (25/12/2026): the line is turned by a 
       fsInkCv.width=We; fsInkCv.height=H; fsInkG.drawImage(fsInkSrc(),ssx,sy,e,sh,0,0,We,H);
       var q=fsInkG.getImageData(0,0,We,H).data, cB=[], cA=[], cT=[], cZ=[], i, y;
       for(i=0;i<We;i++){ var x=dir<0?We-1-i:i, nb=0, na=0, tp=H, bm=-1;
-        for(y=0;y<H;y++){ var o=(y*We+x)*4; if(Math.abs(q[o]-best[0])+Math.abs(q[o+1]-best[1])+Math.abs(q[o+2]-best[2])>110){ if(y>=t&&y<=bt) nb++; if(y>=y0c&&y<y1c) na++; if(y<tp) tp=y; bm=y; } }
+        for(y=0;y<H;y++){ var o=(y*We+x)*4; if(Math.abs(q[o]-best[0])+Math.abs(q[o+1]-best[1])+Math.abs(q[o+2]-best[2])>110){ if((y<t||y>bt)&&(rul[y]||y>0&&rul[y-1]||y<H-1&&rul[y+1])) continue; if(y>=t&&y<=bt) nb++; if(y>=y0c&&y<y1c) na++; if(y<tp) tp=y; bm=y; } }
         cB.push(nb); cA.push(na); cT.push(tp); cZ.push(bm); }
       var hL=bt-t+1, tol=Math.max(1,Math.round(hL*0.12)), g1=Math.max(1,Math.round(lhp*0.05)), ov=0, lim=Math.round(lhp*0.9);
       /* the pieces of ink beside the box, from its end outward (a gap of a point or two inside a piece allowed) */
@@ -14189,9 +14207,14 @@ function fsInk(r,lev){   /* lev {cx,cy,a} (25/12/2026): the line is turned by a 
       var k0=0, ic=null, sepMin=Math.max(2,Math.round(lhp*0.1));
       /* a piece touching the box's end, no taller than the letters and short: the end of the first (or last) letter */
       if(R.length&&R[0].a<=g1&&R[0].tp>=t-tol&&R[0].bm<=bt+tol&&R[0].z<=lim){ ov=R[0].z; k0=1; }
+      /* 27/12/2026 (GTA VI: "y", "n" of the English left at the end of a row): the reader's box ends a letter or two too soon. Pieces that follow no further than letters
+         of one word follow each other, no higher than the letters (a "y" hangs lower) and no PlayStation button: they are the rest of that word */
+      var isB=function(c){ var w=c.z-c.a, hq=c.bm-c.tp+1, x0=dir<0?We-c.z:c.a, x1=dir<0?We-c.a:c.z; return w>=lhp*0.45&&w<=lhp*1.9&&w<=hq*1.7&&w>=hq*0.5&&hq>=hL*0.85&&c.tp<t&&psCap(q,We,x0,x1,c.tp,c.bm+1,best); };
+      var eg=dir<0?runs.length?runs[0][0]:0:runs.length?W-runs[runs.length-1][1]:0, lg=Math.max(2,Math.min(lhp*0.15,medGap*2+1)), pe=k0?R[0].z:-eg;
+      while(k0<R.length){ var c8=R[k0]; if(c8.a-pe>lg||c8.tp<t-tol||c8.bm>bt+hL*0.45||c8.bm<t+hL*0.4||c8.z>lhp*1.7||c8.z-c8.a<2&&c8.bm-c8.tp<hL*0.4||isB(c8)) break; pe=ov=c8.z; k0++; }
       var c=R[k0];
-      if(c){ var g=c.a-(k0?R[0].z:0), w=c.z-c.a, hq=c.bm-c.tp+1, closed=c.z<We-1||e>=Math.floor(room);
-        if(g>=(k0?sepMin:0)&&g<=lhp&&closed&&w>=lhp*0.45&&w<=lhp*1.9&&w<=hq*1.7&&w>=hq*0.5&&hq>=hL*1.12) ic=[c.a,c.z]; }   /* right after the words, about as wide as tall, taller than the letters: a button */
+      if(c){ var g=c.a-(k0?R[k0-1].z:0), w=c.z-c.a, hq=c.bm-c.tp+1, closed=c.z<We-1||e>=Math.floor(room);
+        if(g>=(k0?sepMin:0)&&g<=lhp&&closed&&w>=lhp*0.45&&w<=lhp*1.9&&w<=hq*1.7&&w>=hq*0.5&&hq>=hL*0.85&&c.tp<t&&(psCap(q,We,dir<0?We-c.z:c.a,dir<0?We-c.a:c.z,c.tp,c.bm+1,best)||g>=lhp*0.16&&c.tp<=t-Math.max(1,hL*0.05)&&psSign(q,We,dir<0?We-c.z:c.a,dir<0?We-c.a:c.z,c.tp,c.bm+1,best))) ic=[c.a,c.z];   /* 27/12/2026: a button stands higher than the letters; the "y" at the end of "Sensitivity", cut off by a short box, only hangs lower: it was taken for a button and the row went to the right */  }   /* right after the words, about as wide as tall, taller than the letters: a button */
       return {ov:ov, ic:ic};
     }
     var sdL=null, sdR=null; if(!lev) try{ sdL=sideScan(-1); sdR=sideScan(1); }catch(e2){}
@@ -14443,7 +14466,9 @@ function fsInkAll(list){
   try{ (list||[]).forEach(fsCountCut); }catch(e){}
   try{ (list||[]).forEach(fsBtnTrim); }catch(e){}
  return list&&list.length>=3?fsInkBatch(function(){ fsInkAll0(list); }):fsInkAll0(list); }   /* one or two texts: their small pieces straight from the video, as before */
-function fsInkAll0(list){ list.forEach(function(it){ var trn=fsTurn(it); if(trn){ fsTurnInk(it,trn); return; } var E=String(it.en||'').split('\n'), lr=it.lr||(E.length===1?[{x:it.x,y:it.y,w:it.w,h:it.h}]:null); if(!lr||lr.length!==E.length) return; if(!it.lr) it.lr=lr; lr.forEach(function(r){ if(!r.ink) r.ink=fsInk(r); });
+function fsInkAll0(list){ list.forEach(function(it){ var trn=fsTurn(it); if(trn){ fsTurnInk(it,trn); return; } var E=String(it.en||'').split('\n'), lr=it.lr||(E.length===1?[{x:it.x,y:it.y,w:it.w,h:it.h}]:null); if(!lr||lr.length!==E.length) return; if(!it.lr) it.lr=lr; lr.forEach(function(r){ if(!r.ink){ r.ink=fsInk(r);
+      /* the rest of a word the reader's box had cut off: the box goes on to its end (it is covered with the others, and the row keeps its true place and width) */
+      var k5=r.ink, e5; if(k5&&!it.inPh){ if(k5.rx!=null&&(e5=k5.rx-r.x-r.w)>r.h*0.1*video.videoHeight/video.videoWidth){ r.w+=e5; if(it.x+it.w<r.x+r.w) it.w=r.x+r.w-it.x; } if(k5.lx!=null&&(e5=r.x-k5.lx)>r.h*0.1*video.videoHeight/video.videoWidth){ r.x-=e5; r.w+=e5; if(it.x>r.x){ it.w+=it.x-r.x; it.x=r.x; } } } } });
   /* 24/12/2026 ("đè nút hướng dẫn": "QUAY LẠI" over the ◯ of "BACK ◯"): a one-line label with a button seen in the
      picture right after its words and none before them ends at that button and grows to the left; a button before
      and none after: it starts after the button and grows to the right. The picture decides, whatever the reader made
@@ -14499,7 +14524,9 @@ function fsLineGeom(it,vw2h){
     if(r.ink&&r.ink.badV){ Fs.push(it.xb/Math.max(0.3,fontRatio(font,capsText(E[i])))*slant(r)); base.push(null); return; }   /* 26/12/2026: the letters' body measured when the text was read gives the size; the line sits in the reader's box */
     if(r.ink){ var m=fsMeasG.measureText(String(E[i]||'').replace(/\{\{\d+\}\}|\[(?:CROSS|CIRCLE|SQUARE|TRIANGLE|[LR][123]|LSTICK|RSTICK|TOUCHPAD|OPTIONS|CREATE|PS)\]/g,'').replace(/[^\x20-\x7E]/g,'').replace(/\s+/g,' ').trim()||'Ag'), a=(m.actualBoundingBoxAscent||72)/100, dd=Math.max(0,(m.actualBoundingBoxDescent||0)/100);
       var iT=r.ink.kt!=null?r.ink.kt:r.ink.t, iB=r.ink.kt!=null?r.ink.kb:r.ink.b;   /* 24/12/2026: letters with a line round them: their own height, without the line (fsInk) */
-      var F=(iB-iT)/Math.max(0.3,a+dd), bl0=iT+a*F;
+      /* 27/12/2026 (shop: "chữ đo chưa chính xác nhất là vào menu"): the band measured ends at the foot of the letters although the words have a "y" or a "g" (few of them in a long
+         row: their tails are too little ink to count): its height is that of the letters alone. Divided by letters and tails together, a whole list came out a quarter too small */
+      var noTail=dd>0.05&&r.ink.bl!=null&&Math.abs(iB-r.ink.bl)<(iB-iT)*0.1, F=(iB-iT)/Math.max(0.3,noTail?a:a+dd), bl0=iT+a*F;
       /* 8/12/2026 07:39 (the shop's rule): letters only, by the kind there is more of. More small letters: the small
          letters' body measured in the picture against the small letters' body of Hóng Sub's font; more capitals: the
          capitals' height (top of the letters to the baseline) against its capitals. A measure far from the whole
@@ -14676,13 +14703,15 @@ function fsTabFrame(it){ try{ var key=Math.round(it.x*800)+','+Math.round(it.y*8
   if(it.y+it.h>0.44) return null; var o={width:fsTbCv.width,height:fsTbCv.height/0.45}, lh=(it.lh||it.h)*o.height/o.width, L=fsTabSide(o,fsTbG,it,-1,lh*3.5), R=fsTabSide(o,fsTbG,it,1,lh*3.5), v=L==null||R==null?null:{l:L,r:R};
   if(v==null&&it._tf&&it._tf.k===key&&it._tf.v) v=it._tf.v;
   it._tf={k:key,v:v,at:now,n:(it._tf&&it._tf.k===key?it._tf.n:0)+1}; return v; }catch(e){ return null; } }
+/* another tab on the same row: a tab bar. The page's heading over it ("SETTINGS") carries the tab mark too, but it stands at the left edge like the list below */
+function fsTabMate(it,list){ return (list||S.fl.items).some(function(o){ return o!==it&&o!==it._o&&o.tab&&!o.hint&&!o.hbar&&Math.abs(o.y+o.h/2-it.y-it.h/2)<it.h*0.5; }); }
 function fsLinesHtml(it,b,font,list){
   var G=fsLineGeom(it,b.w/b.h); if(!G) return '';
   var tbF=it.tab&&!it.hint&&!it.hbar&&!it.inPh&&G.length===1?fsTabFrame(it):null;
   if(tbF){ var g0=G[0], tx0=g0.rx-tbF.l, tx1=g0.rx+g0.rw+tbF.r; G[0]=Object.assign({},g0,{x:tx0,w:tx1-tx0,rx:tx0,rw:tx1-tx0,enw:g0.rw}); }
   var x0=Math.min.apply(null,G.map(function(g){ return g.x; })), y0=Math.min.apply(null,G.map(function(g){ return g.y; }));
   var x1=Math.max.apply(null,G.map(function(g){ return g.x+g.w; })), y1=Math.max.apply(null,G.map(function(g){ return g.y+g.h; }));
-  var al=tbF?'center':it.al==='r'?'right':it.al==='c'?'center':'left', h='';
+  var al=tbF||it.tab&&!it.hint&&!it.hbar&&!it.inPh&&fsTabMate(it,list)?'center':/* 27/12/2026: a tab's word stands in the middle of its tab, whatever the list below it or its last letter say */ it.al==='r'?'right':it.al==='c'?'center':'left', h='';
   /* a longer Vietnamese line may first use the empty room beside it inside the same text (up to its widest line),
      or beside a one-line label up to the next text on its row, before its letters are squeezed */
   var grow=al==='right'?(it.gl||0):al==='center'?2*Math.min(it.gl||0,it.gr||0):(it.gr||0);   /* the empty panel beside the text, measured on the picture (fsRoom): the letters keep their size there */
@@ -16257,7 +16286,7 @@ function mnColor(it){ try{ var F=frameSrc(), t=performance.now(); if(t-mnCat>40)
    page is being read, or as it comes back from memory, kept the colours it had before. Its background is looked at in
    every picture that changed, and once more a moment after (the letters turn dark a little later than the row turns
    white): not the one its colours were taken from: taken again */
-function mnBgL(it){ var L=MN.L, W=MN.W, H=MN.H, v=[], y0=Math.max(0,Math.round(it.y*H)-1), y1=Math.min(H-1,Math.round((it.y+it.h)*H)+1), x0=Math.max(0,Math.round(it.x*W)-2), x1=Math.min(W-1,Math.round((it.x+it.w)*W)+2); if(x1-x0<6||y1-y0<3) return null;
+function mnBgL(it){ if(it.tab) it={x:it.x+it.w*0.2,w:it.w*0.6,y:it.y+it.h*0.14,h:it.h*0.7}; var L=MN.L, W=MN.W, H=MN.H, v=[], y0=Math.max(0,Math.round(it.y*H)-1), y1=Math.min(H-1,Math.round((it.y+it.h)*H)+1), x0=Math.max(0,Math.round(it.x*W)-2), x1=Math.min(W-1,Math.round((it.x+it.w)*W)+2); if(x1-x0<6||y1-y0<3) return null;
   [y0,y0+1,y1-1,y1].forEach(function(y){ for(var x=x0;x<=x1;x+=2) v.push(L[y*W+x]); }); v.sort(function(a,b){ return a-b; }); return v[v.length>>1]; }
 function mnHue(now){ var ch=false; if(!MN.L) return ch;
   S.fl.items.forEach(function(it){ if(!it.vi||it.hid||it.inPh||it.pv||fsTurn(it)) return; var no=!it.bg||it.bg===FS_DARK; if(no&&!mnIt(it)) return; var l=mnBgL(it); if(l==null) return;
@@ -16454,7 +16483,7 @@ function mnPaint(go){
       var bgc=hexRgb(it.bg), f=null;
       /* 27/12/2026: letters so close together that nothing of the ground is left between them (the tail of a long heading): it was painted in the
          one colour of the row's start, a bar on a panel that changes colour along the row. The points just above and below the row tell the colours */
-      if(kn<w*1.5&&y0>3&&y1<H-4){ var rg=3, h2=h+rg*2, a2=new Uint8ClampedArray(w*h2*4), m2=new Uint8Array(w*h2), k2=0; for(k=0;k<w*h2;k++){ y=(k/w)|0; o=(y0-rg+y)*W+x0+k%w; a2[k*4]=MN.d[o*4]; a2[k*4+1]=MN.d[o*4+1]; a2[k*4+2]=MN.d[o*4+2]; var ins=y>=rg&&y<h2-rg?m[k-rg*w]:(E[o]>14?2:0); m2[k]=ins; if(!ins) k2++; } if(k2>=6){ var f2=erFill(a2,m2,w,h2); f=f2.subarray?f2.subarray(rg*w*3,(rg+h)*w*3):f2.slice(rg*w*3,(rg+h)*w*3); } }
+      if(kn<w*1.5&&!it.tab&&y0>3&&y1<H-4){   /* a tab: what is over and under it is the page, not the tab */  var rg=3, h2=h+rg*2, a2=new Uint8ClampedArray(w*h2*4), m2=new Uint8Array(w*h2), k2=0; for(k=0;k<w*h2;k++){ y=(k/w)|0; o=(y0-rg+y)*W+x0+k%w; a2[k*4]=MN.d[o*4]; a2[k*4+1]=MN.d[o*4+1]; a2[k*4+2]=MN.d[o*4+2]; var ins=y>=rg&&y<h2-rg?m[k-rg*w]:(E[o]>14?2:0); m2[k]=ins; if(!ins) k2++; } if(k2>=6){ var f2=erFill(a2,m2,w,h2); f=f2.subarray?f2.subarray(rg*w*3,(rg+h)*w*3):f2.slice(rg*w*3,(rg+h)*w*3); } }
       if(!f&&kn>=6) f=erFill(a,m,w,h);
       for(k=0;k<w*h;k++) if(m[k]===1){ a[k*4]=f?f[k*3]:bgc[0]; a[k*4+1]=f?f[k*3+1]:bgc[1]; a[k*4+2]=f?f[k*3+2]:bgc[2]; a[k*4+3]=255; }
       MN.cg.putImageData(new ImageData(a,w,h),x0,y0+Math.round((it._pv||0)*H)); }); });
