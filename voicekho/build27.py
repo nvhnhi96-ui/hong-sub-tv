@@ -22,7 +22,7 @@ PUB = os.path.join(D, 'nghe27.pub.pem')
 
 def spec():
     out = []
-    for l in gzip.open(os.path.join(D, 'named27.tsv.gz'), 'rt'):
+    for l in gzip.open(os.path.join(D, os.environ.get('SPEC', 'named27.tsv.gz')), 'rt'):
         h, v, e, n = l.rstrip('\n').split('\t'); out.append((h, v, e, int(n)))
     return out
 
