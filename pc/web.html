@@ -4638,6 +4638,7 @@ function liteOut(o){
   var lanFresh=Date.now()-(S.tvLanSeen||0)<15000;
   if(LGP()&&LGP().push) LGP().push(c,o);
   if(o.b==='*'){ if(lanFresh&&Date.now()-LT.stRelayAt<4800) return; LT.stRelayAt=Date.now(); }
+  else if(lanFresh&&LGP()&&LGP().push){ LT.lanN=(LT.lanN||0)+1; return; }   /* 27/12/2026 (iPhone report: 227 messages through the internet, none needed): the TV asked here a moment ago, it has this drawing from here. What it missed it asks for again ("need") */
   var r=liteSmall(o); if(!r) return;
   tvRelay(r).catch(function(){});
 }
@@ -13783,6 +13784,7 @@ function fsRotN(el,f0){ var d=el.firstChild, n=+el.dataset.nl||0; if(!n||!d||!St
   var w1=Math.max(w0,o.vis+6), dw=w1-w0, h1=Math.max(hh,Math.ceil(n*f*lhr)+2), dh=h1-hh, L=parseFloat(el.style.left)||0, T=parseFloat(el.style.top)||0;
   el.style.width=w1+'px'; el.style.height=h1+'px'; el.style.left=(L+sg*dw/2*Math.cos(a)-dw/2)+'px'; el.style.top=(T+sg*dw/2*Math.sin(a)-dh/2)+'px'; el.style.justifyContent='flex-start'; el.dataset.nok=1; return true; }
 function flDraw(){
+  S.fl.items.forEach(fsUnitVi);
   fsShortUse(S.fl.items);
   fsHintRowFix(S.fl.items);
   if(S.fl.on&&!S.fs.on){ fsHintLone(S.fl.items); S.fl.items.forEach(fsFgTone); }
@@ -13953,7 +13955,21 @@ function mnEdge(){ var W=MN.W, H=MN.H, L=MN.L, E=new Uint8Array(W*H);
    Now one frame is handed to a worker (no copy made on the page's thread): it makes the small grey picture, its edges,
    the 160x90 look for flTick and the 48x10 look for fastLook, all three from the same frame. The page only compares. */
 var FH={w:null,bad:0,busy:0,fr:null,n:0,ms:0};
-function fhCan(){ return !PH&&!IOS&&FH.bad<3&&typeof VideoFrame!=='undefined'&&typeof OffscreenCanvas!=='undefined'&&typeof Worker!=='undefined'; }
+/* 27/12/2026: on phones as well, when the phone is up to it. It is tried, not taken for granted: 40 seconds of play the old way, 40 seconds this way, and the way with
+   fewer late pictures stays. A phone that gets hot becomes slow: many more late pictures than at first for two minutes in a row, and the old way is used for 10 minutes.
+   Not on a phone with few cores or little memory, nor for a day after the system had closed the app */
+function fhPhone(){ var P=FH.p; if(!P){ var n=navigator.hardwareConcurrency||0, m=navigator.deviceMemory||8, out=load('outN',0)>0&&Date.now()-load('outAt',0)<864e5; P=FH.p={ok:n>=4&&m>=4&&!out&&Date.now()-load('fhOff',0)>864e5,st:0,on:0,t:0,n:0,l:0,a:null,b:null,hot:0,rest:0}; }
+  return P.ok&&P.on; }
+function fhWatch(){ if(!PH&&!IOS) return; fhPhone(); var P=FH.p, now=Date.now(); if(!P.ok) return;
+  if(document.hidden||!S.running||!SMO.n){ P.t=0; return; } if(!P.t){ P.t=now; P.n=SMO.n; P.l=SMO.l50; FH.cp=0; return; }
+  if(FH.cp>8||P.on&&FH.n>20&&FH.ms>60){ P.ok=0; P.on=0; save('fhOff',now); log('nhìn hình ở luồng riêng trên điện thoại: máy chậm ('+FH.ms.toFixed(0)+'ms), dùng cách cũ'); return; }
+  if(now-P.t<40000) return; var dn=SMO.n-P.n, v=dn>300?(SMO.l50-P.l)/dn:null; P.t=now; P.n=SMO.n; P.l=SMO.l50; if(v==null) return;
+  if(P.st===0){ P.a=v; P.st=1; P.on=1; return; }
+  if(P.st===1){ P.b=v; if(v>P.a*1.15+0.003){ P.ok=0; P.on=0; save('fhOff',now); } else P.st=2; log('nhìn hình ở luồng riêng trên điện thoại: hình trễ '+(P.a*100).toFixed(1)+'% → '+(v*100).toFixed(1)+'%'+(P.ok?', giữ cách mới':', dùng lại cách cũ')); return; }
+  if(P.on){ if(v>Math.max(P.a,P.b)*1.6+0.01){ if(++P.hot>=3){ P.hot=0; P.on=0; P.rest=now; log('nhìn hình ở luồng riêng: máy chậm dần (có thể nóng), nghỉ 10 phút'); } } else P.hot=0; }
+  else if(now-P.rest>600000) P.on=1; }
+(function(){ function run(){ try{ fhWatch(); }catch(e){} later(run,2000); } if(PH||IOS) later(run,8000); })();
+function fhCan(){ return (!PH&&!IOS||fhPhone())&&FH.bad<3&&typeof VideoFrame!=='undefined'&&typeof OffscreenCanvas!=='undefined'&&typeof Worker!=='undefined'; }
 function fhFresh(ms){ return FH.fr&&fhCan()&&Date.now()-FH.fr.t<ms?FH.fr:null; }
 function fhWorker(){ if(FH.w) return FH.w;
   var src='var c,g;onmessage=function(e){var m=e.data,t=performance.now();try{var W=640,H=360,n=W*H,i,x,y,k;if(!c){c=new OffscreenCanvas(W,H);g=c.getContext("2d",{willReadFrequently:true});}g.imageSmoothingQuality="medium";g.drawImage(m.f,0,0,W,H);m.f.close();'+
@@ -13970,7 +13986,7 @@ function fhWorker(){ if(FH.w) return FH.w;
 /* one frame on its way; false: this machine cannot (the old way is used) */
 function fhSend(){ if(!fhCan()) return false; var now=Date.now(); if(FH.busy){ if(now-FH.busy>3000){ FH.busy=0; FH.bad++; try{ FH.w.terminate(); }catch(e){} FH.w=null; } return true; }
   var F=frameSrc(); if(!F||!F.w||!F.h||F.el===video&&!(video.readyState>=2)) return true; var R=S.region;
-  try{ var f=new VideoFrame(F.el,{timestamp:now*1000}); FH.sent=now; FH.busy=now; fhWorker().postMessage({f:f,r:R?[R.x,R.y,R.w,R.h]:null},[f]); return true; }catch(e){ FH.busy=0; if(++FH.bad>=3) log('nhìn hình ở luồng riêng không được ('+String(e&&e.message||e).slice(0,60)+'), dùng cách cũ'); return false; } }
+  try{ var t9=performance.now(), f=new VideoFrame(F.el,{timestamp:now*1000}); FH.cp=(FH.cp||0)*0.9+(performance.now()-t9)*0.1; FH.sent=now; FH.busy=now; fhWorker().postMessage({f:f,r:R?[R.x,R.y,R.w,R.h]:null},[f]); return true; }catch(e){ FH.busy=0; if(++FH.bad>=3) log('nhìn hình ở luồng riêng không được ('+String(e&&e.message||e).slice(0,60)+'), dùng cách cũ'); return false; } }
 function mnErr(e){ if(++MN.bad===1||MN.bad===20) log('menu: '+String(e&&e.message||e).slice(0,120)); }
 function mnRun(fr){ var t=performance.now(); mnTick(false,fr); smoPart('theo menu',t); MN.bad=0; }
 /* how smooth: pictures that came late and what held the page up (one line in the error report) */
@@ -14287,8 +14303,8 @@ function mnBare(){ var K={}; S.fl.items.forEach(function(it){ it._mnUp=false; if
 (function(){ function run(){ var ms=(PH||IOS)?160:50, t=performance.now(), hub=false;
   if(!document.hidden&&S.running&&S.stream&&video.videoWidth&&!S.fs.on) hub=fhSend();
   if(!hub){ try{ mnRun(); }catch(e){ mnErr(e); } if(MN.ms>25) ms=Math.max(ms,MN.ms*(MN.ps===1?1.5:4)); }
-  else if(Date.now()-(MN.rlAt||0)<260) ms=12;   /* a list on the move: the next frame at once (one at a time all the same) */
-  else if(!S.fl.on||!S.fl.items.some(mnCan)) ms=80;   /* no menu text up: 12 looks a second are enough to see one open */
+  else if(Date.now()-(MN.rlAt||0)<260) ms=PH||IOS?50:12;   /* a list on the move: the next frame at once (one at a time all the same) */
+  else if(!S.fl.on||!S.fl.items.some(mnCan)) ms=PH||IOS?160:80;   /* no menu text up: 12 looks a second are enough to see one open */
   later(run,document.hidden?500:ms); } later(run,500); })();
 /* ---------- 18/12/2026 (shop: "làm mượt và nhìn đẹp như này"): calm boxes ----------
    The boxes are drawn anew on every change. A box that was already up stays as it is (no flicker); a new one fades in;
@@ -14599,7 +14615,11 @@ function fsSplitList(blocks){
    "1.10 mi") stands on the same height as a line of the mission card beside it and was read into that line: the line
    began at the marker, so the card's Vietnamese started far left of the card. A distance at the start (or the end) of
    a line, with a wide empty gap between it and the words, is taken off the line */
+/* 27/12/2026: "0.22 mi" was read "0.22 mil", and came out as another unit in Vietnamese. A unit after a figure is the game's own: kept as it is */
+function fsUnits(t){ return String(t||'').replace(/(\d+[.,]\d+)\s?(?:mil|mi[1Iil|]|rni|nni|mı|m1)(?![A-Za-zÀ-ỹ0-9])/g,'$1 mi').replace(/(\d+[.,]\d+)\s?(?:krn|kn|knn|km[.,]?)(?![A-Za-zÀ-ỹ0-9])/g,'$1 km'); }
+function fsUnitVi(it){ if(!it||!it.vi||it._uv===it.vi) return; var m=/(\d+(?:[.,]\d+)?)\s?(mi|km|m|ft|yd)(?![A-Za-zÀ-ỹ])/.exec(String(it.en||'')); if(m) it.vi=String(it.vi).replace(new RegExp('('+m[1].replace(/[.,]/,'[.,]')+')\\s?(?:dặm|mil|miles?|mét|ki-?lô-?mét|kilômét|cây số|bộ|feet|thước|yard)(?![A-Za-zÀ-ỹ])','gi'),m[1]+' '+m[2]); it._uv=it.vi; }
 function fsDropDist(blocks){
+  blocks.forEach(function(b){ if(b&&b.en&&/\d[.,]\d+\s?[mrnk]/.test(b.en)){ var u=fsUnits(b.en); if(u!==b.en){ b.en=u; if(b.et) b.et=fsUnits(b.et); } } });
   var D=/^\s*(\d+(?:[.,]\d+)?\s?(?:mi|km|m|ft|yd))\s+(\S[\s\S]*)$/i, D2=/^([\s\S]*\S)\s+(\d+(?:[.,]\d+)?\s?(?:mi|km|m|ft|yd))\s*$/i;
   blocks.forEach(function(b){
     var E=String(b.en||'').split('\n'), lr=b.lr||(E.length===1?[{x:b.x,y:b.y,w:b.w,h:b.h}]:null); if(!lr||lr.length!==E.length) return;
@@ -15808,7 +15828,7 @@ function reportText(){
     'Game: '+$('hsGame').value, 'App bị tắt ngang: '+(load('outN',0)?load('outN',0)+' lần, gần nhất '+load('outLast',''):'chưa lần nào'), 'Độ mượt: '+smoText(), 'Tốc độ dịch (từ lúc thấy chữ tới lúc hiện): '+speedSum(), 'Cỡ chữ trên màn hình: '+fsSizeSum(), 'Giọng đọc trễ (từ lúc câu hiện tới lúc bắt đầu đọc): '+voLagSum(),'Mã Gemini: '+gKeys().length+' mã'+(vipOn()?' + VIP':'')+', mã Groq: '+groqKeys().length+' mã (đã che)', 'Cách đọc: '+readMode()+(ocrOn()?' (bộ đọc chữ sẵn sàng, chạy '+(HsOcr.where?HsOcr.where():'?')+')':''),
     'Nguồn hình: '+(!S.stream?'chưa có':PS.stream&&S.stream===PS.stream?'PS chơi trong Hóng Sub':S.demo?'chạy thử':(S.stream.getVideoTracks()[0]||{}).label),
     'PS: '+(typeof PS==='undefined'||!DPS?'không có':JSON.stringify({psn:!!(PS.acc&&PS.acc.loggedIn),helper:PS.acc&&PS.acc.helper,may:(Array.isArray(PS.hosts)?PS.hosts:[]).map(function(h){return h.name+' '+h.addr+' '+h.state+(h.registered?' ghép':'');}),dang:PS.host?PS.host.name:'',goi:PS.pk||0,khung:PS.frames||0,hinhKhung:PS.stallN||0,tayCamAo:{bat:!!VP.on,cham:VP.taps||0,gui:PS.padN||0,coNut:PS.padOn||0,khongToi:PS.padDrop||0,chiXem:!!($('hsPsWatch')&&$('hsPsWatch').checked)},giai:PS.codec||'',lan:PS.retry||0,loi:PS.err||'',tuongLua:!!PS.fwNeed,tieng:{tatTieng:typeof gameMuted==='function'?gameMuted():!!load('gameMute',false),phat:PS.actx?PS.actx.state:'',goiRa:PS.aOut||0,kieu:(navigator.audioSession&&navigator.audioSession.type)||''}})), 'Giọng: '+voiceMode()+', số giọng Việt: '+viVoices().length+(D&&!MAC?', giọng Windows: '+((winVoices||[]).filter(function(v){ return /^win:/.test(v.id||''); }).map(function(v){ return v.name+' ('+(v.lang||'?')+')'; }).join('; ')||'không có'):'')+', đọc phụ đề: '+($('hsSpeak').checked?'bật':'TẮT')+', đọc ở: '+speakWhere()+', giọng dùng: '+(D?devPick(voiceMode()==='ai'?'auto':voiceMode(),'',''):'trình duyệt')+(D&&D.speakState?', lần đọc gần nhất: '+JSON.stringify(D.speakState()):''),
-    'TV: '+JSON.stringify({loai:S.tvType,miengChe:ertNote(),ban:S.tvVer||'',lan:S.tvOk===true?'co':'khong',ma:tvCode(),ip:tvIp(),dt:S.lanPc||'',thayQuaMang:S.tvSeen?Math.round((Date.now()-S.tvSeen)/1000)+'s':'chua',thayThang:S.tvLanSeen?Math.round((Date.now()-S.tvLanSeen)/1000)+'s':'chua',relayLoi:S.relayBad?Math.round((Date.now()-S.relayBad)/1000)+'s':'khong',bamHo:TVKR.n+(TVKR.err?' ('+TVKR.err+')':''),lgIp:load('mpLgIp',''),tzIp:load('mpTzIp',''),khacMau:S.tvDiffN||0,cauGui:S.tvSid||0,guiGanNhat:S.tvLookSent?S.tvLookSent.sid+' '+S.tvLookSent.col+' cỡ '+S.tvLookSent.size:'',quaMa10s:RB.t.filter(function(t){ return Date.now()-t<10000; }).length,dangCho:RQ.q.length,biTuChoi:Object.keys(RB.again).length,oChu:S.fsTvStat?S.fsTvStat.sent+'/'+S.fsTvStat.all:'',oDungSan:liteTv()?(liteUse()?'co (TV hien giong app)':'khong (TV tu ve)'):'-',duong:(NR.tx&&NR.tx.open?'trung chuyen mo, TV nghe '+NR.tv:'trung chuyen chua noi')+(Date.now()-(S.tvLanSeen||0)<15000?', mang nha co':', mang nha khong'),tvBaoChay:S.tvAliveAt?Math.round((Date.now()-S.tvAliveAt)/1000)+'s':'chua',kieu:(function(){ try{ var lk=tvLook(); return subStyleNow()+' nen '+lk.bg+' co '+lk.size+' mau '+lk.col+' rong '+lk.wid+' vi tri '+($('hsTvPos')?$('hsTvPos').value:''); }catch(e){ return ''; } })(),oVe:(function(){ try{ var x=LT.last.s?JSON.parse(LT.last.s):null; return x?('r '+JSON.stringify(x.r)+' '+String(x.s||'').slice(0,160)):''; }catch(e){ return ''; } })()}),
+    'TV: '+JSON.stringify({loai:S.tvType,miengChe:ertNote(),ban:S.tvVer||'',lan:S.tvOk===true?'co':'khong',ma:tvCode(),ip:tvIp(),dt:S.lanPc||'',thayQuaMang:S.tvSeen?Math.round((Date.now()-S.tvSeen)/1000)+'s':'chua',thayThang:S.tvLanSeen?Math.round((Date.now()-S.tvLanSeen)/1000)+'s':'chua',relayLoi:S.relayBad?Math.round((Date.now()-S.relayBad)/1000)+'s':'khong',bamHo:TVKR.n+(TVKR.err?' ('+TVKR.err+')':''),lgIp:load('mpLgIp',''),tzIp:load('mpTzIp',''),khacMau:S.tvDiffN||0,cauGui:S.tvSid||0,guiGanNhat:S.tvLookSent?S.tvLookSent.sid+' '+S.tvLookSent.col+' cỡ '+S.tvLookSent.size:'',quaMa10s:RB.t.filter(function(t){ return Date.now()-t<10000; }).length,dangCho:RQ.q.length,quaMangNha:LT.lanN||0,biTuChoi:Object.keys(RB.again).length,oChu:S.fsTvStat?S.fsTvStat.sent+'/'+S.fsTvStat.all:'',oDungSan:liteTv()?(liteUse()?'co (TV hien giong app)':'khong (TV tu ve)'):'-',duong:(NR.tx&&NR.tx.open?'trung chuyen mo, TV nghe '+NR.tv:'trung chuyen chua noi')+(Date.now()-(S.tvLanSeen||0)<15000?', mang nha co':', mang nha khong'),tvBaoChay:S.tvAliveAt?Math.round((Date.now()-S.tvAliveAt)/1000)+'s':'chua',kieu:(function(){ try{ var lk=tvLook(); return subStyleNow()+' nen '+lk.bg+' co '+lk.size+' mau '+lk.col+' rong '+lk.wid+' vi tri '+($('hsTvPos')?$('hsTvPos').value:''); }catch(e){ return ''; } })(),oVe:(function(){ try{ var x=LT.last.s?JSON.parse(LT.last.s):null; return x?('r '+JSON.stringify(x.r)+' '+String(x.s||'').slice(0,160)):''; }catch(e){ return ''; } })()}),
     'Lồng tiếng có sẵn: '+(typeof vkOn==='function'?(vkOn()?'bật':'tắt')+', game '+((S.tm&&S.tm.g)||'?')+(S.tm&&VK.has[S.tm.g]?' có kho':S.tm&&VK.has[S.tm.g]==null?' đang kiểm tra kho':' chưa có kho')+', đã đọc '+(VK.ok||0)+' câu bằng giọng có sẵn, '+(VK.fbN||0)+' câu bằng giọng đã chọn, đang chờ '+VK.q.length:'không có'),
     'Nhật ký TV'+(S.tvTl?' (nhận lúc '+new Date(S.tvTlAt).toLocaleTimeString('vi-VN')+'):\n  '+String(S.tvTl).split(' | ').join('\n  '):': chưa nhận được'),
     'Cài đặt: '+JSON.stringify({docTruocCauDau:S.partN||0,khopSomTuKho:S.earlyN||0,thuTuGame:seqOn()?{cau:SEQ.h.length,khopSom:SEQ.early,suaDocLech:SEQ.fix,doanDung:SEQ.ok,doanSai:SEQ.bad,tat:SEQ.off}:'không có',nhinNhanh:S.lookN||0,tuDichChuKhac:!!fsLiveOn(),cheDoChuManHinh:fsMode(),choiMuot:psSmoothOn(),lamNet:psSharpOn()&&!PS.gfail,hinhPs:(PS.hv?'H.265':(PS.want265?'H.264 (máy PS không gửi H.265)':'H.264'))+(load('noHevc',0)?', máy không giải được H.265':''),chuManHinhDocSom:(S.fl&&S.fl.eHits)||0,nhoChoHud:(function(){ try{ return hudMap().r.length; }catch(e){ return 0; } })(),chuManHinhChoPhuDe:(S.fl&&S.fl.subWaitN)||0,micDichMenu:micMenuOn(),tocDoChuManHinh:(function(){ var a=(S.fl&&S.fl.spd||[]).slice().sort(function(x,y){ return x-y; }); return a.length?'giữa '+(a[a.length>>1]/1000).toFixed(1)+'s, chậm nhất '+(a[a.length-1]/1000).toFixed(1)+'s ('+a.length+' lần)':'chưa có'; })(),dangChay:!!(S.fl&&S.fl.on),soLanDoc:(S.fl&&S.fl.reads)||0,choVi:(S.fl&&S.fl.why)||'',dichBanDo:!!mapTrOn(),deChuViet:!!coverOn(),khungOmSat:!!($('hsSubSpot')&&$('hsSubSpot').checked),phuDeNoi:!!($('dkOvl')&&$('dkOvl').checked),coChu:+($('hsSize')&&$('hsSize').value||0),chinhCauKho:!!tmFitOn(),gopKho:!!($('hsTmShare')&&$('hsTmShare').checked),docKipLoi:!!fitOn(),tocDoDoc:+($('hsRate')&&$('hsRate').value||1),giongTv:tvVoiceSel(),phongCach:styleKey(),luatRieng:(gameRules()||'').length+' chữ',ghiChu:($('hsNotes').value||'').length+' chữ'}),
@@ -15996,6 +16016,8 @@ function reportShot(){
         g.globalAlpha=1;
       }
       return words; };
+    /* 27/12/2026: the mended places (menus, texts over scenery, messages, the subtitle): without them the English seemed to be still there on the picture */
+    [ER.cv,MN.cv,APE.cv,PHE.cv].forEach(function(cv){ if(!cv||cv.hidden||!cv.isConnected||cv.width<2) return; var q=cv.getBoundingClientRect(); if(q.width<2) return; try{ g.drawImage(cv,(q.left-ox)*k,(q.top-oy)*k,q.width*k,q.height*k); }catch(e){} });
     paint(document.getElementById('hsSubBand')); paint(document.getElementById('hsCoverOld')); var wSub=paint(document.getElementById('hsCoverBox')), nBox=0;
     var lsc=fsVS(); [fsLayer,flLayer].forEach(function(L){ if(seen(L)) [].forEach.call(L.children,function(ch){ if((!ch.dataset||!ch.dataset.gone)&&paint(ch,lsc)) nBox++; }); });
     S.shotHas={sub:wSub>0,box:nBox,away:!!pgc};   /* said in the report: a picture without Vietnamese then means there was none */
