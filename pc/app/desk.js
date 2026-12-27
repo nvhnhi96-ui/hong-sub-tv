@@ -31,6 +31,9 @@ function go(p){
   if(!TITLES[p]) p='choi';
   var inSet=inSetP(p); subOpen(inSet);
   document.querySelectorAll('.dk-nav button').forEach(function(b){ b.classList.toggle('on',b.dataset.p===p); if(b.dataset.p===p) b.setAttribute('aria-current','page'); else b.removeAttribute('aria-current'); });
+  /* 27/12/2026 21:03 (shop: the HDR sliders for the TV did nothing): the play page went display:none behind another page, the texts of the screen lost their size and were sent to the TV without
+     their patch, in a box of one colour. It keeps its size, out of sight, while another page is open */
+  var pc=document.getElementById('p-choi'); if(pc){ var r9=pc.getBoundingClientRect(); if(p!=='choi'&&pc.classList.contains('on')&&r9.width>200){ pc.style.setProperty('--lw',r9.width+'px'); pc.style.setProperty('--lh',r9.height+'px'); pc.classList.add('lay'); } else if(p==='choi') pc.classList.remove('lay'); }
   document.querySelectorAll('.dk-page').forEach(function(s){ s.classList.toggle('on',s.id==='p-'+p); });
   $('dkTitle').textContent=TITLES[p]; A.save('dkPage',p); if(inSet&&p!=='khac') A.save('dkSet',p);
   document.querySelector('.dk-body').scrollTop=0;
