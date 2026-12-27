@@ -27,6 +27,8 @@ final class Lay extends View {
         Typeface face;
         Bitmap halo;
         int hx, hy, l, tp, r, b;
+        int vx, vy, vw, vh;                     // the part of the screen it takes
+        android.graphics.drawable.Drawable band; // "Dải nền che chữ gốc": the black band under the newest line, where the app has it
         long ms;
     }
 
@@ -40,8 +42,8 @@ final class Lay extends View {
         s = n;
         if (n != null && n.halo != null && getLayoutParams() instanceof android.widget.FrameLayout.LayoutParams) {   // only as large as the line: the TV draws no more than that anew
             android.widget.FrameLayout.LayoutParams lp = (android.widget.FrameLayout.LayoutParams) getLayoutParams();
-            int w = n.halo.getWidth(), h = n.halo.getHeight();
-            if (lp.width != w || lp.height != h || lp.leftMargin != n.hx || lp.topMargin != n.hy) { lp.width = w; lp.height = h; lp.leftMargin = n.hx; lp.topMargin = n.hy; setLayoutParams(lp); }
+            int w = n.vw, h = n.vh;
+            if (lp.width != w || lp.height != h || lp.leftMargin != n.vx || lp.topMargin != n.vy) { lp.width = w; lp.height = h; lp.leftMargin = n.vx; lp.topMargin = n.vy; setLayoutParams(lp); }
         }
         invalidate();
     }
@@ -97,6 +99,19 @@ final class Lay extends View {
             d.drawBitmap(a, 0, 0, z);
             a.recycle();
             s.halo = out; s.hx = bx; s.hy = by;
+            s.vx = bx; s.vy = by; s.vw = bw; s.vh = bh;
+            JSONArray bd = j.optJSONArray("bd");
+            if (bd != null && bd.length() >= 5) {
+                int l = Math.max(0, Math.round((float) bd.getDouble(0) * sx)), t = Math.max(0, Math.round((float) bd.getDouble(1) * sy));
+                int e = Math.min(W, Math.round((float) (bd.getDouble(0) + bd.getDouble(2)) * sx)), u = Math.min(H, Math.round((float) (bd.getDouble(1) + bd.getDouble(3)) * sy));
+                float f0 = Math.max(6f, (float) bd.getDouble(4) * sy);
+                if (e - l > 8 && u - t > 8) {
+                    s.band = new OverlayService.SoftPatch(Color.BLACK, 255, Math.round(f0 * 6.4f), Math.round(f0 * 0.78f), true);
+                    s.band.setBounds(l, t, e, u);
+                    int r2 = Math.max(bx + bw, e), b2 = Math.max(by + bh, u);
+                    s.vx = Math.min(bx, l); s.vy = Math.min(by, t); s.vw = r2 - s.vx; s.vh = b2 - s.vy;
+                }
+            }
             s.ms = android.os.SystemClock.elapsedRealtime() - t0;
             return s;
         } catch (Throwable e) { return null; }
@@ -106,7 +121,8 @@ final class Lay extends View {
         Set q = s;
         if (q == null) return;
         if (q.halo == null) return;
-        c.translate(-q.hx, -q.hy);
+        c.translate(-q.vx, -q.vy);
+        if (q.band != null) q.band.draw(c);
         c.drawBitmap(q.halo, q.hx, q.hy, k);
         p.setTypeface(q.face);
         for (int i = 0; i < q.t.length; i++) { p.setTextSize(q.f[i]); p.setTextScaleX(q.k[i]); p.setColor(q.c[i]); c.drawText(q.t[i], q.x[i], q.y[i], p); }

@@ -770,15 +770,16 @@ function olCss(v){ var p=String(v||'').split(','), o=Math.max(.02,Math.min(.3,+p
   out.push('0 0 '+f(o+g)+' '+c); out.push('0 0 '+f(o+g*.6)+' '+c); return out.join(','); }
 /* the soft shadows over the ends of an English line longer than its Vietnamese: "cx cy rx ry/..." in px of 1920x1080, faded all around */
 function sbCss(t){ var k=drSx(); return String(t||'').split('/').slice(0,8).map(function(r){ var p=r.split(' '); return p.length===4&&+p[2]>0&&+p[3]>0?'radial-gradient('+(p[2]*k).toFixed(1)+'px '+(p[3]*k).toFixed(1)+'px at '+(p[0]*k).toFixed(1)+'px '+(p[1]*k).toFixed(1)+'px,rgba(0,0,0,.44),rgba(0,0,0,.37) 45%,rgba(0,0,0,.15) 78%,rgba(0,0,0,0))':''; }).filter(function(x){ return x; }).join(','); }
-var MK={el:null,m:null,k:0,r:null,q:null,busy:false,ah:0,aT:0,n:0,late:0,off:0,ms:0,max:0,lag:0,slow:0,w:[],m0:0,at:0,low:0,model:''};
+var MK={el:null,m:null,k:0,r:null,q:null,busy:false,ah:0,aT:0,n:0,late:0,off:0,ms:0,max:0,lag:0,slow:0,w:[],m0:0,at:0,low:0,hdr:0,model:''};
 (function(){ var m=/Chrom(?:e|ium)\/(\d+)/.exec(navigator.userAgent); MK.low=!m||+m[1]<68||(navigator.deviceMemory>0&&navigator.deviceMemory<1)?1:0;
   if(!window.PalmServiceBridge) return;   /* the TV's model, for colours that fit it (27/12/2026) */
-  try{ var b=MK.pb=new PalmServiceBridge(); b.onservicecallback=function(t){ try{ var j=JSON.parse(t); if(j.modelName) MK.model=String(j.modelName).replace(/[^\w.\-]+/g,'_').slice(0,30); }catch(e){} }; b.call('luna://com.webos.service.tv.systemproperty/getSystemInfo',JSON.stringify({keys:['modelName']})); }catch(e){} })();
+  try{ var b=MK.pb=new PalmServiceBridge(); b.onservicecallback=function(t){ try{ var j=JSON.parse(t); if(j.modelName) MK.model=String(j.modelName).replace(/[^\w.\-]+/g,'_').slice(0,30); }catch(e){} }; b.call('luna://com.webos.service.tv.systemproperty/getSystemInfo',JSON.stringify({keys:['modelName']})); }catch(e){}
+  try{ var h=MK.hb=new PalmServiceBridge(); h.onservicecallback=function(t){ try{ var j=JSON.parse(t), c=j.configs||{}; if(String(c['tv.model.supportHDR'])==='true') MK.hdr=1; }catch(e){} }; h.call('luna://com.webos.service.config/getConfigs',JSON.stringify({configNames:['tv.model.supportHDR']})); }catch(e){} })();   /* a TV with HDR shows an app's colours another way while the game is in HDR */
 function mkMem(){ try{ var p=performance&&performance.memory; return p?Math.round(p.usedJSHeapSize/1048576):0; }catch(e){ return 0; } }
 function mkOff(){ MK.q=null; MK.m=null; MK.ah=0; if(MK.el&&MK.el.parentNode) MK.el.parentNode.removeChild(MK.el); if(DR.BX.m) DR.BX.m.el=null; }
 function mkLine(){ return !!(DR.BX.s&&DR.BX.s.el); }
 function mkAh(){ return MK.ah>0&&Date.now()-MK.ah<4000; }   /* strokes of a line on its way: they stay up to 4 s without a line */
-function mkSay(){ return 'f:'+MK.low+':'+MK.slow+':'+Math.round(MK.ms)+':'+MK.n+':'+MK.late+':'+MK.off+(MK.model?':'+MK.model:''); }
+function mkSay(){ return 'f:'+MK.low+':'+MK.slow+':'+Math.round(MK.ms)+':'+MK.n+':'+MK.late+':'+MK.off+':'+MK.model+':'+(MK.hdr?1:0)+':1'; }
 /* colours: 2 bytes each (through the relay) or 3; a small picture of cw x ch points */
 function mkGrid(S,cw,ch){ var c=MK.g||(MK.g=document.createElement('canvas')), n=cw*ch, three=S.length>=n*3, i, q; if(S.length<n*2) return null; if(c.width!==cw||c.height!==ch){ c.width=cw; c.height=ch; } var g=c.getContext('2d'), im=g.createImageData(cw,ch), d=im.data;
   for(i=0;i<n;i++){ if(three){ d[i*4]=S.charCodeAt(i*3); d[i*4+1]=S.charCodeAt(i*3+1); d[i*4+2]=S.charCodeAt(i*3+2); } else{ q=S.charCodeAt(i*2)<<8|S.charCodeAt(i*2+1); d[i*4]=(q>>11)*255/31; d[i*4+1]=(q>>5&63)*255/63; d[i*4+2]=(q&31)*255/31; } d[i*4+3]=255; }
@@ -862,7 +863,9 @@ function drHide(on){ clearTimeout(DR.ht); drLayer().className=on?'zh':''; if(on)
 function drLay(l){
   var P=l.r||[], m=l.m||[.96,.28], x0=1e9, y0=1e9, x1=-1e9, y1=-1e9, f=/^[a-z]{2,12}$/.test(l.f||'')?l.f:'bevn', ff=f==='bevn'?"'HSL','HS',sans-serif":"'HSF-"+f+"','HS',sans-serif", K=[], i, n=function(v,d){ v=+v; return isFinite(v)?v:d; }, r=function(v){ return Math.round(v*10)/10; };
   for(i=0;i<P.length&&i<40;i++){ var p=P[i], z=n(p[3],40), t=n(p[1],900)-n(m[0],.96)*z, h=(n(m[0],.96)+n(m[1],.28))*z, x=n(p[0],0), w=n(p[2],100); K.push({x:x,t:t,w:w,h:h,z:z,c:/^#[0-9a-f]{6}$/i.test(p[4]||'')?p[4]:'#ffffff',s:String(p[5]||'').replace(/[&<>]/g,function(q){ return q==='&'?'&amp;':q==='<'?'&lt;':'&gt;'; })}); x0=Math.min(x0,x); x1=Math.max(x1,x+w); y0=Math.min(y0,t); y1=Math.max(y1,t+h); }
-  if(!K.length) return null; var mk=function(k,sh){ return {r:[r(k.x-x0),r(k.t-y0),r(k.w),r(k.h)],w:k.w,s:'ff:'+ff+';fz:'+r(k.z)+'px;fw:'+(f==='bevn'?600:700)+';lh:'+r(k.h)+'px;ta:left;c:'+(sh?'transparent;ol:'+n(l.o,.158)+','+n(l.g,.237)+','+n(l.a,.88):k.c),h:'<span style="display:inline-block">'+k.s+'</span>'}; }, c=[];
+  if(!K.length) return null; var bd=l.bd&&l.bd.length>=4&&/^linear-gradient\([^;<>]*\)$/.test(l.bi||'')&&/^linear-gradient\([^;<>]*\)$/.test(l.mk||'')?l.bd:null; if(bd){ x0=Math.min(x0,+bd[0]); y0=Math.min(y0,+bd[1]); x1=Math.max(x1,+bd[0]+ +bd[2]); y1=Math.max(y1,+bd[1]+ +bd[3]); }   /* the black band under the newest line, as the app draws it */
+  var mk=function(k,sh){ return {r:[r(k.x-x0),r(k.t-y0),r(k.w),r(k.h)],w:k.w,s:'ff:'+ff+';fz:'+r(k.z)+'px;fw:'+(f==='bevn'?600:700)+';lh:'+r(k.h)+'px;ta:left;c:'+(sh?'transparent;ol:'+n(l.o,.158)+','+n(l.g,.237)+','+n(l.a,.88):k.c),h:'<span style="display:inline-block">'+k.s+'</span>'}; }, c=[];
+  if(bd) c.push({r:[r(bd[0]-x0),r(bd[1]-y0),r(+bd[2]),r(+bd[3])],s:'bi:'+l.bi+';mk:'+l.mk,h:''});
   for(i=0;i<K.length;i++) c.push(mk(K[i],true)); for(i=0;i<K.length;i++) c.push(mk(K[i],false));
   return {r:[r(x0),r(y0),r(x1-x0),r(y1-y0)],s:'',c:c}; }
 function drOff(id){ if(id==='m'){ mkOff(); return; } var b=DR.BX[id]; if(b&&b.el&&b.el.parentNode) b.el.parentNode.removeChild(b.el); if(b) b.el=null; }

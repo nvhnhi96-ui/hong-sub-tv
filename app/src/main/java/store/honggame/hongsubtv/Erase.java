@@ -41,6 +41,18 @@ import org.json.JSONObject;
  */
 final class Erase {
     /* told to Hóng Sub: little memory (off unless asked for); slow, ms, longest, shown, came late (an older one after a newer), for a line already gone; need: these strokes are not here, once more */
+    private static int hdrV = -1;
+    /** 1: this TV can show HDR. A PS5 then sends HDR unless it was switched off, and the TV shows an app's colours another way (Hóng Sub's "HDR" colours) */
+    static int hdr(android.content.Context c) {
+        if (hdrV >= 0) return hdrV;
+        try {
+            if (android.os.Build.VERSION.SDK_INT < 24) return hdrV = 0;
+            android.hardware.display.DisplayManager dm = (android.hardware.display.DisplayManager) c.getSystemService(android.content.Context.DISPLAY_SERVICE);
+            android.view.Display d = dm.getDisplay(android.view.Display.DEFAULT_DISPLAY);
+            android.view.Display.HdrCapabilities h = d == null ? null : d.getHdrCapabilities();
+            return hdrV = h != null && h.getSupportedHdrTypes().length > 0 ? 1 : 0;
+        } catch (Throwable e) { return 0; }
+    }
     static volatile int low = 0, slow = 0, ms = 0, max = 0, shown = 0, late = 0, gone = 0, lag = 0, need = 0;
 
     static JSONArray stat() {

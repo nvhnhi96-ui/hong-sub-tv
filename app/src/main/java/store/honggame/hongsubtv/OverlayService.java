@@ -439,7 +439,7 @@ public class OverlayService extends Service {
     /** the earlier lines right above the newest one (above its band), as wide as the translation area; under it only when there is no room above */
     private final Runnable placeOld = new Runnable() {
         @Override public void run() {
-            if (oldView == null || box == null || oldView.length() == 0 || box.getVisibility() != View.VISIBLE || layOn && er()) return;
+            if (oldView == null || box == null || oldView.length() == 0 || box.getVisibility() != View.VISIBLE || layGood()) return;
             try {
                 DisplayMetrics dm = new DisplayMetrics();
                 wm.getDefaultDisplay().getRealMetrics(dm);
@@ -892,9 +892,11 @@ public class OverlayService extends Service {
     private Lay layV = null;
     private volatile Lay.Set nextLay = null;
     private boolean layOn = false, lineUp = false, styleOld = false;   // lineUp: a line is up, by Lay or in the box; styleOld: the box was not laid out for it (its windows are left alone: moving them took most of the time of a line)
+    /* the line stands as the app laid it out: over the patches (er), or with its black band */
+    private boolean layGood() { return layOn && layV != null && (er() || layV.now() != null && layV.now().band != null && cov != null); }
     private void lineVis(boolean on) {
         lineUp = on;
-        boolean lay = layOn && layV != null && er();
+        boolean lay = layGood();
         int v = on && !lay ? View.VISIBLE : View.GONE;
         if (v == View.VISIBLE && styleOld) { styleOld = false; applyStyle(); }
         if (box.getVisibility() != v) box.setVisibility(v);
@@ -904,6 +906,7 @@ public class OverlayService extends Service {
         if (layV.getVisibility() != w) layV.setVisibility(w);
         if (w == View.VISIBLE && zoneLayer != null && zoneLayer.indexOfChild(layV) != zoneLayer.getChildCount() - 1) layV.bringToFront();
     }
+    private static boolean hasBand(JSONObject j) { JSONObject l = j.optJSONObject("lay"); return l != null && l.has("bd"); }
     private Lay.Set layOf(JSONObject j) {
         JSONObject l = j.optJSONObject("lay");
         if (l == null || layV == null) return null;
@@ -1238,7 +1241,7 @@ public class OverlayService extends Service {
             int[] xy = new int[2];
             box.getLocationOnScreen(xy);
             android.util.DisplayMetrics m = getResources().getDisplayMetrics();
-            Lay.Set q = layOn && er() && layV != null ? layV.now() : null;
+            Lay.Set q = layGood() ? layV.now() : null;
             if (q != null) return "ve sid " + sid + " mau " + prefs.color().toLowerCase(java.util.Locale.US) + " co " + Math.round(q.f[q.f.length - 1]) + "px o " + q.l + "," + q.tp + " " + (q.r - q.l) + "x" + (q.b - q.tp) + " theo app, viền " + q.ms + " ms, man " + m.widthPixels + "x" + m.heightPixels;
             return "ve sid " + sid + " mau " + String.format(java.util.Locale.US, "#%06x", viView.getCurrentTextColor() & 0xFFFFFF) + " co " + Math.round(viView.getTextSize())
                     + "px o " + xy[0] + "," + xy[1] + " " + box.getWidth() + "x" + box.getHeight() + " dong " + viView.getLineCount() + " man " + m.widthPixels + "x" + m.heightPixels;
@@ -1385,7 +1388,7 @@ public class OverlayService extends Service {
         if (j.has("wid")) { int w = j.optInt("wid", 0); if (w >= 20 && w <= 100 && w != prefs.width()) { prefs.width(w); changed = true; } }
         if (pos.equals("top") && !prefs.top()) { prefs.top(true); changed = true; }
         if (pos.equals("bottom") && prefs.top()) { prefs.top(false); changed = true; }
-        if (changed) { if (covEr && cov != null && j.has("lay")) safePost(() -> { styleOld = true; }); else safePost(() -> { styleOld = false; applyStyle(); if (layOn) lineVis(lineUp); }); }   // laid out by Hóng Sub: the box waits until it is needed
+        if (changed) { if ((covEr || hasBand(j)) && cov != null && j.has("lay")) safePost(() -> { styleOld = true; }); else safePost(() -> { styleOld = false; applyStyle(); if (layOn) lineVis(lineUp); }); }   // laid out by Hóng Sub: the box waits until it is needed
         String kind = j.optString("kind", "sub");
         // Hóng Sub on the computer says whether the TV reads aloud (off, or read on the computer instead)
         // "Đọc phụ đề" turned off on the computer (rd:false) always wins
@@ -1405,7 +1408,7 @@ public class OverlayService extends Service {
             if (!pcOff) clipAdd(j.optString("aud", ""), j.optString("mime", "audio/wav"), (float) Math.max(0.5, Math.min(2.5, j.optDouble("rate", 1))));
             return;
         }
-        if (kind.equals("ctl") && covEr && j.has("lay") && j.optLong("lsid", -1) == subSid && sameSnd(j)) {   // the line that is up got another place or look
+        if (kind.equals("ctl") && (covEr || hasBand(j)) && j.has("lay") && j.optLong("lsid", -1) == subSid && sameSnd(j)) {   // the line that is up got another place or look
             final Lay.Set ns = layOf(j);
             if (ns != null) safePost(() -> { if (layV != null && (layV.now() == null || !ns.key.equals(layV.now().key))) { layOn = true; layV.put(ns); lineVis(lineUp); } });
         }
@@ -1449,7 +1452,7 @@ public class OverlayService extends Service {
             subAt = android.os.SystemClock.elapsedRealtime();
             long hold = Math.max(4500, Math.min(12000, vi.length() * 110L));
             oldRows = j.optInt("dl", 0);
-            nextLay = covEr ? layOf(j) : null;
+            nextLay = covEr || hasBand(j) ? layOf(j) : null;
             lineCols = j.optJSONArray("lc"); nameCols = j.optJSONArray("nc"); whoCol = j.optString("wc", "");
             spkTxt = j.has("spk") ? j.optString("spk", "") : null; boolean rd = read && !again && !(spkTxt != null && spkTxt.isEmpty());
             if (covEr && cov != null && erase != null) erase.want(true);   // now, not when the screen's thread gets to the line: its strokes come right behind it and were left out (27/12/2026)
@@ -1479,7 +1482,7 @@ public class OverlayService extends Service {
             nr.sync(prefs.code());
             JSONObject x = new JSONObject().put("ip", LanServer.ip());
             if (crash != null && !crash.isEmpty()) x.put("crash", crash.length() > 380 ? crash.substring(0, 380) : crash);
-            x.put("er", 2).put("model", android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL).put("low", Erase.low); x.put("tl", Diag.brief(crash != null && !crash.isEmpty() ? 420 : 800));   // what the TV drew and received, for Hóng Sub's report
+            x.put("er", 3).put("model", android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL).put("low", Erase.low).put("hdr", Erase.hdr(this)); x.put("tl", Diag.brief(crash != null && !crash.isEmpty() ? 420 : 800));   // what the TV drew and received, for Hóng Sub's report
             viaNr = nr.tell(new JSONObject().put("kind", kind).put("vi", "tv " + Updater.current(this)).put("en", pack(x)));
         } catch (Exception ignored) { }
         /* honggame.store too, for a computer still on an older Hóng Sub: every hello, every other alive */
