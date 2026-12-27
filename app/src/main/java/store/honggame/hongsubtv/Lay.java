@@ -54,11 +54,12 @@ final class Lay extends View {
         try {
             long t0 = android.os.SystemClock.elapsedRealtime();
             JSONArray r = j.optJSONArray("r");
-            if (r == null || r.length() == 0 || r.length() > 40) return null;
+            if (r == null || r.length() > 40) return null;
             int n = r.length();
             Set s = new Set();
             s.key = j.toString() + W + "x" + H;
             s.t = new String[n]; s.x = new float[n]; s.y = new float[n]; s.w = new float[n]; s.f = new float[n]; s.k = new float[n]; s.c = new int[n]; s.face = face;
+            if (n == 0) return s;   // a new English line is being translated: nothing to read yet, its letters are hidden by the patch alone
             Paint q = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
             q.setTypeface(face);
             float sx = W / 1920f, sy = H / 1080f, x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f, big = 0;

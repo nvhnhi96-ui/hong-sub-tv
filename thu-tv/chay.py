@@ -48,7 +48,7 @@ def va(m):   # the strokes, then the newest colours
 for m in T:
     nen(m['name']); shot(m['name'] + '_goc'); a = sub(m['sub'][1]); b = va(m) if NEW else None; time.sleep(0.9); shot(m['name']); M[m['name']] = [a['_ms'], b and b['_ms'], b and b.get('ers'), a.get('tl', '')[:200]]; post({'kind': 'clr', 'vi': '', 'sid': sid}); time.sleep(.3)
 R['cau'] = M; R['mem_sau_cau'] = pss()
-# a line whose patch never comes: the band after 1.5 s
+# a line whose patch never comes: it stands without one, no band (27/12/2026)
 if NEW: m = T[-1]; nen(m['name']); sub(m['sub'][1]); time.sleep(3.6); shot('khong_mieng'); va(m); time.sleep(.6); shot('co_mieng_lai')
 if NEW:   # the strokes of a line that is still on its way; its colours alone after the app forgot the strokes; the game took the line away
     post({'kind': 'clr', 'vi': '', 'sid': sid}); time.sleep(.5); m = T[2]; nen(m['name']); er(m['er'][1], ah=1); time.sleep(.5); shot('truoc_cau'); sub(m['sub'][1]); time.sleep(.6); shot('truoc_cau_co_cau'); post({'kind': 'clr', 'vi': '', 'sid': sid}); time.sleep(.5); shot('sau_cau')

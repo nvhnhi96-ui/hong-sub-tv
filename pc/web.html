@@ -3581,8 +3581,9 @@ var MW=200, MH=32, mcv=document.createElement('canvas'); mcv.width=MW; mcv.heigh
 /* where the letters are: points with strong local contrast (letter edge against its outline, shadow or box).
    A plain bright background such as snow or sky has none, so it no longer looks like a wall of text. */
 function textMask(){
-  mcx.drawImage(cap,0,0,MW,MH);
-  var d=mcx.getImageData(0,0,MW,MH).data, n=MW*MH, L=new Float32Array(n), m=new Uint8Array(n), ink=0;
+  mcx.drawImage(cap,0,0,MW,MH); return maskOf(mcx.getImageData(0,0,MW,MH).data); }
+function maskOf(d){
+  var n=MW*MH, L=new Float32Array(n), m=new Uint8Array(n), ink=0;
   for(var i=0;i<n;i++){ L[i]=d[i*4]*.3+d[i*4+1]*.59+d[i*4+2]*.11; }
   for(var y=1;y<MH-1;y++) for(var x=1;x<MW-1;x++){
     var k=y*MW+x, v=L[k], mx=v, mn=v, a;
@@ -3596,6 +3597,32 @@ function maskDiff(a,b){
   if(!a||!b) return 1; var x=0; for(var i=0;i<a.m.length;i++){ if(a.m[i]!==b.m[i]) x++; }
   return x/Math.max(1,Math.max(a.ink,b.ink));
 }
+/* 27/12/2026 (shop's pictures 9 and 10: "chưa chèn đúng câu gốc, đúng dòng của câu tiếng Anh"): in fast talk a new English line pushes the ones before
+   it up a row, and until the new one had been read (0.4 to 1 s) the Vietnamese of the old one stood on the new one's row. How many rows of the
+   mask the last old row went up by; 0: it did not. a: the area at the last reading, b: now. The same letters must be found higher up
+   (their pattern, not only as much ink), no longer where they were, with other letters below them */
+function subPush(a,b){
+  if(!a||!b||a.ink<40||b.ink<a.ink*0.8) return null; var W=MW, H=MH, x, y, lh=S.subBox&&S.subBox.lh>0?S.subBox.lh*H:H*0.2, h=Math.max(4,Math.min(H>>1,Math.round(lh*1.15)));
+  var bl=function(m){ var o=new Float32Array(H*W), t=new Float32Array(H*W), k; for(y=0;y<H;y++) for(x=0;x<W;x++){ k=y*W+x; t[k]=m[k]+(x?m[k-1]:0)+(x<W-1?m[k+1]:0); } for(y=0;y<H;y++) for(x=0;x<W;x++){ k=y*W+x; o[k]=t[k]+(y?t[k-W]:0)+(y<H-1?t[k+W]:0); } return o; }, A=bl(a.m), B=bl(b.m);
+  var cor=function(d,ya,hh){ var n=(hh||h)*W, sa=0, sb=0, aa=0, bb=0, ab=0, k=ya*W, q=(ya-d)*W, e=k+n; for(;k<e;k++,q++){ var p=A[k], r=B[q]; sa+=p; sb+=r; aa+=p*p; bb+=r*r; ab+=p*r; } var v=(aa-sa*sa/n)*(bb-sb*sb/n); return v>0?(ab-sa*sb/n)/Math.sqrt(v):0; };
+  var best=null; for(var ya=H-h;ya>=Math.max(3,h*0.8);ya-=2){ var ink=0; for(y=ya*W;y<(ya+h)*W;y++) ink+=a.m[y]; if(ink<36) continue;   /* every row-high strip of the old picture that has letters in it */
+    var c0=Math.max(cor(0,ya),ya+h<H?cor(-1,ya):0,cor(1,ya)); if(c0>0.75) continue; for(var d=Math.max(4,Math.round(h*0.8));d<=ya&&d<=h*4;d++){ var c=cor(d,ya); if(!best||c-c0>best.c-best.c0){ best={d:d,c:c,c0:c0,h:h,y:ya,nw:0}; } } }
+  if(!best) return null; for(y=Math.max(0,best.y+h-best.d+1);y<Math.min(H,best.y+h+2);y++) for(x=0;x<W;x++) best.nw+=b.m[y*W+x];
+  var l9=cor(best.d-1,best.y), r9=best.y>best.d?cor(best.d+1,best.y):l9, q9=l9-2*best.c+r9; best.df=best.d+(q9<-0.01?Math.max(-0.5,Math.min(0.5,(l9-r9)/(2*q9))):0);   /* between two rows of points */
+  best.ok=best.c>=0.62&&best.c-best.c0>=0.22&&best.nw>=12; best.has=function(y0){ var ya=Math.max(0,Math.min(H-h,Math.round(y0*H-h*0.08))); var yb=Math.max(ya,best.d), hb=ya+h-yb; return hb>=3&&Math.max(cor(best.d,yb,hb),best.d>4?cor(best.d-1,yb,hb):0,yb>best.d?cor(best.d+1,yb,hb):0)>=0.42; };   /* is the row of letters that was at this height there too, as much higher? */
+  return best; }
+/* looked at about 11 times a second while a line is up, apart from the reading (which may be busy with the line before): the area 200 x 32 points */
+var PSH={r:[],a:null,b:null,ms:0,n:0,at:0};
+function pushMask(){
+  var f=frameSrc(), R=S.region; if(!f.w||!R) return null; var A=PSH.a; if(!A){ A=PSH.a=document.createElement('canvas'); A.width=MW*2; A.height=MH*2; PSH.b=document.createElement('canvas'); PSH.b.width=MW; PSH.b.height=MH; PSH.g=A.getContext('2d'); PSH.h=PSH.b.getContext('2d',{willReadFrequently:true}); PSH.g.imageSmoothingQuality='medium'; }
+  PSH.g.drawImage(f.el,R.x*f.w,R.y*f.h,R.w*f.w,R.h*f.h,0,0,MW*2,MH*2); PSH.h.drawImage(A,0,0,MW,MH); return maskOf(PSH.h.getImageData(0,0,MW,MH).data); }
+function pushTick(){
+  var on=S.running&&S.stream&&S.region&&!S.cam&&S.lastHtml&&!S.voCur&&(DLG.up||Date.now()-(S.lastShownAt||0)<9000)&&coverAt()&&!viMode()&&!GUARD.kind, k9=on?[S.region.x,S.region.y,S.region.w,S.region.h].join():''; if(k9!==PSH.k){ PSH.k=k9; PSH.r=[]; }   /* another area (it grows for fast talk): nothing to compare with */
+  if(!on) PSH.r=[];
+  else try{ var t0=performance.now(), m=pushMask(), R=PSH.r, i, u=null, n=Date.now(); if(m){
+    for(i=R.length-1;i>=0;i--) if(i===R.length-1||i===R.length-3||i===0){ if(maskDiff(m,R[i])<0.25) continue; u=subPush(R[i],m); if(u&&window.__push) __push(u); if(u&&u.ok) break; }   /* against 0.1, 0.3 and 0.5 s ago: a new line may fade in */
+    if(u&&u.ok){ PSH.r=[m]; PSH.n++; dlgPush(u.d>u.h*2.3?2:1,u); } else{ R.push(m); if(R.length>5) R.shift(); } PSH.ms=PSH.ms*0.9+(performance.now()-t0)*0.1; } }catch(e){ if(!PSH.said){ PSH.said=1; log('xem dòng mới lỗi: '+e.message); } }
+  later(pushTick,on?90:350); }
 /* the speaker name only counts when it is written on screen ("KRATOS: ...") */
 /* Some games print the speaker in capitals before the line without a colon ("BASIM Where did you find this?").
    Turn that into "BASIM: Where did you find this?" so the name never ends up inside the translation.
@@ -4339,9 +4366,10 @@ function tvBody(o){ o=tvIcons(o); o.snd=TV_SND; o.dw=1;   /* this Hóng Sub can 
   /* not over the English: the Vietnamese sits right above the game's own subtitle (like on the computer), not at the
      TV's fixed place where the two lines ran over each other */
   if(!o.cov){ var ar=S.region&&S.stream?subAbove():null; o.abv=ar?camRect(ar):null; var sb=S.subBox; if(o.abv&&sb&&sb.xb>0&&Date.now()-sb.at<60000){ o.axb=+(sb.xb*S.region.h*(o.abv.h/ar.h)).toFixed(5); o.acap=sb.caps?1:0; } }   /* above the English: as tall as the English letters too */
-  if(o.cov){ if(coverBand()){ o.cband=1; o.bg=100; if((!o.kind||o.kind!=='zone')&&(ertWay()||!subErase()&&ERT.cap.bd&&ERT.cap.k===S.tvType)){ if(subErase()) o.cer=1; var ly9=(!o.kind||o.kind==='sub'||o.kind==='ctl')&&!o.vo&&!($('hsTvEn')&&$('hsTvEn').checked)?tvLay(S.lastHtml):null;   /* the English under the Vietnamese on the TV asked for: the TV's own way of drawing */ if(ly9&&(!o.vi||tvLaySame(ly9,o.vi,o.who))){ o.lay=ly9; if(!o.vi) o.lsid=S.tvSid||0; } var lw9=sr.spot&&S.subBox&&S.subBox.rb, k9=S.region&&sr.w>0?S.region.w*o.cov.w/sr.w:0; if(lw9&&lw9.length&&k9>0) o.cew=lw9.slice(0,4).map(function(v){ return +(v.w*k9).toFixed(4); }); } } else { o.bg=Math.max(o.bg,88); var gcb=coverBg(); if(gcb) o.cbg=gcb; } } o.pos=$('hsTvPos').value; if(o.abv&&o.kind!=='notice') o.pos='bottom';   /* 24/12/2026: the app shows the line right above the English, so the TV does too ("Trên màn hình" sent it to the top of the TV, away from where the app shows it); the setting is for when the place is not known */ o.sen=!!($('hsTvEn')&&$('hsTvEn').checked); if(lanTv()&&$('hsTvHdmi')&&+$('hsTvHdmi').value>0) o.hdmi=+$('hsTvHdmi').value;   /* 0: the TV finds the port the PS5 is on itself (every message used to force HDMI 1) */ if(!o.sen&&o.kind!=='notice') o.en=''; var clipV=tvClipOn(); if(o.speak===undefined) o.speak=!voiceLock()&&$('hsSpeak').checked&&speakWhere()!=='pc'&&!clipV&&!(typeof o.spk==='string'&&!o.spk)&&!spDup(typeof o.spk==='string'?o.spk:o.vi,'tv'); if(clipV){ o.speak=false; o.pcv=1; }   /* this computer's voice plays on the TV: the TV's own voice stays quiet */ o.rd=!!$('hsSpeak').checked; if(!o.rd) o.speak=false; if(o.speak){ var rt0=parseFloat($('hsRate').value)||1.1; o.rt=Math.round(Math.max(0.8,Math.min(3,rt0))*100)/100; }   /* the speed set in the app, for the TV's own voice (7/12/2026: the TVs read at a fixed speed whatever "Tốc độ đọc" said; from a phone the TV's voice is the only one, so the speed could not be changed at all) */ o.mid=Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+  if(o.cov){ if(coverBand()){ o.cband=1; o.bg=100; if((!o.kind||o.kind!=='zone')&&(ertCer()||!subErase()&&ERT.cap.bd&&ERT.cap.k===S.tvType)){ if(subErase()) o.cer=1; var ly9=(!o.kind||o.kind==='sub'||o.kind==='ctl')&&!o.vo&&!($('hsTvEn')&&$('hsTvEn').checked)?o.vi==='\u200b'?(subErase()?tvLayNo():null):tvLay(S.lastHtml):null;   /* the English under the Vietnamese on the TV asked for: the TV's own way of drawing */ if(ly9&&(!o.vi||!ly9.r.length||tvLaySame(ly9,o.vi,o.who))){ o.lay=ly9; if(!o.vi) o.lsid=S.tvSid||0; } var lw9=sr.spot&&S.subBox&&S.subBox.rb, k9=S.region&&sr.w>0?S.region.w*o.cov.w/sr.w:0; if(lw9&&lw9.length&&k9>0) o.cew=lw9.slice(0,4).map(function(v){ return +(v.w*k9).toFixed(4); }); } } else { o.bg=Math.max(o.bg,88); var gcb=coverBg(); if(gcb) o.cbg=gcb; } } o.pos=$('hsTvPos').value; if(o.abv&&o.kind!=='notice') o.pos='bottom';   /* 24/12/2026: the app shows the line right above the English, so the TV does too ("Trên màn hình" sent it to the top of the TV, away from where the app shows it); the setting is for when the place is not known */ o.sen=!!($('hsTvEn')&&$('hsTvEn').checked); if(lanTv()&&$('hsTvHdmi')&&+$('hsTvHdmi').value>0) o.hdmi=+$('hsTvHdmi').value;   /* 0: the TV finds the port the PS5 is on itself (every message used to force HDMI 1) */ if(!o.sen&&o.kind!=='notice') o.en=''; var clipV=tvClipOn(); if(o.speak===undefined) o.speak=!voiceLock()&&$('hsSpeak').checked&&speakWhere()!=='pc'&&!clipV&&!(typeof o.spk==='string'&&!o.spk)&&!spDup(typeof o.spk==='string'?o.spk:o.vi,'tv'); if(clipV){ o.speak=false; o.pcv=1; }   /* this computer's voice plays on the TV: the TV's own voice stays quiet */ o.rd=!!$('hsSpeak').checked; if(!o.rd) o.speak=false; if(o.speak){ var rt0=parseFloat($('hsRate').value)||1.1; o.rt=Math.round(Math.max(0.8,Math.min(3,rt0))*100)/100; }   /* the speed set in the app, for the TV's own voice (7/12/2026: the TVs read at a fixed speed whatever "Tốc độ đọc" said; from a phone the TV's voice is the only one, so the speed could not be changed at all) */ o.mid=Date.now().toString(36)+Math.random().toString(36).slice(2,6);
   if(o.vo){ var v=o.vo; o.size=Math.max(10,Math.min(90,Math.round(v.size*30/28))); o.col=v.color; o.bg=v.bg; o.font=v.font; o.cov=null; delete o.cbg; delete o.cband; delete o.cspot; delete o.cal; delete o.cfs; delete o.cn; delete o.creg; delete o.cer; delete o.cew; delete o.lay; o.pos=v.pos==='top'?'top':'bottom'; o.voice=1; }   /* a spoken line: its own look, at the top or bottom of the TV */
   if(o.mcol) o.col=o.mcol; delete o.mcol;   /* a line of the main character: its own colour */
+  if(o.kind==='zone') ['cov','cspot','cal','cfs','cxb','ccap','cn','creg','cer','cew','cband','cbg','abv','axb','acap','wid','hgt','col','bg'].forEach(function(k){ delete o[k]; });   /* 27/12/2026 (shop's pictures 9 and 10): it went out with "band" but without "erase", so each new mission or menu text put the subtitle that was up back on its black band, until the next line */
   delete o.vo; return o; }   /* mid: the TV shows a line once even if it arrives both ways */
 /* through honggame.store, one message at a time: several sent at once (an area's paragraphs, a subtitle and an area)
    could overwrite each other on the way, so the TV showed only part of them or an older look. A newer message for the
@@ -4585,7 +4613,7 @@ function liteSnap(){
   var now={}, sub=d.querySelector('#sub'), bx=d.querySelector('#sub .box');
   if(sub&&bx&&/(^|\s)on(\s|$)/.test(sub.className)){
     var kids=['vi','en'].map(function(id){ return d.getElementById(id); }).filter(function(e){ return e&&e.style.display!=='none'&&String(e.textContent).trim(); });
-    if(kids.length&&LT.lay&&(ertWay()||LT.lay.bd&&!subErase())) now.s={l:LT.lay}; else {   /* the line as laid out here (tvLay): the TV page puts every piece at its own place (drLay) */
+    if(kids.length&&LT.lay&&(ertCer()||LT.lay.bd&&!subErase())) now.s={l:LT.lay}; else {   /* the line as laid out here (tvLay): the TV page puts every piece at its own place (drLay) */
     if(kids.length) now.s=liteBox(bx,kids);
     var od=d.getElementById('subold'); if(kids.length&&od&&od.firstChild) now.o=liteBox(od,null); } }   /* the lines before it, a box of their own (the band's mask would cut them off) */
   [].forEach.call(d.querySelectorAll('#zl .zb'),function(z){ var id=z.getAttribute('data-z'); if(id&&(String(z.textContent).trim()||z.querySelector('img'))) now['z'+id]=liteBox(z,null); });
@@ -4921,7 +4949,7 @@ function tvColRedo(){ ERT.lut=null; clearTimeout(S.tvColT); S.tvColT=setTimeout(
 function tvColUi(){ var c=tvColGet(), v=c[c.m], m=$('hsTvCm'), n=$('hsTvCn'); if(!m) return; m.value=c.u; m.options[0].textContent='Tự động (đang dùng: '+(c.m==='h'?'HDR':'Thường')+')'; if(n) n.textContent=c.n||(tvCode().length>=4?'mã '+tvCode():''); for(var i=0;i<4;i++){ var e=$('hsTvC'+i), o=$('hsTvCV'+i); if(e&&document.activeElement!==e) e.value=v[i]; if(o) o.textContent=v[i]+'%'; } }
 (function(){ var e1=$('hsTvEr'), k=$('hsTvErK'), m=$('hsTvCm'), r=$('hsTvCr'); if(!e1||!k||!m) return; e1.value=ertSet(); k.value=load('tvErK','vua')==='dam'?'dam':'vua'; setTimeout(tvColUi,0);
   var again=function(){ if(tvIp()||tvCode().length>=4) tvSend({kind:'ctl',vi:''}).catch(function(){}); };
-  e1.addEventListener('change',function(){ save('tvErase',this.value); ERT.off=0; ERT.bad=0; ERT.every=100; ertStop(); again(); if(S.lastHtml) ertGo(); S.fsTvSent={}; tvColRedo(); });
+  e1.addEventListener('change',function(){ save('tvErase',this.value); ERT.off=0; ERT.bad=0; ERT.wayAt=0; ERT.every=100; ertStop(); again(); if(S.lastHtml) ertGo(); S.fsTvSent={}; tvColRedo(); });
   k.addEventListener('change',function(){ save('tvErK',this.value); LAYC.k=''; again(); tvColRedo(); });
   m.addEventListener('change',function(){ var v=this.value; tvColSet(function(o){ o.u=v; }); tvColUi(); tvColRedo(); });
   if(r) r.addEventListener('click',function(){ tvColSet(function(o){ o[o.m]=(TV_PRE[String(o.n||'').toUpperCase()]||{})[o.m]||TV_DEF[o.m].slice(); }); tvColUi(); tvColRedo(); });
@@ -5182,7 +5210,27 @@ function readNeed(n){ return Math.max(1500,Math.min(4000,n*70)); }   /* about 14
 function dlgAt(seq){ if(!seq) return null; for(var i=DLG.L.length-1;i>=0;i--) if(DLG.L[i].seq===seq) return DLG.L[i]; return null; }
 function dlgOn(seq){ var e=dlgAt(seq); return !!(e&&e.vi&&!e.hid); }
 function dlgNew(seq,text,t0){ var n=Date.now(), e={seq:seq,k:spkKey(text),k2:'',raw:text,en:text,vi:'',t0:t0||n,at:n,wait:1};
-  DLG.L=DLG.L.filter(function(x){ return n-x.at<60000; }).slice(-24); DLG.L.push(e); DLG.L.sort(function(a,b){ return a.seq-b.seq; }); return e; }
+  dlgTmp(seq); DLG.L=DLG.L.filter(function(x){ return n-x.at<60000; }).slice(-24); DLG.L.push(e); DLG.L.sort(function(a,b){ return a.seq-b.seq; }); return e; }
+/* the game has just put a new line under the ones that are up (rn: of 1 or 2 rows): theirs go up with their English now, and "…" keeps the new
+   one's place until it was read. The lines pushed up are still on the game's screen, so they stay as any line that went up does */
+function dlgPush(rn,u){
+  var n=Date.now(), sh=DLG.L.filter(function(e){ return e.vi&&!e.hid; }), t=DLG.L.filter(function(e){ return e.tmp; })[0];
+  if(!S.running||S.voCur||!coverAt()||!sh.length||!S.lastHtml||!S.subBox||!S.subBox.rb) return;
+  var b=S.subBox, dy=u.df/MH, gone=0, sg=S.spkBox&&S.spkBox.segs; while(gone<b.rb.length&&!u.has(b.rb[gone].y)) gone++; if(gone===b.rb.length) return;
+  if(gone&&sg&&sg.length===b.rb.length) S.spkBox=Object.assign({},S.spkBox,{segs:sg.slice(gone),at:n});   /* the box is full: the oldest line left the game's screen as the new one came */
+  var o9=b.rb[b.rb.length-1], p9={at:n,dy:dy,rn:rn,gone:gone,n0:b.rb.length,x0:o9.x,w0:o9.w}; pushBox(p9);
+  var wt=DLG.L.some(function(e){ return !e.tmp&&dlgWt(e,n); });
+  if(!t){ t=dlgNew((S.seq||0)+0.5,'',n); t.tmp=[]; sh.forEach(function(e){ if(!e.up) e.up=n; }); DLG.pushN=(DLG.pushN||0)+1; }
+  t.tmp.push(p9); t.rn=t.tmp.reduce(function(a,p){ return a+p.rn; },0); t.hold=n+1700; if(!wt||DLG.up) dlgWait(); later(function(){ if(DLG.L.indexOf(t)>=0&&Date.now()>=t.hold) dlgGone(t.seq); },1720); }
+/* the English rows as they stand after the push: the old ones higher up, the new ones where the lowest was */
+function pushBox(p){
+  var b=S.subBox, L, o, i; if(!b||!b.rb||!b.rb.length) return; o=b.rb[b.rb.length-1]; L=b.rb.slice(p.gone).map(function(l){ return Object.assign({},l,{y:l.y-p.dy}); }); for(i=p.rn-1;i>=0;i--) L.push({x:o.x,y:o.y-i*p.dy/p.rn,w:o.w,h:o.h,lf:0});
+  var y1=Math.max(0,Math.min.apply(null,L.map(function(l){ return l.y; }))), y2=Math.max.apply(null,L.map(function(l){ return l.y+l.h; })); S.subBox=Object.assign({},b,{y:y1,h:y2-y1,rb:L,n:L.length,at:Date.now()}); }
+/* a reading came in after the push. Of an older picture (its lowest row is still the old one): the rows it found are moved again; else it has the new
+   rows itself. By the rows, not by the clock: the push is seen up to 0.1 s after it happened */
+function pushAgain(){ var t=DLG.L.filter(function(e){ return e.tmp; })[0]; if(!t) return; t.tmp.forEach(function(p){ if(p.in) return; var L=S.subBox.rb, o=L[L.length-1]; if(p.at>(S.subBox.t0||0)-400&&L.length===p.n0&&Math.abs(o.w-p.w0)<0.015&&Math.abs(o.x-p.x0)<0.012) pushBox(p); else p.in=1; }); }
+/* a line was read: the places kept for what came up before that reading began are given back */
+function dlgTmp(seq){ DLG.L=DLG.L.filter(function(x){ if(!x.tmp||x.seq===seq) return true; x.tmp=x.tmp.filter(function(p){ return !p.in; }); x.rn=x.tmp.reduce(function(a,p){ return a+p.rn; },0); x.seq=Math.max(x.seq,Math.floor(seq)+0.5); return x.rn>0; }); }
 function dlgDown(){ DLG.old=[]; DLG.box=0; DLG.key=''; DLG.up=false; clearTimeout(DLG.t); clearTimeout(DLG.tvT); DLG.tvT=0; }
 function dlgClear(){ DLG.L.forEach(function(e){ if(e.vi) e.hid=1; }); dlgDown(); var o=document.getElementById('hsCoverOld'); if(o) o.hidden=true; }
 /* still coming: being translated, or its speaker is being looked up; after 8 s it goes to "Các câu trước" only */
@@ -5211,7 +5259,7 @@ function dlgFind(t){ var k=spkKey(t), a=DLG.L, i, j, e; if(!k) return null;
   return null; }
 /* the rows of an entry: its text on one row, or its own lines when they are several people's */
 function dlgRows(e,p,dim){
-  if(e.wait||!e.vi) return [{vi:'…',nm:'',nc:'',c:'',dim:dim,w:1}];
+  if(e.wait||!e.vi) return [{vi:'…',nm:'',nc:'',c:'',dim:dim,w:1}].concat(e.rn>1?new Array(Math.min(3,e.rn)-1).fill({vi:'\u00a0',nm:'',nc:'',c:'',dim:dim,w:1}):[]);
   var L=e.vi.split('\n').map(function(x){ return x.trim(); }).filter(Boolean), nc=e.wcol||e.col||(e.who?gameNameCol(e.who):'')||'';
   if(p>=0) return [{vi:L[p]||e.vi,nm:p===0?e.who:'',nc:nc,c:'',dim:dim}];
   if(!e.lcs&&!(e.keep&&L.length>1)&&(dim||L.length>2)) L=[L.join(' ')];   /* the line being said keeps its two rows when the English has two (shop: "câu tiếng anh 2 dòng thì tiếng việt 2 dòng"); an earlier, dimmed one goes on one */
@@ -5228,15 +5276,16 @@ function dlgTalk(e,nw,n){ if(e.up||e.wait||e===nw||n-e.shownAt>9000||nw.seq-e.se
 function dlgView(){
   var n=Date.now(), sh=DLG.L.filter(function(e){ return e.vi&&!e.hid; }), wt=DLG.L.filter(function(e){ return dlgWt(e,n)&&!(sh.length&&dlgGr(e,n)); });
   if(!sh.length&&!wt.length) return null;
-  var sg=S.spkBox&&n-S.spkBox.at<15000&&S.spkBox.segs.length>1?S.spkBox.segs:null, main=[], used=[], all=sh.concat(wt).sort(function(a,b){ return a.seq-b.seq; }), nw=all[all.length-1];
+  var tp=wt.filter(function(e){ return e.tmp; })[0], sg=S.spkBox&&n-S.spkBox.at<15000&&S.spkBox.segs.length>1?S.spkBox.segs:null, main=[], used=[], all=sh.concat(wt).sort(function(a,b){ return a.seq-b.seq; }), nw=all[all.length-1];
   if(sg){ sg.forEach(function(t){ var f=dlgFind(t); if(!f||f.e.hid&&!f.e.vi||f.e.wait&&(!dlgWt(f.e,n)||sh.length&&dlgGr(f.e,n))) return; if(main.some(function(m){ return m.e===f.e&&m.p===f.p; })) return; main.push(f); if(used.indexOf(f.e)<0) used.push(f.e); });
-    if(main.length<2||used.length<2||used.every(function(e){ return e.wait; })&&!sh.length){ main=[]; used=[]; } }   /* one entry's own lines: shown as that line always was */
+    if(!tp&&(main.length<2||used.length<2||used.every(function(e){ return e.wait; })&&!sh.length)){ main=[]; used=[]; } }   /* one entry's own lines: shown as that line always was */
+  if(tp){ if(!main.length&&sh.length){ var ls=sh[sh.length-1]; main=[{e:ls,p:-1}]; used=[ls]; } main.push({e:tp,p:-1}); used.push(tp); }   /* pushed up by a line not read yet: each keeps its own English row, "…" under them */
   if(!main.length){ main=[{e:nw,p:-1}]; used=[nw]; }
   var top=used.reduce(function(a,e){ return Math.max(a,e.seq); },0);
   /* 26/12/2026 (shop, playing with it: "chữ mờ cần giữ lâu thêm"): a line that went up stays there DLG.stay more, not only the
      rest of its reading time. Only its reading time is certain: with 3 rows up, an older line that had it makes room */
   var left=function(e){ return Math.max(e.shownAt+e.need,e.up?e.up+DLG.stay:0)-n; }, must=function(e){ return Math.max(e.shownAt+e.need,e.up?e.up+700:0)-n; };
-  var old=all.filter(function(e){ return used.indexOf(e)<0&&e.seq<top&&(e.wait||left(e)>(e.up?0:250)||dlgTalk(e,nw,n)); });   /* a quarter of a second short: read; no line jumps up just to go at once */
+  var old=all.filter(function(e){ return used.indexOf(e)<0&&e.seq<top&&(e.wait||tp||left(e)>(e.up?0:250)||dlgTalk(e,nw,n)); });   /* a quarter of a second short: read; no line jumps up just to go at once */
   sh.forEach(function(e){ if(used.indexOf(e)<0&&old.indexOf(e)<0&&e.seq<top) e.hid=1; });
   var rn=function(e,p){ return dlgRows(e,p).length; }, cnt=main.reduce(function(a,m){ return a+rn(m.e,m.p); },0)+old.reduce(function(a,e){ return a+(e.wait?0:rn(e,-1)); },0);
   for(var i=0;i<old.length&&cnt>3;i++){ var x=old[i]; if(x.wait||(cnt>4?n-x.shownAt<1500:must(x)>0)) continue; cnt-=rn(x,-1); x.hid=1; old.splice(i,1); i--; }
@@ -5264,7 +5313,9 @@ function dlgOut(V,en,spk,lazy){
   pipRender(full,eng,null); S.lastHtml=V.html; S.voHtml=''; S.voCur=null; coverShow(V.html,null);
   if(D) D.sub(stageFs()?{html:'',en:'',old:''}:{html:V.html,old:V.oldHtml,oldN:V.k,en:eng,size:+$('hsSize').value,vo:null});
   phSub({who:'',c:'',vi:V.vi,en:eng,dl:V.k,nc:V.ncs,lc:V.cols});
-  var tv=function(){ DLG.tvT=0; tvPush(V.vi,en||S.lastEn||'','',false,null,'',V.cols,{nc:V.ncs,spk:spk||'',dl:V.k}); };
+  var tv=function(){ DLG.tvT=0;
+    if(!spk&&V.vi===DLG.tvVi&&S.tvSid===DLG.tvSid&&Date.now()-DLG.tvAt<3000&&(tvIp()||tvCode().length>=4)&&ertCer()){ tvSend({kind:'ctl',vi:''}).catch(function(){}); return; }   /* the very same words again (a line is read, its place was kept already): only where they stand, not the line a second time */
+    tvPush(V.vi,en||S.lastEn||'','',false,null,'',V.cols,{nc:V.ncs,spk:spk||'',dl:V.k}); DLG.tvVi=V.vi; DLG.tvSid=S.tvSid; DLG.tvAt=Date.now(); };
   clearTimeout(DLG.tvT); DLG.tvT=0; if(lazy) DLG.tvT=setTimeout(tv,350); else tv();   /* a row whose time is over: told to the TV only if nothing newer comes at once (the relay takes 40 messages per 10 s) */
   clearTimeout(DLG.t); DLG.t=setTimeout(dlgPaint,Math.max(60,V.next+15));
 }
@@ -5764,14 +5815,22 @@ var ERT={t:0,E:null,mk:null,k:0,up:false,fl:0,flAt:0,every:100,slowAt:0,okAt:0,o
 /* what the TV said: er 2 = its app takes strokes, colours and the laid out line (1: the test apps of 26/12); low 1 = little memory (off unless asked for) */
 function ertCapIn(r){ if(!r) return; if(r.er===undefined&&r.app===undefined) return; ERT.cap={k:S.tvType,ok:+r.er>=2,bd:+r.er>=3,low:!!+r.low}; if(r.model||r.app) tvModel(String(r.model||r.name||'')); if(r.hdr!==undefined) tvHdr(r.hdr); }
 /* "lite-393f", then ":" little memory (0/1), how it keeps up (0 well, 1 behind), ms to put one up, how many, how many came late, how many for a line already gone, the TV's model */
-function ertCapLg(v){ var p=String(v).split(':'), m=/^lite-393f/.test(p[0]); ERT.cap={k:S.tvType,ok:m,bd:m&&p[9]==='1',low:!!+p[1]}; if(m&&+p[2]===1) ertSlow('TV dán '+(+p[3]||0)+' ms một hình'); if(m&&p.length>5) ERT.st='dán '+p[3]+' ms, '+p[4]+' lần, đến muộn '+(p[5]||0)+', câu đã tắt '+(p[6]||0); if(p[7]) tvModel(p[7].replace(/_/g,' ')); if(p[8]!==undefined) tvHdr(p[8]); }
+function ertCapLg(v){ var p=String(v).split(':'), m=/^lite-393f/.test(p[0]); ERT.cap={k:S.tvType,ok:m,bd:m&&p[9]==='1',low:!!+p[1]}; if(m&&+p[2]===1) ertSlow('TV dán '+(+p[3]||0)+' ms một hình',true); if(m&&p.length>5) ERT.st='dán '+p[3]+' ms, '+p[4]+' lần, đến muộn '+(p[5]||0)+', câu đã tắt '+(p[6]||0); if(p[7]) tvModel(p[7].replace(/_/g,' ')); if(p[8]!==undefined) tvHdr(p[8]); }
 function ertSet(){ var v=load('tvErase','auto'); return v==='on'||v==='off'?v:'auto'; }
-/* 'lan', 'relay' (one per line) or '' (the band) */
+/* 'lan', 'relay' (one per line) or '' (nothing gets through at this moment) */
 function ertWay(){
-  if(!subErase()||S.cam||!S.stream||!S.region||Date.now()<ERT.off||ERT.bad>=3) return '';
-  var m=ertSet(), c=ERT.cap; if(m==='off'||c.k!==S.tvType||!c.ok||c.low&&m!=='on') return '';
-  if(S.tvType==='lg'){ if(!liteUse()||!(LT.win&&LT.win.HS_OL)) return ''; } else if(S.tvType!=='android') return '';
-  return tvLanOk()?'lan':nrTv()?'relay':''; }
+  if(!ertCan()||!S.stream||!S.region||Date.now()<ERT.off) return '';
+  var w=ertLan()?'lan':nrTv()?'relay':''; if(w) ERT.wayAt=Date.now(); return w; }
+/* this TV knows the patches and has the memory for them */
+function ertCan(){
+  if(!subErase()||S.cam) return false; var m=ertSet(), c=ERT.cap; if(m==='off'||c.k!==S.tvType||!c.ok||c.low&&m!=='on') return false;
+  return S.tvType==='lg'?!!(liteUse()&&LT.win&&LT.win.HS_OL):S.tvType==='android'; }
+/* 27/12/2026 (shop: "đang chọn xóa chữ nhưng vẫn bị hiện dải nền"): what the TV is told to draw is no matter of this one moment. One message that did not
+   arrive, a slow second of the wifi or a picture that could not be read put the black band under the line; now the band comes only on a TV
+   that can not take patches, or when nothing at all got through for 20 s (then nothing hides the English) */
+function ertCer(){ return ertCan()&&(!!ertWay()||Date.now()-(ERT.wayAt||0)<20000); }
+/* one lost answer (tvOk: false until the next good one) does not end the way over the home network */
+function ertLan(){ return tvLanOk()||S.tvType==='android'&&!!tvIp()&&Date.now()-(S.tvLanOkAt||0)<8000; }
 /* the patch's look: "Vừa" or "Đậm" (tvErK). f: the scene's colours times this; o, g: outline and soft shadow, shares of the letters' size */
 function ertLook(){ return load('tvErK','vua')==='dam'?{f:0.75,o:7/38,g:13/38}:{f:0.8,o:6/38,g:9/38}; }
 /* ---------- the colours of one TV (27/12/2026, shop: "lưu riêng cho từng TV, 2 mức Thường và HDR") ----------
@@ -5798,17 +5857,17 @@ function tvPix(L,r,g,b,o,j){
   var R=TV_LIN[r], G=TV_LIN[g], B=TV_LIN[b], y=0.2126*R+0.7152*G+0.0722*B, s=y>0?0.756*Math.pow(y,0.093):0.5, x=0.6274*R+0.3293*G+0.0433*B, z=0.0691*R+0.9195*G+0.0114*B, w=0.0164*R+0.0880*G+0.8956*B;
   o[j]=L.r[TV_ENC[Math.min(4096,Math.sqrt(x*s)*4096|0)]]; o[j+1]=L.g[TV_ENC[Math.min(4096,Math.sqrt(z*s)*4096|0)]]; o[j+2]=L.b[TV_ENC[Math.min(4096,Math.sqrt(w*s)*4096|0)]]; }
 function tvHex(h){ var m=/^#([0-9a-f]{6})$/i.exec(h||''); if(!m) return h; var n=parseInt(m[1],16), q=[0,0,0]; tvPix(tvLut(1),n>>16,n>>8&255,n&255,q,0); return '#'+q.map(function(v){ return ('0'+v.toString(16)).slice(-2); }).join(''); }
-function ertGo(){ if(ertWay()&&!ERT.t){ ERT.from=ERT.from||Date.now(); ERT.t=later(ertTick,30); } }
+function ertGo(){ if(ertCer()&&!ERT.t){ ERT.from=ERT.from||Date.now(); ERT.t=later(ertTick,30); } }
 /* a new line is on the TV, or new strokes were seen: looked at now, not at the next turn */
 function ertNow(){ if(!ertWay()) return; if(ERT.t){ if(WT) WT.clear(ERT.t); else clearTimeout(ERT.t); ERT.t=0; } ERT.from=ERT.from||Date.now(); ERT.t=later(ertTick,1); }
 /* the subtitle area changed: the English is covered on the TV as soon as its strokes are found, the reading comes after */
 function ertNew(){ if(!S.subBox||!ertWay()) return; ERT.ahead=Date.now(); ERT.seen=0; ertNow(); }
 function ertStop(){ if(ERT.t){ if(WT) WT.clear(ERT.t); else clearTimeout(ERT.t); ERT.t=0; } ERT.mk=null; ERT.ahead=0; if(ERT.E){ ERT.E.acc=null; ERT.E.key=''; }
   if(!ERT.up) return; ERT.up=false; ERT.fl=0; ertOut({off:1}).catch(function(){}); }
-/* the TV fell behind (its own word, or its answers took long): 5 a second, then 2.5, and after that the band */
-function ertSlow(why){ var n=Date.now(); if(n-ERT.slowAt<4000||!ERT.up) return; ERT.slowAt=n; ERT.slow++;
-  if(ERT.every<400){ ERT.every*=2; log('TV: gửi màu miếng che thưa lại, '+(1000/ERT.every)+' lần mỗi giây ('+why+')'); return; }
-  ERT.off=n+600000; ERT.every=100; log('TV không theo kịp miếng che chữ gốc ('+why+'): 10 phút tới dùng lại dải nền'); ertStop(); tvSend({kind:'ctl',vi:''}).catch(function(){}); }
+/* the TV fell behind: 5 colours a second, then 2.5; when the TV itself says so even then: the strokes with each line and new colours only every 2 s.
+   Never the band (27/12/2026: three slow seconds in an hour meant 10 minutes of it) */
+function ertSlow(why,tv){ var n=Date.now(); if(n-ERT.slowAt<4000||!ERT.up||ERT.every>=(tv?2000:400)) return; ERT.slowAt=n; ERT.slow++;
+  ERT.every=ERT.every>=400?2000:ERT.every*2; log('TV: gửi màu miếng che thưa lại, '+(ERT.every>=2000?'2 giây một lần':(1000/ERT.every)+' lần mỗi giây')+' ('+why+')'); }
 /* where the letters are and what is behind them: from the picture drawn here, when it is up (not worked out twice), else on its own */
 function ertSrc(F,r){
   if(ER.on&&ER.q&&ER.acc&&performance.now()-ER.fAt<Math.max(70,Math.min(250,ER.ms*12))&&(ER.any?ER.fill:1)) return ER;
@@ -5865,8 +5924,9 @@ function ertE1(M,C){ return 'E1:'+[M.x1-M.x0,M.y1-M.y0,M.cw,M.ch].join(',')+':'+
 /* for the relay (1500 letters a message): the same at 128 points or fewer, 2 bytes a colour */
 function ertE1s(M,C){
   var w=M.x1-M.x0, h=M.y1-M.y0;
-  for(var wq=128;wq>=64;wq-=16){ var k=Math.min(1,wq/w), W=Math.max(16,Math.round(w*k)), H=Math.max(6,Math.round(h*k)), m=new Uint8Array(W*H), x, y, i, j;
+  for(var wq=128;wq>=24;wq-=16){ var k=Math.min(1,wq/w), W=Math.max(16,Math.round(w*k)), H=Math.max(6,Math.round(h*k)), m=new Uint8Array(W*H), x, y, i, j;
     for(y=0;y<H;y++) for(x=0;x<W;x++){ var a=M.x0+Math.floor(x*w/W), b=M.x0+Math.max(Math.floor(x*w/W)+1,Math.floor((x+1)*w/W)), c=M.y0+Math.floor(y*h/H), d=M.y0+Math.max(Math.floor(y*h/H)+1,Math.floor((y+1)*h/H)), s=0; for(j=c;j<d;j++) for(i=a;i<b;i++) s+=M.m[j*M.W+i]; m[y*W+x]=s>=(b-a)*(d-c)*0.4?1:0; }
+    if(wq<60) for(y=0;y<H;y++){ a=m.indexOf(1,y*W); b=m.lastIndexOf(1,y*W+W-1); if(a>=y*W&&a<y*W+W) m.fill(1,a,b+1); }   /* many words, a busy ground: the whole row, from its first letter to its last */
     var cw=Math.max(2,Math.min(16,M.cw)), ch=Math.max(2,Math.min(5,M.ch)), o=new Uint8Array(cw*ch*2), q; for(y=0;y<ch;y++) for(x=0;x<cw;x++){ q=(Math.min(M.ch-1,((y+0.5)*M.ch/ch)|0)*M.cw+Math.min(M.cw-1,((x+0.5)*M.cw/cw)|0))*3; i=(Math.round(C[q]/255*31)<<11)|(Math.round(C[q+1]/255*63)<<5)|Math.round(C[q+2]/255*31); o[(y*cw+x)*2]=i>>8; o[(y*cw+x)*2+1]=i&255; }
     var u='E1:'+[W,H,cw,ch].join(',')+':'+ertB(o)+':'+ertRuns(m,W,0,0,W,H); if(u.length<=840) return u; }
   return ''; }
@@ -5875,25 +5935,26 @@ function ertOut(o,relay){
   var lg=S.tvType==='lg', c=tvCode(), m;
   if(lg){ m={kind:'draw',b:'m',d:++LT.seq,g:o.off?0:1,snd:TV_SND}; if(!o.off){ m.k=o.k; if(o.ah) m.ah=1; if(o.im){ m.r=[liteR(o.x*1920),liteR(o.y*1080),liteR(o.w*1920),liteR(o.h*1080)]; m.im=o.im; if(o.gr) m.gr=o.gr; } else m.c=o.c; m.lg=Math.round(ERT.lag); } if(S.lanPc) m.pc=S.lanPc; }
   else{ m={kind:'er',vi:'',snd:TV_SND,n:++ERT.sq||(ERT.sq=1),sid:S.tvSid||0}; if(o.off) m.off=1; else{ m.k=o.k; if(o.ah) m.ah=1; if(o.im){ m.x=o.x; m.y=o.y; m.w=o.w; m.h=o.h; m.im=o.im; if(o.gr) m.gr=o.gr; } else m.c=o.c; m.lg=Math.round(ERT.lag); } }
-  if(relay||!tvLanOk()){ if(o.off&&!relay) return Promise.resolve({ok:true}); return tvRelay(m); }   /* through the relay the TV takes it off with the line */
+  if(relay||!ertLan()){ if(o.off&&!relay) return Promise.resolve({ok:true}); return tvRelay(m); }   /* through the relay the TV takes it off with the line */
   if(lg){ if(LGP()&&LGP().push&&c.length>=4) LGP().push(c,m); return Promise.resolve({ok:true}); }
   return TVD().send(tvIp(),m); }
 function ertSend(o,relay){
   var now=Date.now(), an=S.tvType==='android'&&!relay; ERT.up=true; ERT.n++; if(o.im){ ERT.nm++; ERT.kbm=o.im.length/1024; } else ERT.kb=ERT.kb?ERT.kb*0.9+o.c.length/1024*0.1:o.c.length/1024; if(an){ ERT.fl++; ERT.flAt=now; }
   ERT.rate.push(now); while(ERT.rate.length>40) ERT.rate.shift();
-  ertOut(o,relay).then(function(r){ if(!an) return; ERT.fl=Math.max(0,ERT.fl-1); if(r&&r.ok===false){ ERT.mk=null; return; } var l=Date.now()-now; ERT.lag=ERT.lag?ERT.lag*0.8+l*0.2:l; ERT.lagMax=Math.max(ERT.lagMax,l);
+  ertOut(o,relay).then(function(r){ if(!an) return; ERT.fl=Math.max(0,ERT.fl-1); if(r&&r.ok===false){ ERT.mk=null; return; } if(r&&r.ok){ if(S.tvOk) S.tvLanOkAt=Date.now(); else tvLan(true); } var l=Date.now()-now; ERT.lag=ERT.lag?ERT.lag*0.8+l*0.2:l; ERT.lagMax=Math.max(ERT.lagMax,l);
     if(r&&r.er!==undefined) ertCapIn(r); if(r&&r.ern){ ERT.mk=null; }   /* the TV does not have these strokes (its app started again): once more */
-    if(r&&r.ers){ ERT.st='dán '+r.ers[1]+' ms, '+r.ers[3]+' lần, đến muộn '+r.ers[4]+', câu đã tắt '+(r.ers[5]||0); if(+r.ers[0]===1) ertSlow('TV dán '+r.ers[1]+' ms một hình'); }
-    if(ERT.lag>(ERT.every<200?160:450)) ertSlow('trễ '+Math.round(ERT.lag)+' ms'); else if(ERT.every>100&&Date.now()-Math.max(ERT.slowAt,ERT.okAt)>120000){ ERT.okAt=Date.now(); ERT.every/=2; } },function(){ ERT.fl=Math.max(0,ERT.fl-1); ERT.mk=null; }); }
+    if(r&&r.ers){ ERT.st='dán '+r.ers[1]+' ms, '+r.ers[3]+' lần, đến muộn '+r.ers[4]+', câu đã tắt '+(r.ers[5]||0); if(+r.ers[0]===1) ertSlow('TV dán '+r.ers[1]+' ms một hình',true); }
+    if(ERT.lag>(ERT.every<200?160:450)) ertSlow('trễ '+Math.round(ERT.lag)+' ms'); else if(ERT.every>100&&Date.now()-Math.max(ERT.slowAt,ERT.okAt)>120000){ ERT.okAt=Date.now(); ERT.every=ERT.every>400?400:ERT.every/2; } },function(){ ERT.fl=Math.max(0,ERT.fl-1); ERT.mk=null; }); }
 function ertTick(){
   ERT.t=0; var way=ertWay(), now=Date.now(), html=S.lastHtml, ah=ERT.ahead&&now-ERT.ahead<3500&&!!S.subBox;
+  if(!way&&html&&ertCer()){ ERT.mk=null; ERT.fl=0; ERT.t=later(ertTick,250); return; }
   if(!way||!(html||ah)){ ertStop(); return; }
   var t0=performance.now(), again=function(ms){ ERT.t=later(ertTick,Math.max(15,ms)); };
   if(ERT.fl&&now-ERT.flAt>3500) ERT.fl=0;
   if(ERT.subAt&&now-ERT.subAt<250){ again(30); return; }   /* the Vietnamese line first */
   if(ERT.fl>=2){ ERT.skip++; if(now-ERT.flAt>700) ertSlow('TV trả lời chậm'); again(25); return; }
   var F=frameSrc(), r=subRect(), E=null, M, C;
-  try{ if(F&&F.w&&F.h&&r) E=ertSrc(F,r); ERT.badN=0; }catch(e){ if((ERT.badN=(ERT.badN||0)+1)>=3){ ERT.bad=3; log('miếng che cho TV: không đọc được hình ('+String(e&&e.message||e).slice(0,80)+'), dùng dải nền'); ertStop(); tvSend({kind:'ctl',vi:''}).catch(function(){}); return; } }
+  try{ if(F&&F.w&&F.h&&r) E=ertSrc(F,r); ERT.badN=0; }catch(e){ if((ERT.badN=(ERT.badN||0)+1)>=3){ ERT.badN=0; ERT.bad++; ERT.off=now+5000; if(ERT.bad<4) log('miếng che cho TV: không đọc được hình ('+String(e&&e.message||e).slice(0,80)+'), 5 giây nữa thử lại'); ertStop(); ERT.t=later(ertTick,5100); return; } }
   if(!E||!F){ again(ertEv()); return; }
   var q=E.q, lh=(r.spot&&r.lh?r.lh:r.h/2), lp=lh*F.h*E.src.width/q.w;
   M=E.any&&E.fill?ertMask(E,lp):{none:1};
@@ -5903,18 +5964,19 @@ function ertTick(){
   if(M.same){ M=ERT.mk;
     if(way==='relay'){ ERT.same++; again(400); return; }
     if(ERT.fl){ ERT.skip++; if(now-ERT.flAt>700) ertSlow('TV trả lời chậm'); again(25); return; }
+    if(ERT.every>400&&now-ERT.colAt<ERT.every-60&&!(ah&&!html)){ ERT.same++; again(400); return; }
     C=ertCols(E,M,tvLut(ertLook().f),tvLut(1)); if(!C){ again(ertEv()); return; } var d=0, mx=0, i, v, P=M.pc; for(i=0;i<C.length;i++){ v=C[i]-P[i]; if(v<0) v=-v; d+=v; if(v>mx) mx=v; }
     ertMs(t0); if(mx<=7&&d<=C.length*1.6&&!(ah&&!html&&now-ERT.colAt>1500)){ ERT.same++; again(ertEv()-(performance.now()-t0)); return; }   /* the scene stands still: nothing to send */
     M.pc=C; ERT.colAt=now; ertSend({c:ertB(C),k:M.k,ah:ah?1:0},false); again(ertEv()-(performance.now()-t0)); return; }
   var A=picArea()||{x:0,y:0,w:1,h:1}, f=function(z){ return +z.toFixed(5); }, w0=M.x1-M.x0, h0=M.y1-M.y0, o={k:0,ah:ah?1:0,x:f(((q.x+M.x0/M.W*q.w)/F.w-A.x)/A.w),y:f(((q.y+M.y0/M.H*q.h)/F.h-A.y)/A.h),w:f(w0/M.W*q.w/F.w/A.w),h:f(h0/M.H*q.h/F.h/A.h)};
   M.tv=o; C=ertCols(E,M,tvLut(ertLook().f),tvLut(1)); if(!C){ again(60); return; } M.pc=C; M.k=++ERT.k; o.k=M.k; o.gr=ertGrain(E,M); ERT.mk=M; ERT.colAt=now;
   o.im=way==='relay'?ertE1s(M,C):ertE1(M,C); ertMs(t0);
-  if(!o.im){ ERT.off=now+600000; log('miếng che chữ gốc: không gửi vừa qua mã TV, dùng dải nền'); ertStop(); tvSend({kind:'ctl',vi:''}).catch(function(){}); return; }
+  if(!o.im){ ERT.mk=null; again(400); return; }
   ertSend(o,way==='relay'); again(way==='relay'?400:ertEv()-(performance.now()-t0));
 }
-function ertEv(){ return Math.max(ERT.every,ERT.ms>12?200:0,Math.min(500,ERT.ms*12)); }   /* a slow phone or computer: 5 a second (at most about 8% of its time) */
+function ertEv(){ return Math.max(Math.min(400,ERT.every),ERT.ms>12?200:0,Math.min(500,ERT.ms*12)); }   /* a slow phone or computer: 5 a second (at most about 8% of its time) */
 function ertMs(t0){ var m=performance.now()-t0; ERT.ms=ERT.ms?ERT.ms*0.9+m*0.1:m; }
-function ertNote(){ var c=tvColGet(), rt=ERT.rate, n=Date.now(), l5=rt.filter(function(t){ return n-t<3000; }).length/3; return (ertWay()||(subErase()?'dải nền':'không dùng'))+' | TV '+(ERT.cap.k===S.tvType?(ERT.cap.ok?'hiểu':'chưa hiểu')+(ERT.cap.low?', ít bộ nhớ':''):'chưa rõ')+' | gửi '+ERT.n+' (nét chữ '+ERT.nm+', đứng yên '+ERT.same+', chờ '+ERT.skip+', chậm '+ERT.slow+'), màu '+ERT.kb.toFixed(1)+' KB, nét '+ERT.kbm.toFixed(1)+' KB, '+l5.toFixed(1)+' lần/giây, tính '+ERT.ms.toFixed(1)+' ms, trễ '+Math.round(ERT.lag)+'/'+Math.round(ERT.lagMax)+' ms, cách '+ertEv().toFixed(0)+' ms'+(ERT.st?' | TV '+ERT.st:'')+' | màu TV '+(c.m==='h'?'HDR ':'thường ')+c[c.m].join('/')+' '+load('tvErK','vua')+(c.n?' | '+c.n:''); }
+function ertNote(){ var c=tvColGet(), rt=ERT.rate, n=Date.now(), l5=rt.filter(function(t){ return n-t<3000; }).length/3; return (ertWay()||(subErase()?ertCer()?'chờ mạng':'dải nền ('+(ERT.cap.k!==S.tvType||!ERT.cap.ok?'app TV cũ hoặc chưa trả lời':ERT.cap.low?'TV ít bộ nhớ':ertSet()==='off'?'tắt trong cài đặt':'không gửi được cho TV')+')':'không dùng'))+' | TV '+(ERT.cap.k===S.tvType?(ERT.cap.ok?'hiểu':'chưa hiểu')+(ERT.cap.low?', ít bộ nhớ':''):'chưa rõ')+' | gửi '+ERT.n+' (nét chữ '+ERT.nm+', đứng yên '+ERT.same+', chờ '+ERT.skip+', chậm '+ERT.slow+'), màu '+ERT.kb.toFixed(1)+' KB, nét '+ERT.kbm.toFixed(1)+' KB, '+l5.toFixed(1)+' lần/giây, tính '+ERT.ms.toFixed(1)+' ms, trễ '+Math.round(ERT.lag)+'/'+Math.round(ERT.lagMax)+' ms, cách '+ertEv().toFixed(0)+' ms'+(ERT.st?' | TV '+ERT.st:'')+' | màu TV '+(c.m==='h'?'HDR ':'thường ')+c[c.m].join('/')+' '+load('tvErK','vua')+(c.n?' | '+c.n:''); }
 /* ---------- the Vietnamese as it stands on this picture, told to the TV piece by piece (27/12/2026: "app tính vị trí, cỡ chữ, xuống dòng, màu; TV chỉ dán đúng như vậy") ----------
    The line is laid out once more by the very same rules (coverShow, dlgDraw) on a picture of 1920 x 1080 that is not seen; the place, width, letter
    size and colour of every piece are read from it. {o,g,a: outline, soft shadow, darkness; f: font; m: how far its letters reach above and below the baseline; r: [[x, baseline, width, letter size, colour,
@@ -5931,6 +5993,7 @@ function tvLay(html){
     if(P.length) out={o:+L.o.toFixed(3),g:+L.g.toFixed(3),a:0.88,f:subFontKey(),m:tvAsc(FONTS[subFontKey()].css,600).map(function(v){ return +v.toFixed(3); }),r:P}; if(out&&bdg){ out.bd=[bdg.l,bdg.t,bdg.w,bdg.h,bdg.F].map(function(v){ return +v.toFixed(1); }); if(S.tvType==='lg'){ out.bi=bdg.bg; out.mk=bdg.mk; } } }
   catch(e){ if(!S.laySaid){ S.laySaid=1; log('dựng câu cho TV lỗi: '+e.message); } } finally{ CVX=null; S.fitOut=sv.f; S.coverHtml=sv.h; S.coverVl=sv.v; h.style.display='none'; }
   LAYC.k=key; LAYC.html=html; LAYC.v=out; return out; }
+function tvLayNo(){ var L=ertLook(); return {o:+L.o.toFixed(3),g:+L.g.toFixed(3),a:0.88,f:subFontKey(),m:tvAsc(FONTS[subFontKey()].css,600).map(function(v){ return +v.toFixed(3); }),r:[]}; }
 var LAYG=document.createElement('canvas').getContext('2d'), LAYA={};
 /* how far the baseline is below the top of a letter's box, as a share of the letter size */
 function tvAsc(ff,fw){ var k=fw+ff; if(LAYA[k]) return LAYA[k]; LAYG.font=fw+' 200px '+ff; var m=LAYG.measureText('ÀgÝy'); return LAYA[k]=[(m.fontBoundingBoxAscent||180)/200,(m.fontBoundingBoxDescent||50)/200]; }
@@ -6041,7 +6104,7 @@ function coverVoice(c,html,vl){
 function coverWait(){ if(coverAt()&&S.running){ coverShow('<span class="wait">&nbsp;</span>');   /* the English is hidden at once, the place stays empty until the Vietnamese comes (5/12/2026: no "•••") */   /* new English line: hide it while it is being translated */
   /* on the TV too, the moment the English appears (12/2026: "làm mờ chữ phụ đề gốc hoàn toàn khi xuất hiện"): before,
      the TV hid it only when the Vietnamese came, so each new English line stayed readable for a moment */
-  if(coverOn()&&(tvIp()||tvCode().length>=4)) try{ tvSend({vi:'\u200b',en:'',who:'',speak:false}).catch(function(){}); }catch(e){} } }
+  if(coverOn()&&(tvIp()||tvCode().length>=4)) try{ tvSend({vi:'\u200b',en:'',who:'',speak:false}).catch(function(){}); ertGo(); }catch(e){} } }
 function coverHide(){ eraseStop(); dlgClear(); var c=document.getElementById('hsCoverBox'); if(c) c.hidden=true; var bd=document.getElementById('hsSubBand'); if(bd) bd.hidden=true; S.coverHtml=''; S.coverVl=null; }
 window.addEventListener('resize',function(){ if(S.coverHtml) coverShow(S.coverHtml); });
 ['dkWidth','dkBg','hsSize','dkHgt','hsLines'].forEach(function(id){ var el=document.getElementById(id); if(el) el.addEventListener(id==='hsLines'?'change':'input',function(){ setTimeout(function(){ if(S.coverHtml) coverShow(S.coverHtml); },30); }); });
@@ -7083,7 +7146,7 @@ function subBoxFrom(o,W,H){
      blurred patch of that colour instead of a black box. The middle of the last few readings, so it does not flicker */
   var cbg=''; try{ var pd=lh*0.45, zc=zColors(ocv,{x:Math.max(0,x1-pd*2)/W,y:Math.max(0,y1-pd)/H,w:Math.min(W,x2-x1+pd*4)/W,h:Math.min(H,y2-y1+pd*2)/H}); if(zc&&zc.bg) cbg=zc.bg; }catch(e){}
   if(cbg){ S.cbgs=(S.cbgs||[]).concat([cbg]).slice(-5); var ch3=[0,1,2].map(function(k){ var v=S.cbgs.map(function(h){ return parseInt(h.substr(1+k*2,2),16); }).sort(function(a,b){ return a-b; }); return v[v.length>>1]; }); cbg='#'+ch3.map(function(v){ return ('0'+v.toString(16)).slice(-2); }).join(''); }
-  S.subBox={x:x1/W,y:y1/H,w:(x2-x1)/W,h:(y2-y1)/H,lh:lh/H,xb:xb,caps:caps,n:L.length,rb:L.slice().sort(function(a,b){ return a.y-b.y; }).map(function(l){ var nm=SPK_LAB.exec(String(l.text||'').trim()), lf=nm?Math.min(0.9,(nm[0].trim().length+0.3)/Math.max(1,String(l.text).trim().length)):0; return {x:l.x/W,y:l.y/H,w:l.w/W,h:l.h/H,lf:+lf.toFixed(3)}; }),al:linesAlign(L,W)||'c',at:Date.now(),t0:S.readT0||0,cbg:cbg};
+  S.subBox={x:x1/W,y:y1/H,w:(x2-x1)/W,h:(y2-y1)/H,lh:lh/H,xb:xb,caps:caps,n:L.length,rb:L.slice().sort(function(a,b){ return a.y-b.y; }).map(function(l){ var nm=SPK_LAB.exec(String(l.text||'').trim()), lf=nm?Math.min(0.9,(nm[0].trim().length+0.3)/Math.max(1,String(l.text).trim().length)):0; return {x:l.x/W,y:l.y/H,w:l.w/W,h:l.h/H,lf:+lf.toFixed(3)}; }),al:linesAlign(L,W)||'c',at:Date.now(),t0:S.readT0||0,cbg:cbg}; pushAgain();
 }
 /* the place of the Vietnamese line on the picture: the original text with a little room around it, or the drawn area */
 /* where the game's subtitle lines are now (the lines found lately), else the subtitle area */
@@ -7546,7 +7609,7 @@ function scrBusy(){ return S.scBusy||(!ocrTwo()&&S.ocrBusy); }
 function scrTake(){ if(ocrTwo()){ S.scBusy=true; S.scOwn=1; } else { S.ocrBusy=true; S.scOwn=2; } }
 function scrFree(){ var o=S.scOwn; S.scOwn=0; if(o===1) S.scBusy=false; else if(o===2||!ocrTwo()) S.ocrBusy=false; }
 function subLocked(){ return S.ocrBusy||(S.scBusy&&!ocrTwo()); }
-S.q=[]; S.qActive=0; S.ocrBusy=false; S.ocrMask=null; S.cand=null; S.forceOcr=false;
+S.q=[]; S.qActive=0; S.ocrBusy=false; S.ocrMask=null; S.cand=null; S.forceOcr=false; setTimeout(pushTick,3000);
 var QMAX=3, ocv=document.createElement('canvas'), ocx2=ocv.getContext('2d',{willReadFrequently:true});   /* read back every time: kept in memory, not on the graphics chip (each read stalled the page, and the PS picture with it) */
 function countFree(){ usePing('t'); if(S.use.d!==today()) S.use={d:today(),k:{}}; S.use.k.free=(S.use.k.free||0)+1; save('use',S.use); keyStats(); }
 S.busyTexts=[]; S.trCache={}; S.trCacheN=[]; S.emptyTx={};
@@ -10228,9 +10291,12 @@ function spkLost(now){
   var b=S.spkBox; if(!b||b.un||b.segs.length<2||Date.now()-b.at>15000) return;
   b.segs.forEach(function(t){
     if(now.some(function(x){ return spkKey(x.t)===spkKey(t); })||spkSeen(t)||spkTaken(t)||gibberish(t)||wordsOf(t)<1) return;
-    if(b.segs.some(function(y){ return y!==t&&dice(t,y)>=0.45; })||(S.lastRaw&&dice(t,S.lastRaw)>=0.5)) return;   /* the line above read again, smeared */
+    if(b.segs.some(function(y){ return y!==t&&spkAlike(t,y,0.45); })||(S.lastRaw&&spkAlike(t,S.lastRaw,0.5))) return;   /* the line above read again, smeared */
     log('câu bị game tắt trước khi kịp dịch, vẫn dịch: '+String(t).replace(/\s+/g,' ').slice(0,70)); enqueue(t,Date.now()); });
 }
+/* is one line the other one read badly? 27/12/2026 (shop's picture 9): by the words, not by the name before them. "Kingfishers: Mm-hmm." and
+   "Kingfishers: Huh?" share most of their letters, so the second one was dropped: its English was hidden and nothing came for it */
+function spkAlike(a,b,lim){ a=String(a||'').trim(); b=String(b||'').trim(); var m=SPK_LAB.exec(a), n=SPK_LAB.exec(b); if(!m||!n) return dice(a,b)>=lim; return dice(m[0],n[0])>=0.6&&dice(a.slice(m[0].length),b.slice(n[0].length))>=lim; }
 function spkPick(txt,one){   /* one: a single line read again on its own (from the five pictures...), not the whole box */
   var sg=spkSegs(txt), labN=sg.filter(function(x){ return x.lab; }).length;
   if(one&&(sg.length<2||labN<1)) return null;
@@ -10247,7 +10313,7 @@ function spkPick(txt,one){   /* one: a single line read again on its own (from t
   S.spkBox={segs:sg.map(function(x){ return x.t; }),at:Date.now()};
   var fresh=sg.filter(function(x){ return !spkSeen(x.t); });
   /* 7/12/2026: the line above fading out is read once more, smeared ("Rirch• f oniv l conld..." under "Birch: If only I could..."): not a second speaker */
-  fresh=fresh.filter(function(x){ if(gibberish(x.t)&&!(S.tm.n&&tmFind(x.t))) return false; return !sg.some(function(y){ return y!==x&&!fresh.some(function(f){ return f===y; })&&dice(x.t,y.t)>=0.45; })&&!(S.lastRaw&&dice(x.t,S.lastRaw)>=0.5); });
+  fresh=fresh.filter(function(x){ if(gibberish(x.t)&&!(S.tm.n&&tmFind(x.t))) return false; return !sg.some(function(y){ return y!==x&&!fresh.some(function(f){ return f===y; })&&spkAlike(x.t,y.t,0.45); })&&!(S.lastRaw&&spkAlike(x.t,S.lastRaw,0.5)); });
   if(fresh.length>1&&tmRemote()) tmAsk(fresh.map(function(x){ return x.t; }));   /* the shared store for all of them at once */
   fresh=fresh.filter(function(x){ return !spkTaken(x.t); });   /* already being translated */
   if(!fresh.length){ dlgPaint(); return false; }
