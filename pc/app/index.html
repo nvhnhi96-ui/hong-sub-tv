@@ -8166,12 +8166,18 @@ function ertSrc(F,r){
   return eraseWork(E,F,r,Math.min(80,ERT.every*0.8))?E:null; }
 /* the strokes the TV needs now: the letters with their own outline and no more (here the filling has the grain of the ground and may be wider; on the
    TV a wide one is a smooth bar). Specks far from the line are left out. Compared with those the TV has: the same line is not sent again */
+var ERT_RIM=26;
 function ertMask(E,lp){
   var W=E.src.width, H=E.src.height, n=W*H, i, x, y, ac=E.acc, a, b, need=0, miss=0, extra=0; if(!E.tm||E.tm.length!==n){ E.tm=new Uint8Array(n); E.tn=new Uint8Array(n); } a=E.tm; b=E.tn; b.fill(0);
   for(i=E.ra*W;i<E.rb*W;i++) if(ac[i]>0.4){ b[i]=1; need++; } if(need<20) return {none:1};
   ertSpecks(b,W,H,E.ra,E.rb,Math.max(2,Math.round(lp*0.4)));
   var M=ERT.mk, old=M&&M.key===E.key?M.m:null; if(old) for(i=E.ra*W;i<E.rb*W;i++) if(b[i]&&!old[i]) miss++;
-  erMM(b,a,W,H,1,true,true); erMM(a,b,W,H,1,false,true); a.set(b); for(i=Math.max(W,(E.ra-3)*W);i<Math.min(n-W,(E.rb+3)*W);i++) if(b[i]){ a[i-1]=a[i+1]=a[i-W]=a[i+W]=1; }
+  /* 27/12/2026: once, by one point: the letters' own dark rim. It was by two points here and one more on the TV, so the letters of a word grew together into a bar (60 to 68% of
+     the row, up to the full row in crowded talk); the TV still softens it by one */
+  a.set(b); for(i=Math.max(W,(E.ra-3)*W);i<Math.min(n-W,(E.rb+3)*W);i++) if(b[i]){ a[i-1]=a[i+1]=a[i-W]=a[i+W]=1; }
+  /* farther out (two or three points) only what can still be told from the ground: the letters' outline and shadow, not the gaps between them */
+  var ff=E.fill; if(ff) try{ var ya=Math.max(0,E.ra-3), yb=Math.min(H,E.rb+3), sd=E.sg.getImageData(0,ya,W,yb-ya).data, c2=E.tq&&E.tq.length===n?E.tq:(E.tq=new Uint8Array(n)); erMM(b,c2,W,H,2,true,true); erMM(c2,E.tr&&E.tr.length===n?E.tr:(E.tr=new Uint8Array(n)),W,H,2,false,true); var nr=E.tr;
+    for(y=ya;y<yb;y++){ var fy=((y-ff.y)>>1); if(fy<0||fy>=ff.H) continue; for(x=0,i=y*W;x<W;x++,i++){ if(!nr[i]||a[i]) continue; var q5=(fy*ff.W+Math.min(ff.W-1,x>>1))*3, j5=((y-ya)*W+x)*4, e5=(sd[j5]-ff.c[q5])*0.3+(sd[j5+1]-ff.c[q5+1])*0.59+(sd[j5+2]-ff.c[q5+2])*0.11; if(e5>ERT_RIM||e5<-ERT_RIM) a[i]=1; } } }catch(e){}
   if(old) for(i=0;i<n;i++) if(old[i]&&!a[i]) extra++;
   if(old){ var small=miss<need*0.15&&extra<M.n*0.4; if(miss<=need*0.03&&extra<=M.n*0.15||small&&Date.now()-M.at<250) return {same:1};
     if(miss<need*0.4&&extra<M.n*0.35) for(i=E.ra*W;i<E.rb*W;i++) if(old[i]) a[i]=1; }   /* the same line, some strokes came out of a bright spot of the scene: added to those it has, so the strokes soon need no more sending */
