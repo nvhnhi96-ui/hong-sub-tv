@@ -16449,7 +16449,7 @@ function mnSum(){ var W=MN.W, H=MN.H, W1=W+1, ii=new Float64Array(W1*(H+1)); for
    the device as well (IndexedDB, as the menus: the Vietnamese of the shared store is not written down, it is asked for again): seen again, wherever it
    stands, its Vietnamese is there at once. A new card is read by itself as soon as its letters stand still on it, not waiting for the map.
    While a card is up its texts belong to it: they go where it goes and leave with it */
-var CRD={mem:[],gk:'',cur:null,ms:0,mx:0,n:0,backs:0,id:0,sv:0,ld:0,said:0,was:[]};
+var CRD={mem:[],gk:'',cur:null,ms:0,mx:0,n:0,backs:0,id:0,sv:0,ld:0,said:0,was:[],tl:0.62};
 function crdFind(L,d){
   var W=MN.W, H=MN.H, out=[], y, x, k, o;
   for(y=6;y<H-26;y++){ var n=0, a=-1; o=y*W; for(x=4;x<W;x+=8){ k=o+x; if(x<W-4&&L[k]-L[k+2*W]>26&&L[k+3*W]<105&&L[k+6*W]<112){ if(!n) a=x; n++; continue; } if(n>=11){ var c=crdLine(L,d,a,a+(n-1)*8,y); if(c&&!out.some(function(q){ return Math.abs(q.y-c.y)<5&&Math.abs(q.x-c.x)<12; })) out.push(c); } n=0; } }
@@ -16481,8 +16481,12 @@ function crdFit(A,B,r){ var bc=-1, bx=0, by=0, S9={}, f=function(x,y){ var k=x+'
   for(y=-1;y<=1;y++) for(x=-1;x<=1;x++){ c=crdNcc(sa,A.w>>1,A.h>>1,sb,B.w>>1,B.h>>1,x,y); if(c>bc){ bc=c; bx=x*2; by=y*2; } } if(bc<0.4) return {c:Math.max(0,bc),dx:bx,dy:by};   /* at half the size first, then point by point round the best */
   bc=f(bx,by); for(n=0;n<3;n++){ var gx=bx, gy=by; [[1,0],[-1,0],[0,1],[0,-1]].forEach(function(v){ var x1=gx+v[0], y1=gy+v[1]; if(Math.abs(x1)>r+1||Math.abs(y1)>r+1) return; c=f(x1,y1); if(c>bc){ bc=c; bx=x1; by=y1; } }); if(bx===gx&&by===gy) break; }
   var fr=function(m,l,h){ var q=l-2*m+h; return q<-1e-6?Math.max(-0.5,Math.min(0.5,(l-h)/(2*q))):0; }; return {c:bc,dx:bx+fr(bc,f(bx-1,by),f(bx+1,by)),dy:by+fr(bc,f(bx,by-1),f(bx,by+1))}; }
+/* piece by piece as well (about three letters each): "1/3" is not "2/3", the rest of the card being the same. The least alike of the pieces that have letters */
+function crdTiles(A,B,dx,dy){ dx=Math.round(dx); dy=Math.round(dy); var lo=1, tw=20, th=11; for(var ty=0;ty+th<=A.h;ty+=th) for(var tx=0;tx+tw<=A.w;tx+=tw){ if(tx+dx<0||ty+dy<0||tx+dx+tw>B.w||ty+dy+th>B.h) continue; var sa=0, sb=0, qa=0, qb=0, q=0, n=tw*th; for(var y=0;y<th;y++) for(var x=0,i=(ty+y)*A.w+tx,j=(ty+dy+y)*B.w+tx+dx;x<tw;x++,i++,j++){ var u=A.t[i], v=B.t[j]; sa+=u; sb+=v; qa+=u*u; qb+=v*v; q+=u*v; }
+    var va=qa-sa*sa/n, vb=qb-sb*sb/n; if(va<n*160&&vb<n*160) continue; var c=va>n*20&&vb>n*20?(q-sa*sb/n)/Math.sqrt(va*vb):0; if(c<lo) lo=c; } return lo; }
 function crdLookup(T){ var s=crdHalf(T), w=T.w>>1, h=T.h>>1, L=[]; CRD.mem.forEach(function(m){ var M=m.T; if(Math.abs(M.w-T.w)>6||Math.abs(M.h-T.h)>6) return; var ms=crdHalf(M), b=0; for(var y=-1;y<=1;y++) for(var x=-1;x<=1;x++) b=Math.max(b,crdNcc(ms,M.w>>1,M.h>>1,s,w,h,x,y)); if(b>0.5) L.push({m:m,c:b}); });
   if(!L.length) return null; L.sort(function(a,b){ return b.c-a.c; }); var best=null; L.slice(0,3).forEach(function(q){ var f=crdFit(q.m.T,T,2); q.f=f; if(!best||f.c>best.f.c) best=q; });
+  if(best.f.c>=0.8){ best.lo=crdTiles(best.m.T,T,best.f.dx,best.f.dy); if(best.lo<CRD.tl) return null; }
   return best.f.c>=0.8&&!L.slice(0,3).some(function(q){ return q!==best&&q.m.k!==best.m.k&&q.f.c>best.f.c-0.07; })?best:null; }
 function crdIn(it){ var q=CRD.cur; if(!q) return false; var x=(it.x+it.w/2)*MN.W, y=(it.y+it.h/2)*MN.H; return x>q.x&&x<q.x+q.w&&y>q.y&&y<q.y+q.h; }
 /* a text of the card that is up now: looked after here, not by the usual checks */
@@ -16516,7 +16520,7 @@ function crdClean(q){ var D=S.fl.dirty; if(!D) return; for(var y=Math.max(0,Math
 function crdKeep(q){ var L=S.fl.items.filter(function(it){ return it.crd===q.id&&it._rd; }); if(!L.length) return;
   var sg=L.map(function(it){ return it.en+'|'+(it.vi||''); }).join('~'); if(sg===q.sg) return; q.sg=sg; var k=norm(L.map(function(it){ return it.en; }).join(' ')), old=q.known; if(k.length<4) return;
   var m={k:k,T:{x:q.T0.x,y:q.T0.y,w:q.T0.w,h:q.T0.h,t:q.T0.t},it:L.map(function(it){ var c=crdCopy(it); flShift(c,-q.px/MN.W,-q.py/MN.H); return c; }),at:Date.now()};
-  CRD.mem=CRD.mem.filter(function(o){ return o!==old&&o.k!==k&&!(Math.abs(o.T.w-m.T.w)<=6&&Math.abs(o.T.h-m.T.h)<=6&&crdFit(o.T,m.T,1).c>0.9); }); CRD.mem.unshift(m); q.known=m; if(CRD.mem.length>120) CRD.mem.length=120; crdSaveSoon(); }
+  CRD.mem=CRD.mem.filter(function(o){ return o!==old&&o.k!==k&&!(Math.abs(o.T.w-m.T.w)<=6&&Math.abs(o.T.h-m.T.h)<=6&&crdFit(o.T,m.T,1).c>0.9); }); CRD.mem.unshift(m); m.vf=Date.now(); q.known=m; if(CRD.mem.length>120) CRD.mem.length=120; crdSaveSoon(); }
 function crdSaveSoon(){ if(CRD.sv) return; CRD.sv=setTimeout(function(){ CRD.sv=0; crdSave(); },5000); }
 function crdSave(){ try{ if(!CRD.gk||CRD.ld) return; kvSet('crd1|'+CRD.gk,CRD.mem.slice(0,120).map(function(m){ return {k:m.k,at:m.at,T:{x:m.T.x,y:m.T.y,w:m.T.w,h:m.T.h,t:m.T.t},it:m.it.map(function(it){ var o={}, c=null; for(var f in it){ var v=it[f]; if(f.charAt(0)!=='_'&&typeof v!=='function'&&v!==undefined) o[f]=v; } try{ c=S.fs.cache.get(norm(fsT(it))); }catch(e){} if(!c||String(c).replace(/\s+/g,' ')!==String(it.vi||'').replace(/\s+/g,' ')) delete o.vi; return o; })}; })); }catch(e){} }
 function crdGame(gk){ if(gk===CRD.gk) return; if(CRD.sv){ clearTimeout(CRD.sv); CRD.sv=0; crdSave(); } crdDrop(); CRD.gk=gk; CRD.mem=[]; if(!gk) return; CRD.ld=1;
@@ -16540,12 +16544,18 @@ function crdTick(now){
       else { var ddx=X-q.px+(q.v>6?vx*ah:0), ddy=Y-q.py+(q.v>6?vy*ah:0), dd=Math.max(Math.abs(ddx),Math.abs(ddy)); q.mv=q.v>8?1:0; q.rest=q.v<7?(q.rest||0)+1:0;
         if(q.off){ q.off=0; S.fl.items.forEach(function(it){ if(it.crd===q.id) delete it.hid; }); crdShift(q,ddx,ddy); crdDraw(q); }
         else { if(dd>0.3){ crdSlide(q,ddx,ddy); q.gone=Math.max(q.gone||0,Math.abs(q.px-q.dx),Math.abs(q.py-q.dy)); } if(!q.mv&&(q.gone>0.3&&q.rest>=2&&now-q.dAt>250||q.gone>1.1&&now-q.dAt>400)) crdDraw(q); } }
+      if(q.known&&(q.put||q.got)&&!S.fl.items.some(function(it){ return it.crd===q.id; })) q.put=q.got=q.off=0;   /* all texts were taken off the screen (the map was found to be open, or closed for a moment): put back */
       if(q.put||q.got) crdClean(q); if(q.got) crdKeep(q); } }
   CRD.was.push([now,c.x,c.y,c.w,c.h]); if(CRD.was.length>140) CRD.was.splice(0,60);
   if(!q){ q=CRD.cur={id:++CRD.id,T:T,T0:T,x:c.x,y:c.y,w:c.w,h:c.h,X:0,Y:0,px:0,py:0,v:999,ft:MN.ft||now,miss:0,seen:1,since:now,rdN:0,rdAt:0,put:0,got:0,known:null}; CRD.n++; }
   if(!q.put&&!q.got&&q.T.e>=2.5&&q.seen>=2&&q.v<=crdMax()&&CRD.mem.length){ var b=crdLookup(q.T); if(b) crdPut(q,b); }
   if(!q.put&&!q.got&&GUARD.kind==='map'&&q.seen-(q.tl||0)>=2&&q.v<=14&&now-q.since>=170&&q.rdN<3&&now-q.rdAt>1200&&!S.fl.busy&&!scrBusy()&&ocrOn()&&!viMode()&&S.running){ q.rdN++; q.rdAt=now; flRead(S.fl.seq,'k'); }
+  /* put up from the memory: read again all the same (once in 3 minutes: a count on it may have gone from 2/3 to 3/3), while it stands and nothing else is waited for. Other words there: the new reading takes its place */
+  if(q.put&&q.known&&now-(q.known.vf||0)>180000&&!q.vfN&&q.rest>=6&&now-q.put>1500&&GUARD.kind==='map'&&!S.fl.busy&&!scrBusy()&&ocrOn()&&!viMode()&&S.running){ q.vfN=1; q.rdN++; flRead(S.fl.seq,'k'); }
   crdTime(t); }
+/* the same words as in the memory? Numbers count one by one */
+function crdSame(m,L){ var dg=function(t){ return (String(t).match(/\d+/g)||[]).join(); }, us={}; L=L.filter(function(b){ return !dictJunk(b.en)&&norm(b.en).length>2; }); if(!L.length) return true;
+  return !L.some(function(b){ var bs=0, bi=-1; m.it.forEach(function(it,i){ var a=norm(it.en), c=norm(b.en), d=a===c||a.indexOf(c)>=0||c.indexOf(a)>=0&&a.length>c.length*0.6?1:dice(it.en,b.en); if(d>bs){ bs=d; bi=i; } }); return bs<0.72||dg(b.en)&&dg(m.it[bi].en)&&dg(m.it[bi].en).indexOf(dg(b.en))<0&&dg(b.en).indexOf(dg(m.it[bi].en))<0; }); }
 /* read, but another card is up by now: into the memory all the same, its Vietnamese asked for */
 function crdLater(q,L,X,Y){ L=L.filter(function(b){ return !dictJunk(b.en); }); if(!L.length) return; var k=norm(L.map(function(b){ return b.en; }).join(' ')); if(k.length<4||CRD.mem.some(function(m){ return m.k===k; })) return;
   L.forEach(function(b){ var v=fsKnown(b); if(v!=null) b.vi=fsLinesLike(b.en,v); try{ var c=b.col; if(c&&c.bg&&c.plain>=0.22){ b.bg=c.bg; b.fg=c.fg||''; } }catch(e){} });
@@ -16736,7 +16746,7 @@ function mnBare(){ var K={}; S.fl.items.forEach(function(it){ it._mnUp=false; if
   if(!document.hidden&&S.running&&S.stream&&video.videoWidth&&!S.fs.on) hub=fhSend();
   if(!hub){ try{ mnRun(); }catch(e){ mnErr(e); } if(MN.ms>25) ms=Math.max(ms,MN.ms*(MN.ps===1?1.5:4)); }
   else if(Date.now()-(MN.rlAt||0)<260) ms=PH||IOS?50:12;   /* a list on the move: the next frame at once (one at a time all the same) */
-  else if(CRD.cur&&(CRD.cur.v>5||!CRD.cur.put&&!CRD.cur.got)) ms=PH||IOS?90:25;   /* a mission's card has just come up, or is on the move */
+  else if(CRD.cur&&(CRD.cur.put||CRD.cur.got?CRD.cur.v>5:(GUARD.kind==='map'||CRD.cur.seen<4)&&Date.now()-CRD.cur.since<2500)) ms=PH||IOS?90:25;   /* a mission's card has just come up, or is on the move */
   else if(!S.fl.on||!S.fl.items.some(mnCan)) ms=PH||IOS?160:80;   /* no menu text up: 12 looks a second are enough to see one open */
   later(run,document.hidden?500:ms); } later(run,500); })();
 /* ---------- 18/12/2026 (shop: "làm mượt và nhìn đẹp như này"): calm boxes ----------
@@ -17998,6 +18008,8 @@ async function flRead0(my,first){
   /* the card went on with the map while it was read: its texts go with it. Another card is up by now: this one is only kept for the next time */
   if(crd){ var crdOn=CRD.cur===crd; blocks=blocks.filter(function(b){ var bx=(b.x+b.w/2)*MN.W, by=(b.y+b.h/2)*MN.H; return b.h<0.5&&bx>crd.T.x+crdX-6&&bx<crd.T.x+crdX+crd.w&&by>crd.T.y+crdY-4&&by<crd.T.y+crdY+crd.h; }); blocks.forEach(function(b){ if(crdOn) flShift(b,(crd.X-crdX)/MN.W,(crd.Y-crdY)/MN.H); b._rd=tm.rd; b.crd=crd.id; });
     CRD.fz=0;
+    if(crd.put&&crd.known){ if(!crdOn||crdSame(crd.known,blocks)){ if(blocks.length) crd.known.vf=Date.now(); S.fl.busy=false; return; }
+      log('bản đồ: thẻ nhiệm vụ đã đổi chữ, nhớ lại: '+blocks.map(function(b){ return String(b.en).replace(/\s+/g,' ').slice(0,30); }).join(' | ').slice(0,120)); CRD.mem=CRD.mem.filter(function(m){ return m!==crd.known; }); crd.known=null; crd.put=0; S.fl.items=S.fl.items.filter(function(it){ return it.crd!==crd.id; }); }
     if(!crdOn){ crdLater(crd,blocks,crdX,crdY); S.fl.busy=false; return; } if(blocks.length){ crd.got=Date.now(); crd.px=crd.dx=crd.X; crd.py=crd.dy=crd.Y; crd.dAt=crd.got; crd.gone=0; } }
   blocks.forEach(function(b){
     if(!crd&&GUARD.kind==='map'&&(crdOwn(b)||(!CRD.cur||CRD.cur.put||CRD.cur.got||CRD.cur.rdN<3)&&crdWas(b,tm.rd))) return;
