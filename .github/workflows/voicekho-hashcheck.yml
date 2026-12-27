@@ -1,0 +1,41 @@
+name: Kho long tieng - so ban Excel moi bang ma bam (chi doc)
+on:
+  push:
+    branches: [ kho-long-tieng ]
+    paths: [ 'voicekho/hashcheck.py' ]
+permissions:
+  contents: write    # only to save the hash lists on branch kiem-tra-giong
+  id-token: write
+jobs:
+  kho:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env: { PYTHONIOENCODING: utf-8, PYTHONUNBUFFERED: '1', KHO_GH: '1' }
+        run: python voicekho/hashcheck.py kho
+      - uses: actions/upload-artifact@v4
+        with: { name: kho-hash, path: kho.txt, retention-days: 2 }
+  check:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: { part: [0, 1, 2, 3, 4, 5] }
+    steps:
+      - uses: actions/checkout@v4
+      - env: { PYTHONIOENCODING: utf-8, PYTHONUNBUFFERED: '1' }
+        run: python voicekho/hashcheck.py check ${{ matrix.part }} 6
+      - uses: actions/upload-artifact@v4
+        with: { name: 'noclip-${{ matrix.part }}', path: 'noclip-${{ matrix.part }}.txt', retention-days: 2 }
+  merge:
+    needs: [ kho, check ]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+      - env: { PYTHONIOENCODING: utf-8, PYTHONUNBUFFERED: '1' }
+        run: python voicekho/hashcheck.py merge
+      - run: |
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch -q origin kiem-tra-giong && git checkout -q -B kiem-tra-giong origin/kiem-tra-giong
+          mkdir -p voicekho/ket-qua-27 && cp out27/*.txt voicekho/ket-qua-27/
+          git add voicekho/ket-qua-27 && git commit -qm "Kết quả so bản Excel GTA VI 27/12 (chỉ mã băm)" && git push -q origin kiem-tra-giong
