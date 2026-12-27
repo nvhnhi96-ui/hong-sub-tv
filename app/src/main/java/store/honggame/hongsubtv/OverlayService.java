@@ -603,7 +603,10 @@ public class OverlayService extends Service {
                 bo.inJustDecodeBounds = true; android.graphics.BitmapFactory.decodeByteArray(d, 0, d.length, bo);
                 int most = Math.round((float) (j.optDouble("ziw", w) * getResources().getDisplayMetrics().widthPixels));
                 bo.inJustDecodeBounds = false; bo.inSampleSize = most > 0 && bo.outWidth >= most * 2 ? 2 : 1;   // drawn far bigger than this TV shows it: half is enough
+                final int np = j.optInt("np", 0);
+                bo.inPremultiplied = np == 0; bo.inMutable = np > 0;
                 bm0 = android.graphics.BitmapFactory.decodeByteArray(d, 0, d.length, bo);
+                if (np > 0 && bm0 != null) bm0 = Erase.plain(bm0, np);
             } catch (Throwable e) { bm0 = null; }
         }
         final android.graphics.Bitmap bm = bm0;
@@ -632,7 +635,9 @@ public class OverlayService extends Service {
                 DisplayMetrics dmi = new DisplayMetrics();
                 wm.getDefaultDisplay().getRealMetrics(dmi);
                 int Wi = dmi.widthPixels, Hi = dmi.heightPixels;
-                FrameLayout.LayoutParams fli = new FrameLayout.LayoutParams(Math.max(1, (int) Math.round(iw * Wi)), Math.max(1, (int) Math.round(ih * Hi)));
+                int wi = Math.max(1, (int) Math.round(iw * Wi)), hi = Math.max(1, (int) Math.round(ih * Hi));
+                if (Math.abs(wi - bm.getWidth()) <= 2 && Math.abs(hi - bm.getHeight()) <= 2) { wi = bm.getWidth(); hi = bm.getHeight(); }   // drawn for this very size: point for point (one point less in height blurred every row of it, 27/12/2026)
+                FrameLayout.LayoutParams fli = new FrameLayout.LayoutParams(wi, hi);
                 fli.leftMargin = (int) Math.round(ix * Wi);
                 fli.topMargin = (int) Math.round(iy * Hi);
                 if (Build.VERSION.SDK_INT >= 26) tv.setAutoSizeTextTypeWithDefaults(TextView.AUTO_SIZE_TEXT_TYPE_NONE);
@@ -1484,7 +1489,7 @@ public class OverlayService extends Service {
             nr.sync(prefs.code());
             JSONObject x = new JSONObject().put("ip", LanServer.ip());
             if (crash != null && !crash.isEmpty()) x.put("crash", crash.length() > 380 ? crash.substring(0, 380) : crash);
-            x.put("er", 3).put("model", android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL).put("low", Erase.low).put("hdr", Erase.hdr(this)); x.put("tl", Diag.brief(crash != null && !crash.isEmpty() ? 420 : 800));   // what the TV drew and received, for Hóng Sub's report
+            x.put("er", 4).put("model", android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL).put("low", Erase.low).put("hdr", Erase.hdr(this)); x.put("tl", Diag.brief(crash != null && !crash.isEmpty() ? 420 : 800));   // what the TV drew and received, for Hóng Sub's report
             viaNr = nr.tell(new JSONObject().put("kind", kind).put("vi", "tv " + Updater.current(this)).put("en", pack(x)));
         } catch (Exception ignored) { }
         /* honggame.store too, for a computer still on an older Hóng Sub: every hello, every other alive */
