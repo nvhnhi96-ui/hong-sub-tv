@@ -19,6 +19,8 @@ jobs:
       mode: ${{ steps.m.outputs.mode }}
       bparts: ${{ steps.m.outputs.bparts }}
       vparts: ${{ steps.m.outputs.vparts }}
+      verparts: ${{ steps.m.outputs.verparts }}
+      asr: ${{ steps.m.outputs.asr }}
       maxp: ${{ steps.m.outputs.maxp }}
       rel: ${{ steps.r.outputs.rel }}
     steps:
@@ -31,6 +33,7 @@ jobs:
           import json; r = json.load(open('voicekho/named27.json'))
           print('mode=' + r['mode']); print('bparts=' + json.dumps(list(range(r['backup_parts']))))
           print('vparts=' + json.dumps(r.get('only') or list(range(r['parts'])))); print('maxp=' + str(r['max']))
+          print('verparts=' + json.dumps(r.get('verify') or r.get('only') or list(range(r['parts'])))); print('asr=' + r.get('asr', 'small'))
           PY
       - name: Counts (read only)
         env: { PYTHONIOENCODING: utf-8, KHO_GH: '1' }
@@ -100,7 +103,7 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }
       - run: sudo apt-get -qq update && sudo apt-get -qq install -y ffmpeg >/dev/null && pip install -q zerotts vieneu faster-whisper soundfile numpy
-      - env: { PYTHONIOENCODING: utf-8, PYTHONUNBUFFERED: '1', KHO_GH: '1', ASR_MODEL: small }
+      - env: { PYTHONIOENCODING: utf-8, PYTHONUNBUFFERED: '1', KHO_GH: '1', ASR_MODEL: '${{ needs.setup.outputs.asr }}' }
         run: SPEC=$(python -c "import json;print(json.load(open('voicekho/named27.json')).get('spec','named27.tsv.gz'))") python voicekho/build27.py voice ${{ matrix.part }} $(python -c "import json;print(json.load(open('voicekho/named27.json'))['parts'])")
   verify:
     needs: [ setup, live ]
@@ -110,11 +113,11 @@ jobs:
     strategy:
       fail-fast: false
       max-parallel: ${{ fromJSON(needs.setup.outputs.maxp) }}
-      matrix: { part: '${{ fromJSON(needs.setup.outputs.vparts) }}' }
+      matrix: { part: '${{ fromJSON(needs.setup.outputs.verparts) }}' }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }
       - run: sudo apt-get -qq update && sudo apt-get -qq install -y ffmpeg >/dev/null && pip install -q faster-whisper soundfile numpy
-      - env: { PYTHONIOENCODING: utf-8, PYTHONUNBUFFERED: '1', KHO_GH: '1', ASR_MODEL: small }
+      - env: { PYTHONIOENCODING: utf-8, PYTHONUNBUFFERED: '1', KHO_GH: '1', ASR_MODEL: '${{ needs.setup.outputs.asr }}' }
         run: SPEC=$(python -c "import json;print(json.load(open('voicekho/named27.json')).get('spec','named27.tsv.gz'))") python voicekho/build27.py verify ${{ matrix.part }} $(python -c "import json;print(json.load(open('voicekho/named27.json'))['parts'])")
