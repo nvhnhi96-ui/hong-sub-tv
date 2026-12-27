@@ -30,4 +30,11 @@ for k, Z in J.items():
     np.savez_compressed(f'{OUT}/mep_{k}.npz', p=A.astype(np.uint8), a=(a * 255).astype(np.uint8))
     g = np.array(Image.open(f"{D}/{'sens' if k.startswith('sens') else 'gta_settings'}.jpg").convert('RGB').resize((1920, 1080))).astype(np.float32); tv = gia_tv.tv(A, a, g); c = tv[500:1100, 200:1267] if k.startswith('sens') else tv[60:660, 300:1367]
     Image.fromarray(c.astype(np.uint8)).save(f'{OUT}/mep_{k}.png'); post({'kind': 'zone', 'zclr': 1, 'vi': ''}); time.sleep(.6)
+# the patch of a subtitle line, its strokes and colours told the three ways, over black (the colours as handed over) and over its scene as the TV shows it
+T = json.load(open(D + '/tin.json'))['cau']; m = next(q for q in T if q['name'] == 'canh_sang') if any(q['name'] == 'canh_sang' for q in T) else T[0]; sid = 900
+for n in (0, 1, 2):
+    sid += 1; post(dict(m['sub'][1], sid=sid, mid='mm%d' % sid)); e = dict(m['er'][1], n=sid, sid=sid, np=n); e.pop('ah', None); e['k'] = 7000 + n; post(e); time.sleep(.6); nen('den'); A = shot(); post(e | {'n': sid + 100}); nen('xam'); G = shot(); a = np.clip(1 - (G - A).mean(2) / np.maximum(1, xam0 - den0).mean(2), 0, 1)
+    g = np.array(Image.open(f"{D}/{m['name']}.jpg").convert('RGB').resize((1920, 1080))).astype(np.float32); y, x = np.where(a > .1); R['thoai_np%d' % n] = [int(len(y)), [int(v) for v in (x.min(), y.min(), x.max(), y.max())] if len(y) else None, float(A.max())]
+    if len(y): Y = max(0, int(y.min()) - 40); X = max(0, (int(x.min()) + int(x.max())) // 2 - 420); Image.fromarray(gia_tv.tv(A, a, g)[Y * 2:Y * 2 + 720, X * 2:X * 2 + 1280].astype(np.uint8)).save(f'{OUT}/mep_thoai_np{n}.png')
+    post({'kind': 'clr', 'vi': '', 'sid': sid}); time.sleep(.5)
 print('MEP', json.dumps(R)); json.dump(R, open(f'{OUT}/mep.json', 'w')); print(adb('logcat', '-d', '-s', 'AndroidRuntime:E')[-1500:]); adb('forward', '--remove', 'tcp:8765')
