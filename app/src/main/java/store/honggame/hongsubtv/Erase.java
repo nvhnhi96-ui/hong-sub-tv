@@ -217,6 +217,8 @@ final class Erase {
 
     private static boolean in(byte m) { return m > 0 && m < 6; }
     /** clearness (0..255) to the power 1 / 2.2, of 256 */
+    /** the soft points round the strokes: the shop's TV loses a part of their colour (27/12/2026 17:36, measured on its pictures: 23% darker where a point is 40% covered), so they are told brighter */
+    private static final int[] LIFT = {256, 420, 350, 305, 276, 256, 256};
     private static final int[] POW = new int[256];
     static { for (int i = 0; i < 256; i++) POW[i] = (int) Math.round(256 * Math.pow(i / 255.0, 1 / 2.2)); }
 
@@ -271,7 +273,7 @@ final class Erase {
                 int a = xi[x] * 3, b = Math.min(cw - 1, xi[x] + 1) * 3, u = xf[x], nz = gr > 0 ? noise[(int) ((i * 31L + y * 7L) % 4099)] * gr / 16 : 0;
                 int R = ((row[a] * (256 - u) + row[b] * u) >> 16) + nz, G = ((row[a + 1] * (256 - u) + row[b + 1] * u) >> 16) + nz, B = ((row[a + 2] * (256 - u) + row[b + 2] * u) >> 16) + nz;
                 if (np > 0) {   // as the bytes lie in a picture: red first, clearness last
-                    int al = m * 51, k = np == 2 ? POW[al] : 256;
+                    int al = m * 51, k = np == 2 ? POW[al] : LIFT[m];
                     px[i] = al << 24 | ((B < 0 ? 0 : B > 255 ? 255 : B) * k >> 8) << 16 | ((G < 0 ? 0 : G > 255 ? 255 : G) * k >> 8) << 8 | (R < 0 ? 0 : R > 255 ? 255 : R) * k >> 8;
                     continue;
                 }
