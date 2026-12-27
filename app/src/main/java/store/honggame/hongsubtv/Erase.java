@@ -86,6 +86,7 @@ final class Erase {
     private int turn = 0;
     private String snd = "";
     private long lastN = 0, key = -1;
+    private int np;                     // how the colours of half-clear points are handed over (plain)
     private int W, H, cw, ch, gr;       // the strokes: points, the grid of colours over them, how grainy the ground is
     private byte[] mask, noise;         // how much of each point is covered (0..5), its own grain
     private int[] px, xi, xf;
@@ -142,7 +143,7 @@ final class Erase {
             if (!im.isEmpty()) {
                 c = im.length() < 120_000 && im.startsWith("E1:") ? strokes(im, j.optInt("gr", 0)) : null;
                 if (c == null) return;
-                key = j.optLong("k", 0);
+                key = j.optLong("k", 0); np = j.optInt("np", 0);
                 rx = j.optDouble("x", 0); ry = j.optDouble("y", 0); rw = j.optDouble("w", 0); rh = j.optDouble("h", 0);
                 if (!(rw > 0.005 && rw < 1.2 && rh > 0.005 && rh < 0.6)) { key = -1; return; }
             } else {
@@ -204,12 +205,49 @@ final class Erase {
             for (int q = Math.max(0, y - 1); q <= y + 1 && q < h; q++) { int b = q * w + x; c += a[b] + (x > 0 ? a[b - 1] : 0) + (x < w - 1 ? a[b + 1] : 0); }
             mask[o] = (byte) Math.min(5, c);
         }
+        for (int y = 0, o = 0; y < h; y++) for (int x = 0; x < w; x++, o++)   // clear, but beside a stroke: keeps the colour (np 1)
+            if (mask[o] == 0 && (x > 0 && in(mask[o - 1]) || x < w - 1 && in(mask[o + 1]) || y > 0 && in(mask[o - w]) || y < h - 1 && in(mask[o + w]))) mask[o] = 6;
         if (gr > 0) {
             if (noise == null) { noise = new byte[4099]; java.util.Random rd = new java.util.Random(7); for (int q = 0; q < noise.length; q++) noise[q] = (byte) Math.round((rd.nextFloat() + rd.nextFloat() - 1) * 39); }   // sixteenths: 2.45 times the strength at most
         }
         if (xi == null || xi.length < w) { xi = new int[w]; xf = new int[w]; }
         for (int x = 0; x < w; x++) { float f = Math.max(0, Math.min(cw - 1, (x + .5f) * cw / w - .5f)); xi[x] = (int) f; xf[x] = Math.round((f - (int) f) * 256); }
         return s;
+    }
+
+    private static boolean in(byte m) { return m > 0 && m < 6; }
+    /** clearness (0..255) to the power 1 / 2.2, of 256 */
+    private static final int[] POW = new int[256];
+    static { for (int i = 0; i < 256; i++) POW[i] = (int) Math.round(256 * Math.pow(i / 255.0, 1 / 2.2)); }
+
+    /**
+     * 27/12/2026 (shop, 2 pictures of a Sony BRAVIA with HDR on: a thin dark line round every patch, the letters outside one thinner than those in it).
+     * An app hands over its half-clear points with the colour already multiplied by the clearness. With HDR this TV multiplies once more: every soft
+     * edge comes out dark, and so does a hard one, because the TV makes 2160 lines of these 1080 and puts half-clear points between. So the picture
+     * is handed over with its plain colours, and the clear points right beside it have the colour of their neighbours (np 1). np 2: for a TV
+     * that mixes in light. src: read without multiplying (inPremultiplied false)
+     */
+    static Bitmap plain(Bitmap src, int np) {
+        final int w = src.getWidth(), h = src.getHeight(), n = w * h;
+        if (src.isPremultiplied() || !src.isMutable() || src.getConfig() != Bitmap.Config.ARGB_8888 || src.getRowBytes() != w * 4) { src.setPremultiplied(true); return src; }
+        int[] p = new int[n];
+        src.copyPixelsToBuffer(java.nio.IntBuffer.wrap(p));
+        if (np == 2) {
+            for (int i = 0; i < n; i++) { int v = p[i], a = v >>> 24; if (a == 255) continue; int k = POW[a]; p[i] = a == 0 ? 0 : a << 24 | ((v >> 16 & 255) * k >> 8) << 16 | ((v >> 8 & 255) * k >> 8) << 8 | (v & 255) * k >> 8; }
+        } else {
+            for (int i = 0; i < n; i++) if (p[i] >>> 24 == 0) p[i] = 0;
+            int[] q = p.clone();
+            for (int y = 0, i = 0; y < h; y++) for (int x = 0; x < w; x++, i++) {
+                if (p[i] != 0) continue;
+                int r = 0, g = 0, b = 0, c = 0;
+                for (int yy = Math.max(0, y - 1); yy <= y + 1 && yy < h; yy++) for (int xx = Math.max(0, x - 1); xx <= x + 1 && xx < w; xx++) { int v = p[yy * w + xx]; if (v >>> 24 == 0) continue; r += v & 255; g += v >> 8 & 255; b += v >> 16 & 255; c++; }
+                if (c > 0) q[i] = (b / c) << 16 | (g / c) << 8 | r / c;
+            }
+            p = q;
+        }
+        src.copyPixelsFromBuffer(java.nio.IntBuffer.wrap(p));
+        src.setPremultiplied(true);   // only says so: the points stay as they are
+        return src;
     }
 
     /** the grid of colours laid smoothly over the strokes: 3 bytes a colour, or 2 (through the relay) */
@@ -228,9 +266,15 @@ final class Erase {
             for (int q = 0; q < row.length; q++) row[q] = g[y0 * cw * 3 + q] * (256 - t) + g[y1 * cw * 3 + q] * t;
             for (int x = 0; x < W; x++, i++) {
                 int m = mask[i];
-                if (m == 0) { px[i] = 0; continue; }
+                if (m == 0 || m == 6 && np != 1) { px[i] = 0; continue; }
+                if (m == 6) m = 0;
                 int a = xi[x] * 3, b = Math.min(cw - 1, xi[x] + 1) * 3, u = xf[x], nz = gr > 0 ? noise[(int) ((i * 31L + y * 7L) % 4099)] * gr / 16 : 0;
                 int R = ((row[a] * (256 - u) + row[b] * u) >> 16) + nz, G = ((row[a + 1] * (256 - u) + row[b + 1] * u) >> 16) + nz, B = ((row[a + 2] * (256 - u) + row[b + 2] * u) >> 16) + nz;
+                if (np > 0) {   // as the bytes lie in a picture: red first, clearness last
+                    int al = m * 51, k = np == 2 ? POW[al] : 256;
+                    px[i] = al << 24 | ((B < 0 ? 0 : B > 255 ? 255 : B) * k >> 8) << 16 | ((G < 0 ? 0 : G > 255 ? 255 : G) * k >> 8) << 8 | (R < 0 ? 0 : R > 255 ? 255 : R) * k >> 8;
+                    continue;
+                }
                 px[i] = (m * 51) << 24 | (R < 0 ? 0 : R > 255 ? 255 : R) << 16 | (G < 0 ? 0 : G > 255 ? 255 : G) << 8 | (B < 0 ? 0 : B > 255 ? 255 : B);
             }
         }
@@ -240,7 +284,8 @@ final class Erase {
             if (b != null && b.getAllocationByteCount() >= W * H * 4) b.reconfigure(W, H, Bitmap.Config.ARGB_8888);
             else buf[turn] = b = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
         }
-        b.setPixels(px, 0, W, 0, 0, W, H);
+        if (np > 0) b.copyPixelsFromBuffer(java.nio.IntBuffer.wrap(px, 0, W * H));   // as they are: setPixels would multiply them
+        else b.setPixels(px, 0, W, 0, 0, W, H);
         return b;
     }
 
