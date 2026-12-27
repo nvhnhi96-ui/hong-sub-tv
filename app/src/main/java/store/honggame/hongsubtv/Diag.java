@@ -61,7 +61,7 @@ final class Diag {
     }
 
     static String counts() {
-        return "nhan mang-nha " + rxLan + " ma " + rxNr + " web " + rxWeb + " trung " + dup + " hien " + subs + " o-chu " + boxes + (Erase.shown > 0 ? " mieng-che " + Erase.shown + " dan " + Erase.ms + "/" + Erase.max + "ms bo " + Erase.drop : "");
+        return "nhan mang-nha " + rxLan + " ma " + rxNr + " web " + rxWeb + " trung " + dup + " hien " + subs + " o-chu " + boxes + (Erase.shown > 0 ? " mieng-che " + Erase.shown + " dan " + Erase.ms + "/" + Erase.max + "ms muon " + Erase.late + " tat " + Erase.gone : "");
     }
 
     /** for "alive": what was drawn, the counters, then the newest diary lines, as much as fits */
