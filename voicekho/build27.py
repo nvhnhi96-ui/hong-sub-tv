@@ -320,10 +320,29 @@ def diag(P, N):
         subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-i', '/tmp/bad.wav', '-b:a', '64k', '/tmp/bad.mp3'], check=True)
     encrypt(['/tmp/diag.jsonl'] + (['/tmp/bad.mp3'] if pick else []), 'enc', 'key')
 
+def dump():
+    """every row the kho worker gives now (id, en, vi, who, gd), gzip, encrypted: for checking against the owner's Excel"""
+    rows, after, pages = [], 0, 0
+    while True:
+        u = build.KHO_CF + '/gh/lines?n=10000&after=%d&game=%s' % (after, urllib.parse.quote(GAME))
+        for k in range(6):
+            try:
+                b = json.load(urllib.request.urlopen(urllib.request.Request(u, headers={'Authorization': 'Bearer ' + build.token('hongsub-kho'), **build.UA}), timeout=120)); break
+            except Exception as e:
+                if k == 5: raise
+                time.sleep(5 + 10 * k)
+        rows += b['r']; pages += 1; after = b['last']
+        if not b['more']: break
+    meta = {k: v for k, v in b.items() if k not in ('r',)}
+    print('DUMP rows', len(rows), 'pages', pages, 'last page meta', json.dumps(meta)[:300])
+    with gzip.open('/tmp/kho.json.gz', 'wt', encoding='utf-8') as f: json.dump(rows, f, ensure_ascii=False)
+    encrypt(['/tmp/kho.json.gz'], 'enc', 'key')
+
 if __name__ == '__main__':
     a = sys.argv[1]
     if a == 'check': check()
     elif a == 'backup': backup(int(sys.argv[2]), int(sys.argv[3]))
     elif a == 'voice': voice(int(sys.argv[2]), int(sys.argv[3]))
     elif a == 'verify': verify(int(sys.argv[2]), int(sys.argv[3]))
+    elif a == 'dump': dump()
     elif a == 'diag': diag(int(sys.argv[2]), int(sys.argv[3]))
