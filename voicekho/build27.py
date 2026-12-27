@@ -1,0 +1,267 @@
+"""GTA VI, named characters, owner's rules of 27/12/2026 (chose "Bản cảm xúc" 14:35Z):
+each named character has its own ZeroTTS voice (male/female by the Excel), reads the whole line (stage directions like
+[cười] are not read: a laugh / sigh cue becomes a real laugh / sigh made by VieNeu v3 Turbo, Apache-2.0, in the
+character's own voice), and the line's expression is applied (louder and harder when angry, breathy whisper, ...).
+Every clip is checked by an independent recogniser (faster-whisper): a take that drops words is made again, and an
+emotional take that is harder to understand than the plain one falls back to the plain one.
+
+The repository is public: voicekho/named27.tsv.gz holds only line hashes + voice + expression; the text is read from
+the kho by hash (GitHub token of this branch). Nothing with the translation leaves a job unencrypted.
+
+  python build27.py check                 how many of the named lines the kho has now (read only)
+  python build27.py backup P N            old clips of part P of N -> encrypted asset of the draft release REL_ID
+  python build27.py voice P N             voice part P of N; DRY=1: nothing uploaded, a sample + numbers, encrypted
+"""
+import os, re, sys, json, gzip, time, random, tarfile, io, subprocess, tempfile, signal, urllib.request, urllib.parse
+from collections import Counter
+D = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, D); sys.path.insert(0, os.path.join(D, '..', 'voices'))
+import build
+GAME = 'grand theft auto vi'
+PUB = os.path.join(D, 'nghe27.pub.pem')
+
+def spec():
+    out = []
+    for l in gzip.open(os.path.join(D, 'named27.tsv.gz'), 'rt'):
+        h, v, e, n = l.rstrip('\n').split('\t'); out.append((h, v, e, int(n)))
+    return out
+
+def kho():
+    K = {}
+    for x in build.kho_lines(GAME): K.setdefault(build.lhash(x['vi']), x['vi'])
+    return K
+
+def encrypt(files, outdir, tag):
+    os.makedirs(outdir, exist_ok=True); k = os.urandom(32).hex()
+    for f in files:
+        subprocess.run(['openssl', 'enc', '-aes-256-cbc', '-pbkdf2', '-salt', '-pass', 'pass:' + k, '-in', f,
+                        '-out', os.path.join(outdir, os.path.basename(f) + '.enc')], check=True)
+    subprocess.run(['openssl', 'pkeyutl', '-encrypt', '-pubin', '-inkey', PUB, '-out', os.path.join(outdir, tag + '.key.enc')], input=k.encode(), check=True)
+
+def part_of(items, P, N): return [x for i, x in enumerate(items) if i * N // len(items) == P]
+
+# ---------------------------------------------------------------- check (read only)
+def check():
+    S, K = spec(), kho()
+    have = [s for s in S if s[0] in K]
+    print('CHECK named unique', len(S), 'rows', sum(s[3] for s in S))
+    print('CHECK in kho now unique', len(have), 'rows', sum(s[3] for s in have))
+    print('CHECK not in kho unique', len(S) - len(have), 'rows', sum(s[3] for s in S) - sum(s[3] for s in have))
+    print('CHECK kho lines total', len(K))
+
+# ---------------------------------------------------------------- backup of the clips that will be replaced
+def backup(P, N):
+    S = spec(); nc = set(gzip.open(os.path.join(D, 'noclip27.txt.gz'), 'rt').read().split())
+    hs = [s[0] for s in part_of(S, P, N) if s[0] not in nc]      # lines with no clip are not asked (a missing clip may cost)
+    buf = io.BytesIO(); tf = tarfile.open(fileobj=buf, mode='w'); got = miss = 0; t0 = time.time()
+    from concurrent.futures import ThreadPoolExecutor
+    def one(h):
+        for k in range(4):
+            try:
+                return h, urllib.request.urlopen(urllib.request.Request(build.STORE + '/a/' + urllib.parse.quote(GAME) + '/' + h, headers=build.UA), timeout=60).read()
+            except urllib.error.HTTPError as e:
+                if e.code == 404: return h, None
+            except Exception: pass
+            time.sleep(2 + 3 * k)
+        return h, b''
+    with ThreadPoolExecutor(8) as ex:
+        for h, b in ex.map(one, hs):
+            if b:
+                ti = tarfile.TarInfo(h + '.mp3'); ti.size = len(b); tf.addfile(ti, io.BytesIO(b)); got += 1
+            else: miss += 1
+    tf.close(); open('/tmp/giong-cu-%02d.tar' % P, 'wb').write(buf.getvalue())
+    print('BACKUP part', P, 'asked', len(hs), 'saved', got, 'missing', miss, 'MB %.1f' % (len(buf.getvalue()) / 1e6), 's', round(time.time() - t0))
+    encrypt(['/tmp/giong-cu-%02d.tar' % P], 'enc', 'giong-cu-%02d' % P)
+
+# ---------------------------------------------------------------- voicing
+SR = None
+def ff(w, filt):
+    import soundfile as sf
+    with tempfile.TemporaryDirectory() as td:
+        a, b = td + '/a.wav', td + '/b.wav'; sf.write(a, w, SR)
+        subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-i', a, '-af', filt, b], check=True)
+        return sf.read(b, dtype='float32')[0].reshape(-1)
+def pt(st, tempo):
+    f = 2 ** (st / 12.0); return 'asetrate=%d,aresample=%d,atempo=%.4f' % (int(SR * f), SR, tempo / f)
+WHISPER = "afftfilt=real='hypot(re,im)*cos((random(0)*2-1)*2*3.14)':imag='hypot(re,im)*sin((random(1)*2-1)*2*3.14)':win_size=512:overlap=0.75,highpass=f=300,volume=0.9"
+LOUD = ',acompressor=threshold=-20dB:ratio=6:makeup=6,volume=1.6,alimiter=limit=0.95'
+FX = {   # the "Bản cảm xúc" the owner chose (test of 27/12), per expression of the Excel
+    'calm': None,
+    'strong': lambda: pt(0.5, 1.06) + ',acompressor=threshold=-20dB:ratio=4:makeup=4,volume=1.25,alimiter=limit=0.95',
+    'angry': lambda: pt(1.5, 1.12) + LOUD,
+    'excited': lambda: pt(1.5, 1.08) + ',volume=1.25,alimiter=limit=0.95',
+    'slow': lambda: pt(-1.0, 0.9) + ',volume=0.9',
+    'sad': lambda: pt(-1.5, 0.85) + ',lowpass=f=5000,volume=0.75',
+    'sigh': lambda: pt(-1.0, 0.9) + ',volume=0.85',
+    'pain': lambda: pt(-0.5, 0.92) + ',vibrato=f=6:d=0.2,volume=0.9',
+    'scared': lambda: pt(2.0, 1.15) + ',vibrato=f=7:d=0.25,volume=1.2',
+    'worried': lambda: pt(1.0, 1.06) + ',vibrato=f=6:d=0.12',
+    'laugh': lambda: pt(1.0, 1.05),
+    'whisper': lambda: pt(0, 0.95) + ',' + WHISPER}
+CUE_SOUND = [(re.compile(r'cười|khúc khích'), 'laugh'), (re.compile(r'thở dài|thở ra'), 'sigh')]
+CUE_WHISPER = re.compile(r'thì thầm|lẩm bẩm|nói thầm|thầm thì')
+def cue_kind(c):
+    c = c.lower()
+    for rx, k in CUE_SOUND:
+        if rx.search(c): return k
+    return None
+
+class Voices:
+    def __init__(self):
+        global SR
+        import numpy as np
+        from zerotts import ZeroTTS
+        self.np = np
+        self.zt = ZeroTTS.from_pretrained('zeroweight-ai/ZeroTTS', intra_op_num_threads=4); SR = self.zt.sample_rate
+        SEED = 'Hôm nay trời đẹp, mình đi dạo một vòng quanh thành phố rồi ghé quán cà phê quen, ngồi nói chuyện với mấy người bạn cũ cho tới chiều.'
+        import soundfile as sf
+        for name, (base, st) in {'huuduc_tram': ('huuduc', -3.0), 'tiendat_tre': ('tiendat', 2.0), 'maichi_tram': ('maichi', -2.0)}.items():
+            w = ff(self.raw(SEED, base, 1), pt(st, 1.0)); p = '/tmp/%s.wav' % name; sf.write(p, w, SR)
+            self.zt.clone_voice(p, name=name, tags=['tạo từ ' + base])
+        self.vn = None; self.snd = {}
+        from hs_voice import split_text
+        self.split = split_text
+    def raw(self, text, voice, seed):
+        try: w = self.zt.synthesize(text, voice=voice, seed=seed)
+        except TypeError: w = self.zt.synthesize(text, voice=voice)
+        return self.np.asarray(w, dtype=self.np.float32).reshape(-1)
+    def say(self, text, voice, seed):
+        np = self.np; out = []
+        for p in [q for p in self.split(text) for q in build.hard_cut(p)]:
+            signal.alarm(90)
+            try: out += [self.raw(p, voice, seed), np.zeros(int(SR * 0.1), np.float32)]
+            finally: signal.alarm(0)
+        return np.concatenate(out[:-1]) if out else np.zeros(0, np.float32)
+    def sound(self, kind, voice):
+        """a laugh or a sigh in the character's own voice (VieNeu v3 Turbo cue, reference = a ZeroTTS read); 3 takes kept"""
+        key = (kind, voice)
+        if key not in self.snd:
+            np = self.np
+            if self.vn is None:
+                from vieneu import Vieneu
+                self.vn = Vieneu(); self.vsr = getattr(self.vn, 'sample_rate', 48000)
+            import soundfile as sf
+            ref = '/tmp/ref_%s.wav' % voice
+            if not os.path.exists(ref): sf.write(ref, self.raw('Hôm nay trời đẹp, mình đi dạo một vòng rồi ghé quán quen ngồi nói chuyện với bạn bè.', voice, 1), SR)
+            takes = []
+            for _ in range(3):
+                w = np.asarray(self.vn.infer('[cười]' if kind == 'laugh' else '[thở dài]', ref_audio=ref), dtype=np.float32).reshape(-1)
+                with tempfile.TemporaryDirectory() as td:
+                    sf.write(td + '/a.wav', w, self.vsr)
+                    subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-i', td + '/a.wav', '-ar', str(SR), '-ac', '1', td + '/b.wav'], check=True)
+                    takes.append(sf.read(td + '/b.wav', dtype='float32')[0].reshape(-1))
+            self.snd[key] = takes
+        return random.choice(self.snd[key])
+
+ASR = None
+def words(s):
+    import unicodedata
+    s = unicodedata.normalize('NFC', s.lower()); s = re.sub(r'[^\w\s]', ' ', s); return s.split()
+def wer(ref, hyp):
+    r, h = words(ref), words(hyp); d = list(range(len(h) + 1))
+    for i in range(1, len(r) + 1):
+        prev, d[0] = d[0], i
+        for j in range(1, len(h) + 1):
+            cur = d[j]; d[j] = min(d[j] + 1, d[j - 1] + 1, prev + (r[i - 1] != h[j - 1])); prev = cur
+    return d[len(h)] / max(len(r), 1)
+def heard(w):
+    import soundfile as sf
+    global ASR
+    if ASR is None:
+        from faster_whisper import WhisperModel
+        ASR = WhisperModel(os.environ.get('ASR_MODEL', 'small'), device='cpu', compute_type='int8', cpu_threads=4)
+    p = '/tmp/h.wav'; sf.write(p, w, SR)
+    seg, _ = ASR.transcribe(p, language='vi', beam_size=1, vad_filter=False); return ' '.join(s.text for s in seg)
+
+BAD, WORSE = 0.34, 0.15     # a take that drops a third of the words is made again; emotional take may be 15 points worse
+def make(V, vi, voice, emo):
+    """-> (wav, info) or (None, reason)"""
+    np = V.np; toks = [t for t in re.split(r'(\[[^\]]*\])', vi) if t.strip()]
+    cues = [t[1:-1] for t in toks if t.startswith('[')]
+    if any(CUE_WHISPER.search(c.lower()) for c in cues): emo = 'whisper'
+    speech = ' '.join(t for t in toks if not t.startswith('[')).strip()
+    speech = re.sub(r'\s+', ' ', speech)
+    has_words = len(words(speech)) > 0
+    snd = [cue_kind(c) for c in cues]
+    if not has_words:
+        k = next((s for s in snd if s), None)
+        if not k: return None, 'cue only'
+        return V.sound(k, voice), {'emo': 'sound', 'wa': 0, 'wb': 0, 'redo': 0, 'used': 'B'}
+    # plain take, checked
+    info = {'emo': emo, 'redo': 0}
+    A = V.say(speech, voice, 1); ha = heard(A); wa = wer(speech, ha)
+    if wa > BAD:
+        A2 = V.say(speech, voice, 7); wa2 = wer(speech, heard(A2)); info['redo'] += 1
+        if wa2 < wa: A, wa = A2, wa2
+    info['wa'] = wa
+    f = FX.get(emo)
+    if f is None:
+        B, wb = A, wa
+    else:
+        B = ff(A, f()); wb = wer(speech, heard(B)) if emo in ('whisper', 'sad', 'scared', 'pain', 'angry') else wa
+        if wb > wa + WORSE:
+            A3 = V.say(speech, voice, 13); B3 = ff(A3, f()); wb3 = wer(speech, heard(B3)); info['redo'] += 1
+            if wb3 < wb: B, wb = B3, wb3
+    info['wb'] = wb
+    use_b = wb <= wa + WORSE
+    body = B if use_b else A; info['used'] = 'B' if use_b else 'A'
+    # laugh / sigh cues: the sound where the cue stands (before the words when it opens the line)
+    out = []; first = True
+    for t in toks:
+        if t.startswith('['):
+            k = cue_kind(t[1:-1])
+            if k: out += [V.sound(k, voice), np.zeros(int(SR * 0.12), np.float32)]
+        elif first:
+            out.append(body); first = False
+    if first: out.append(body)
+    return np.concatenate(out), info
+
+def voice(P, N):
+    import numpy as np, soundfile as sf
+    signal.signal(signal.SIGALRM, lambda *a: (_ for _ in ()).throw(TimeoutError('piece over 90 s')))
+    DRY = os.environ.get('DRY') == '1'
+    S, K = spec(), kho()
+    mine = [s for s in part_of([s for s in S if s[0] in K], P, N)]
+    if DRY:
+        random.seed(5); mine = random.sample(mine, min(int(os.environ.get('DRY_N', '120')), len(mine)))
+        # make sure the trial has every expression the run will meet
+        have = {s[2] for s in mine}
+        for s in S:
+            if s[0] in K and s[2] not in have: mine.append(s); have.add(s[2])
+    print('VOICE part', P, 'of', N, 'lines', len(mine), 'dry' if DRY else 'LIVE')
+    V = Voices()
+    st = Counter(); t0 = time.time(); per = []; sample = []; lines = []
+    for i, (h, v, e, n) in enumerate(mine):
+        t1 = time.time()
+        try: w, info = make(V, K[h], v, e)
+        except Exception as ex: print('  failed', h, str(ex)[:100]); st['failed'] += 1; continue
+        if w is None: st[info] += 1; continue
+        st['voiced'] += 1; st['used_' + info['used']] += 1; st['redo'] += info['redo']; st['emo_' + info['emo']] += 1
+        st['audio_s'] += len(w) / SR; per.append((time.time() - t1, info['wa'], info['wb'], info['used'], e))
+        if not DRY:
+            with tempfile.TemporaryDirectory() as td:
+                sf.write(td + '/a.wav', w, SR, subtype='PCM_16')
+                subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-i', td + '/a.wav', '-ac', '1', '-ar', '24000', '-b:a', '40k', td + '/a.mp3'], check=True)
+                build.post('/put?game=' + urllib.parse.quote(GAME) + '&h=' + h, open(td + '/a.mp3', 'rb').read(), 'audio/mpeg', {'x-who': v})
+        elif len(sample) < 60 and (e != 'calm' or len(sample) < 12):
+            sample += [w, np.zeros(int(SR * 0.8), np.float32)]
+            lines.append('%d. [%s, %s, dùng %s, máy nghe sai %.0f%%] %s' % (len(lines) + 1, v, e, 'bản cảm xúc' if info['used'] == 'B' else 'bản thường', 100 * min(info['wa'], info['wb']), K[h]))
+        if i % 200 == 0: print('  at', i, json.dumps(st), round(time.time() - t0), 's')
+    secs = [p[0] for p in per]
+    print('DONE', json.dumps(st), 'sec per line %.2f' % (sum(secs) / max(len(secs), 1)),
+          'final misheard avg %.1f%%' % (100 * sum(min(p[1], p[2]) if p[3] == 'B' else p[1] for p in per) / max(len(per), 1)),
+          'plain misheard avg %.1f%%' % (100 * sum(p[1] for p in per) / max(len(per), 1)))
+    by = Counter(p[4] for p in per)
+    for e in by: print('EMO', e, by[e], 'sec %.2f' % (sum(p[0] for p in per if p[4] == e) / by[e]), 'used B', sum(1 for p in per if p[4] == e and p[3] == 'B'))
+    if not DRY: build.post('/meta?game=' + urllib.parse.quote(GAME), {'n': len(K)})
+    else:
+        sf.write('/tmp/n.wav', np.concatenate(sample), SR)
+        subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-i', '/tmp/n.wav', '-ac', '1', '-b:a', '96k', '/tmp/n.mp3'], check=True)
+        open('/tmp/n.txt', 'w').write('\n'.join(lines) + '\n')
+        encrypt(['/tmp/n.mp3', '/tmp/n.txt'], 'enc', 'key')
+
+if __name__ == '__main__':
+    a = sys.argv[1]
+    if a == 'check': check()
+    elif a == 'backup': backup(int(sys.argv[2]), int(sys.argv[3]))
+    elif a == 'voice': voice(int(sys.argv[2]), int(sys.argv[3]))
