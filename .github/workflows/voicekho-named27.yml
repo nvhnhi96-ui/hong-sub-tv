@@ -30,7 +30,7 @@ jobs:
           python - >> "$GITHUB_OUTPUT" <<'PY'
           import json; r = json.load(open('voicekho/named27.json'))
           print('mode=' + r['mode']); print('bparts=' + json.dumps(list(range(r['backup_parts']))))
-          print('vparts=' + json.dumps(list(range(r['parts'])))); print('maxp=' + str(r['max']))
+          print('vparts=' + json.dumps(r.get('only') or list(range(r['parts'])))); print('maxp=' + str(r['max']))
           PY
       - name: Counts (read only)
         env: { PYTHONIOENCODING: utf-8, KHO_GH: '1' }
@@ -102,3 +102,19 @@ jobs:
       - run: sudo apt-get -qq update && sudo apt-get -qq install -y ffmpeg >/dev/null && pip install -q zerotts vieneu faster-whisper soundfile numpy
       - env: { PYTHONIOENCODING: utf-8, PYTHONUNBUFFERED: '1', KHO_GH: '1', ASR_MODEL: small }
         run: python voicekho/build27.py voice ${{ matrix.part }} $(python -c "import json;print(json.load(open('voicekho/named27.json'))['parts'])")
+  verify:
+    needs: [ setup, live ]
+    if: needs.setup.outputs.mode == 'live' && always()
+    timeout-minutes: 120
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(needs.setup.outputs.maxp) }}
+      matrix: { part: '${{ fromJSON(needs.setup.outputs.vparts) }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: sudo apt-get -qq update && sudo apt-get -qq install -y ffmpeg >/dev/null && pip install -q faster-whisper soundfile numpy
+      - env: { PYTHONIOENCODING: utf-8, PYTHONUNBUFFERED: '1', KHO_GH: '1', ASR_MODEL: small }
+        run: python voicekho/build27.py verify ${{ matrix.part }} $(python -c "import json;print(json.load(open('voicekho/named27.json'))['parts'])")

@@ -260,8 +260,31 @@ def voice(P, N):
         open('/tmp/n.txt', 'w').write('\n'.join(lines) + '\n')
         encrypt(['/tmp/n.mp3', '/tmp/n.txt'], 'enc', 'key')
 
+def verify(P, N):
+    """after a live part: read back every clip of the part from the voice store and check it by ear (recogniser)"""
+    global SR
+    import numpy as np, soundfile as sf
+    SR = 24000
+    S, K = spec(), kho()
+    mine = part_of([s for s in S if s[0] in K], P, N)
+    st = Counter(); ws = []
+    for h, v, e, n in mine:
+        try: b = urllib.request.urlopen(urllib.request.Request(build.STORE + '/a/' + urllib.parse.quote(GAME) + '/' + h + '?v=' + str(int(time.time())), headers=build.UA), timeout=60).read()
+        except Exception: st['no clip'] += 1; continue
+        with tempfile.TemporaryDirectory() as td:
+            open(td + '/a.mp3', 'wb').write(b)
+            subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-i', td + '/a.mp3', '-ar', str(SR), '-ac', '1', td + '/a.wav'], check=True)
+            w = sf.read(td + '/a.wav', dtype='float32')[0].reshape(-1)
+        speech = re.sub(r'\s+', ' ', re.sub(r'\[[^\]]*\]', ' ', K[h])).strip()
+        if not words(speech): st['cue only'] += 1; continue
+        x = wer(speech, heard(w)); ws.append(x); st['checked'] += 1
+        if x > BAD: st['over 34%'] += 1
+        if x >= 0.99: st['nothing heard'] += 1
+    print('VERIFY part', P, 'of', N, json.dumps(st), 'misheard avg %.1f%%' % (100 * sum(ws) / max(len(ws), 1)))
+
 if __name__ == '__main__':
     a = sys.argv[1]
     if a == 'check': check()
     elif a == 'backup': backup(int(sys.argv[2]), int(sys.argv[3]))
     elif a == 'voice': voice(int(sys.argv[2]), int(sys.argv[3]))
+    elif a == 'verify': verify(int(sys.argv[2]), int(sys.argv[3]))
