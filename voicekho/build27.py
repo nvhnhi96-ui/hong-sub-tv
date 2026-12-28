@@ -21,6 +21,7 @@ GAME = 'grand theft auto vi'
 PUB = os.path.join(D, 'nghe27.pub.pem')
 
 def spec():
+    if os.environ.get('SPEC', '').startswith('tlord'): return tl_spec()
     out = []
     for l in gzip.open(os.path.join(D, os.environ.get('SPEC', 'named27.tsv.gz')), 'rt'):
         h, v, e, n = l.rstrip('\n').split('\t')
@@ -45,14 +46,36 @@ def post_meta(n):
     print('  roles list put at', h, 'for', at)
 
 TLH = set()   # 28/12/2026: hashes of the wordings only tl has (KHO_TL=1); TL_ONLY=1 voices just those
+TLO = {}      # and the lines (ord) that say each of them
+_K = None
 def kho():
+    global _K
+    if _K is not None: return _K
     K = {}
     for x in build.kho_lines(GAME):
         h = build.lhash(x['vi'])
         if h not in K:
             K[h] = x['vi']
-            if x.get('tl'): TLH.add(h)
+            if x.get('tl'): TLH.add(h); TLO[h] = list(x.get('o') or [])
+    _K = K
     return K
+
+def tl_spec():
+    """28/12/2026: the wordings only tl has, voiced by the role each line has in the owner's 27/12 table (same ord = STT):
+    tlord27.bin.gz = per ord one byte voice, one byte expression (no text; named roles by the casting table, guessed
+    lines one voice). A wording said by several lines gets the voice and expression most of them have.
+    The wordings named27.tsv.gz already has were voiced by the named run."""
+    f = gzip.open(os.path.join(D, os.environ['SPEC']), 'rb'); hd = json.loads(f.readline()); m = f.read()
+    done = {l.split('\t', 1)[0] for l in gzip.open(os.path.join(D, 'named27.tsv.gz'), 'rt')}
+    kho(); out = []
+    for h in sorted(TLH):
+        if h in done: continue
+        c = Counter((hd['v'][m[2 * (o - 1)]], hd['e'][m[2 * (o - 1) + 1]]) for o in TLO.get(h, []) if 1 <= o <= hd['n'])
+        if not c: continue
+        (v, e), _ = c.most_common(1)[0]
+        out.append((h, v, e, sum(c.values())))
+    print('TL SPEC wordings', len(out), 'lines', sum(x[3] for x in out), 'skipped (named run did them)', len(TLH & done))
+    return out
 
 def pick(S, K):
     return [s for s in S if s[0] in K and (s[0] in TLH or os.environ.get('TL_ONLY') != '1')]

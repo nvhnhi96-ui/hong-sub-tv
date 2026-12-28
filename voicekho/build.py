@@ -78,7 +78,7 @@ def kho_lines(game):
             if not b['more']: break
         print('kho rows before merging same Vietnamese:', json.dumps(raw))
         if os.environ.get('KHO_TL'):   # 28/12/2026: also each dialogue line's own wording (table tl), the ones l has not
-            after, nt = 0, 0
+            after, nt, tlx = 0, 0, {}
             while True:
                 u = KHO_CF + '/gh/lines?tl=1&n=10000&after=%d&game=%s' % (after, urllib.parse.quote(game))
                 for k in range(6):
@@ -89,8 +89,10 @@ def kho_lines(game):
                         print('  retry tl', str(e)[:100]); time.sleep(5 + 10 * k)
                 for _o, en, vi, who, gd in b['r']:
                     vi = norm(vi)
-                    if len(vi) < 2 or vi in seen: continue
-                    seen.add(vi); out.append({'en': norm(en), 'vi': vi, 'who': who or '', 'gd': gd or '', 'tl': 1}); nt += 1
+                    if len(vi) < 2: continue
+                    if vi in tlx: tlx[vi]['o'].append(_o); continue      # every line (ord) that says this wording
+                    if vi in seen: continue
+                    seen.add(vi); tlx[vi] = {'en': norm(en), 'vi': vi, 'who': who or '', 'gd': gd or '', 'tl': 1, 'o': [_o]}; out.append(tlx[vi]); nt += 1
                 after = b['last']
                 if not b['more']: break
             print('tl wordings l does not have:', nt)
