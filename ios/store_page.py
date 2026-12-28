@@ -420,7 +420,7 @@ for name, value, least in (('khoLock', 'false', 5), ('khoIsFree', 'true', 0), ('
                            ('goldTag', "''", 5), ('goldWord', "''", 1), ('noSell', 'true', 2)):
     fold(name, value, least)
 # reading aloud is VIP-only where VIP is sold (23/12/2026); the iPhone keeps it as before ("iPhone giữ như cũ")
-for name, value, least in (('voiceLock', 'false', 2), ('voiceAsk', 'false', 2), ('voiceGate', 'false', 2)):
+for name, value, least in (('voiceLock', 'false', 2), ('voiceAsk', 'false', 2), ('voiceGate', 'false', 2), ('voiceBack', 'void 0', 0), ('voiceTold', 'void 0', 0)):
     fold(name, value, least)
 fold('aiPlanSub', "(k?'Mã AI riêng ('+gKeys().length+' mã)':'Đang dùng máy dịch miễn phí. Thêm mã AI để dịch hay hơn')", 1)
 drop_fn('noSell')

@@ -117,8 +117,10 @@ public class OverlayService extends Service {
 
     private long sayAt = -600000;
     private void clipAdd(String b64, String mime, float rate) {
+        try { clipAdd(Base64.decode(b64, Base64.DEFAULT), mime, rate); } catch (Exception ignored) { }
+    }
+    private void clipAdd(byte[] data, String mime, float rate) {
         try {
-            byte[] data = Base64.decode(b64, Base64.DEFAULT);
             if (data.length < 200) return;
             File f = new File(getCacheDir(), "clip" + (++clipSeq % 64) + (mime != null && mime.contains("mpeg") ? ".mp3" : ".wav"));
             try (FileOutputStream o = new FileOutputStream(f)) { o.write(data); }
@@ -152,18 +154,55 @@ public class OverlayService extends Service {
         } catch (Exception e) { clipPlayer = null; safePost(this::clipNext); }
     }
 
+    /* 28/12/2026: a TV with no Vietnamese voice of its own was silent and said nothing. It now plays, one after the other, the
+       voice already made for the line (vku: the shared voice store, e.g. GTA VI), else the Google voice through the shop's
+       server, the way the LG / Samsung TVs have always read. */
+    private java.util.concurrent.ExecutorService webVoice;
+    private volatile int webGen = 0;   // stopped: what is still on its way is not played
+    private void webRead(String t, JSONArray vku) {
+        if (webVoice == null) webVoice = java.util.concurrent.Executors.newSingleThreadExecutor();
+        final int gen = webGen; final float rate = Math.max(0.8f, Math.min(2.5f, ttsBase / 1.2f));
+        final long asked = android.os.SystemClock.elapsedRealtime();
+        webVoice.execute(() -> {
+            if (gen != webGen || android.os.SystemClock.elapsedRealtime() - asked > 15000) return;   // a slow network: lines of a scene that has gone by are left out
+            for (int i = 0; vku != null && i < vku.length() && i < 2; i++) {
+                byte[] d = webGet(vku.optString(i, "")); if (d != null) { if (gen == webGen) clipAdd(d, "audio/mpeg", rate); return; }
+            }
+            String s = t.replaceAll("\\s+", " ").trim();
+            while (!s.isEmpty() && gen == webGen) {   // at most ~190 letters a request
+                int cut = s.length(); if (cut > 190) { cut = s.lastIndexOf(' ', 190); if (cut < 60) cut = 190; }
+                String part = s.substring(0, cut).trim(); s = s.substring(cut).trim();
+                try { byte[] d = webGet("https://" + NrRelay.HOST + "/tts?q=" + java.net.URLEncoder.encode(part, "UTF-8")); if (d != null && gen == webGen) clipAdd(d, "audio/mpeg", rate); } catch (Exception ignored) { }
+            }
+        });
+    }
+    private static byte[] webGet(String u) {
+        if (!u.startsWith("https://")) return null;
+        java.net.HttpURLConnection c = null;
+        try {
+            c = (java.net.HttpURLConnection) new java.net.URL(u).openConnection(); c.setConnectTimeout(5000); c.setReadTimeout(7000);
+            if (c.getResponseCode() != 200) return null;
+            try (java.io.InputStream in = c.getInputStream(); java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream()) {
+                byte[] b = new byte[16384]; int n; while ((n = in.read(b)) > 0) { o.write(b, 0, n); if (o.size() > 2000000) return null; }
+                return o.size() < 200 ? null : o.toByteArray();
+            }
+        } catch (Exception e) { return null; } finally { if (c != null) c.disconnect(); }
+    }
+
     private void clipStop() {
+        webGen++;
         safePost(() -> {
             clips.clear();
             if (clipPlayer != null) { try { clipPlayer.stop(); } catch (Exception ignored) { } try { clipPlayer.release(); } catch (Exception ignored) { } clipPlayer = null; }
         });
     }
     private int ttsSeq;
+    private JSONArray lineVku = null;   // where this line's ready-made voice is (sent with the line)
     private void ttsDone() { if (ttsPending.decrementAndGet() < 0) ttsPending.set(0); }
     /* 26/12/2026: the TV's voice is opened only when this TV is to read aloud (it was opened at every start, some 20-40 MB of
        the voice's own app with it, though most read on the computer): at the first message that says so, before any line of it.
        A line that comes while the voice is still opening waits for it, none is lost. Ten minutes without reading: let go of. */
-    private final ArrayDeque<Object[]> ttsWait = new ArrayDeque<>();   // {words, id, is a line}
+    private final ArrayDeque<Object[]> ttsWait = new ArrayDeque<>();   // {words, id, is a line, where its ready-made voice is}
     private boolean ttsOpening = false;
     private long ttsNoneAt = -600000, ttsUsed = 0;   // no Vietnamese voice on this TV: asked again after ten minutes
     private void ttsOpen() {   // on the main thread
@@ -182,9 +221,9 @@ public class OverlayService extends Service {
             }
             if (!ok) {
                 ttsNoneAt = android.os.SystemClock.elapsedRealtime(); ttsReady = false; tts = null;
-                synchronized (ttsWait) { ttsWait.clear(); }
                 try { if (me[0] != null) me[0].shutdown(); } catch (Exception ignored) { }
-                Diag.log("TV không có giọng đọc tiếng Việt");
+                Diag.log("TV không có giọng đọc tiếng Việt: đọc bằng giọng tải từ mạng");   // the ":" tells Hóng Sub this TV does read
+                while (true) { Object[] w; synchronized (ttsWait) { w = ttsWait.pollFirst(); } if (w == null) break; webRead((String) w[0], (JSONArray) w[3]); }
                 return;
             }
             tts = me[0];
@@ -199,14 +238,15 @@ public class OverlayService extends Service {
             int k; Object[] it;
             synchronized (ttsWait) { k = ttsWait.size(); }
             Diag.log("mở giọng đọc của TV sau " + (android.os.SystemClock.elapsedRealtime() - t0) + " ms, " + k + " câu đang chờ");
-            while (true) { synchronized (ttsWait) { it = ttsWait.pollFirst(); } if (it == null) break; ttsRead((String) it[0], (String) it[1], (Boolean) it[2]); }
+            while (true) { synchronized (ttsWait) { it = ttsWait.pollFirst(); } if (it == null) break; ttsRead((String) it[0], (String) it[1], (Boolean) it[2], (JSONArray) it[3]); }
         }));
     }
     /* one text read aloud by the TV's own voice, on the main thread */
-    private void ttsRead(String t, String id, boolean line) {
+    private void ttsRead(String t, String id, boolean line, JSONArray vku) {
         ttsOpen();
         if (!ttsReady || tts == null) {
-            if (ttsOpening) synchronized (ttsWait) { if (ttsWait.size() >= 12) ttsWait.pollFirst(); ttsWait.addLast(new Object[]{t, id, line}); }
+            if (ttsOpening) synchronized (ttsWait) { if (ttsWait.size() >= 12) ttsWait.pollFirst(); ttsWait.addLast(new Object[]{t, id, line, vku}); }
+            else webRead(t, vku);
             return;
         }
         int wait = ttsPending.getAndIncrement();   // every line read in full: it waits for the one being read, faster when lines wait
@@ -322,6 +362,7 @@ public class OverlayService extends Service {
         nr.close();
         main.removeCallbacks(updLook);
         clipStop();
+        if (webVoice != null) { webVoice.shutdownNow(); webVoice = null; }
         if (louder != null) { try { louder.release(); } catch (Exception ignored) { } louder = null; }
         if (lan != null) lan.stop();
         if (sound != null) sound.stop();
@@ -1182,6 +1223,7 @@ public class OverlayService extends Service {
 
     private void showLine(String who, String vi0, String en, long holdMs, boolean speakIt) {
         final JSONArray lc = lineCols, nc = nameCols; final String wc = whoCol, sp = spkTxt; final Lay.Set laid = nextLay; nextLay = null; lineCols = null; nameCols = null; whoCol = ""; spkTxt = null;
+        final JSONArray vku = lineVku; lineVku = null;   // kept with its own line
         final String[] all = vi0.split("\n", -1);
         final int nOld = oldRows > 0 && oldRows < all.length ? oldRows : 0; oldRows = 0;
         final String vi = nOld > 0 ? android.text.TextUtils.join("\n", java.util.Arrays.copyOfRange(all, nOld, all.length)) : vi0;
@@ -1236,7 +1278,7 @@ public class OverlayService extends Service {
             (laid != null ? layV : box).post(() -> Diag.drew = drewNow(sidNow));   // after the layout: what is really on the screen
             main.removeCallbacks(hideRunnable);
             main.postDelayed(hideRunnable, holdMs);
-            if (speakIt) ttsRead(sp != null ? sp : vi, "line" + (++ttsSeq), true);
+            if (speakIt) ttsRead(sp != null ? sp : vi, "line" + (++ttsSeq), true, vku);
         });
     }
 
@@ -1433,7 +1475,7 @@ public class OverlayService extends Service {
         else if (kind.equals("zone")) {
             zoneShow(j, vi);   // read aloud only when the area asks for it on the computer
             Diag.boxes = zoneViews.size();
-            if (!vi.isEmpty() && read) safePost(() -> ttsRead(vi.replace("\n", ". ").replace("●", ""), "zone" + (++ttsSeq), false));
+            if (!vi.isEmpty() && read) safePost(() -> ttsRead(vi.replace("\n", ". ").replace("●", ""), "zone" + (++ttsSeq), false, null));
         }
         else if (kind.equals("notice")) {
             // a message from Hóng Sub on the computer (app opened, PS5 waking...): shown, not read aloud
@@ -1460,6 +1502,7 @@ public class OverlayService extends Service {
             long hold = Math.max(4500, Math.min(12000, vi.length() * 110L));
             oldRows = j.optInt("dl", 0);
             nextLay = covEr || hasBand(j) ? layOf(j) : null;
+            lineVku = j.optJSONArray("vku");
             lineCols = j.optJSONArray("lc"); nameCols = j.optJSONArray("nc"); whoCol = j.optString("wc", "");
             spkTxt = j.has("spk") ? j.optString("spk", "") : null; boolean rd = read && !again && !(spkTxt != null && spkTxt.isEmpty());
             if (covEr && cov != null && erase != null) erase.want(true);   // now, not when the screen's thread gets to the line: its strokes come right behind it and were left out (27/12/2026)

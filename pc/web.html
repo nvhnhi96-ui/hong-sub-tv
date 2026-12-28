@@ -1654,6 +1654,7 @@ function vipUi(){
   vipChipTx();
   set('dkVipNavTx',function(x){ x.textContent=on?'VIP của bạn':'Gói VIP'; });
   vipNudge(); try{ khoPlanUi(); fullGamesUi(); }catch(e){}
+  setTimeout(function(){ voiceBack(); },0);
 }
 /* ---------- VIP: buying inside the app. The customer picks a plan and pays by bank QR (amount and transfer note
    filled in); the bank tells the shop's server (SePay) and VIP turns on here by itself within seconds, day or night.
@@ -1739,6 +1740,10 @@ function voiceAsk(){
   document.addEventListener('keydown',key,true);
   (document.fullscreenElement||document.querySelector('.hs')||document.body).appendChild(o); try{ o.querySelector('button').focus(); }catch(e){}
   return true; }
+/* the reading that voiceGate or the start of the app switched off comes back once VIP is on, when the person had it on */
+function voiceBack(){ var c=$('hsSpeak'); if(!c||c.checked||voiceLock()||load('hsSpeak',null)!==true) return; c.checked=true; log('thuyết minh: bật lại'); try{ c.dispatchEvent(new Event('hs-speak')); phState(S.running); if(tvIp()||tvCode().length>=4) tvSend({kind:'ctl',vi:''}).catch(function(){}); }catch(e){} }
+/* switched off by the plan (23/12/2026) for someone who used it: said once, in the window with the plans, not silently */
+function voiceTold(){ if(!voiceLock()||load('hsSpeak',null)!==true||load('voTold',0)||S.running) return; save('voTold',1); voiceAsk(); }
 function voiceGate(){ var c=$('hsSpeak'); if(c&&c.checked&&voiceLock()){ c.checked=false; try{ stopSpeak(); }catch(e){} return true; } return false; }
 function khoBadge(n){ if(!vipShop()) return ''; return khoIsFree(n)?'<em class="gf-lock free">Miễn phí</em>':'<em class="gf-lock vip" title="Game cần gói VIP"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M7 10V8a5 5 0 0 1 10 0v2h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zm2.2 0h5.6V8a2.8 2.8 0 0 0-5.6 0z"/></svg>VIP</em>'; }
 function khoNote(n){ return khoLock(n)?'Thư viện game này dành cho VIP':''; }
@@ -2190,6 +2195,7 @@ function vipYay(title,lines){
 }
 function vipDoneTx(){ var v=S.vip, t=v.tier&&v.tier!=='VIP'?'gói '+v.tier:'VIP';
   return v.q?'Bạn đang dùng '+t+': còn '+vipNum(v.left==null?v.q:v.left)+' câu.':'Bạn đang dùng '+t+(v.until?', còn '+vipLeft()+' ngày (đến '+new Date(v.until).toLocaleDateString('vi-VN')+')':'')+'.'; }
+function vipAgain(code){ S.vipTry=(S.vipTry||0)+1; if(S.vipTry>6) return; setTimeout(function(){ if(S.vip.code===code) vipCheck(code); },Math.min(15,S.vipTry*2)*60e3); }
 async function vipCheck(code,typed){
   code=String(code||'').trim().toUpperCase().replace(/\s+/g,'');
   if(/^HSP-/.test(code)) return swCheck(code,true);   /* Gói phần mềm: mã HSP-XXXX-XXXX */
@@ -2200,7 +2206,12 @@ async function vipCheck(code,typed){
     if(x.r.ok&&x.j.ok){ var wasOn=vipOn(); setTimeout(function(){ if(!wasOn&&vipOn()) khoOpen(); },0); S.vip={code:code,ok:true,until:(x.j.until||0)*1000,err:'',tier:x.j.pack||x.j.tier||'',lim:x.j.lim||0,hint:x.j.hint!==0,q:x.j.q||0,left:x.j.left==null?null:x.j.left,trial:x.j.trial?1:0}; save('vip',S.vip); keyStats(); log('VIP: đã bật'); vipUi(); steps(); keyNeed(); khoKtGet();
       if(typed){ codeMsg('ok','Kích hoạt thành công! '+vipDoneTx()); status('ok','Đã kích hoạt VIP'); vipYay('Chúc mừng! Bạn đã là thành viên VIP',[vipDoneTx(),'Hóng Sub giờ dịch bằng máy chủ riêng của shop và mở toàn bộ Thư viện Việt hóa, kể cả game VIP.']); }
       return true; }
-    S.vip={code:code,ok:false,until:0,err:x.j.message||('Không kiểm tra được mã (lỗi '+x.r.status+').')}; save('vip',S.vip); vipUi(); steps(); keyNeed();
+    /* 28/12/2026: only a clear answer about the code turns VIP off. An error of the server (503, 429, a page instead of an answer)
+       used to turn it off for good, with the reading aloud, until the code was typed again */
+    if(!/^vip_(bad|expired|device|off)$/.test(x.j.code||'')){
+      var em='Chưa kiểm tra được mã (máy chủ lỗi '+x.r.status+'). Thử lại sau ít phút.'; log('VIP: '+em); vipMsg(vipOn()?'':'err',vipOn()?'':em); if(typed) codeMsg('err',em); else vipAgain(code);
+      return false; }
+    S.vip={code:code,ok:false,until:0,err:x.j.message||'Mã VIP không dùng được.'}; save('vip',S.vip); vipUi(); steps(); keyNeed();
     if(typed) codeMsg('err','Chưa kích hoạt được: '+S.vip.err);
     return false;
   }catch(e){ vipMsg('err',e.message+'. Thử lại sau.'); if(typed) codeMsg('err','Chưa kích hoạt được: '+e.message+'. Thử lại sau.'); return false; }
@@ -2253,7 +2264,7 @@ async function vipAsk(prompt,b64,schema,mode,ms,onDelta){
   vipUi();
   if(go) go.addEventListener('click',function(){ vipCheck(el.value,true); });
   el.addEventListener('keydown',function(e){ if(e.key==='Enter'){ e.preventDefault(); vipCheck(el.value,true); } });
-  if(S.vip.code&&S.vip.ok) setTimeout(function(){ vipCheck(S.vip.code); },4000);   /* still valid? (expired, moved to another computer) */
+  if(S.vip.code&&(S.vip.ok||/^Không kiểm tra được mã/.test(S.vip.err||''))) setTimeout(function(){ vipCheck(S.vip.code); },4000);   /* the second: turned off by a server error before 28/12/2026, comes back by itself */   /* still valid? (expired, moved to another computer) */
   var hb=$('hsVipHint'); if(hb) hb.addEventListener('click',function(){ vipHint(); });
   var nx=$('hsVipNudgeX'); if(nx) nx.addEventListener('click',function(){ S.vipNudgeOff=true; vipNudge(); });
   var rg=$('hsVipReg'); if(rg) rg.addEventListener('click',function(){ vipRegister(); });
@@ -6698,10 +6709,11 @@ function devSpeak(t,mode,g,who,pitch,queue,src){
      without saying so. Every line is held until it is read, and a reading stuck far longer than the line can take is
      started again with the next line */
   var lose=function(){ var i=(S.ssKeep||[]).indexOf(u); if(i>=0) S.ssKeep.splice(i,1); };
-  u.onend=function(){ lose(); if(!speechSynthesis.pending) S.voEnd=Date.now(); };   /* nothing left: the estimate starts again from now */
+  u.onend=function(){ lose(); S.ssAt=Date.now(); if(!speechSynthesis.pending) S.voEnd=Date.now(); };   /* nothing left: the estimate starts again from now */
   u.onerror=lose;
   S.ssKeep=S.ssKeep||[]; S.ssKeep.push(u); if(S.ssKeep.length>12) S.ssKeep.splice(0,S.ssKeep.length-12);
   try{ if(speechSynthesis.paused) speechSynthesis.resume(); }catch(e){}
+  if(!speechSynthesis.speaking&&!speechSynthesis.pending) S.ssAt=Date.now();   /* 28/12/2026: counted from the last line read before, a line just handed over was "stuck" at once and thrown away */
   speechSynthesis.speak(u);
   if(!S.ssDog) S.ssDog=setInterval(function(){
     try{
@@ -6709,7 +6721,7 @@ function devSpeak(t,mode,g,who,pitch,queue,src){
       if(speechSynthesis.paused){ speechSynthesis.resume(); return; }
       var cur=S.ssKeep&&S.ssKeep[0], lim=cur?Math.max(9000,String(cur.text||'').length/(9*Math.max(0.5,cur.rate||1))*1000+4000):15000;
       if(S.ssAt&&Date.now()-S.ssAt>lim){ var rest=(S.ssKeep||[]).slice(1); log('giọng đọc của máy bị kẹt, đọc tiếp câu sau'); speechSynthesis.cancel(); S.ssKeep=[]; S.ssAt=Date.now();
-        rest.forEach(function(x){ var n=new SpeechSynthesisUtterance(x.text); n.lang=x.lang; n.rate=x.rate; n.pitch=x.pitch; n.voice=x.voice; n.onstart=x.onstart; n.onend=function(){ var i=S.ssKeep.indexOf(n); if(i>=0) S.ssKeep.splice(i,1); }; S.ssKeep.push(n); speechSynthesis.speak(n); }); }
+        rest.forEach(function(x){ var n=new SpeechSynthesisUtterance(x.text); n.lang=x.lang; n.rate=x.rate; n.pitch=x.pitch; n.voice=x.voice; n.onstart=x.onstart; n.onend=function(){ S.ssAt=Date.now(); var i=S.ssKeep.indexOf(n); if(i>=0) S.ssKeep.splice(i,1); }; S.ssKeep.push(n); speechSynthesis.speak(n); }); }
     }catch(e){}
   },2000);
 }
@@ -6782,8 +6794,9 @@ async function vkHash(t){ var d=await crypto.subtle.digest('SHA-256',new TextEnc
 /* the clip of one Vietnamese line: a blob URL, or null when the store has no voice for it (kept: asked once) */
 function vkClip(g,t){
   var k=g+'|'+vkNorm(t); if(VK.clips[k]) return VK.clips[k];
-  var p=vkHash(t).then(function(h){ return fetch(VK.host+'/a/'+encodeURIComponent(g)+'/'+h); })
-    .then(function(r){ return r.ok?r.blob():null; }).then(function(b){ return b&&b.size>200?URL.createObjectURL(b):null; })
+  var ctl=new AbortController(), to=setTimeout(function(){ ctl.abort(); },6000);   /* the store does not answer: the line is read by the chosen voice, the lines after it do not wait for ever */
+  var p=vkHash(t).then(function(h){ return fetch(VK.host+'/a/'+encodeURIComponent(g)+'/'+h,{signal:ctl.signal}); })
+    .then(function(r){ return r.ok?r.blob():null; }).then(function(b){ clearTimeout(to); return b; }).then(function(b){ return b&&b.size>200?URL.createObjectURL(b):null; })
     .catch(function(){ delete VK.clips[k]; return null; });
   VK.clips[k]=p; var ks=Object.keys(VK.clips); if(ks.length>400) ks.slice(0,100).forEach(function(x){ Promise.resolve(VK.clips[x]).then(function(u){ if(u) try{ URL.revokeObjectURL(u); }catch(e){} }); delete VK.clips[x]; });
   return p;
@@ -6800,6 +6813,30 @@ function vkAhead(g,res){
   try{ var T=S.tm; if(!T||!T.P||!res) return; var k=res._k||trKey(res._src||res.en||''), i0=tmI(T,k); if(i0==null) return;
     for(var i=i0+1,n=0;i<T.n&&i<=i0+6&&n<4;i++){ var e=tmE(T,tmK(T,i)); if(!e||!e.vi||tmJunk(e)) continue; vkClip(g,e.vi); n++; } }catch(x){}
 }
+/* 28/12/2026 (shop: "ios bị mất giọng đọc"): a call, Siri or another app can stop the line being played without any "ended":
+   the queue then waited for it for ever and every later line was silent, though the diary said "đọc". Looked at every second:
+   a line that does not move is started again twice, then left and the next one is read. */
+var AUD={at:0,pos:-1,el:null,n:0};
+function audDog(){
+  var a=VK.cur||gAud; if(!a||document.hidden){ AUD.el=null; return; }
+  if(AUD.el!==a){ AUD.el=a; AUD.pos=-1; AUD.at=Date.now(); AUD.n=0; }
+  if(a.currentTime!==AUD.pos){ AUD.pos=a.currentTime; AUD.at=Date.now(); return; }
+  var w=Date.now()-AUD.at; if(w<(a.paused&&a.readyState>=2?900:5000)) return;   /* not loaded yet: more time */
+  if(AUD.n<2){ AUD.n++; AUD.at=Date.now(); try{ var p=a.play(); if(p&&p.catch) p.catch(function(){}); }catch(e){} return; }
+  log('giọng đọc: câu đang đọc bị ngắt giữa chừng, đọc tiếp câu sau'); AUD.el=null;
+  try{ a.onended=a.onerror=null; a.pause(); }catch(e){}
+  if(VK.cur===a){ VK.cur=null; vkNext(); } else if(gAud===a){ gAud=null; ggNext(); }
+}
+setInterval(audDog,1000);
+/* the sound comes back (the app is on screen again, the call is over: MainViewController on the iPhone calls this) */
+function soundBack(){
+  try{ if(typeof PS!=='undefined'&&PS.actx&&PS.actx.state!=='running'&&PS.actx.state!=='closed'){ var r=PS.actx.resume(); if(r&&r.catch) r.catch(function(){}); } }catch(e){}
+  try{ if('speechSynthesis' in window&&speechSynthesis.paused) speechSynthesis.resume(); }catch(e){}
+  var old=Date.now()-15000; VK.q=VK.q.filter(function(x){ return x.at>old; }); for(var i=GQ.length-1;i>=0;i--) if(GQ[i].at<old) GQ.splice(i,1);   /* lines of a scene that has gone by */
+  AUD.el=null; setTimeout(function(){ audDog(); if(!VK.cur) vkNext(); },300);
+}
+window.hsSoundBack=soundBack;
+document.addEventListener('visibilitychange',function(){ if(!document.hidden) soundBack(); });
 function vkStop(){ VK.q.length=0; if(VK.cur){ try{ VK.cur.pause(); }catch(e){} VK.cur=null; } VK.busyTo=0; }
 function vkPlaying(){ return !!(VK.cur&&!VK.cur.paused)||Date.now()<VK.busyTo; }
 /* 9/12/2026 20:13, shop: "đã bật rồi nhưng sao vẫn thấy ko kịp". A made clip (a Vietnamese line is longer than the
@@ -6855,6 +6892,14 @@ function vkTvUrls(vi,en){
     var seen={}, out=[]; a.forEach(function(x){ var n=vkNorm(x); if(!n||seen[n]) return; seen[n]=1; out.push(VK.host+'/a/'+encodeURIComponent(g)+'/'+vkHashSync(n)); });
     return out.length?out:undefined; }catch(x){ return undefined; }
 }
+/* 28/12/2026: "Đọc ở: TV" with a TV that cannot read (not connected, or an Android TV with no Vietnamese voice) left everything
+   silent and said nothing: this device reads instead, and says why once */
+function tvMute(){
+  if(S.tvType==='android'&&/TV không có giọng đọc tiếng Việt(?!:)(?![\s\S]*mở giọng đọc của TV)/.test(S.tvTl||'')&&Date.now()-(S.tvTlAt||0)<15*60e3) return 'voice';
+  if(S.tvOk===true) return '';
+  return Date.now()-Math.max(S.tvSeen||0,S.tvLanSeen||0)>120000?'off':''; }
+function tvMuteNote(w){ if(S.tvMuteAt&&Date.now()-S.tvMuteAt<10*60e3) return; S.tvMuteAt=Date.now(); var m=PH||IOS?'điện thoại':'máy này';
+  log('TV không đọc được ('+w+'), '+m+' đọc thay'); status('warn',(w==='voice'?'TV này chưa có giọng đọc tiếng Việt':'TV chưa kết nối')+', '+m+' đang đọc thay.'); }
 /* speak() hands a line here first: true when the store's voice will read it (on this device) */
 function vkSpeak(t,res,fb){
   if(!vkOn()) return false; var g=vkGame(); if(!g) return false;
@@ -6888,6 +6933,7 @@ function speak(t,res){
   var ch=castOf(who);
   if(ch){ if(ch.g) g=ch.g; if(ch.v&&mode==='auto') mode=ch.v; }
   var clipTv=where!=='pc'&&tvClipOn();
+  if(where==='tv'&&!clipTv){ var tm0=tvMute(); if(tm0){ where='pc'; tvMuteNote(tm0); } }
   var src=(res&&(res._src||res.en))||S.lastRaw||'';
   /* kho lồng tiếng: the line's voice is already made (a game with a store, e.g. GTA VI) */
   if(where==='pc'||(where==='both'&&!clipTv)){ if(vkSpeak(t0vk,res,function(){ devSpeak(t,mode,g,who,null,true,src); })) return; }
@@ -6960,11 +7006,14 @@ function sayAsk(){
     save('sayen',L); if(n) log('giọng đọc: học cách đọc '+n+' từ tiếng Anh ('+ws.slice(0,6).join(', ')+(ws.length>6?'…':'')+')');
   },function(){ ws.forEach(function(w){ delete L['?'+w]; }); });
 }
+/* 28/12/2026: "đừng để ai trông thấy" was read "đừng để ây ai". A word written like a Vietnamese syllable without an accent (ai, no,
+   hi, man, van, ui, bye) is Vietnamese; English only in capitals inside a line that is not all capitals ("AI") */
+function sayVi(w,lw,caps){ return viSyl1(lw)&&!/(p|t|c|ch)$/.test(lw)&&(caps||!/^[A-Z]{2,}$/.test(w)); }
 function sayEn(t){
   try{
-    var L=sayMine(), n=0;
+    var L=sayMine(), n=0, caps=String(t||'')===String(t||'').toUpperCase();
     var out=String(t||'').replace(/(^|[^0-9A-Za-zÀ-ỹđĐ])([A-Za-z][A-Za-z'’]*[A-Za-z0-9]*)(?=$|[^0-9A-Za-zÀ-ỹđĐ])/g,function(x,a,w){
-      var lw=w.toLowerCase().replace(/[’']s$/,'').replace(/[’']/g,''), v=L[lw]||SAY_EN[lw];
+      var lw=w.toLowerCase().replace(/[’']s$/,'').replace(/[’']/g,''); if(sayVi(w,lw,caps)) return x; var v=L[lw]||SAY_EN[lw];
       if(!v&&/^[A-Z]{2,5}\d*$/.test(w)&&!viSyl1(lw)) v=w.replace(/\d+$/,'').toLowerCase().split('').map(function(c){ return SAY_LET[c]||c; }).join(' ')+(/\d+$/.test(w)?' '+w.match(/\d+$/)[0]:'');   /* letters in capitals: read as letters */
       if(!v){ if(viSyl1(lw)||lw.length<2) return x; sayLearn(lw); return x; }
       n++; if(/^[A-Z][a-z]/.test(w)) v=v.charAt(0).toUpperCase()+v.slice(1); return a+v; });
@@ -16662,6 +16711,7 @@ function toastOnce(m){ status('warn',m); }
 (function(){ var g=$('hsGuard'); if(!g) return; g.checked=load('guard',true);
   g.addEventListener('change',function(){ save('guard',g.checked); if(!g.checked&&GUARD.kind){ GUARD.kind=''; GUARD.neg=0; S.forceOcr=true; if(S.running) runStatus(); } status(S.running?'run':'idle',g.checked?'Chỉ dịch khi đang chơi: tự ngừng ở màn hình PS5 và bản đồ':'Dịch cả màn hình PS5 và bản đồ'); });
 })();
+setTimeout(function(){ voiceTold(); },6000);
 $('hsSpeak').addEventListener('click',function(ev){ if(this.checked&&voiceAsk()){ ev.preventDefault(); this.checked=false; } });
 ['hsSpeak','hsShowEn'].forEach(function(id){var v=load(id,null); if(v!==null) $(id).checked=v&&!(id==='hsSpeak'&&voiceLock()); $(id).addEventListener('change',function(){save(id,this.checked); if(id==='hsSpeak'){ if(!this.checked) stopSpeak(); if(tvIp()||tvCode().length>=4) tvSend({kind:'ctl',vi:''}).catch(function(){}); }});});
 $('hsRead').value='local'; if(load('read','local')!=='local') save('read','local');   /* "Gửi ảnh cho AI đọc" is gone (7/12/2026: nobody among the machines that sent reports used it, and every changed line cost a request): the subtitles are read on the device. Only when the reader cannot be loaded at all does the picture still go to the AI */
