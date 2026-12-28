@@ -17062,7 +17062,7 @@ function mnHue(now){ var ch=false; if(!MN.L) return ch;
   return ch; }
 /* a line of the subtitle area is not a row of a menu (27/12/2026, report 22:17: "chữ nháy và nhảy liên tục"): the menu's memory had kept every
    subtitle it saw, and put it back over the picture beside the real one, in another size, for as long as the letters stood there */
-function mnSubt(b){ var R=S.region; if(!R||S.fl.mic) return false; if(SPK_LAB.test(String(b.en||'').trim())&&!b.inPh&&!b.tab) return b.y+b.h/2>R.y-0.1; return !b.panel&&!b.inPh&&flIn({x:R.x-0.01,y:R.y-0.015,w:R.w+0.02,h:R.h+0.03},b)>0.6&&/[.!?,…]["'”’]?$/.test(String(b.en||'').trim()); }
+function mnSubt(b){ var R=S.region; if(!R||S.fl.mic||b.mnRow) return false; if(SPK_LAB.test(String(b.en||'').trim())&&!b.inPh&&!b.tab) return b.y+b.h/2>R.y-0.1; return !b.panel&&!b.inPh&&flIn({x:R.x-0.01,y:R.y-0.015,w:R.w+0.02,h:R.h+0.03},b)>0.6&&/[.!?,…]["'”’]?$/.test(String(b.en||'').trim()); }
 /* 28/12/2026: a word alone ("HERE" of "CASH HERE" on a board) is no row of a menu: one short word is only remembered on a page with some more texts of a menu, and one kept before is only taken over when it is a word menus use */
 function mnLone(k){ return k.length<=6&&k.indexOf(' ')<0&&!GLOSS_UI_N[glossNorm(k)]; }
 function mnKeep(it){ if(!it.vi||mnSubt(it)||!it.mnT||it.keepAt||it.hid) return; var x=it.mnT.x0, k=norm(it.en), m=null; if(mnLone(k)&&S.fl.items.filter(function(o){ return mnIt(o)&&o.vi&&!o.keepAt&&(o.plain===1||o.noSc); }).length<4) return; for(var i=0;i<MN.mem.length;i++){ var q=MN.mem[i]; if(q.k===k&&Math.abs(q.T.x0-x)<3&&Math.abs(q.T.w-it.mnT.w)<6){ m=q; break; } }
@@ -18213,13 +18213,16 @@ function flOwns(text){
   if(!S.fl||!S.fl.on||!S.region) return false;
   var R=S.region, t=norm(text); if(t.length<6) return false;
   return (S.fl.items||[]).concat(S.fl.seen||[]).some(function(b){
-    if(!fsOverlap(R,b)||flIn(R,b)>0.6&&!b.panel) return false;
+    if(!fsOverlap(R,b)||flIn(R,b)>0.6&&!b.panel&&!b.mnRow) return false;
     var e=norm(b.en); return e.indexOf(t)>=0||dice(e,t)>0.6||String(b.en).split('\n').some(function(l){ var n=norm(l); return n.length>5&&(t.indexOf(n)>=0||dice(n,t)>0.7); });
   });
 }
+/* 28/12/2026: the value of a menu's row ("Off", "Default 1 / 2") that lies in the subtitle area: its label stands on the same height to the left of that area, on a page of a menu. It stayed in English, and went to the AI as a line of dialogue */
+function mnRowIn(b){ if(b.mnRow) return true; if(String(b.en).indexOf('\n')>=0||GUARD.kind==='map') return false; var R=S.region, cy=b.y+b.h/2, K=(S.fl.seen||[]).concat(S.fl.items.filter(function(it){ return it.vi&&!it.hid; })), out=K.filter(function(o){ return !flIn(R,o)&&!fsOverlap(R,o)||flIn(R,o)<0.3; }); if(out.length<6) return false;
+  var l=out.some(function(o){ return o!==b&&o.x+o.w<=b.x&&Math.abs(o.y+o.h/2-cy)<b.h*0.55&&(o.lh||o.h)<b.h*1.6&&(o.lh||o.h)>b.h*0.6&&String(o.en||'').replace(/[^A-Za-z]/g,'').length>=3; }); if(l) b.mnRow=1; return l; }
 function flSkip(b,hud){
   /* the subtitle line has its own translation; the areas the person set up too */
-  var R=S.region; if(R&&!b.panel&&!S.fl.mic&&flIn({x:R.x-0.01,y:R.y-0.015,w:R.w+0.02,h:R.h+0.03},b)>0.6&&!ntIs(b.en)) return true;   /* a paragraph that only reaches into the subtitle area (a phone held low) is screen text */   /* the mic button: the player asked for the whole screen, so a message in the subtitle area is translated too (the line reader leaves it alone: flOwns) */
+  var R=S.region; if(R&&!b.panel&&!S.fl.mic&&flIn({x:R.x-0.01,y:R.y-0.015,w:R.w+0.02,h:R.h+0.03},b)>0.6&&!ntIs(b.en)&&!mnRowIn(b)) return true;   /* a paragraph that only reaches into the subtitle area (a phone held low) is screen text */   /* the mic button: the player asked for the whole screen, so a message in the subtitle area is translated too (the line reader leaves it alone: flOwns) */
   if((S.zones||[]).some(function(z){ return z.on!==false&&fsOverlap(z,b)>0.3; })) return true;
   if(R&&!S.fl.mic&&SPK_LAB.test(String(b.en).trim())&&flIn({x:R.x-0.02,y:R.y-0.09,w:R.w+0.04,h:R.h+0.1},b)>0.6) return true;   /* "Cal: ..." in or just above the subtitle area is a line somebody says, whatever is behind it */
   if(!b.panel&&S.lastRaw&&Date.now()-(S.lastShownAt||0)<15000&&(similar(b.en,S.lastRaw)||dice(b.en,S.lastRaw)>0.7)) return true;
