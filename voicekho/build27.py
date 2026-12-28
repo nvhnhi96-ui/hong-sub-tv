@@ -364,11 +364,15 @@ def diag(P, N):
           'medium avg on those %.1f%%' % (100 * sum(o['wer_medium'] for o in bad) / max(len(bad), 1)))
     with open('/tmp/diag.jsonl', 'w') as f:
         for o in out: f.write(json.dumps(o, ensure_ascii=False) + '\n')
-    pick = [o['h'] for o in bad][:40]
-    if pick:
-        sf.write('/tmp/bad.wav', np.concatenate([np.concatenate([clips[h], np.zeros(int(SR * 0.7), 'float32')]) for h in pick]), SR)
-        subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-i', '/tmp/bad.wav', '-b:a', '64k', '/tmp/bad.mp3'], check=True)
-    encrypt(['/tmp/diag.jsonl'] + (['/tmp/bad.mp3'] if pick else []), 'enc', 'key')
+    outs = ['/tmp/diag.jsonl']
+    longb = [o['h'] for o in bad if o['words'] >= 4 and o['wer_medium'] > BAD][:25]
+    shortb = [o['h'] for o in bad if o['words'] < 4][:15]
+    for name, pk in (('bad_long', longb), ('bad_short', shortb)):
+        if not pk: continue
+        sf.write('/tmp/x.wav', np.concatenate([np.concatenate([clips[h], np.zeros(int(SR * 0.9), 'float32')]) for h in pk]), SR)
+        subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-i', '/tmp/x.wav', '-b:a', '64k', '/tmp/' + name + '.mp3'], check=True)
+        open('/tmp/' + name + '.txt', 'w').write(''.join(K[h] + '\n' for h in pk)); outs += ['/tmp/' + name + '.mp3', '/tmp/' + name + '.txt']
+    encrypt(outs, 'enc', 'key')
 
 def dump():
     """every row the kho worker gives now (id, en, vi, who, gd), gzip, encrypted: for checking against the owner's Excel"""
