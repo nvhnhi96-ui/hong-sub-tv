@@ -34,7 +34,7 @@ def post_meta(n):
     t = time.time() * 1000
     build.post('/meta?game=' + urllib.parse.quote(GAME), {'n': n})
     f = os.path.join(D, 'vai27idx.json.gz')
-    if not os.path.exists(f): return
+    if not os.path.exists(f) or not os.environ.get('SPEC', '').startswith('vai'): return   # only the roles run puts the list
     for k in range(24):                                      # /g is cached up to 5 minutes
         at = json.loads(build.get(build.STORE + '/g?game=' + urllib.parse.quote(GAME) + '&t=%d' % time.time())).get('at') or 0
         if at >= t - 60000: break
