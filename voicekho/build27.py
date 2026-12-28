@@ -342,7 +342,7 @@ def diag(P, N):
     mine = part_of(pick(S, K), P, N)
     out = []; clips = {}
     for h, v, e, n in mine:
-        try: b = urllib.request.urlopen(urllib.request.Request(build.STORE + '/a/' + urllib.parse.quote(GAME) + '/' + h + '?v=' + str(int(time.time())), headers=build.UA), timeout=60).read()
+        try: b = urllib.request.urlopen(urllib.request.Request(build.STORE + '/a/' + urllib.parse.quote(GAME) + '/' + (n[0] if isinstance(n, list) else h) + '?v=' + str(int(time.time())), headers=build.UA), timeout=60).read()
         except Exception as ex: out.append({'h': h, 'err': str(ex)[:80]}); continue
         with tempfile.TemporaryDirectory() as td:
             open(td + '/a.mp3', 'wb').write(b)
