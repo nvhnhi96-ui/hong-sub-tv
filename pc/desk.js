@@ -663,6 +663,8 @@ $('dkTzFind').onclick=function(){
     [].forEach.call($('dkTzList').querySelectorAll('[data-ip]'),function(el){ el.onclick=function(){ $('dkTzIp').value=el.getAttribute('data-ip'); tvCheck(); }; });
   });
 };
+/* its own (28/12/2026): the one of the LG part is not seen here, a failed install stopped with "tvRep is not defined" before its message was shown */
+function tvRep(k,err){ try{ if(window.hsRep&&window.hsRep.tv) window.hsRep.tv(k,err); }catch(e){} }
 $('dkTzGo').onclick=function(){
   if(busy) return;
   var ip=$('dkTzIp').value.trim();
@@ -746,7 +748,7 @@ refresh();
 
 /* ---------- Mac ---------- */
 (function(){
-  var D=window.hsDeskApi; if(!D||D.platform!=='darwin') return;
+  var D=window.hsDeskApi, A=window.hsApi; if(!D||D.platform!=='darwin') return;   /* A: 28/12/2026, the messages of the screen permission stopped with "A is not defined" */
   document.documentElement.classList.add('hs-mac');
   var $=function(id){return document.getElementById(id);};
   /* PS5 on a Mac: Sony's PS Remote Play for Mac, Hóng Sub reads its window */
