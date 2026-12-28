@@ -13,9 +13,11 @@ on:
 permissions:
   contents: write
   id-token: write
+  actions: read
 jobs:
   setup:
     runs-on: ubuntu-latest
+    timeout-minutes: 355
     outputs:
       mode: ${{ steps.m.outputs.mode }}
       bparts: ${{ steps.m.outputs.bparts }}
@@ -23,19 +25,46 @@ jobs:
       verparts: ${{ steps.m.outputs.verparts }}
       asr: ${{ steps.m.outputs.asr }}
       maxp: ${{ steps.m.outputs.maxp }}
-      tlonly: ${{ steps.m.outputs.tlonly }}
       rel: ${{ steps.r.outputs.rel }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }
       - id: m
+        env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           python - >> "$GITHUB_OUTPUT" <<'PY'
-          import json; r = json.load(open('voicekho/named27.json'))
+          # 28/12/2026: "runs" = several voicings one after another in one matrix ({spec, tl_only, parts, verify});
+          # "after_run" = wait (one machine) until that run has at most 6 jobs left, so the two never pass "max" machines
+          import json, os, sys, time, urllib.request
+          r = json.load(open('voicekho/named27.json')); maxp = r['max']
+          def left(rid):
+              n = 0
+              for pg in (1, 2, 3, 4):
+                  q = urllib.request.Request('https://api.github.com/repos/${{ github.repository }}/actions/runs/%d/jobs?per_page=100&page=%d' % (rid, pg),
+                                             headers={'Authorization': 'Bearer ' + os.environ['GH_TOKEN'], 'Accept': 'application/vnd.github+json'})
+                  j = json.load(urllib.request.urlopen(q, timeout=60))['jobs']
+                  n += sum(1 for x in j if x['status'] != 'completed')
+                  if len(j) < 100: break
+              return n
+          if r.get('after_run') and r['mode'] == 'live':
+              t0 = time.time()
+              while True:
+                  try: n = left(r['after_run'])
+                  except Exception as e: print('wait: read failed', e, file=sys.stderr); n = 99
+                  print('wait: run %d has %d jobs left' % (r['after_run'], n), file=sys.stderr)
+                  if n <= 6 or time.time() - t0 > 330 * 60: break
+                  time.sleep(300)
+              maxp = max(2, min(maxp, r['max'] - min(n, 16)))
+          runs = r.get('runs') or [{'spec': r.get('spec', 'named27.tsv.gz'), 'tl_only': r.get('tl_only'), 'parts': r['parts'],
+                                    'only': r.get('only'), 'verify': r.get('verify')}]
+          V, W = [], []
+          for x in runs:
+              d = lambda p, x=x: {'s': x['spec'], 't': '1' if x.get('tl_only') else '0', 'p': p, 'n': x['parts']}
+              V += [d(p) for p in (x.get('only') or range(x['parts']))]
+              W += [d(p) for p in (x.get('verify') or x.get('only') or range(x['parts']))]
           print('mode=' + r['mode']); print('bparts=' + json.dumps(list(range(r['backup_parts']))))
-          print('vparts=' + json.dumps(r.get('only') or list(range(r['parts'])))); print('maxp=' + str(r['max']))
-          print('verparts=' + json.dumps(r.get('verify') or r.get('only') or list(range(r['parts'])))); print('asr=' + r.get('asr', 'small')); print('tlonly=' + ('1' if r.get('tl_only') else '0'))
+          print('vparts=' + json.dumps(V)); print('verparts=' + json.dumps(W)); print('maxp=' + str(maxp)); print('asr=' + r.get('asr', 'small'))
           PY
       - name: Counts (read only)
         env: { PYTHONIOENCODING: utf-8, KHO_GH: '1' }
@@ -105,8 +134,8 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }
       - run: sudo apt-get -qq update && sudo apt-get -qq install -y ffmpeg >/dev/null && pip install -q zerotts vieneu faster-whisper soundfile numpy
-      - env: { PYTHONIOENCODING: utf-8, PYTHONUNBUFFERED: '1', KHO_GH: '1', KHO_TL: '1', TL_ONLY: '${{ needs.setup.outputs.tlonly }}', ASR_MODEL: '${{ needs.setup.outputs.asr }}' }
-        run: SPEC=$(python -c "import json;print(json.load(open('voicekho/named27.json')).get('spec','named27.tsv.gz'))") python voicekho/build27.py voice ${{ matrix.part }} $(python -c "import json;print(json.load(open('voicekho/named27.json'))['parts'])")
+      - env: { PYTHONIOENCODING: utf-8, PYTHONUNBUFFERED: '1', KHO_GH: '1', KHO_TL: '1', TL_ONLY: '${{ matrix.part.t }}', SPEC: '${{ matrix.part.s }}', ASR_MODEL: '${{ needs.setup.outputs.asr }}' }
+        run: python voicekho/build27.py voice ${{ matrix.part.p }} ${{ matrix.part.n }}
   verify:
     needs: [ setup, live ]
     if: needs.setup.outputs.mode == 'live' && always()
@@ -121,5 +150,5 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }
       - run: sudo apt-get -qq update && sudo apt-get -qq install -y ffmpeg >/dev/null && pip install -q faster-whisper soundfile numpy
-      - env: { PYTHONIOENCODING: utf-8, PYTHONUNBUFFERED: '1', KHO_GH: '1', KHO_TL: '1', TL_ONLY: '${{ needs.setup.outputs.tlonly }}', ASR_MODEL: '${{ needs.setup.outputs.asr }}' }
-        run: SPEC=$(python -c "import json;print(json.load(open('voicekho/named27.json')).get('spec','named27.tsv.gz'))") python voicekho/build27.py verify ${{ matrix.part }} $(python -c "import json;print(json.load(open('voicekho/named27.json'))['parts'])")
+      - env: { PYTHONIOENCODING: utf-8, PYTHONUNBUFFERED: '1', KHO_GH: '1', KHO_TL: '1', TL_ONLY: '${{ matrix.part.t }}', SPEC: '${{ matrix.part.s }}', ASR_MODEL: '${{ needs.setup.outputs.asr }}' }
+        run: python voicekho/build27.py verify ${{ matrix.part.p }} ${{ matrix.part.n }}
