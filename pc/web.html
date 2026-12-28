@@ -1384,8 +1384,8 @@ async function read(src,opts){
   if(nxDowning) await nxDowning;
   if(!det||!rec) throw new Error('OCR chưa sẵn sàng');
   var t0=performance.now(), W=src.width, H=src.height;
-  if(NAT){ var nr=await natItems(src,W,H,opts&&opts.fast,!!(opts&&opts.icons)), items=nr.items; if(opts&&opts.maxBoxes) items=items.slice(0,opts.maxBoxes); return readOut(src,items,opts,t0); }
-  var lane=opts&&(opts.blocks||opts.raw)&&!opts.sub?1:0, boxes=await detect(src,W,H,lane), items=[], pz=opts&&opts.pause;   /* pause: a longer reading (the whole screen) steps aside between its boxes for a subtitle line */
+  if(NAT){ var nr=await natItems(src,W,H,opts&&opts.fast,!!(opts&&opts.icons)), items=nr.items; if(opts&&opts.skip) items=opts.skip(src,items); if(opts&&opts.maxBoxes) items=items.slice(0,opts.maxBoxes); return readOut(src,items,opts,t0); }
+  var lane=opts&&(opts.blocks||opts.raw)&&!opts.sub?1:0, boxes=await detect(src,W,H,lane), items=[], pz=opts&&opts.pause; if(opts&&opts.skip) boxes=opts.skip(src,boxes);   /* pause: a longer reading (the whole screen) steps aside between its boxes for a subtitle line */
   if(opts&&opts.maxBoxes) boxes=boxes.slice(0,opts.maxBoxes);
   var ic=!!(opts&&opts.icons);
   var kw=opts&&opts.known||0; if(kw===1){ RKN++; if(RKZ!==W+'x'+H){ RKZ=W+'x'+H; RK=[]; } }
@@ -10191,7 +10191,7 @@ async function edgeRead(o){
     if(!C||C.k!==key){
       var x0=lf?Math.max(0,R.x-R.w*0.3):R.x, x1=rt?Math.min(1,R.x+R.w+R.w*0.3):R.x+R.w, k=W/(R.w*fs0.w), ox=(R.x-x0)*fs0.w*k;
       wdv.width=Math.round((x1-x0)*fs0.w*k); wdv.height=H; wdx.drawImage(fs0.el,x0*fs0.w,R.y*fs0.h,(x1-x0)*fs0.w,R.h*fs0.h,0,0,wdv.width,H);
-      var q=await HsOcr.read(wdv,{raw:true,sub:true,known:2}); if(edgeNext(o,HsOcr.lineUp(q.items.filter(function(b){ return !b.rot&&b.conf>=0.6&&b.x+b.w/2>ox&&b.x+b.w/2<ox+W; })),ox,0,W,H)) return o;
+      var q=await HsOcr.read(wdv,{raw:true,sub:true,known:2,skip:subNoPh(x0,R.y,x1-x0,R.h)}); if(edgeNext(o,HsOcr.lineUp(q.items.filter(function(b){ return !b.rot&&b.conf>=0.6&&b.x+b.w/2>ox&&b.x+b.w/2<ox+W; })),ox,0,W,H)) return o;
       var ins=function(b){ return Math.min(b.x+b.w,ox+W)-Math.max(b.x,ox); };
       /* text beside the area (a map, a list) is not the line going on: only what touches the line's own boxes */
       var keep=q.items.filter(function(b){ return !b.rot&&b.conf>=0.6&&ins(b)>=b.w*0.3; }), more=true;
@@ -10231,7 +10231,7 @@ async function edgeReadV(o,m){
       if(DLG.up&&S.lastOcr&&similar(o.text.replace(/\s+/g,' '),String(S.lastOcr).replace(/\s+/g,' '))) return o;   /* fast talk, and this line is translated already: the reader goes on to the next line */
       var k=W/(R.w*fs0.w), add=lh*1.6/k/fs0.h, y0=up?Math.max(0,R.y-add):R.y, y1=dn?Math.min(1,R.y+R.h+add):R.y+R.h, oy=(R.y-y0)*fs0.h*k;
       wdv.width=W; wdv.height=Math.round((y1-y0)*fs0.h*k); wdx.drawImage(fs0.el,R.x*fs0.w,y0*fs0.h,R.w*fs0.w,(y1-y0)*fs0.h,0,0,W,wdv.height);
-      var q=await HsOcr.read(wdv,{known:2}); if(edgeNext(o,q.lines,0,oy,W,H)) return o; C=S.edgeV={k:key,rows:q.lines.filter(function(r){ return !r.rot&&r.conf>=0.6&&langOk(r.text,3,0.6)&&!actPrompt(r.text); }).map(function(r){ var c={}; for(var z in r) c[z]=r[z]; c.y=r.y-oy; return c; })};
+      var q=await HsOcr.read(wdv,{known:2,skip:subNoPh(R.x,y0,R.w,y1-y0)}); if(edgeNext(o,q.lines,0,oy,W,H)) return o; C=S.edgeV={k:key,rows:q.lines.filter(function(r){ return !r.rot&&r.conf>=0.6&&langOk(r.text,3,0.6)&&!actPrompt(r.text); }).map(function(r){ var c={}; for(var z in r) c[z]=r[z]; c.y=r.y-oy; return c; })};
     }
     var used=[], n=0, ov=function(a,b){ return Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y); }, xo=function(a,b){ return Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x); };
     var out=o.lines.map(function(l){
@@ -10326,7 +10326,7 @@ async function smRun(text,t0,bx){
   var im=smx.createImageData(W,H), D2=im.data; for(i=0;i<sum.length;i++) D2[i]=(sum[i]+(n>>1))/n;
   var w0=Date.now(); while(subLocked()){ if(Date.now()-w0>1500||!S.running) return null; await new Promise(function(ok){ later(ok,20); }); }
   S.ocrBusy=true; var o, txt='';
-  try{ ocv.width=W; ocv.height=H; ocx2.putImageData(im,0,0); o=await HsOcr.read(ocv); o=await edgeRead(o); o=await edgeReadV(o,null); txt=capsSpeaker(dictFix(ocrText(o))); if(txt&&subLike(txt)) subBoxFrom(o,W,H); }
+  try{ ocv.width=W; ocv.height=H; ocx2.putImageData(im,0,0); var Rg=S.region||{x:0,y:0,w:1,h:1}; o=await HsOcr.read(ocv,{skip:subNoPh(Rg.x,Rg.y,Rg.w,Rg.h)}); o=await edgeRead(o); o=await edgeReadV(o,null); txt=capsSpeaker(dictFix(ocrText(o))); if(txt&&subLike(txt)) subBoxFrom(o,W,H); }
   finally{ S.ocrBusy=false; }
   SMG.n++; SMG.ms.push(Date.now()-T0); if(SMG.ms.length>40) SMG.ms.shift();
   if(!txt) return null;
@@ -10559,7 +10559,7 @@ async function ocrStep(m,force){
      busy machine): a subtitle that waited over 1.2 s for the reader pushes the screen text back 8 s, so the subtitles,
      which matter most, come first; the screen text goes on after */
   var sw0=S.subChgAt&&S.subChgAt>(S.subReadEnd||0)&&S.readT0-S.subChgAt; if(sw0>1200&&sw0<30000&&S.fl&&S.fl.on){ S.fsHold=S.readT0+8000; if(Date.now()-(S.fsHoldSaid||0)>60000){ S.fsHoldSaid=Date.now(); log('máy bận: phụ đề chờ '+(sw0/1000).toFixed(1)+' giây, chữ trên màn hình đọc thưa lại 8 giây'); } }
-  try{ S.edgeNx=null; o=await HsOcr.read(ocv,{known:1}); var c7=choFind(o,ocv.width,ocv.height); if(c7){ o=choCut(o,c7); await choFull(c7); choSeen(c7); if(CHO) CHO.tk=o.lines.length?1:0; } else choMiss(); if(!c7||o.lines.length){ o=await edgeRead(o); if(!S.edgeNx) o=await edgeReadV(o,m); } }catch(e){ OCR.fails++; log('đọc chữ lỗi: '+e.message); S.ocrBusy=false; if(SEQ.pred) seqCheck(''); return; }
+  try{ S.edgeNx=null; var Rg=S.region||{x:0,y:0,w:1,h:1}; o=await HsOcr.read(ocv,{known:1,skip:subNoPh(Rg.x,Rg.y,Rg.w,Rg.h)}); var c7=choFind(o,ocv.width,ocv.height); if(c7){ o=choCut(o,c7); await choFull(c7); choSeen(c7); if(CHO) CHO.tk=o.lines.length?1:0; } else choMiss(); if(!c7||o.lines.length){ o=await edgeRead(o); if(!S.edgeNx) o=await edgeReadV(o,m); } }catch(e){ OCR.fails++; log('đọc chữ lỗi: '+e.message); S.ocrBusy=false; if(SEQ.pred) seqCheck(''); return; }
   S.ocrBusy=false; S.subReadEnd=Date.now(); S.perf.o=o.ms; S.ocrMask=m;
   S.subLn={L:o.lines.filter(function(l){ return !l.rot&&l.conf>=0.5&&l.w>8; }).map(function(l){ return {x:l.x,y:l.y,w:l.w,h:l.h}; }),at:S.readT0,W:ocv.width,H:ocv.height};
   var txt=capsSpeaker(dictFix(ocrText(o)));
@@ -11635,6 +11635,9 @@ function fsTabSegs(b,cv){
     for(x=0;x<line.length;x++){ if(!line[x]) continue; var clean=true;
       for(var q=2;q<=gap+1&&clean;q++){ [x-q,x+q].forEach(function(z){ if(z>=0&&z<ink.length&&ink[z]&&!line[z]) clean=false; }); }
       if(clean){ var wd=Math.ceil(Math.abs(lean[x])*H/2); if(cuts.length&&x-cuts[cuts.length-1].b<=s*2+wd){ cuts[cuts.length-1].b=x; cuts[cuts.length-1].w=Math.max(cuts[cuts.length-1].w,wd); } else cuts.push({a:x,b:x,w:wd}); } }
+    /* 28/12/2026 21:42 (shop, GTA VI's settings: the title "AIM ASSIST STRENGTH" as "NGẮM", a rest of "ASS" and "SỨC MẠNH"): the thin upright "I" of a narrow face was taken for the bar between two tabs. The letters of its word stand right beside an "I",
+       a bar has room on both sides */
+    cuts=cuts.filter(function(c){ var m=Math.ceil(H*0.34)+c.w, l=99, r=99, q; for(q=1;q<=m&&l>m;q++) if(c.a-q>=0&&ink[c.a-q]&&!line[c.a-q]) l=q; for(q=1;q<=m&&r>m;q++) if(c.b+q<ink.length&&ink[c.b+q]&&!line[c.b+q]) r=q; return l>m&&r>m; });
     if(!cuts.length) return null;
     /* a tab bar stands on a plain panel: between the letters the picture is mostly one colour (scenery is not) */
     var bgL=[]; for(x=0;x<line.length;x++){ if(ink[x]||line[x]) continue; var sm=0, nm=0; for(y=mid0;y<=mid1;y++){ sm+=lum(x0+x,y); nm++; } bgL.push(sm/Math.max(1,nm)); }
@@ -13093,7 +13096,8 @@ function fsLinesHtml(it,b,font,list){
       if(ox>0.004&&o.y>y0+(y1-y0)*0.6&&oy>-(y1-y0)*0.3) mxh=Math.min(mxh,Math.max(H0,(o.y-y0)*b.h-1)); });
     /* the room beside a paragraph: up to a third of its width, over the plain panel only */
     var gw=it.inPh?0:Math.min((al==='right'?it.gl:al==='center'?0:it.gr)||0,(x1-x0)*0.35)*b.w;
-    return '<div class="hs-fsb hs-flb hs-fll" data-lines="1" data-para="1" data-nl="'+G.length+'" data-gw="'+gw.toFixed(1)+'"'+(it.inPh?' data-ph="1"':'')+(it.inPh&&G.length===1&&!fsBubFull(it)?' data-ph1="1"':'')+(wmax?' data-wmax="'+wmax.toFixed(1)+'" data-phr="'+(phR?1:'')+'"':'')+(tl?' data-tilt="1"':'')+' data-maxh="'+mxh.toFixed(1)+'" style="left:'+(b.l+bxL)+'px;top:'+(b.t+bxT)+'px;width:'+bxW+'px;font-family:'+font+rotS+'">'+pi+'</div>';
+    var rmP=it.inPh?fsBubRoom(it,b,bxW):null; if(rmP&&wmax) wmax=Math.max(bxW,rmP.w);
+    return '<div class="hs-fsb hs-flb hs-fll" data-lines="1" data-para="1"'+fsBubData(rmP)+(rmP&&G.length===1&&/(\.{2,}|…)\s*$/.test(it.en)?' data-pv="1"':'')+' data-nl="'+G.length+'" data-gw="'+gw.toFixed(1)+'"'+(it.inPh?' data-ph="1"':'')+(it.inPh&&G.length===1&&!fsBubFull(it)?' data-ph1="1"':'')+(wmax?' data-wmax="'+wmax.toFixed(1)+'" data-phr="'+(phR&&!rmP?1:'')+'"':'')+(tl?' data-tilt="1"':'')+' data-maxh="'+mxh.toFixed(1)+'" style="left:'+(b.l+bxL)+'px;top:'+(b.t+bxT)+'px;width:'+bxW+'px;font-family:'+font+rotS+'">'+pi+'</div>';
   }
   G.forEach(function(g,gi){
     var t=g.vi; if(!String(t).trim()) return;
@@ -13121,13 +13125,20 @@ function fsPara(it,G){
 function fsNLay(d,n,W,q,qMin,lh,W0){ function ln(w){ d.style.width=w+'px'; return Math.max(1,Math.round((d.scrollHeight-(parseFloat(d.style.paddingTop)||0)-(parseFloat(d.style.paddingBottom)||0))/lh)); }
   var ws=d.style.whiteSpace; d.style.whiteSpace='nowrap'; d.style.width='auto'; var pL=(parseFloat(d.style.paddingLeft)||0)+(parseFloat(d.style.paddingRight)||0), one=(function(){ var r=document.createRange(); r.selectNodeContents(d); var o=d.style.transform; d.style.transform='none'; var pt=d.style.position; d.style.position='absolute'; var w=d.offsetWidth; d.style.position=pt; d.style.transform=o; return w; })(); d.style.whiteSpace='normal';
   var need; if(n===1) need=one+1; else { var lo=one/n*0.8, hi=one+2; for(var i=0;i<11;i++){ var m=(lo+hi)/2; if(ln(m)<=n) hi=m; else lo=m; } need=Math.ceil(hi)+1;
-    var nat=W0/q; if(nat>need&&ln(nat)===n) need=nat; }
+    var nat=W0/q; if(nat>need&&ln(nat)===n) need=nat; else if(n>2&&nat>need*1.12) for(var z=0.92;z>0.7;z-=0.08) if(nat*z>need&&ln(nat*z)===n){ need=nat*z; break; } }
   if(need*qMin>W+0.5){ d.style.whiteSpace=ws; return null; }
   var sx=Math.min(q,W/need); d.style.width=need+'px'; d.style.whiteSpace=n===1?'nowrap':'normal'; return {q:sx,w:need,vis:need*sx}; }
+/* one line more than the English, or two: the largest letters that stay inside the bubble (Hb high). lay(lines, size, line height): the layout, or null */
+function fsBubMore(n,f0,r,Hb,lay,sh){ var b=null; if(sh) for(var f1=f0;f1>=Math.max(7,f0*0.72);f1-=0.5){ var o1=lay(n,f1,r,0.66); if(o1) return {s:0,k:n,f:f1,r:r,o:o1}; }
+  for(var k=n+1;k<=n+3;k++) for(var f=f0;f>=Math.max(7,f0*0.7);f-=0.5){ var r9=Math.min(r,Hb/(k*f)); if(r9<1.12) continue; var o=lay(k,f,r9); if(!o) continue; var s=f*(0.55+0.45*o.q); if(!b||s>b.s*1.03) b={s:s,k:k,f:f,r:r9}; break; } if(b) b.o=lay(b.k,b.f,b.r); return b&&b.o?b:null; }
 function fsParaN(el){ var d=el.firstChild, n=+el.dataset.nl||0; if(!n||!d||!String(d.textContent||'').trim()) return false;
   var f0=parseFloat(d.style.fontSize), r=parseFloat(d.style.lineHeight)/f0||1.25, w0=parseFloat(el.style.width)||0, ph=!!el.dataset.ph, W=Math.max(w0,+el.dataset.wmax||0,w0+(+el.dataset.gw||0)), q=ph?(S.fl&&S.fl.phQ>0&&S.fl.phQ<0.96?S.fl.phQ:1):fsQ(d);
   var mh0=d.style.minHeight; d.style.minHeight='0'; d.style.overflowWrap='normal'; var pt0=d.style.paddingTop, f=f0, o=null, lo=Math.max(7,f0*(ph?0.86:0.88));
-  for(;;){ d.style.paddingTop=Math.max(parseFloat(pt0)||0,Math.ceil(f*0.25))+'px'; o=fsNLay(d,n,W,q,Math.min(q,ph?0.70:0.72),f*r,w0); if(o||f<=lo) break; f=Math.max(lo,f-0.5); d.style.fontSize=f+'px'; d.style.lineHeight=(f*r).toFixed(1)+'px'; }
+  var bw=ph&&+el.dataset.bw||0, h0=n*f0*r; if(bw) W=Math.max(w0,bw);
+  if(bw&&el.dataset.pv) fsBubCutW(null,el,d,function(){ return !fsNLay(d,1,W,q,Math.min(q,0.84),f0*r,w0); });
+  for(;;){ d.style.paddingTop=Math.max(parseFloat(pt0)||0,Math.ceil(f*0.25))+'px'; o=fsNLay(d,n,W,q,Math.min(q,ph?(bw?0.76:0.70):0.72),f*r,w0); if(o||f<=lo) break; f=Math.max(lo,f-0.5); d.style.fontSize=f+'px'; d.style.lineHeight=(f*r).toFixed(1)+'px'; }
+  /* inside its bubble it needs more lines than the English: as many as the bubble has room for, over and under the English's own */
+  var up9=0; if(!o&&bw){ var Hb=h0+(+el.dataset.bt||0)+(+el.dataset.bb||0), B9=fsBubMore(n,f0,r,Hb,function(k,f9,r9,qm){ d.style.fontSize=f9+'px'; d.style.lineHeight=(f9*r9).toFixed(1)+'px'; d.style.paddingTop=Math.max(parseFloat(pt0)||0,Math.ceil(f9*0.25))+'px'; return fsNLay(d,k,W,q,Math.min(q,qm||0.76),f9*r9,w0); },n===1&&wordsOf(d.textContent)<=3); if(B9){ o=B9.o; f=B9.f; r=B9.r; n=B9.k; var ex9=n*f*r-h0; up9=Math.max(0,Math.min(+el.dataset.bt||0,Math.max(ex9/2,ex9-(+el.dataset.bb||0)))); } }
   d.style.minHeight=mh0;
   if(!o){ d.style.fontSize=f0+'px'; d.style.lineHeight=(f0*r).toFixed(1)+'px'; d.style.paddingTop=pt0; d.style.whiteSpace=''; d.style.width=w0+'px'; return false; }
   var vis=Math.max(w0,o.vis); d.style.width=(vis/o.q)+'px';
@@ -13138,6 +13149,7 @@ function fsParaN(el){ var d=el.firstChild, n=+el.dataset.nl||0; if(!n||!d||!Stri
      the name above), so the words stand on the English's own line */
   var dy=(parseFloat(d.style.paddingTop)||0)-(parseFloat(pt0)||0), bgc=d.style.backgroundColor; if(dy>0.5&&ph){ d.style.minHeight=((parseFloat(mh0)||0)+dy)+'px'; el.style.top=((parseFloat(el.style.top)||0)-dy)+'px';
     if(bgc&&bgc!=='transparent'){ d.dataset.bg=bgc; d.style.boxShadow='none'; d.style.background='linear-gradient('+bgc+','+bgc+') 0 '+dy.toFixed(1)+'px / 100% calc(100% - '+dy.toFixed(1)+'px) no-repeat'; } }
+  if(up9) el.style.top=((parseFloat(el.style.top)||0)-up9)+'px';
   el.style.height=d.scrollHeight+'px'; el.dataset.nok=1; return true; }
 function fsLinesFit(el){
   if(el.dataset.para&&fsParaN(el)) return;
@@ -13256,28 +13268,28 @@ function tvEdgeTest(kd){
 /* 28/12/2026 16:25 (shop, pictures 3 and 4 with 1.0.824): the patch was the whole bubble up to its rim. The phone sways in the hand: a moment later the bubble was elsewhere, a second, ragged rim stood beside it and the English came
    out. Now it is a plain block round the words only, inside the bubble: while the phone sways a little its edge stays on the bubble's own colour and nothing shows. */
 function tvPhone(it,W,H,lh){
-  var np=tvNp(), mx9=1.1, my9=0.6, x0=Math.max(0,Math.floor(it.x*W-lh*mx9-6)), y0=Math.max(0,Math.floor(it.y*H-lh*my9-6)), x1=Math.min(W,Math.ceil((it.x+it.w)*W+lh*mx9+6)), y1=Math.min(H,Math.ceil((it.y+it.h)*H+lh*my9+6)), w=x1-x0, h=y1-y0, i, c=0, x, y; if(w<10||h<8) return null;
+  var of=phmOff(it), sx9=of?of[0]*W:0, sy9=of?of[1]*H:0, np=tvNp(), mx9=of?0.8:1.1, my9=of?0.4:0.6, mt9=lh*my9+(of?4:6); if(of&&it.pd&&it.pd.t!=null) mt9=Math.min(mt9,Math.max(2,it.pd.t*H+lh*0.04)); var x0=Math.max(0,Math.floor(it.x*W+sx9-lh*mx9-6)), y0=Math.max(0,Math.floor(it.y*H+sy9-mt9)), x1=Math.min(W,Math.ceil((it.x+it.w)*W+sx9+lh*mx9+6)), y1=Math.min(H,Math.ceil((it.y+it.h)*H+sy9+lh*my9+(of?4:6))), w=x1-x0, h=y1-y0, i, c=0, x, y; if(w<10||h<8) return null;
   var im=TVM.g.getImageData(x0,y0,w,h), o=TVM.g.createImageData(w,h), d=o.data, K=tvLut(1), hd=!!K.h, gs=[0,0,0], n=0;
-  try{ c=pheOne(im.data,w,0,0,w,h,Math.round(it.x*W)-x0,Math.round(it.y*H)-y0,Math.round((it.x+it.w)*W)-x0,Math.round((it.y+it.h)*H)-y0,lh,d,true); }catch(e){} if(!c) return null;
+  try{ c=pheOne(im.data,w,0,0,w,h,Math.round(it.x*W+sx9)-x0,Math.round(it.y*H+sy9)-y0,Math.round((it.x+it.w)*W+sx9)-x0,Math.round((it.y+it.h)*H+sy9)-y0,lh,d,true); }catch(e){} if(!c) return null;
   /* the English letters: where they stand, level with their lines */
   var an=it.tiltA||it.rot&&Math.abs(it.rot.a)<0.4&&it.rot.a||0, ca=Math.cos(an), sa=Math.sin(an), I=PHE.b.I, mx=w/2, my=h/2, u0=1e9, u1=-1e9, v0=1e9, v1=-1e9; for(y=0,i=0;y<h;y++) for(x=0;x<w;x++,i++) if(I[i]){ var u=(x-mx)*ca+(y-my)*sa, v=(y-my)*ca-(x-mx)*sa; if(u<u0) u0=u; if(u>u1) u1=u; if(v<v0) v0=v; if(v>v1) v1=v; }
   for(i=0;i<w*h*4;i+=4) if(d[i+3]){ gs[0]+=d[i]; gs[1]+=d[i+1]; gs[2]+=d[i+2]; n++; tvPix(K,d[i],d[i+1],d[i+2],d,i); if(hd) d[i+3]=255; }
   var cv=document.createElement('canvas'); cv.width=w; cv.height=h; cv.getContext('2d',{willReadFrequently:true}).putImageData(o,0,0);
   var ih=it.h*H, ox=0, oy=((v0+v1)/2*ca+(u0+u1)/2*sa)+my+y0-(it.y*H+ih/2), ex=it.al==='r'?u1*ca+mx+x0-(it.x+it.w)*W:u0*ca+mx+x0-it.x*W; if(!an) ox=ex; if(Math.abs(ox)<lh*0.2) ox=0; if(Math.abs(oy)<lh*0.14) oy=0;   /* the words stood here when they were read: the Vietnamese goes with them */
-  var cen=[(x0+PHE.b.cx)/W,(y0+PHE.b.cy)/H], P9=TVM.ph9, q9=it._pr9, D0=q9&&Math.abs(q9.x-it.x)<1e-4&&Math.abs(q9.y-it.y)<1e-4?[q9.D[0]+cen[0]-q9.c[0],q9.D[1]+cen[1]-q9.c[1]]:P9?[P9.x,P9.y]:[0,0], l9=lh/H, rg=phWay(D0).map(function(v,i){ return v+(i&1?1:-1)*l9*(i<2?0.12*9/16:0.09)*(P9&&P9.h.length>3?1:0); }), mid=[D0[0]+(rg[0]+rg[1])/2,D0[1]+(rg[2]+rg[3])/2], T9=it._phT;
+  var cen=[(x0+PHE.b.cx)/W,(y0+PHE.b.cy)/H], P9=TVM.ph9, q9=it._pr9, D0=q9&&Math.abs(q9.x-it.x)<1e-4&&Math.abs(q9.y-it.y)<1e-4?[q9.D[0]+cen[0]-q9.c[0],q9.D[1]+cen[1]-q9.c[1]]:P9?[P9.x,P9.y]:[0,0], l9=lh/H, pd9=it.pd||{}, rg=phWay(D0).map(function(v,i){ var g=v+(i&1?1:-1)*l9*(i<2?0.12*9/16:0.09)*(P9&&P9.h.length>3?1:0), c9=l9*(i<2?0.95*9/16:0.55), p9=[pd9.l,pd9.r,pd9.t,pd9.b][i]; if(p9!=null) c9=Math.min(c9,(it.lst||pd9.t!=null&&pd9.t<l9*0.55)&&(i===0||i===2)?p9*0.45:p9+l9*0.06);   /* a row of the list: the name over the message and the round picture beside it stay whole */ return Math.max(-c9,Math.min(c9,g)); }), mid=[D0[0]+(rg[0]+rg[1])/2,D0[1]+(rg[2]+rg[3])/2], T9=it._phT;
   if(!T9||Math.abs(T9[1]-mid[1])>l9*0.16||Math.abs(T9[0]-mid[0])*16/9>l9*0.4) T9=it._phT=mid;   /* the Vietnamese stands in the middle of the way, and stays there */
   u0+=rg[0]*W; u1+=rg[1]*W; v0+=rg[2]*H; v1+=rg[3]*H; ox+=(T9[0]-D0[0])*W; oy+=(T9[1]-D0[1])*H;
-  return {D0:D0,rg9:rg,cv:cv,x:x0/W,y:y0/H,w:w/W,h:h/H,dark:false,ol:false,hd:hd,np:np,ph:1,lh:lh/H,c:[gs[0]/n,gs[1]/n,gs[2]/n],M:null,O:null,X0:x0,Y0:y0,n:n,n9:c/(W*W),cen:cen,box:{a:an,cx:(x0+mx)/W,cy:(y0+my)/H,u0:u0/W,u1:(u1+1)/W,v0:v0/H,v1:(v1+1)/H},ox:Math.abs(ox)<lh*2?ox/W:0,oy:Math.abs(oy)<lh*1.2?oy/H:0}; }
+  return {D0:D0,rg9:rg,rq9:phWay(D0),cv:cv,x:x0/W,y:y0/H,w:w/W,h:h/H,dark:false,ol:false,hd:hd,np:np,ph:1,lh:lh/H,c:[gs[0]/n,gs[1]/n,gs[2]/n],M:null,O:null,X0:x0,Y0:y0,n:n,n9:c/(W*W),cen:cen,box:{a:an,cx:(x0+mx)/W,cy:(y0+my)/H,u0:u0/W,u1:(u1+1)/W,v0:v0/H,v1:(v1+1)/H},ox:Math.abs(ox)<lh*2?ox/W:0,oy:Math.abs(oy)<lh*1.2?oy/H:0}; }
 /* 28/12/2026 19:05: seen on a clip of the swaying phone, blocks that go after their words are always a step behind (the network, the TV): the tops of the English came out and the Vietnamese danced with them. The shop's rule is that the
    letters of a message stand still. So the block stands still too, and is as big as the words' whole way there and back: how far the phone sways is followed with every picture (one place for all its messages, the last 15 s), a message
    that comes later has the right block from the start. Only when the phone really goes elsewhere (more than a line) the block goes with it */
-function phTrack(L){ var P=TVM.ph9||(TVM.ph9={x:0,y:0,h:[],at:0}), n=Date.now(), X=[], Y=[], N=[], md=function(A){ A.sort(function(a,b){ return a-b; }); return A[A.length>>1]; }; if(n-P.at>2500) P.h=[]; P.at=n;
+function phTrack(L){ var P=TVM.ph9||(TVM.ph9={x:0,y:0,h:[],at:0}), n=Date.now(), X=[], Y=[], N=[], md=function(A){ A.sort(function(a,b){ return a-b; }); return A[A.length>>1]; }; if(n-P.at>2500||P.sq!==PHM.pg&&PHM.on){ P.h=[]; P.sq=PHM.pg; } P.at=n;   /* another page: the way of the one before says nothing about it */
   L.forEach(function(q){ if(!q.cen) return; var it=q.it, r=it._pr9; if(!r||Math.abs(r.x-it.x)>1e-4||Math.abs(r.y-it.y)>1e-4||r.en!==it.en||Math.abs(q.n9/r.n-1)>0.35||n-r.at>3000){ N.push(q); return; } r.at=n; X.push(r.D[0]+q.cen[0]-r.c[0]); Y.push(r.D[1]+q.cen[1]-r.c[1]); });
   if(X.length){ P.x=md(X); P.y=md(Y); } N.forEach(function(q){ var it=q.it; it._pr9={x:it.x,y:it.y,en:it.en,n:Math.max(1e-9,q.n9),at:n,c:q.cen.slice(),D:[P.x,P.y]}; }); P.h.push([n,P.x,P.y]); while(P.h.length&&n-P.h[0][0]>15000) P.h.shift(); return P; }
 function phWay(D){ var P=TVM.ph9, r=[0,0,0,0]; if(P&&Date.now()-P.at<2500) P.h.forEach(function(q){ var x=q[1]-D[0], y=q[2]-D[1]; if(x<r[0]) r[0]=x; if(x>r[1]) r[1]=x; if(y<r[2]) r[2]=y; if(y>r[3]) r[3]=y; }); return r; }   /* from D: how far to the left, right, up, down */
 function tvPhMove(L){ var P=phTrack(L), n=Date.now(); if(!(S.fsTvN>0)||!S.fsTvList||!L.length||TVM.done||TVM.t||TVM.hid||n-(TVM.phAt||0)<420) return; var lh=0, ch=0, w; L.forEach(function(q){ lh=Math.max(lh,q.lhp||0); }); if(!lh) return;
   w=phWay([P.x,P.y]); if(w[1]-w[0]>lh*1.9*9/16||w[3]-w[2]>lh*1.15){ P.h=P.h.filter(function(q){ return n-q[0]<500; }); L.forEach(function(q){ q.it._phT=null; }); }   /* it went elsewhere */
-  S.fsTvList.forEach(function(o){ if(!o.snap||!o.snap.D0) return; var r=o.snap.rg9, k=phWay(o.snap.D0), sx=lh*0.1*9/16, sy=lh*0.08; if(k[0]<r[0]-sx||k[1]>r[1]+sx||k[2]<r[2]-sy||k[3]>r[3]+sy){ o._re=1; ch++; } });
+  S.fsTvList.forEach(function(o){ if(!o.snap||!o.snap.D0) return; var r=o.snap.rg9, k=phWay(o.snap.D0), sx=lh*0.1*9/16, sy=lh*0.08; if(k[0]<r[0]-sx||k[1]>r[1]+sx||k[2]<r[2]-sy||k[3]>r[3]+sy){ var q9=o.snap.rq9; if(!q9||q9.some(function(v,i){ return Math.abs(v-k[i])>(i<2?sx:sy); })){ o._re=1; ch++; } } });
   if(ch){ TVM.phAt=n; TVM.phN=(TVM.phN||0)+1; S.fsOvK=''; try{ fsOverlaySync(); }catch(e){} } }
 /* 27/12/2026 17:36 (shop, pictures 1 and 2: the outline round each patch, with a step at every letter): on plain ground the piece behind a row is one bar with round ends, the rows of a
    paragraph one block. Points that are not plain ground (a line, a neighbour) stay out of it */
@@ -13438,7 +13450,9 @@ function pheOne(d,W,x0,y0,x1,y1,ix0,iy0,ix1,iy1,lh,o,wide){
   var put=function(k){ if(I[k]){ I[k]=0; st.push(k); } }; for(x=0;x<w;x++){ put(x); put(n-w+x); } for(y=0;y<h;y++){ put(y*w); put(y*w+w-1); }
   while(st.length){ i=st.pop(); x=i%w; if(x>0&&I[i-1]){ I[i-1]=0; st.push(i-1); } if(x<w-1&&I[i+1]){ I[i+1]=0; st.push(i+1); } if(i>=w&&I[i-w]){ I[i-w]=0; st.push(i-w); } if(i<n-w&&I[i+w]){ I[i+w]=0; st.push(i+w); } }
   /* 28/12/2026: the coloured rim of the chosen bubble is one stroke far taller than any letter: it stays the game's */
-  A.fill(0,0,n); var TL=lh*1.75, cp=[]; for(k=0;k<n;k++) if(I[k]&&!A[k]){ cp.length=0; cp.push(k); A[k]=1; var y7=(k/w)|0, y8=y7, z7=0; while(z7<cp.length){ i=cp[z7++]; x=i%w; y=(i/w)|0; if(y<y7) y7=y; if(y>y8) y8=y; if(x>0&&I[i-1]&&!A[i-1]){ A[i-1]=1; cp.push(i-1); } if(x<w-1&&I[i+1]&&!A[i+1]){ A[i+1]=1; cp.push(i+1); } if(i>=w&&I[i-w]&&!A[i-w]){ A[i-w]=1; cp.push(i-w); } if(i<n-w&&I[i+w]&&!A[i+w]){ A[i+w]=1; cp.push(i+w); } } if(y8-y7+1>TL) for(z7=0;z7<cp.length;z7++) I[cp[z7]]=0; }
+  A.fill(0,0,n); var TL=lh*1.75, cp=[]; for(k=0;k<n;k++) if(I[k]&&!A[k]){ cp.length=0; cp.push(k); A[k]=1; var y7=(k/w)|0, y8=y7, z7=0; while(z7<cp.length){ i=cp[z7++]; x=i%w; y=(i/w)|0; if(y<y7) y7=y; if(y>y8) y8=y; if(x>0&&I[i-1]&&!A[i-1]){ A[i-1]=1; cp.push(i-1); } if(x<w-1&&I[i+1]&&!A[i+1]){ A[i+1]=1; cp.push(i+1); } if(i>=w&&I[i-w]&&!A[i-w]){ A[i-w]=1; cp.push(i-w); } if(i<n-w&&I[i+w]&&!A[i+w]){ A[i+w]=1; cp.push(i+w); } } if(y8-y7+1>TL){ for(z7=0;z7<cp.length;z7++) I[cp[z7]]=0; continue; }
+    /* a stroke of the page's own pattern beside the bubble (it was painted in the bubble's colour: ragged squares round the bubble): a letter has the bubble's colour round it */
+    var o7=0, t7=0, e7=Math.max(1,(cp.length/70)|0), q7, z8; for(z7=0;z7<cp.length;z7+=e7){ i=cp[z7]; x=i%w; y=(i/w)|0; for(q=0;q<4;q++){ q7=q===0?-1:q===1?1:q===2?-w:w; j=i; for(z8=1;z8<=7;z8++){ j+=q7; if(q<2?x+(q?z8:-z8)<0||x+(q?z8:-z8)>=w:j<0||j>=n) break; if(I[j]) continue; if(Math.abs(L[j]-bL)<=v*0.07+3){ t7++; o7++; break; } if(Math.abs(L[j]-L[j-q7])<=4&&!I[j-q7]){ t7++; break; } } } } if(t7&&o7<t7*0.5) for(z7=0;z7<cp.length;z7++) I[cp[z7]]=0; }
   var sx9=0, sy9=0; for(y=0,i=0;y<h;y++) for(x=0;x<w;x++,i++) if(I[i]){ cnt++; sx9+=x; sy9+=y; } if(cnt<Math.max(6,lh*lh*0.12)) return 0; B.cx=x0+sx9/cnt; B.cy=y0+sy9/cnt;   /* the middle of the letters: how far the phone has moved */
   erMM(I,A,w,h,Math.max(2,Math.round(lh*(wide?0.7:0.42))),true,true); erMM(A,M,w,h,Math.max(1,Math.round(lh*(wide?0.42:0.22))),false,true); erMM(I,A,w,h,2,true,true); erMM(A,J,w,h,2,false,true);
   /* the bubble's colour, piece by piece */
@@ -13452,7 +13466,7 @@ function pheOne(d,W,x0,y0,x1,y1,ix0,iy0,ix1,iy1,lh,o,wide){
 function pheHide(){ if(PHE.cv&&!PHE.cv.hidden) PHE.cv.hidden=true; PHE.last=null; }
 function phePaint(force){
   var L=PHE.L.filter(function(q){ return pheCan(q.it)&&q.el.isConnected&&!q.el.dataset.gone; }), F=frameSrc(), t=performance.now(); if(!L.length||flLayer.hidden||!F||!F.w){ pheHide(); return; }
-  var k=Math.min(1,960/F.w), W=F.w*k, H=F.h*k, X0=1e9, Y0=1e9, X1=-1e9, Y1=-1e9; L.forEach(function(q){ var it=q.it, lh=q.lh=Math.max(6,(it.lh||it.h/String(it.en||'').split('\n').length)*H), mx=lh*1.1+4, my=lh*0.6+4; q.a=[it.x*W,it.y*H,(it.x+it.w)*W,(it.y+it.h)*H]; q.m=[q.a[0]-mx,q.a[1]-my,q.a[2]+mx,q.a[3]+my]; X0=Math.min(X0,q.m[0]); Y0=Math.min(Y0,q.m[1]); X1=Math.max(X1,q.m[2]); Y1=Math.max(Y1,q.m[3]); });
+  var k=Math.min(1,960/F.w), W=F.w*k, H=F.h*k, X0=1e9, Y0=1e9, X1=-1e9, Y1=-1e9; L.forEach(function(q){ var it=q.it, lh=q.lh=Math.max(6,(it.lh||it.h/String(it.en||'').split('\n').length)*H), of=phmOff(it), pd=it.pd, mx=lh*(of?0.7:1.1)+4, my=lh*(of?0.4:0.6)+(of?3:4), mt=my, ox=of?of[0]*W:0, oy=of?of[1]*H:0; if(of&&pd&&pd.t!=null) mt=Math.min(my,Math.max(2,pd.t*H+lh*0.04)); q.a=[it.x*W+ox,it.y*H+oy,(it.x+it.w)*W+ox,(it.y+it.h)*H+oy]; q.m=[q.a[0]-mx,q.a[1]-mt,q.a[2]+mx,q.a[3]+my]; X0=Math.min(X0,q.m[0]); Y0=Math.min(Y0,q.m[1]); X1=Math.max(X1,q.m[2]); Y1=Math.max(Y1,q.m[3]); });
   X0=Math.max(0,Math.floor(X0)); Y0=Math.max(0,Math.floor(Y0)); X1=Math.min(Math.floor(W),Math.ceil(X1)); Y1=Math.min(Math.floor(H),Math.ceil(Y1)); var w=X1-X0, h=Y1-Y0; if(w<10||h<10){ pheHide(); return; }
   if(!PHE.cv){ PHE.cv=document.createElement('canvas'); PHE.cv.id='hsPhoneErase'; PHE.cv.style.cssText='position:absolute;pointer-events:none'; PHE.cv.style.zIndex=getComputedStyle(flLayer).zIndex; PHE.g=PHE.cv.getContext('2d'); PHE.s=document.createElement('canvas'); PHE.sg=PHE.s.getContext('2d'); }
   if(PHE.cv.parentNode!==flLayer.parentNode) flLayer.parentNode.insertBefore(PHE.cv,flLayer);
@@ -13849,6 +13863,7 @@ function fsOk(text,conf){
   var s=zBtnLine(fsIconEnds(String(text||'').replace(/\s+/g,' ').replace(/(^|\s)[GCOQ@©®]\s+(?=[LR][123]\b)/g,'$1').trim()));
   if(!s||conf<0.5||viPlain(s)) return '';
   if(/^(On|ON|No|NO)$/.test(s)&&conf>=0.8) return s;   /* 28/12/2026 11:12 (shop, picture 5: "Off" said "Tắt", the "On" of the rows above stayed in English): a switch of a menu; kept only on a page of a menu (fsTwo) */
+  if(PHM.rding&&conf>=0.75&&/^["“'’]?(?:[A-Za-z]{2}|[A-Za-z][’'][a-z])[?!.…,"”]*$/.test(s)&&(/[?!.…,"”]$/.test(s)||DICT.common&&DICT.common[s.toLowerCase().replace(/[^a-z']/g,'')])) return s;   /* a message has short words on a line of their own ("by??", "OK") */
   var letters=(s.match(/[A-Za-z]/g)||[]).length; if(letters<3) return '';
   return langOk(s,3,s.split(' ').length<=2?0.5:0.4)?s:'';
 }
@@ -14072,8 +14087,8 @@ async function fsRead0(sx,sy,sw,sh,maxW,hold,mask,part){
   if(big){ if(S.fsScale==null&&(PH||IOS)) S.fsScale=fsPhoneMax(); maxW=Math.round(maxW*(S.fsScale||1)); }   /* phones start at 960 (report 2165, iPhone: picture stood still while the whole screen was read) */   /* a slow machine reads the whole screen smaller (12/2026) */
   var sc=Math.min(2,maxW/sw); fsv.width=Math.round(sw*sc); fsv.height=Math.round(sh*sc);
   var cw0=fsv.width, ch0=fsv.height;
-  var g=fsv.getContext('2d'); g.imageSmoothingQuality='high'; if(await fsFrames(g,sx,sy,sw,sh,fsv.width,fsv.height,hold)<0) return null; var cE=null; if(S.fl.on&&!S.fs.on) try{ if(mnGrab()){ cE=MN.E; if(CRD.at) crdAt(); } }catch(e){} if(cE&&psbOn()) try{ fsPsb(g,sx,sy,sw,sh); }catch(e){} if(mask&&cE) try{ fsHide(g,sx,sy,sw,sh); }catch(e){}
-  var rt0=Date.now(), o=await HsOcr.read(fsv,{blocks:true,icons:true,pause:ocrYield(Date.now()),mem:{x:sx,y:sy,k:sw/fsv.width},both:flBoth,stop:hold?flStale(sx,sy,sw,sh):null,part:part?function(o9){ if(o9.W!==fsv.width||o9.H!==fsv.height) return; part(fsConv(o9,sx,sy,sw,sh,g,cE),cE); }:null}), vw=video.videoWidth, vh=video.videoHeight, out=[];
+  var g=fsv.getContext('2d'); g.imageSmoothingQuality='high'; if(await fsFrames(g,sx,sy,sw,sh,fsv.width,fsv.height,hold)<0) return null; PHM.cap=PHM.a.slice(); var cE=null; if(S.fl.on&&!S.fs.on) try{ if(mnGrab()){ cE=MN.E; if(CRD.at) crdAt(); } }catch(e){} if(cE&&psbOn()) try{ fsPsb(g,sx,sy,sw,sh); }catch(e){} if(mask&&cE) try{ fsHide(g,sx,sy,sw,sh); }catch(e){}
+  var rt0=Date.now(), o=await HsOcr.read(fsv,{blocks:true,icons:true,pause:ocrYield(Date.now()),mem:{x:sx,y:sy,k:sw/fsv.width},both:PHM.rding?function(){ return !S.cand&&!S.forceOcr&&!S.ocrBusy&&!subTalk(); }:flBoth,stop:phmStop(hold?flStale(sx,sy,sw,sh):null),part:part?function(o9){ if(o9.W!==fsv.width||o9.H!==fsv.height) return; part(fsConv(o9,sx,sy,sw,sh,g,cE),cE); }:null}), vw=video.videoWidth, vh=video.videoHeight, out=[];
   if(o.gone) return null;   /* another page came up while this one was read: not read to the end */
   if(fsv.width!==cw0||fsv.height!==ch0||o.W!==cw0||o.H!==ch0){ if(!S.fsMixLog||Date.now()-S.fsMixLog>60000){ S.fsMixLog=Date.now(); log('chữ trên màn hình: hình đang đọc bị thay giữa chừng, bỏ lần đọc này'); } return []; }
   if(big){ var ms=Date.now()-rt0; S.fsMs=S.fsMs==null?ms:S.fsMs*0.7+ms*0.3; var f0=S.fsScale||1;
@@ -14600,11 +14615,14 @@ function fsPhoneEm(list,vw2h){
 /* the same for a bubble drawn turned: as many lines as the English, the box longer along its lines on its own side */
 function fsRotN(el,f0){ var d=el.firstChild, n=+el.dataset.nl||0; if(!n||!d||!String(d.textContent||'').trim()) return false; var h0=d.innerHTML;
   d.innerHTML=h0.replace(/<br\s*\/?>/gi,' '); var w0=el.offsetWidth, hh=el.offsetHeight, a=+el.dataset.ra||0, sg=el.dataset.rr?-1:1, W=Math.max(w0,+el.dataset.wmax||0,+el.dataset.wmax2||0)-6, q=S.fl.phQ>0&&S.fl.phQ<0.96?S.fl.phQ:1, f=f0, o=null, lo=Math.max(7,f0*0.86), lhr=parseFloat(getComputedStyle(d).lineHeight)/f0||1.25, ws=el.style.whiteSpace; el.style.whiteSpace='normal';
-  for(;;){ o=fsNLay(d,n,W,q,Math.min(q,0.70),f*lhr,w0-6); if(o||f<=lo) break; f=Math.max(lo,f-0.5); el.style.fontSize=f+'px'; }
+  var bw=+el.dataset.bw||0, h9=n*f0*lhr, up9=0; if(bw) W=Math.max(w0,bw)-6;
+  if(bw&&el.dataset.pv) fsBubCutW(null,el,d,function(){ return !fsNLay(d,1,W,q,Math.min(q,0.84),f0*lhr,w0-6); });
+  for(;;){ o=fsNLay(d,n,W,q,Math.min(q,bw?0.76:0.70),f*lhr,w0-6); if(o||f<=lo) break; f=Math.max(lo,f-0.5); el.style.fontSize=f+'px'; }
+  if(!o&&bw){ var Hb=h9+(+el.dataset.bt||0)+(+el.dataset.bb||0), B9=fsBubMore(n,f0,lhr,Hb,function(k,f9,r9,qm){ el.style.fontSize=f9+'px'; d.style.lineHeight=(f9*r9).toFixed(1)+'px'; return fsNLay(d,k,W,q,Math.min(q,qm||0.76),f9*r9,w0-6); },n===1&&wordsOf(d.textContent)<=3); if(B9){ o=B9.o; f=B9.f; lhr=B9.r; n=B9.k; var ex9=n*f*lhr-h9, u9=Math.max(0,Math.min(+el.dataset.bt||0,Math.max(ex9/2,ex9-(+el.dataset.bb||0)))); up9=u9-ex9/2; } else d.style.lineHeight=''; }
   if(!o){ d.innerHTML=h0; d.style.width=''; d.style.whiteSpace=''; el.style.fontSize=f0+'px'; el.style.whiteSpace=ws; return false; }
   if(o.q<0.999){ d.style.transform='scaleX('+o.q.toFixed(3)+')'; d.style.transformOrigin='0 50%'; el.dataset.sq=o.q.toFixed(3); }
   var w1=Math.max(w0,o.vis+6), dw=w1-w0, h1=Math.max(hh,Math.ceil(n*f*lhr)+2), dh=h1-hh, L=parseFloat(el.style.left)||0, T=parseFloat(el.style.top)||0;
-  el.style.width=w1+'px'; el.style.height=h1+'px'; el.style.left=(L+sg*dw/2*Math.cos(a)-dw/2)+'px'; el.style.top=(T+sg*dw/2*Math.sin(a)-dh/2)+'px'; el.style.justifyContent='flex-start'; el.dataset.nok=1; return true; }
+  el.style.width=w1+'px'; el.style.height=h1+'px'; el.style.left=(L+sg*dw/2*Math.cos(a)-dw/2)+'px'; el.style.top=(T+sg*dw/2*Math.sin(a)-dh/2-up9)+'px'; el.style.justifyContent='flex-start'; el.dataset.nok=1; return true; }
 function flDraw(){ return fsInkBatch(flDraw0); }   /* one copy of the picture for all that is measured while drawing */
 function flDraw0(){
   if(GUARD.kind==='ps'&&S.running&&!S.fl.mic&&S.fl.items.length) S.fl.items=[];   /* 27/12/2026 (Sifu report, 20:16:53 and 20:18:03): a box kept or found again after the pause stood on the PS5's own screen */
@@ -14654,7 +14672,8 @@ function flDraw0(){
          paragraph, fsLinesHtml), and only then downwards */
       var rwm2=0, rP2=it.inPh&&String(it.en).indexOf('\n')>=0?S.fph||S.fphLast:null;
       if(rP2){ rwm2=Math.max(TW,Math.min(rP2.w*0.76,it.al==='r'?tr.cx+tr.w/2-(rP2.x+rP2.w*0.03):(rP2.x+rP2.w*0.97)-(tr.cx-tr.w/2))*b.w); }
-      html+='<div class="hs-fsb hs-flb" data-rot="1"'+(it.inPh?' data-nl="'+String(it.en).split('\n').length+'" data-ra="'+tr.a+'" data-rr="'+(it.al==='r'?1:'')+'"':'')+(one1?' data-one1="1"':'')+(it.inPh?' data-ph="1"':'')+(rwm>TW+2?' data-ph1="1" data-wmax="'+rwm.toFixed(1)+'" data-a="'+tr.a+'" data-phr="'+(it.al==='r'?1:'')+'"':'')+(rwm2>TW+2?' data-wmax2="'+rwm2.toFixed(1)+'" data-a="'+tr.a+'" data-phr="'+(it.al==='r'?1:'')+'"':'')+' style="left:'+(b.l+tcx-TW/2)+'px;top:'+(b.t+tcy-TH/2)+'px;width:'+TW+'px;height:'+TH+'px;transform:rotate('+tr.a+'rad)'+';text-align:'+(it.al==='c'?'center':it.al==='r'&&!it.inPh?'right':'left')+(same?';white-space:nowrap':'')+';font-size:'+Math.max(9,Math.round(it.inPh&&S.fl.phF?S.fl.phF*b.h:Math.min(viFz(it.lh,it.xb,it.caps,null,0.74)*b.h,it.inPh?tr.h*b.h/Math.max(1,String(it.en).split('\n').length)*0.8:1e9)))+'px;font-family:'+subFont().replace(/"/g,"'")+(it.bg?';background:'+it.bg:'')+(it.fg?';color:'+it.fg:'')+'"><div>'+(one1?fsHtml(it):fsHtml(it).replace(/<br\s*\/?>/gi,' '))+'</div></div>';
+      var rmB=fsBubRoom(it,b,TW); if(rmB){ if(rwm>TW+2) rwm=Math.max(TW,rmB.w); if(rwm2>TW+2) rwm2=Math.max(TW,rmB.w); }
+      html+='<div class="hs-fsb hs-flb" data-rot="1"'+fsBubData(rmB)+(rmB&&/(\.{2,}|…)\s*$/.test(it.en)&&String(it.en).indexOf('\n')<0?' data-pv="1"':'')+(it.inPh?' data-nl="'+String(it.en).split('\n').length+'" data-ra="'+tr.a+'" data-rr="'+(it.al==='r'&&!rmB?1:'')+'"':'')+(one1?' data-one1="1"':'')+(it.inPh?' data-ph="1"':'')+(rwm>TW+2?' data-ph1="1" data-wmax="'+rwm.toFixed(1)+'" data-a="'+tr.a+'" data-phr="'+(it.al==='r'&&!rmB?1:'')+'"':'')+(rwm2>TW+2?' data-wmax2="'+rwm2.toFixed(1)+'" data-a="'+tr.a+'" data-phr="'+(it.al==='r'&&!rmB?1:'')+'"':'')+' style="left:'+(b.l+tcx-TW/2)+'px;top:'+(b.t+tcy-TH/2)+'px;width:'+TW+'px;height:'+TH+'px;transform:rotate('+tr.a+'rad)'+';text-align:'+(it.al==='c'?'center':it.al==='r'&&!it.inPh?'right':'left')+(same?';white-space:nowrap':'')+';font-size:'+Math.max(9,Math.round(it.inPh&&S.fl.phF?S.fl.phF*b.h:Math.min(viFz(it.lh,it.xb,it.caps,null,0.74)*b.h,it.inPh?tr.h*b.h/Math.max(1,String(it.en).split('\n').length)*0.8:1e9)))+'px;font-family:'+subFont().replace(/"/g,"'")+(it.bg?';background:'+it.bg:'')+(it.fg?';color:'+it.fg:'')+'"><div>'+(one1?fsHtml(it):fsHtml(it).replace(/<br\s*\/?>/gi,' '))+'</div></div>';
       return;
     }
     var L=b.l+it.x*b.w, W=Math.max(24,it.w*b.w), one=it.en.indexOf('\n')<0&&it.vi.indexOf('\n')<0&&!it.inPh;   /* 9/12 18:09: a text on the phone wraps inside its bubble, it never runs on past the phone as one line */
@@ -15031,7 +15050,7 @@ function crdIt(it){ return !!(it&&it.crd&&CRD.cur&&CRD.cur.id===it.crd); }
 function crdOwn(it){ var q=CRD.cur; return !!(q&&GUARD.kind==='map'&&(q.put||q.got||q.rdN<3)&&crdIn(it)); }
 /* a text of a reading that began at t: did it stand on a card then? */
 function crdWas(it,t){ var x=(it.x+it.w/2)*MN.W, y=(it.y+it.h/2)*MN.H; return CRD.was.some(function(q){ return q[0]>=t-150&&q[0]<=t+700&&x>q[1]-3&&x<q[1]+q[3]+3&&y>q[2]-3&&y<q[2]+q[4]+3; }); }
-function mnHold(it){ return mnIt(it)||crdIt(it)||!!it.cho; }
+function mnHold(it){ return mnIt(it)||crdIt(it)||!!it.cho||phmHold(it); }
 function crdDrop(){ var q=CRD.cur; CRD.cur=null; if(!q) return; var n=S.fl.items.length; S.fl.items=S.fl.items.filter(function(it){ return it.crd!==q.id; }); if(S.fl.items.length!==n) flDraw(); }
 /* how fast it may move and still have its texts (points of 640 a second) */
 function crdMax(){ return PH||IOS?22:30; }
@@ -15461,6 +15480,81 @@ function flPhRect(vw,vh){ var now=Date.now(), P=S.fph&&now-(S.fph.at||0)<3000?S.
   var x=Math.max(0,(P.x-P.w*0.04)*vw), y=Math.max(0,(P.y-h*0.02)*vh), x2=Math.min(vw,(P.x+P.w*1.04)*vw), y2=Math.min(vh,(P.y+h*1.03)*vh);
   return x2-x>40&&y2-y>40?{x:x,y:y,w:x2-x,h:y2-y}:null; }
 function fsInPh(P,b,m){ if(!P||!b) return false; m=m||0; var cx=b.x+b.w/2, cy=b.y+b.h/2; return cx>P.x-m&&cx<P.x+P.w+m&&cy>P.y-m&&cy<P.y+P.h+m; }
+/* ---------- the phone in the game (28/12/2026 21:42, shop, 1.0.826: "kiểm tra gấp phần tin nhắn") ----------
+   The report: messages 6 to 20 s late ("chờ hình đứng yên 17.0 s"), a message taken for a subtitle and spoken ("Can't wait."), the Vietnamese of the list over the chat that was opened. The phone was found in the picture all the time, but its text
+   went the way of any text of the screen: read with the whole screen (the sea and the road behind it never stand still, so the reader was always at work), each message looked for by itself when the page under it had changed. Now the phone has a
+   look of its own, ten times a second, on a small picture of its letters' edges:
+   - another page (a chat opened, the list scrolled): the Vietnamese of the old one goes at once;
+   - the page stands (the phone may sway): the phone alone is read, nothing else is waited for;
+   - a page seen before comes back at once with its Vietnamese (the last 24), and is read once more a little later;
+   - the rest of the screen is read now and then only, never the phone's part of it.
+   Dark letters on a light ground on the phone are no subtitle (subPhone) */
+var PHM={on:0,cv:document.createElement('canvas'),g:null,R:null,E:null,w:0,h:0,ref:null,prev:null,ch:0,bad:0,seq:0,need:0,nAt:0,rd:0,ok:0,mem:[],hit:0,pg:0,mv:0,bd:0,ms:0,q:null,rl:null,o:[0,0],a:[0,0],aAt:0,cap:null,H:[]};
+/* a reading of the whole screen makes way when a page of the phone waits to be read */
+function phmStop(f){ if(PHM.rding||S.fs.on) return f; return function(){ return !!(PHM.on&&(PHM.need&&Date.now()>=PHM.need||!PHM.ref)&&!PHM.rding)||!!(f&&f()); }; }
+function phmHold(it){ return !!PHM.on&&!!it.inPh; }
+function phmCan(){ var P=S.fph; return !!(S.fl.on&&S.running&&S.stream&&!S.fl.mic&&!S.fs.on&&!S.cam&&P&&Date.now()-(P.at||0)<1500&&P.w>0.05&&P.h>0.25&&!(GUARD.kind&&GUARD.kind!=='map')); }
+/* the letters' edges at one point in five, a little smoothed; R: the place on the picture */
+function phmShot(){ var F=lowSrc(), R=PHM.R; if(!F||!F.w||!R) return null; var w=PHM.w, h=PHM.h, n=w*h, i, x, y; if(!PHM.g){ PHM.g=PHM.cv.getContext('2d',{willReadFrequently:true}); } if(PHM.cv.width!==w||PHM.cv.height!==h){ PHM.cv.width=w; PHM.cv.height=h; }
+  PHM.g.drawImage(F.el,R.x*F.w,R.y*F.h,R.w*F.w,R.h*F.h,0,0,w,h); var d=PHM.g.getImageData(0,0,w,h).data, L=new Int16Array(n), A=new Float32Array(n), E=new Float32Array(n); for(i=0;i<n;i++) L[i]=(d[i*4]*77+d[i*4+1]*150+d[i*4+2]*29)>>8;
+  for(y=1;y<h;y++) for(x=1,i=y*w+1;x<w;x++,i++) A[i]=Math.min(70,Math.abs(L[i]-L[i-1])+Math.abs(L[i]-L[i-w])); for(y=1;y<h-1;y++) for(x=1,i=y*w+1;x<w-1;x++,i++) E[i]=(A[i]*4+(A[i-1]+A[i+1]+A[i-w]+A[i+w])*2+A[i-w-1]+A[i-w+1]+A[i+w-1]+A[i+w+1])/16; return E; }
+/* how alike two of them are with b moved by (dx, dy); q: only there [x0, y0, x1, y1] in a's points; st: every st-th point */
+function phmCor(a,b,dx,dy,st,q){ var w=PHM.w, h=PHM.h, x0=Math.max(q?q[0]:Math.round(w*0.07),-dx,0), x1=Math.min(q?q[2]:Math.round(w*0.93),w-dx,w), y0=Math.max(q?q[1]:Math.round(h*0.03),-dy,0), y1=Math.min(q?q[3]:Math.round(h*0.97),h-dy,h), n=0, sa=0, sb=0, aa=0, bb=0, ab=0; for(var y=y0;y<y1;y+=st) for(var x=x0,i=y*w+x0,j=(y+dy)*w+x0+dx;x<x1;x+=st,i+=st,j+=st){ var u=a[i], v=b[j]; n++; sa+=u; sb+=v; aa+=u*u; bb+=v*v; ab+=u*v; }
+  if(n<12) return {c:0,e:0}; var va=aa-sa*sa/n, vb=bb-sb*sb/n; return {c:(ab-sa*sb/n)/Math.sqrt(Math.max(1,va)*Math.max(1,vb)),e:va/n,f:vb/n}; }
+function phmBest(a,b,r,gs){ var best={c:-1,dx:0,dy:0}, t=function(dx,dy,st){ var c=phmCor(a,b,dx,dy,st).c; if(c>best.c) best={c:c,dx:dx,dy:dy}; }, i, j; (gs||[[0,0]]).forEach(function(g){ for(j=-r;j<=r;j+=2) for(i=-r;i<=r;i+=2) t(g[0]+i,g[1]+j,3); }); var o=best; best={c:-1,dx:0,dy:0}; for(j=-1;j<=1;j++) for(i=-1;i<=1;i++) t(o.dx+i,o.dy+j,2); return best; }
+function phmQ(it,dx,dy){ var R=PHM.R, k=PHM.w/R.w, m=PHM.h/R.h; return [Math.round((it.x-R.x)*k)-1-(dx||0),Math.round((it.y-R.y)*m)-1-(dy||0),Math.round((it.x+it.w-R.x)*k)+1-(dx||0),Math.round((it.y+it.h-R.y)*m)+1-(dy||0)]; }
+/* the page as it is with its Vietnamese, for when it comes back */
+function phmKeep(){ if(!PHM.ref||!PHM.ok) return; var L=S.fl.items.filter(function(it){ return it.inPh&&it.vi&&!it.lblSkip&&!it.hid; }); if(!L.length) return; PHM.mem=PHM.mem.filter(function(m){ return m.w!==PHM.w||m.h!==PHM.h||m.at0!==PHM.pg; });
+  PHM.mem.push({E:PHM.ref,w:PHM.w,h:PHM.h,R:PHM.R,at0:PHM.pg,L:L.map(function(it){ var c=phmCopy(it); c.r0=it.p0?[it.p0[0]-PHM.o[0],it.p0[1]-PHM.o[1]]:[0,0]; return c; })}); if(PHM.mem.length>24) PHM.mem.shift(); }
+function phmCopy(it){ var o={}; ['en','vi','x','y','w','h','lh','al','bg','fg','plain','inPh','xb','caps','conf','tiltA','bubB','bubExt','lst','pName','room','pd'].forEach(function(k){ if(it[k]!==undefined) o[k]=it[k]; }); if(it.rot) o.rot=Object.assign({},it.rot); if(it.lr) o.lr=it.lr.map(function(l){ var q=Object.assign({},l); if(l.ink) q.ink=Object.assign({},l.ink); return q; }); return o; }
+function phmDrop(){ var n=S.fl.items.length; S.fl.items=S.fl.items.filter(function(it){ return !it.inPh; }); S.fl.phAnc=null; if(S.fl.items.length!==n) flDraw(); }
+function phmBack(E){ var b=null; PHM.mem.forEach(function(m){ if(m.w!==PHM.w||m.h!==PHM.h) return; var c=phmBest(m.E,E,6); if(!b||c.c>b.c) b={c:c.c,dx:c.dx,dy:c.dy,m:m}; }); if(!b||b.c<0.66) return false;
+  /* window of then, window of now: the same size, maybe another place */
+  var m=b.m, ox=PHM.R.x-m.R.x+b.dx*PHM.R.w/PHM.w, oy=PHM.R.y-m.R.y+b.dy*PHM.R.h/PHM.h, R0=PHM.R, L=[]; PHM.R=m.R; m.L.forEach(function(q){ var it=phmCopy(q), ex, ey; flShift(it,-q.r0[0],-q.r0[1]); if(phmCor(m.E,E,b.dx,b.dy,1,phmQ(it)).c<0.62) return; flShift(it,ox,oy); it.at=Date.now(); it._pg=m.at0; it.p0=PHM.o.slice(); ex=q.x-it.x; ey=q.y-it.y; if(Math.abs(ex)<0.012&&Math.abs(ey)<0.02){ flShift(it,ex,ey); it.p0=[it.p0[0]+ex,it.p0[1]+ey]; } /* the phone sways about the same place: they stand where they stood */ L.push(it); }); PHM.R=R0; if(L.length<Math.max(1,m.L.length*0.6)) return false;
+  L.forEach(function(it){ if(S.fl.prev) it.sig=flPatch(S.fl.prev,it); }); S.fl.items=S.fl.items.filter(function(it){ return !it.inPh; }).concat(L); PHM.pg=m.at0; PHM.ok=1; PHM.hit++; m.at=Date.now(); flDraw(); log('chữ trên điện thoại: trang đã gặp, hiện lại ngay '+L.length+' chữ sau '+((Date.now()-PHM.ch)/1000).toFixed(1)+' giây'); return true; }
+/* where the phone has its page now, against where the page was when it was first seen (parts of the picture; PHM.a goes on from page to page): a text read at p0 is at x + a - p0 now. The Vietnamese stands still in the middle of the way
+   the phone sways ("chữ đứng yên"), so it is never off to one side for being read at the end of a swing; the English under it is wiped where it is at that moment */
+function phmAt(b,E,now){ var c=function(x,y){ return phmCor(PHM.ref,E,x,y,2).c; }, sb=function(l,m,r){ var d=l-2*m+r; return d<-1e-6?Math.max(-0.5,Math.min(0.5,(l-r)/(2*d))):0; }, m=b.c, fx=sb(c(b.dx-1,b.dy),m,c(b.dx+1,b.dy)), fy=sb(c(b.dx,b.dy-1),m,c(b.dx,b.dy+1)); PHM.a=[PHM.o[0]+(b.dx+fx)*PHM.R.w/PHM.w,PHM.o[1]+(b.dy+fy)*PHM.R.h/PHM.h]; PHM.aAt=now; PHM.H.push([now,PHM.a[0],PHM.a[1]]); while(PHM.H.length&&now-PHM.H[0][0]>7000) PHM.H.shift(); }
+function phmMid(){ var H=PHM.H, n=H.length, i, x0=1e9, x1=-1e9, y0=1e9, y1=-1e9; if(n<8||H[n-1][0]-H[0][0]<1300) return null; for(i=0;i<n;i++){ x0=Math.min(x0,H[i][1]); x1=Math.max(x1,H[i][1]); y0=Math.min(y0,H[i][2]); y1=Math.max(y1,H[i][2]); } return [(x0+x1)/2,(y0+y1)/2]; }
+/* L: texts just made (put in the middle at once), or none: all of the phone, when they are off by more than a little */
+function phmCen(L){ var M=phmMid(), now=Date.now(), n=0; if(!M) return 0; (L||S.fl.items).forEach(function(it){ if(!it.inPh||!it.p0) return; var x=M[0]-it.p0[0], y=M[1]-it.p0[1], l=lh0(it), k=L?0:it._cn?0.65:0.22; if(!L&&now-(it._cn||0)<2500||Math.abs(x)<l*k*0.75&&Math.abs(y)<l*k*0.6||Math.abs(x)>0.05||Math.abs(y)>0.08) return; flShift(it,x,y); it.p0=M.slice(); it._cn=now; n++; }); return n; }
+/* how far a text on the phone is from its box at this moment */
+function phmOff(it){ return PHM.on&&PHM.ref&&it.p0&&Date.now()-PHM.aAt<450?[PHM.a[0]-it.p0[0],PHM.a[1]-it.p0[1]]:null; }
+/* the page is being scrolled: the same picture under its head line, further up or down. Its Vietnamese goes along (27/12, shop: "khi roll thì mất chữ việt liền"), what leaves the phone goes, and when it stands the phone is read once more for
+   the lines that came in */
+function phmRoll(a,E){ var w=PHM.w, h=PHM.h, q=[Math.round(w*0.09),Math.round(h*0.16),Math.round(w*0.91),Math.round(h*0.95)], m=Math.round(h*0.5), b={c:-1,dx:0,dy:0}, x, y, c; for(y=-m;y<=m;y+=3) for(x=-2;x<=2;x+=2){ c=phmCor(a,E,x,y,3,q).c; if(c>b.c) b={c:c,dx:x,dy:y}; } var o=b; b={c:-1,dx:0,dy:0}; for(y=-2;y<=2;y++) for(x=-1;x<=1;x++){ c=phmCor(a,E,o.dx+x,o.dy+y,2,q).c; if(c>b.c) b={c:c,dx:o.dx+x,dy:o.dy+y}; } return b; }
+function phmRolled(rl,E,now){ var P=S.fph, R=PHM.R, z=PHM.rl; if(!z){ phmKeep(); PHM.seq++; PHM.need=0; PHM.pg=0; z=PHM.rl={dx:0,dy:0,at:now,n:0}; S.fl.items.forEach(function(it){ if(!it.inPh||!it.p0) return; flShift(it,PHM.o[0]-it.p0[0],PHM.o[1]-it.p0[1]); it.p0=PHM.o.slice(); }); PHM.a=PHM.o.slice(); PHM.H=[]; }
+  PHM.aAt=now;
+  if(rl.dx!==z.dx||rl.dy!==z.dy){ var mx=(rl.dx-z.dx)*R.w/PHM.w, my=(rl.dy-z.dy)*R.h/PHM.h; if(Math.abs(rl.dy-z.dy)>1) z.at=now; z.dx=rl.dx; z.dy=rl.dy; z.n++; S.fl.items.forEach(function(it){ if(it.inPh&&it.y>P.y+P.h*0.09) flShift(it,mx,my); }); S.fl.items=S.fl.items.filter(function(it){ return !it.inPh||it.y>P.y+P.h*0.05&&it.y+it.h<P.y+P.h*0.975; }); if(S.fsTvN>0&&tvMendOn()){ MN.mvAt=now; fsTvRoll(); } flDraw();
+    if(Math.abs(z.dy)>PHM.h*0.28){ PHM.ref=E; z.dx=z.dy=0; } }
+  if(now-z.at>=260){ PHM.rl=null; PHM.ref=E; PHM.pg=now; PHM.need=now; PHM.ok=0; PHM.bd=0; PHM.q=null; if(!PHM.rlS){ PHM.rlS=1; log('chữ trên điện thoại: trang cuộn, chữ Việt đi theo'); } } }
+function phmTick(){
+  var now=Date.now(); if(!phmCan()){ if(PHM.on){ phmKeep(); PHM.on=0; PHM.ref=PHM.prev=null; PHM.need=0; PHM.seq++; if(!(S.fl.mic||S.fs.on)) phmDrop(); } return; }
+  var P=S.fph, C=[(P.x+P.w/2),(P.y+P.h/2)], R=PHM.R, far=false, E=null; if(!PHM.on||!R||Math.abs(P.w/PHM.P0.w-1)>0.14||Math.abs(P.h/PHM.P0.h-1)>0.2||Math.abs(C[0]-PHM.P0.cx)>P.w*0.2||Math.abs(C[1]-PHM.P0.cy)>P.h*0.12) far=true;
+  /* the phone's place is measured anew all the time and is a little off now and then: while the page is seen in the old window, the window stays (a list that was up again after 0.2 s went away for 4 s because of it) */
+  if(far&&PHM.on&&PHM.ref&&(PHM.ok||PHM.rl)){ E=phmShot(); if(E&&phmBest(PHM.ref,E,4).c>=0.6) far=false; }
+  if(far){ E=null; PHM.rl=null;
+    /* a new window, a little larger than the phone; its size in steps, so that pages kept fit again */
+    var W5=Math.round(P.w*1.05*384/8)*8, H5=Math.round(P.h*1.04*216/12)*12, x=C[0]-W5/384/2, y=C[1]-H5/216/2; if(PHM.on&&PHM.ref) phmKeep(); PHM.R={x:x,y:y,w:W5/384,h:H5/216}; PHM.w=W5; PHM.h=H5; PHM.P0={w:P.w,h:P.h,cx:C[0],cy:C[1]}; if(PHM.on) phmDrop(); PHM.on=1; PHM.ref=PHM.prev=null; PHM.ch=now; PHM.seq++; PHM.need=0; PHM.ok=0; GUARD.ph=now; }
+  var t=performance.now(); if(!E) E=phmShot(); if(!E) return; S.fl.items.forEach(function(it){ if(it.inPh){ it.chk=false; delete it.pv; delete it.hid; } });
+  if(PHM.ref){ var gx=Math.round((C[0]-PHM.P0.cx)*PHM.w/PHM.R.w), gy=Math.round((C[1]-PHM.P0.cy)*PHM.h/PHM.R.h), b=phmBest(PHM.ref,E,4,Math.abs(gx)+Math.abs(gy)>4?[[0,0],[gx,gy]]:null); PHM.c=b.c;
+    var rl=null; if(b.c<0.6&&(PHM.ok||PHM.rl)||PHM.rl) rl=phmRoll(PHM.ref,E); if(rl&&rl.c>=0.6&&(PHM.rl||Math.abs(rl.dy)>=3&&rl.c>b.c+0.08)){ PHM.bad=0; phmRolled(rl,E,now); }
+    else if(b.c>=0.6){ PHM.bad=0; PHM.rl=null; phmAt(b,E,now); if(PHM.ok&&phmCen()) flDraw();
+      /* the phone went to another place and stands there: its texts go with it */
+      if(Math.abs(b.dx)>=4||Math.abs(b.dy)>=4){ var z=PHM.q; if(z&&Math.abs(z.dx-b.dx)<=1&&Math.abs(z.dy-b.dy)<=1){ if(now-z.at>600){ var sx=b.dx*PHM.R.w/PHM.w, sy=b.dy*PHM.R.h/PHM.h; PHM.R={x:PHM.R.x+sx,y:PHM.R.y+sy,w:PHM.R.w,h:PHM.R.h}; PHM.P0.cx+=sx; PHM.P0.cy+=sy; PHM.o=[PHM.o[0]+sx,PHM.o[1]+sy]; PHM.q=null; PHM.mv++; } } else PHM.q={dx:b.dx,dy:b.dy,at:now}; } else PHM.q=null;
+      /* one part of the page is another now (a new message in the list): read again, what stood there goes when its words are gone */
+      if(PHM.ok&&!PHM.need){ var B=12, n=0, nS=0, Rg=S.region; for(var i=0;i<B;i++){ var q=[Math.round(PHM.w*0.08),Math.round(PHM.h*(0.04+0.92*i/B)),Math.round(PHM.w*0.92),Math.round(PHM.h*(0.04+0.92*(i+1)/B))], k=phmCor(PHM.ref,E,b.dx,b.dy,1,q); if(k.c<0.3&&Math.max(k.e,k.f)>14){ var yb=PHM.R.y+(q[1]+q[3]+2*b.dy)/2/PHM.h*PHM.R.h; if(Rg&&yb>Rg.y-0.01&&yb<Rg.y+Rg.h+0.01) nS++; else n++; } } PHM.bd=n||nS?PHM.bd+1:0; if(PHM.bd>=(n?4:subTalk()?60:14)){   /* a subtitle coming or going over the foot of the phone is no new message */ PHM.bd=0; var n0=S.fl.items.length; S.fl.items=S.fl.items.filter(function(it){ return !it.inPh||phmCor(PHM.ref,E,b.dx,b.dy,1,phmQ(it)).c>=0.35; }); if(S.fl.items.length!==n0) flDraw(); PHM.ref=null; PHM.prev=E; PHM.o=PHM.a.slice(); PHM.ch=now; PHM.seq++; PHM.pg=0; PHM.ok=0; PHM.keepIt=1; } } }
+    else if(b.c<0.42&&!PHM.rl||++PHM.bad>=2){ if(!PHM.rl) phmKeep(); PHM.rl=null; PHM.bad=0; PHM.ref=null; PHM.prev=E; PHM.o=PHM.a.slice(); PHM.H=[]; PHM.ch=now; PHM.seq++; PHM.need=0; PHM.ok=0; PHM.q=null; PHM.keepIt=0; phmDrop(); } }
+  else if(PHM.prev){ var s=phmBest(PHM.prev,E,2); PHM.prev=E; if(s.c>=0.8||now-PHM.ch>1100){ PHM.ref=E; PHM.a=PHM.o.slice(); PHM.aAt=now; PHM.pg=now; PHM.need=now; if(!PHM.keepIt&&phmBack(E)) PHM.need=now+1500; } }
+  else PHM.prev=E;
+  PHM.ms=PHM.ms*0.9+(performance.now()-t)*0.1;
+  if(PHM.need&&PHM.ref&&now>=PHM.need&&!S.fl.busy&&!scrBusy()&&ocrOn()&&!viMode()&&now-PHM.rd>250){ PHM.rd=now; flRead(S.fl.seq,'p'); } }
+(function(){ function run(){ try{ phmTick(); }catch(e){ if(!PHM.said){ PHM.said=1; log('điện thoại lỗi: '+e.message); } } later(run,PHM.rl?45:PHM.on?100:300); } later(run,2500); })();
+/* the subtitle reader leaves the phone's text alone, before a letter of it is read: a box inside the phone with letters darker than a light ground and nothing brighter than that ground in them (a subtitle over the phone is white inside its
+   dark rim). x, y, w, h: the part of the game's picture that is read */
+function subNoPh(x,y,w,h){ var P=S.fph; if(!P||Date.now()-(P.at||0)>1500||P.x>x+w||P.x+P.w<x||P.y>y+h||P.y+P.h<y) return null; return function(src,B){ var W=src.width, H=src.height, c=null, n=0, K=B.filter(function(l){ var cx=x+(l.x+l.w/2)/W*w, cy=y+(l.y+l.h/2)/H*h; if(cx<P.x-0.004||cx>P.x+P.w+0.004||cy<P.y||cy>P.y+P.h+0.02) return true;
+    var a0=Math.max(0,Math.floor(l.x-l.h*0.2)), b0=Math.max(0,Math.floor(l.y-l.h*0.1)), w9=Math.min(W-a0,Math.ceil(l.w+l.h*0.4)), h9=Math.min(H-b0,Math.ceil(l.h*1.2)); if(w9<8||h9<6) return true; if(!c) c=src.getContext('2d'); var d=c.getImageData(a0,b0,w9,h9).data, hs=new Int32Array(64), i, g=0, a=0, dk=0, br=0, N=w9*h9; for(i=0;i<N;i++) hs[(d[i*4]*77+d[i*4+1]*150+d[i*4+2]*29)>>10]++; for(i=1;i<63;i++){ var v=hs[i-1]+hs[i]+hs[i+1]; if(v>a){ a=v; g=i; } } for(i=0;i<64;i++){ if(i<g-9) dk+=hs[i]; if(i>g+3) br+=hs[i]; }
+    if(g>=20&&a>N*0.25&&dk>N*0.02&&br<dk*0.35){ n++; return false; } return true; }); if(n&&!PHM.sub) log('phụ đề: bỏ qua chữ của tin nhắn trên điện thoại trong game'); PHM.sub=(PHM.sub||0)+n; return K; }; }
 /* the phone this time and last time: the same phone (about the same size) moved by (dx, dy) */
 function fsPhoneTrack(g){
   var now=Date.now(), p=fsPhoneFind(g), o=S.fph;
@@ -15806,6 +15900,18 @@ function fsBubCut(cv,a,c,ang){
    bubble's colour. Only a bubble that goes on well past the last line read (lines the reader missed) is kept: b.bubExt,
    how far below its last line (in parts of the picture's height), and b.bubB, that place on the picture. Its box then
    covers them too. Nothing sure (no edge within 6 lines): nothing kept */
+/* 28/12/2026 21:42 (shop, picture 3): how much of its own bubble (or its row's card) is free round a text on the phone: to the left, right, up, down, in parts of the picture, up to the bubble's rim or the next thing in it (the name over a
+   message, the round picture). null: no end found. The Vietnamese stays inside it, and so does what covers the English on the TV */
+function fsBubPad(b,cv){ b.pd=null; try{ var P=S.fph||S.fphLast; if(!P||!b.inPh) return; var lr=b.lr&&b.lr.length?b.lr:[{x:b.x,y:b.y,w:b.w,h:b.h}], I=fsBubImg(cv); if(!I.d) return; var bg=fsBubBg(cv,lr[0])||fsBubBg(cv,lr[lr.length-1]); if(!bg) return; var tn=Math.tan(fsBubAng(b)||b.tiltA||0), mx=Math.round(P.w*I.w*0.95), D=[[],[],[],[]], X0=1e9, X1=-1e9;
+    lr.forEach(function(r){ var x=r.x*I.w; X0=Math.min(X0,x); X1=Math.max(X1,x+r.w*I.w); }); var go=function(x,y,ux,uy,m){ var bad=0; for(var k=1;k<=m;k++){ var p=fsBubPk(I,Math.round(x+ux*k),Math.round(y+uy*k),bg); if(p!==1){ if(++bad>=2) return k-bad; } else bad=0; } return null; };
+    lr.forEach(function(r){ var G=fsBubGeo(I,r,tn), a=r.x*I.w, z=a+r.w*I.w; [-0.3,0,0.3].forEach(function(f){ var y=G.cy+G.h*f, l=go(a-G.h*0.12,y+(a-G.cx)*tn,-1,-tn,mx), q=go(z+G.h*0.12,y+(z-G.cx)*tn,1,tn,mx); if(l!=null) D[0].push(l+G.h*0.12-(a-X0)); if(q!=null) D[1].push(q+G.h*0.12-(X1-z)); }); });
+    var A=fsBubGeo(I,lr[0],tn), Z=fsBubGeo(I,lr[lr.length-1],tn), ud=function(r,G,dir,o){ var a=(r.x+r.w*0.06)*I.w, z=(r.x+r.w*0.94)*I.w; for(var k=0;k<=12;k++){ var x=a+(z-a)*k/12, v=go(x-dir*tn*G.h/2,G.cy+(x-G.cx)*tn+dir*G.h*0.56,-dir*tn,dir,Math.round(G.h*3)); if(v!=null) o.push(v+G.h*0.06); } }; ud(lr[0],A,-1,D[2]); ud(lr[lr.length-1],Z,1,D[3]);
+    var md=function(q,f,m){ if(q.length<m) return null; q.sort(function(u,v){ return u-v; }); return Math.max(0,q[Math.min(q.length-1,Math.floor(q.length*f))]); }, l=md(D[0],0.5,2), r=md(D[1],0.5,2), t=md(D[2],0.25,5), d=md(D[3],0.25,5); b.pd={l:l==null?null:l/I.w,r:r==null?null:r/I.w,t:t==null?null:t/I.h,b:d==null?null:d/I.h}; }catch(e){ b.pd=null; } }
+/* the room for the Vietnamese of a text on the phone, from its first letter: across, above, below (points on the screen); null: its bubble's rim is not known */
+function fsBubRoom(it,b,w){ var p=it.inPh&&it.pd; if(!p||p.r==null) return null; var l=lh0(it)*b.h, W=w+p.r*b.w-l*0.3; return {w:Math.max(w,W),t:p.t==null?0:Math.max(0,p.t*b.h-l*0.08),b:p.b==null?0:Math.max(0,p.b*b.h-l*0.08)}; }
+function fsBubData(r){ return r?' data-bw="'+r.w.toFixed(1)+'" data-bt="'+r.t.toFixed(1)+'" data-bb="'+r.b.toFixed(1)+'"':''; }
+/* a preview the game itself cuts off ("Money for that job last we..."): the Vietnamese is cut at a word in the same way when it would have to be squeezed hard. d: its words, over(): it does not fit */
+function fsBubCutW(it,el,d,over){ var t=String(d.textContent||'').trim().replace(/(\.{2,}|…)$/,'').trim().split(/\s+/), k=t.length; if(k<4) return; while(k>3&&over()){ k--; d.textContent=t.slice(0,k).join(' ').replace(/[,.;:!?-]+$/,'')+'...'; } }
 function fsBubSpan(b,cv){
   try{ delete b.bubB; delete b.bubExt; var P=S.fph||S.fphLast; if(!P||!b.inPh) return; var lr=b.lr&&b.lr.length?b.lr:[{x:b.x,y:b.y,w:b.w,h:b.h}], a=lr[lr.length-1], f=lr[0];
     var I=fsBubImg(cv); if(!I.d) return; var bg=fsBubBg(cv,a); if(!bg) return;
@@ -16355,7 +16461,8 @@ function flTick(my){
      letters can be there): its box goes at once, also a box kept over moving scenery. Before, the boxes of a menu
      stayed up over the black screen after it closed */
   if(S.fl.items.length&&flFollow(g)) flDraw();   /* text that moved with the picture (a phone in the hero's hand): its boxes follow it */
-  try{ if(flPhSettle(g)) flDraw(); }catch(e){}
+  if(PHM.on&&pq){ for(var yq=Math.max(0,pq[1]-1);yq<Math.min(90,pq[3]+1);yq++) for(var xq=Math.max(0,pq[0]-1);xq<Math.min(160,pq[2]+1);xq++) S.fl.dirty[yq*160+xq]=0; }   /* the phone has its own look (phmTick) */
+  try{ if(!PHM.on&&flPhSettle(g)) flDraw(); }catch(e){}
   if(S.fl.items.length){ var gs=0, gq=0; for(i=0;i<N;i++){ gs+=g[i]; gq+=g[i]*g[i]; } var gm=gs/N, gsd=Math.sqrt(Math.max(0,gq/N-gm*gm));
     var n1=S.fl.items.length;
     /* 27/12/2026 (shop, picture 6: "PRESS ANY BUTTON" alone on a black screen): a few words on black count as an empty screen in the small picture; their box was thrown away as soon as it came. Only a place with nothing in it is empty */
@@ -16443,9 +16550,11 @@ function flTick(my){
   if(crdWait()){ S.fl.why='đọc thẻ nhiệm vụ trước'; return; }
   S.fl.lite=false;
   if(!S.fl.busy&&Date.now()<(S.fsHold||0)){ if(Date.now()-Math.max(S.fl.last||0,S.fl.eAt||0)<(S.fph?1200:2500)){ S.fl.why='máy bận, đọc thưa lại'; return; } S.fl.lite=true; }
+  if(S.fl.q&&PHM.on&&PHM.need) S.fl.q=null;
   if(S.fl.q){ S.fl.why='đang đọc tiếp các phần của trang'; if(!S.fl.qT) flNext(my); return; }
   if(S.fl.busy||scrBusy()||!ocrOn()||viMode()||(GUARD.kind&&GUARD.kind!=='map')){ S.fl.why=S.fl.busy?'đang đọc dở':scrBusy()?'bộ đọc chữ đang bận đọc phụ đề':!ocrOn()?'bộ đọc chữ chưa sẵn sàng (cách đọc: '+readMode()+')':viMode()?'game đang để tiếng Việt':'màn hình của máy PS ('+GUARD.kind+')'; return; }   /* the game map: its text is translated (not the place names) */
   var now=Date.now(), talk=!S.fl.mic&&subTalk();
+  if(PHM.on&&(PHM.need||!PHM.ref||now-PHM.rd<1500||now-(PHM.wh||0)<12000)){ S.fl.why=PHM.need&&now>PHM.need-300||!PHM.ref?'đọc điện thoại trước':'đang cầm điện thoại, phần còn lại của màn hình đọc thưa'; return; }
   /* a subtitle line is coming: it is read first. But with scenery moving under the subtitle area and no line in it,
      that area "changes" all the time: the screen text then waited for ever (problem reports: "đang nhường cho câu
      phụ đề" for minutes). It waits a few seconds at most, longer while a line is half read or characters talk */
@@ -16639,6 +16748,7 @@ function flPart(my,L,E9,g,tm){
   L=L.filter(function(b){ var c=null; try{ c=zColors(flc,b); }catch(e){} if(!c||!c.bg||c.plain<FS_PLAIN) return false; b.col=c; b.bg=c.bg; b.fg=c.fg||''; b.plain=1; if(!fsGameCol()){ b.bg=FS_DARK; b.fg='#ffffff'; } b.sig=flPatch(g2,b); b.at=now; delete b._E; return true; }); if(!L.length) return;
   S.fl.items=S.fl.items.concat(L); flDraw(); S.fl.ptN=(S.fl.ptN||0)+L.length; if(!tm.pt){ tm.pt=1; var t9=now-tm.ch; if((S.fl.ptL=(S.fl.ptL||0)+1)<=12||S.fl.ptL%10===0) log('chữ trên màn hình: hiện trước '+L.length+' dòng đã đọc xong sau '+(t9/1000).toFixed(1)+' giây, đang đọc tiếp'); } }
 async function flRead(my,first){
+  if(PHM.on&&first!=='p') PHM.wh=Date.now();
   var tok={}; S.fl.busyTok=tok; S.fl.busyAt=Date.now();
   try{ return await flRead0(my,first); }
   catch(e){ log('chữ trên màn hình: lỗi khi đọc ('+String(e&&e.message||e).slice(0,120)+'), đọc lại'); }
@@ -16646,6 +16756,7 @@ async function flRead(my,first){
 }
 async function flRead0(my,first){
   var conf=first==='c'; if(conf) first=false;   /* the second look at text seen once over moving scenery: only those places */
+  var phm=first==='p', phS=PHM.seq; if(phm) first=false;   /* the phone alone (phmTick) */
   var micF=first==='m'; if(micF) first=false;
   var tRead=first==='t'; if(tRead) first=false;   /* text whose letters stand over a moving picture (flEdge) */   /* following a menu opened with the mic: moving text is confirmed by a second look */
   /* an early look (3/12/2026, "có kho dịch chung mà vẫn hiện chậm"): the picture changed a moment ago and has not stood
@@ -16656,9 +16767,9 @@ async function flRead0(my,first){
   var qm=first==='q'?S.fl.q:null; if(first==='q') first=false;   /* the next part of a page whose first part is on the screen already (flQueue) */
   var crd=first==='k'?CRD.cur:null, crdX=0, crdY=0; if(first==='k') first=false; if(crd){ crdX=crd.X; crdY=crd.Y; }   /* the card of a mission by itself (crdTick) */
   var cTol=S.fl.mic?0.05:0.02, cMax=S.fl.mic?12:6;   /* a phone in the player's hand sways: the same text a little further is still the same text */
-  S.fl.busy=true; if(!early){ S.fl.last=Date.now(); S.fl.eMiss=0; } S.fl.reads++;
-  var tm={ch:qm?qm.ch:(!conf&&S.fl.chgAt)||Date.now(),rd:Date.now(),oc:0}; if(!conf&&!early&&!qm) S.fl.chgAt=0;
-  if(!qm&&!conf&&!early&&!crd) S.fl.q=null;
+  S.fl.busy=true; if(!early&&!phm){ S.fl.last=Date.now(); S.fl.eMiss=0; } S.fl.reads++;
+  var tm={ch:phm?PHM.ch:qm?qm.ch:(!conf&&S.fl.chgAt)||Date.now(),rd:Date.now(),oc:0}; if(!conf&&!early&&!qm&&!phm) S.fl.chgAt=0;
+  if(!qm&&!conf&&!early&&!crd&&!phm) S.fl.q=null;
   var vw=video.videoWidth, vh=video.videoHeight, g=S.fl.prev, still=S.fl.still;
   var mnR=null, mnDirty=S.fl.dirty.slice(), moved0=false;
   function mnParts(el){ return S.fl.items.filter(mnIt).length>=3?mnClus(mnDirty,el?null:still):null; }
@@ -16666,21 +16777,22 @@ async function flRead0(my,first){
   var x0=160,y0=90,x1=0,y1=0,i;
   for(i=0;i<g.length;i++) if(S.fl.dirty[i]&&(early||still[i]>=2)){ var x=i%160, y=(i/160)|0; if(x<x0)x0=x; if(y<y0)y0=y; if(x>x1)x1=x; if(y>y1)y1=y; }
   if(tRead&&S.fl.tBox){ var tb=S.fl.tBox; x0=Math.min(x0,tb[0]); y0=Math.min(y0,tb[1]); x1=Math.max(x1,tb[2]); y1=Math.max(y1,tb[3]); }
-  if(crd) crdClean(crd);
+  if(phm) x1=-1;
+  else if(crd) crdClean(crd);
   else if(qm){ qm.now=qm.L.splice(0,flBatch(qm.L)); qm.now.forEach(function(r){ flCells(r,0); }); x1=-1; }
   else if(!conf&&!early){ S.fl.dirty.fill(0); if(S.fl.eP) S.fl.eR=S.fl.eP; S.fl.tN=0; }
   var t0=Date.now(); while(scrBusy()&&Date.now()-t0<600) await new Promise(function(r){later(r,30);});
   if(scrBusy()||my!==S.fl.seq){ if(qm) qm.now.forEach(function(r){ flCells(r,1); }); S.fl.busy=false; return; }
   scrTake(); var all=[], rdA=null, mnE=null; try{ if(mnGrab()) mnE=MN.E; }catch(e){}
   try{
-    var mnR0=qm?qm.now:!conf&&!tRead&&!crd?mnParts(early):null; if(!qm&&mnR0&&mnR0.length) log('chữ trên màn hình: chỉ đọc '+mnR0.length+' chỗ mới ('+Math.round(mnR0.reduce(function(a,r){ return a+r.w*r.h; },0)*100)+'% màn hình)');
+    var mnR0=qm?qm.now:!conf&&!tRead&&!crd&&!phm?mnParts(early):null; if(!qm&&mnR0&&mnR0.length) log('chữ trên màn hình: chỉ đọc '+mnR0.length+' chỗ mới ('+Math.round(mnR0.reduce(function(a,r){ return a+r.w*r.h; },0)*100)+'% màn hình)');
     if(!qm&&mnR0&&mnR0.length>1) mnR0=flQueue(my,mnR0,tm.ch,early?null:mnDirty);   /* the early look: the first part only */
     if(crd){ tm.rd=Date.now(); crdX=crd.X; crdY=crd.Y; var ck=[Math.max(0,crd.x-1)/MN.W,Math.max(0,crd.y+2)/MN.H,Math.min(MN.W,crd.w+2)/MN.W,(crd.h+1)/MN.H], cAt=CRD.at={q:crd,x:crdX,y:crdY}; all=await fsRead(ck[0]*vw,ck[1]*vh,ck[2]*vw,ck[3]*vh,Math.max(560,Math.min(1100,ck[2]*vw*1.5)))||[]; CRD.at=null; x1=-1; crdX=cAt.x; crdY=cAt.y; CRD.fz=cAt.pic?1:0; }
     var part=!mnR0&&S.fl.items.length&&x1>=x0&&(x1-x0+1)*(y1-y0+1)<160*90*0.35;   /* boxes up, a small part changed (the cursor moved): that part only */
     if(conf){ var cl=(S.fl.cands||[]).filter(function(k){ return !k.tried; }).slice(0,S.fl.mic?8:4);
       for(var ci=0;ci<cl.length;ci++){ var k0=cl[ci], kh=k0.h||0.05, cx=Math.max(0,k0.x-k0.w*0.1-0.01), cy=Math.max(0,k0.y-kh*0.5-0.01), cw=Math.min(1-cx,k0.w*1.2+0.02), chh=Math.min(1-cy,kh*2+0.02);
         all=all.concat(await fsRead(cx*vw,cy*vh,cw*vw,chh*vh,1100)); } }
-    else if(crd){}
+    else if(crd||phm){}
     else if(!part&&(mnR=mnR0)){ for(var ri=0;ri<mnR.length;ri++){ var q0=mnR[ri], got=await fsReadW(q0.x*vw,q0.y*vh,q0.w*vw,q0.h*vh,Math.max(420,Math.min(S.fl.lite?1000:1400,q0.w*vw*(vw<1700?1.5:1.15))),!S.fl.mic,true); if(!got){ if(!ri) moved0=true; for(;ri<mnR.length;ri++){ var q1=mnR[ri]; for(var yy=Math.floor(q1.y*90);yy<Math.min(90,(q1.y+q1.h)*90);yy++) for(var xx=Math.floor(q1.x*160);xx<Math.min(160,(q1.x+q1.w)*160);xx++) S.fl.dirty[yy*160+xx]=1; } break; } all=all.concat(got); } x1=-1; }
     else if(!part){ var mnK=!S.fl.mic&&S.fl.items.filter(mnIt).length>=3, gotA=await fsRead(0,0,vw,vh,S.fl.lite?1150:1600,mnK,mnK&&S.fl.items.filter(function(it){ return mnIt(it)&&it.vi&&!it.keepAt; }).length>=4,flPartOk()?function(L,E9){ flPart(my,L,E9,g,tm); }:null); if(gotA){ all=all.concat(gotA); rdA={x:0,y:0,w:1,h:1}; } else{ moved0=true; x1=-1; for(i=0;i<mnDirty.length;i++) if(mnDirty[i]) S.fl.dirty[i]=1; } }
     /* 18/12/2026 (shop: "lúc đầu chưa đẹp", the messages came one or two at a time over 5-10 s): the phone's text was read
@@ -16688,21 +16800,23 @@ async function flRead0(my,first){
        ("GoodworkcoveringwithBrian"), the store did not know them and each bubble waited for its own later read. With a
        phone up, the phone itself is read on its own at full size (the same time on the test machine, the words whole), and
        its text taken from there; a change only on the phone reads the phone, not a piece of it */
-    var phR=conf||crd?null:flPhRect(vw,vh), phIn=false;
+    var phR=conf||crd||PHM.on&&!phm?null:flPhRect(vw,vh), phIn=false;
     /* 28/12/2026: a page read part by part looked at the "phone" with every part (in GTA VI's controller page the drawing of the controller is taken for one): only with the parts that touch it, and not again where a moment ago there was no word */
     if(phR&&mnR&&!mnR.some(function(q){ return Math.min((q.x+q.w)*vw,phR.x+phR.w)-Math.max(q.x*vw,phR.x)>phR.w*0.08&&Math.min((q.y+q.h)*vh,phR.y+phR.h)-Math.max(q.y*vh,phR.y)>phR.h*0.05; })) phR=null;
-    if(phR&&S.fl.ph0&&Date.now()-S.fl.ph0.at<6000&&Math.abs(S.fl.ph0.x-phR.x)<phR.w*0.1&&Math.abs(S.fl.ph0.y-phR.y)<phR.h*0.1) phR=null;
+    if(phR&&!phm&&S.fl.ph0&&Date.now()-S.fl.ph0.at<6000&&Math.abs(S.fl.ph0.x-phR.x)<phR.w*0.1&&Math.abs(S.fl.ph0.y-phR.y)<phR.h*0.1) phR=null;
     if(!conf&&x1>=x0){ var bx=Math.max(0,(x0-4)/160*vw), by=Math.max(0,(y0-3)/90*vh), bw=Math.min(vw-bx,(x1-x0+9)/160*vw), bh=Math.min(vh-by,(y1-y0+7)/90*vh);
       if(phR){ var pix=Math.max(0,Math.min(bx+bw,phR.x+phR.w)-Math.max(bx,phR.x)), piy=Math.max(0,Math.min(by+bh,phR.y+phR.h)-Math.max(by,phR.y)); if(pix*piy>0) phIn=true; if(pix*piy>=bw*bh*0.7) bw=0; }
       if(!part&&rdA&&rdA.w===1&&fsSureIn(all,bx/vw,by/vh,bw/vw,bh/vh)) bw=0;
       if(bw*bh<vw*vh*0.5&&bw>40&&bh>20){ all=all.concat(await fsReadW(bx,by,bw,bh,S.fl.lite?1100:1400,false,S.fl.items.filter(mnIt).length>=3)); if(!rdA) rdA={x:bx/vw,y:by/vh,w:bw/vw,h:bh/vh}; } }
-    if(phR&&(phIn||!part)){ var PN={x:phR.x/vw,y:phR.y/vh,w:phR.w/vw,h:phR.h/vh}, pb=await fsRead(phR.x,phR.y,phR.w,phR.h,Math.max(phR.w,380)); S.fl.ph0=pb.length?null:{x:phR.x,y:phR.y,at:Date.now()};
+    if(phR&&(phIn||!part)){ PHM.rding=phm?1:0; var PN={x:phR.x/vw,y:phR.y/vh,w:phR.w/vw,h:phR.h/vh}, pb=await fsRead(phR.x,phR.y,phR.w,phR.h,Math.max(phR.w,380))||[]; PHM.rding=0; if(phm&&PHM.cap){ tm.pa=PHM.a.slice(); pb.forEach(function(b){ flShift(b,tm.pa[0]-PHM.cap[0],tm.pa[1]-PHM.cap[1]); }); }   /* the phone has swayed on since the picture was taken */ S.fl.ph0=pb.length?null:{x:phR.x,y:phR.y,at:Date.now()};
       all=all.filter(function(b){ return !fsInPh(PN,b); }).concat(pb); if(!rdA) rdA=PN; if(pb.filter(function(b){ return wordsOf(b.en)>=1&&/[A-Za-z]{2}/.test(b.en); }).length>=2) GUARD.ph=Date.now(); }
+    if(PHM.on&&!phm&&S.fph) all=all.filter(function(b){ var P9=S.fph, cx=b.x+b.w/2, cy=b.y+b.h/2; return !(cx>P9.x&&cx<P9.x+P9.w&&cy>P9.y&&cy<P9.y+P9.h||fsInPh(P9,b,0.003)); });   /* the phone's text is read by itself */
     var sc=Math.min(1,960/vw); flc.width=Math.round(vw*sc); flc.height=Math.round(vh*sc); flcx.drawImage(picNow(),0,0,flc.width,flc.height); FLC_N++;   /* for the colours */
-  }catch(e){ all=[]; }
+  }catch(e){ all=[]; PHM.rding=0; }
   finally{ scrFree(); }
   tm.oc=Date.now();
-  if(!conf&&!crd&&!early&&!moved0) try{ flNoText(rdA&&rdA.w===1&&!mnR?[{x:0,y:0,w:1,h:1}]:mnR||[],all,g); }catch(e){}
+  if(phm){ if(PHM.seq!==phS||my!==S.fl.seq||!S.fl.on){ S.fl.busy=false; return; } PHM.need=PHM.again===PHM.pg?0:Date.now()+2200; PHM.again=PHM.pg; PHM.ok=1; }   /* a second look a little later, for a message missed. Another page came up meanwhile: this one is not put up */
+  if(!conf&&!crd&&!early&&!moved0&&!phm) try{ flNoText(rdA&&rdA.w===1&&!mnR?[{x:0,y:0,w:1,h:1}]:mnR||[],all,g); }catch(e){}
   if(my!==S.fl.seq||!S.fl.on){ S.fl.busy=false; return; }
   if(!moved0&&!conf&&!crd) S.fl.abN=0;
   if(moved0&&!all.length){ S.fl.busy=false; S.fl.last=0; if(!conf&&!S.fl.chgAt) S.fl.chgAt=tm.ch; return; }   /* the menu began to move before the picture was taken: read once it stands */
@@ -16742,7 +16856,8 @@ async function flRead0(my,first){
   /* 9/12/2026 18:09 (shop: a bubble's Vietnamese drawn as one long line far past both sides of the phone): the phone
      not found in this one picture (a hand over it, a dark moment) still holds the text where it was a moment ago */
   var phNow=S.fph||(S.fphLast&&Date.now()-S.fphLast.at<4000?S.fphLast:null);
-  blocks.forEach(function(b){ if(phNow&&fsInPh(phNow,b,0.004)) b.inPh=1; });
+  blocks.forEach(function(b){ if(phNow&&(phm||fsInPh(phNow,b,0.004))) b.inPh=1; });
+  if(phm&&phNow) blocks=blocks.filter(function(b){ return b.y+b.h<phNow.y+phNow.h*0.975&&b.y>phNow.y+phNow.h*0.012; });   /* a bubble cut off by the phone's edge: when it has come in whole */
   blocks=fsMergePara(blocks,flc);
   fsNameRows(blocks);
   blocks=[].concat.apply([],blocks.map(fsNameCut));
@@ -16756,7 +16871,10 @@ async function flRead0(my,first){
   blocks=fsPhoneRegroup(blocks,flc);
   blocks=[].concat.apply([],blocks.map(function(b){ return fsPhoneSplit(b,flc); }));
   fsPhoneSide(blocks);
-  blocks.forEach(function(b){ if(b.inPh) fsBubSpan(b,flc); });
+  blocks.forEach(function(b){ if(b.inPh){ fsBubSpan(b,flc); fsBubPad(b,flc); } });
+  /* a bubble with much more room under its words than over them has a last line the finder missed ("by??"): that strip is read once more, larger */
+  if(phm) try{ var sL=blocks.filter(function(b){ var p=b.pd, l=lh0(b); return b.inPh&&p&&p.t!=null&&p.b!=null&&p.l!=null&&p.r!=null&&p.b-p.t>l*0.75&&p.b<l*3.2&&!b.pName; }).slice(0,2); for(var s9=0;s9<sL.length;s9++){ var b9=sL[s9], l9=lh0(b9), y9=b9.y+b9.h+l9*0.02, h9=Math.min(l9*1.75,b9.pd.b-b9.pd.t*0.4), of9=[PHM.a[0]-(tm.pa?tm.pa[0]:PHM.a[0]),PHM.a[1]-(tm.pa?tm.pa[1]:PHM.a[1])], x9=Math.max(0,b9.x-b9.pd.l*0.6), w9=b9.w+b9.pd.l*0.6+b9.pd.r*0.6; if(scrBusy()) break; scrTake(); var g9=[]; PHM.rding=1; try{ g9=await fsRead((x9+of9[0])*vw,(y9+of9[1])*vh,w9*vw,h9*vh,Math.max(420,w9*vw*1.6))||[]; }finally{ PHM.rding=0; scrFree(); } if(PHM.seq!==phS||my!==S.fl.seq||!S.fl.on){ S.fl.busy=false; return; }
+    g9=g9.filter(function(q){ return String(q.en).replace(/[^A-Za-z]/g,'').length>=2&&(q.conf==null||q.conf>=0.6)&&Math.abs((q.lh||q.h)/l9-1)<0.6; }); if(g9.length!==1||String(g9[0].en).indexOf('\n')>=0) continue; var q9=g9[0], r9={x:q9.x-of9[0],y:q9.y-of9[1],w:q9.w,h:q9.h}; if(!b9.lr) b9.lr=[{x:b9.x,y:b9.y,w:b9.w,h:b9.h}]; b9.lr.push(r9); b9.en+='\n'+q9.en; var x8=Math.min(b9.x,r9.x), e8=Math.max(b9.x+b9.w,r9.x+r9.w); b9.x=x8; b9.w=e8-x8; b9.h=Math.max(b9.y+b9.h,r9.y+r9.h)-b9.y; if(b9.rot) fsRotLines(b9); b9.vi=null; fsBubSpan(b9,flc); fsBubPad(b9,flc); } }catch(e){ PHM.rding=0; }
   fsRowsAlign(blocks); fsLowCol(blocks);
   fsInkAll(blocks);
   blocks=[].concat.apply([],blocks.map(fsHintSplit));
@@ -16767,7 +16885,8 @@ async function flRead0(my,first){
     return P.filter(function(p){ return !p.cut; }).map(function(p){ var o=Object.assign({},b,{en:p.en,x:p.x,w:p.w,lr:null,ls:null,lines:null,split:1}); delete o.ic; delete o.et; o.al='c'; return o; }); }catch(e){ return [b]; } }));
   /* a box inside the part just read whose text was not read there: its text is probably gone (the next page of a
      rotating panel, another screen). It is looked at again at once, on its own, and goes if the text is not there */
-  if(!conf&&rdA){ var tNow=Date.now(), lost=0;
+  if(phm){ if(PHM.seq!==phS){ S.fl.busy=false; return; } var nP=S.fl.items.length; S.fl.items=S.fl.items.filter(function(it){ if(!it.inPh||it._pg===PHM.pg) return true;   /* read from this very page before: the picture is the same, the reader only missed it this time */ var q=it.p0&&tm.pa?[tm.pa[0]-it.p0[0],tm.pa[1]-it.p0[1]]:[0,0]; return blocks.some(function(b){ return Math.abs(it.y+q[1]+it.h/2-b.y-b.h/2)<Math.max(it.h,b.h)*0.6&&Math.abs(it.x+q[0]-b.x)<0.03&&(norm(it.en)===norm(b.en)||similar(it.en,b.en)||flSameMsg(it.en,b.en)||dice(it.en,b.en)>0.7); }); }); if(S.fl.items.length!==nP) flDraw(); }   /* the whole phone was read: what is not there any more goes */
+  if(!conf&&rdA&&!phm){ var tNow=Date.now(), lost=0;
     S.fl.items.forEach(function(it){ if(it.chk||tNow-(it.at||0)<1500||flIn(rdA,it)<0.9) return;
       if(blocks.some(function(b){ return fsSamePlace(it,b)&&(fsSameText(it.en,b.en)||dice(it.en,b.en)>0.6||flWordsIn(it.en,b.en)>=0.6||flWordsIn(b.en,it.en)>=0.75)||fsNear(it,b)&&norm(it.en)===norm(b.en)&&fsOverlap(it,b)>0.1; })) return;
       if(mnHold(it)) return; it.chk=true; it.soft=false; it.vAt=0; lost++; });
@@ -16775,7 +16894,7 @@ async function flRead0(my,first){
   if(!crd) try{ hocSure(blocks,S.fl.prev); }catch(e){ if(!S.hocErr){ S.hocErr=1; log('tự học lỗi: '+e.message); } }
   blocks=mnNew(blocks,mnE); all.concat(blocks).forEach(function(b){ delete b._E; });
   var g2=S.fl.prev, add=[], phMoved=0;
-  blocks.forEach(function(b){ try{ var c0=zColors(flc,b); b.col=c0; var L=parseInt(String(c0.bg||'#000').slice(1),16), lum=((L>>16&255)*0.3+(L>>8&255)*0.59+(L&255)*0.11)/255; var F9=parseInt(String(c0.fg||'#fff').slice(1),16), lf9=((F9>>16&255)*0.3+(F9>>8&255)*0.59+(F9&255)*0.11)/255; b.panel=c0.plain>=0.6&&lum>0.55&&lf9<lum-0.15; }catch(e){} });   /* dark letters on a plain light page (a phone, a note): screen text, even in the subtitle area */
+  blocks.forEach(function(b){ try{ var c0=zColors(flc,b); b.col=c0; var L=parseInt(String(c0.bg||'#000').slice(1),16), lum=((L>>16&255)*0.3+(L>>8&255)*0.59+(L&255)*0.11)/255; var F9=parseInt(String(c0.fg||'#fff').slice(1),16), lf9=((F9>>16&255)*0.3+(F9>>8&255)*0.59+(F9&255)*0.11)/255; b.panel=c0.plain>=0.6&&lum>0.55&&lf9<lum-0.15||!!b.inPh&&PHM.on&&lf9<lum-0.1; }catch(e){} });   /* dark letters on a plain light page (a phone, a note): screen text, even in the subtitle area */
   if(!conf) S.fl.seen=blocks.slice(0,40);
   var cOld=S.fl.cands||[], cNew=[], cNow=Date.now();
   var mvN=0; for(i=0;i<still.length;i++) if(still[i]<2) mvN++;
@@ -16800,7 +16919,7 @@ async function flRead0(my,first){
   blocks.forEach(function(b){
     if(CHO&&!crd&&choIn(b)) return;
     if(!crd&&GUARD.kind==='map'&&(crdOwn(b)||(!CRD.cur||CRD.cur.put||CRD.cur.got||CRD.cur.rdN<3)&&crdWas(b,tm.rd))) return;
-    if(g&&!crd&&g2&&g!==g2&&flGoneSince(g,g2,b)){ goneN++; return; }
+    if(g&&!crd&&!phm&&g2&&g!==g2&&flGoneSince(g,g2,b)){ goneN++; return; }
     if(early){ if(dictJunk(b.en)) return; if(fsKnown(b)==null) return;   /* the early look: only text already translated */
       earlyN++; }
     /* moving things (signs going past) are not read. But text of the screen over moving scenery is: it is at the
@@ -16847,7 +16966,7 @@ async function flRead0(my,first){
     var lkIt=b.inPh?same.filter(function(it){ return it.inPh&&it.vi&&!flPhFar(b.x-it.x,b.y-it.y)&&(norm(it.en)===norm(b.en)||similar(it.en,b.en)||flSameMsg(it.en,b.en)); })[0]:null;
     if(lkIt){ lkIt.sig=flPatch(g2,lkIt); delete lkIt.pv; delete lkIt.hid; lkIt.miss=0; return; }   /* 18/12 22:01: the same message within a sway: the box stays as it is */
     var mvIt=b.inPh?same.filter(function(it){ return it.inPh&&it.vi&&!fsSamePlace(it,b)&&(norm(it.en)===norm(b.en)||similar(it.en,b.en)||dice(it.en,b.en)>0.85); })[0]:null;
-    if(mvIt){ ['x','y','w','h','lr','rot','lh','al','bubB','bubExt','tiltA','xb','caps'].forEach(function(k){ if(b[k]===undefined) delete mvIt[k]; else mvIt[k]=b[k]; });
+    if(mvIt){ ['x','y','w','h','lr','rot','lh','al','bubB','bubExt','tiltA','xb','caps','pd'].forEach(function(k){ if(b[k]===undefined) delete mvIt[k]; else mvIt[k]=b[k]; });
       try{ var cm=b.col; if(cm&&cm.bg&&cm.plain>=0.22){ mvIt.bg=cm.bg; mvIt.fg=cm.fg||''; } }catch(e){}
       mvIt.sig=flPatch(g2,mvIt); delete mvIt.fine; delete mvIt.pv; delete mvIt.hid; mvIt.chk=false; mvIt.at=Date.now(); phMoved++; return; }
     if(same.some(function(it){ var a=norm(it.en), c=norm(b.en); if(!fsSamePlace(it,b)) return a===c&&fsOverlap(it,b)>0.25; return similar(it.en,b.en)||dice(it.en,b.en)>0.8||a.indexOf(c)>=0||c.indexOf(a)>=0||flWordsIn(b.en,it.en)>=0.75; })) return;   /* already on screen (also read as one line or two, or only part of it this time) */   /* already on screen (also read as one line or two) */
@@ -16899,7 +17018,7 @@ async function flRead0(my,first){
   /* 10/12/2026 07:42 (shop: "chữ ở tin nhắn khi nó hiện thì nhớ chữ ... để giữ chữ luôn được thấy"): a text on the phone
      whose words are remembered (read right before) is shown at once, where it is now; it does not wait for the phone to
      stand still (in the hero's hand it never does) */
-  var held=add.filter(function(b){ return !b.hud&&!first&&!crd&&!(b.inPh&&b.vi&&!tmShareJunk('z',b.en))&&flStill(b)<0.985&&!(flStill(b)<0.7&&flEStill(b)>=0.95)&&!(S.fl.heldT&&S.fl.heldT[norm(b.en)]); });   /* over a moving picture the small picture never stands: the letters' own edges tell */
+  var held=phm?[]:add.filter(function(b){ return !b.hud&&!first&&!crd&&!(b.inPh&&b.vi&&!tmShareJunk('z',b.en))&&flStill(b)<0.985&&!(flStill(b)<0.7&&flEStill(b)>=0.95)&&!(S.fl.heldT&&S.fl.heldT[norm(b.en)]); });   /* over a moving picture the small picture never stands: the letters' own edges tell */
   if(held.length){
     var ext=function(b){ return {x:b.x,y:b.y,w:Math.min(1-b.x,b.w+0.035),h:Math.min(1-b.y,b.h+0.012)}; };
     held.forEach(function(b){ b.sigX=flPatch(g2,ext(b)); });
@@ -16918,6 +17037,7 @@ async function flRead0(my,first){
   add.forEach(function(b){ if(!b.inPh) return; S.fl.items=S.fl.items.filter(function(it){ if(!it.inPh||Math.abs(it.x-b.x)>b.w*0.5) return true; var dy=Math.abs((it.y+it.h/2)-(b.y+b.h/2)), lh=b.lh||b.h; return !(dy<lh*2.2&&(norm(it.en)===norm(b.en)||dice(it.en,b.en)>0.8||it.vi&&b.vi&&it.vi===b.vi)); }); });
   /* a text read before the phone was found in the picture (the page's title): it is the phone's, it goes with its page */
   if(S.fph) S.fl.items.forEach(function(it){ if(!it.inPh&&fsInPh(S.fph,it,0)){ it.inPh=1; delete it.mnT; delete it.keepAt; it.chk=true; it.vAt=0; } });
+  if(phm&&tm.pa){ add.forEach(function(b){ if(b.inPh){ b.p0=tm.pa.slice(); b._pg=PHM.pg; } }); S.fl.items.forEach(function(it){ if(it.inPh) it._pg=PHM.pg; }); phmCen(add); }
   S.fl.items=S.fl.items.concat(add); if(!crd) try{ fsLeadCol(); }catch(e){} if(!crd) flTails(my,add); if(S.fph&&add.some(function(b){ return b.inPh; })) S.fl.phAnc={x:S.fph.x,y:S.fph.y,w:S.fph.w,h:S.fph.h}; flDraw();
   if(S.card&&add.some(function(b){ return /^\s*no\s*signal\s*$/i.test(b.en); })) status('warn','Card ghi hình báo No Signal: chưa nhận được hình từ PS5. Kiểm tra dây HDMI từ PS5 cắm vào cổng HDMI IN của card, PS5 đang bật, và đã tắt HDCP (Cài đặt › Hệ thống › HDMI).');   /* the card's own "No Signal" screen */
   log('chữ trên màn hình: '+add.length+' khối mới'+(need.length?' ('+need.length+' cần dịch)':'')+': '+add.map(function(b){ return b.en.replace(/\s+/g,' ').slice(0,40); }).join(' | ').slice(0,200)); gdScreen(add);
