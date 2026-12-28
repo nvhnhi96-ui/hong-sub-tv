@@ -6809,7 +6809,7 @@ function tvPush(vi,en,who,manual,vl,mcol,lcs,ex){
   if(!tvIp()&&tvCode().length<4){ if(manual) tvMsg('err',S.tvType==='android'?(D?'Bấm "Tìm TV", hoặc nhập IP (hay mã) đang hiện trên app Hóng Sub TV.':'Nhập mã đang hiện trên app Hóng Sub TV trước.'):'Nhập mã đang hiện trên TV vào ô Mã TV trước.'); return; }
   if(vi) S.tvSid=(S.tvSid||0)+1;
   try{ if(vi){ var sp0=ex&&typeof ex.spk==='string'?ex.spk:null; if(sp0!==''){ var sp1=sayEn(glossSay(sp0!=null?sp0:String(vi))); if(sp1!==(sp0!=null?sp0:String(vi))) ex=Object.assign({},ex||{},{spk:sp1}); } } }catch(e){}   /* 9/12: English words read as they are said, by the TV's own voice too */
-  tvSend({vi:vi,en:en||'',who:who||'',vo:vl||undefined,mcol:mcol||undefined,lc:lcs||undefined,wc:ex&&/^#[0-9A-Fa-f]{6}$/.test(ex.wc||'')?ex.wc:undefined,nc:ex&&ex.nc&&ex.nc.some(Boolean)?ex.nc:undefined,sid:vi?S.tvSid:undefined,spk:ex&&typeof ex.spk==='string'?ex.spk:undefined,vku:vi&&!(ex&&ex.spk==='')?vkTvUrls(vi,en):undefined})
+  tvSend({vi:vi,en:en||'',who:who||'',vo:vl||undefined,mcol:mcol||undefined,lc:lcs||undefined,wc:ex&&/^#[0-9A-Fa-f]{6}$/.test(ex.wc||'')?ex.wc:undefined,nc:ex&&ex.nc&&ex.nc.some(Boolean)?ex.nc:undefined,sid:vi?S.tvSid:undefined,spk:ex&&typeof ex.spk==='string'?ex.spk:undefined,vku:vi&&!(ex&&ex.spk==='')?vkTvUrls(vi,en,who):undefined})
     .then(function(){ tvFails=0; if(manual) tvMsg('ok','Đã gửi. Nếu TV chưa hiện chữ: '+(lanTv()?'trên TV mở app Hóng Sub, kiểm tra mã trên TV đúng là '+tvCode()+'.':S.tvType==='web'?'trên TV mở honggame.store/lg, kiểm tra mã trên TV đúng là '+tvCode()+'.':'trên TV mở app Hóng Sub TV và bấm "Bật phụ đề".')); })
     .catch(function(){ if(swLocked()) return; tvFails++; if(manual||tvFails===3) tvMsg('err',tvIp()?'TV không trả lời. Kiểm tra TV đã mở app Hóng Sub TV, và '+(PH||IOS?'điện thoại':''+(PH||IOS?'điện thoại':'máy tính')+'')+' với TV dùng chung một mạng.':'Không gửi được lên TV. Kiểm tra mạng rồi thử lại.'); });
 }
@@ -8009,15 +8009,16 @@ function spDup(t,ch){
 var VK={host:'https://hongsub-voice.nvhnhi96.workers.dev',has:{},asked:{},clips:{},q:[],cur:null,busyTo:0,miss:0};
 function vkOn(){ var c=$('hsVoiceKho'); return c?c.checked:load('vkOn',true)!==false; }
 function vkGame(){ var g=S.tm&&S.tm.g; if(!g) return ''; if(VK.has[g]==null&&!VK.asked[g]){ VK.asked[g]=1;
-    fetch(VK.host+'/g?game='+encodeURIComponent(g)).then(function(r){ return r.json(); }).then(function(j){ VK.has[g]=!!(j&&j.n>0); if(VK.has[g]) log('game này có kho lồng tiếng sẵn ('+j.n+' câu): đọc bằng giọng có sẵn'); vkUi(); })
+    fetch(VK.host+'/g?game='+encodeURIComponent(g)).then(function(r){ return r.json(); }).then(function(j){ VK.has[g]=!!(j&&j.n>0); if(VK.has[g]) vkRolesLoad(g,j.at); if(VK.has[g]) log('game này có kho lồng tiếng sẵn ('+j.n+' câu): đọc bằng giọng có sẵn'); vkUi(); })
       .catch(function(){ delete VK.asked[g]; }); }
   return VK.has[g]?g:''; }
 function vkNorm(t){ return String(t||'').normalize('NFC').replace(/\s+/g,' ').trim(); }
 async function vkHash(t){ var d=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(vkNorm(t))); return Array.from(new Uint8Array(d)).slice(0,8).map(function(b){ return b.toString(16).padStart(2,'0'); }).join(''); }
-/* the clip of one Vietnamese line: a blob URL, or null when the store has no voice for it (kept: asked once) */
-function vkClip(g,t){
-  var k=g+'|'+vkNorm(t); if(VK.clips[k]) return VK.clips[k];
-  var p=vkHash(t).then(function(h){ return fetch(VK.host+'/a/'+encodeURIComponent(g)+'/'+h); })
+/* the clip of one Vietnamese line: a blob URL, or null when the store has no voice for it (kept: asked once).
+   rk: the line's role key (vkRoleKey), when the store has a clip of this line for that role */
+function vkClip(g,t,rk){
+  var k=g+'|'+vkNorm(t)+(rk?'\u241f'+rk:''); if(VK.clips[k]) return VK.clips[k];
+  var p=(rk?Promise.resolve(vkHashSync(vkNorm(t)+'\u241f'+rk)):vkHash(t)).then(function(h){ return fetch(VK.host+'/a/'+encodeURIComponent(g)+'/'+h); })
     .then(function(r){ return r.ok?r.blob():null; }).then(function(b){ return b&&b.size>200?URL.createObjectURL(b):null; })
     .catch(function(){ delete VK.clips[k]; return null; });
   VK.clips[k]=p; var ks=Object.keys(VK.clips); if(ks.length>400) ks.slice(0,100).forEach(function(x){ Promise.resolve(VK.clips[x]).then(function(u){ if(u) try{ URL.revokeObjectURL(u); }catch(e){} }); delete VK.clips[x]; });
@@ -8029,7 +8030,37 @@ function vkTexts(t,res){
   if(res&&res.vi) a.push(res.vi); a.push(t);
   return a.filter(function(x,i){ return x&&a.findIndex(function(y){ return vkNorm(y)===vkNorm(x); })===i; });
 }
-function vkFind(g,texts){ return texts.reduce(function(p,x){ return p.then(function(u){ return u||vkClip(g,x); }); },Promise.resolve(null)); }
+/* 28/12/2026, shop: "đọc đúng theo vai đã phân". One Vietnamese line said by two characters (GTA VI: "Rồi, tao thôi."
+   by Jason and by a man on the street) had one clip, in the voice of whoever says it most, so the others spoke with
+   another character's voice (about 9,000 lines, 6,400 of them a man's voice for a woman or the other way round). The
+   store now also keeps, for those lines only, a clip per role, under the hash of the line + "\u241f" + a role key:
+     w:<first name>   the name the game writes before the line (Speaker Names on: "Lucia: ..."), or the one the app
+                      worked out from the context
+     e:<English key>  two English lines with one Vietnamese: the English line on screen tells whose line it is
+   Which lines have such clips is a small list in the store (the hashes only, no text), made with the clips and found at
+   the hash of "#vai|" + the time the store was last filled (/g "at"), so a new list is never an old cached one. A line
+   not in it is fetched as before: no extra request. Without the name on screen, the same English line said by two
+   characters cannot be told apart: it keeps the voice of whoever says it most. */
+function vkRoleName(w){ return String(w||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[đĐ]/g,'d').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim().split(' ')[0]||''; }
+VK.roles={};
+function vkRolesLoad(g,at){
+  if(!at||VK.roles[g]) return; VK.roles[g]={};
+  fetch(VK.host+'/a/'+encodeURIComponent(g)+'/'+vkHashSync('#vai|'+at)).then(function(r){ return r.ok?r.json():null; })
+    .then(function(j){ if(j&&j.r&&typeof j.r==='object'){ VK.roles[g]=j.r; log('kho lồng tiếng: '+Object.keys(j.r).length+' câu có giọng riêng theo vai'); } })
+    .catch(function(){ delete VK.roles[g]; });
+}
+/* the role keys of this line the store has a clip for, best first (the name on screen, then the English line) */
+function vkRoleKeys(g,t,who,ek){
+  var m=VK.roles[g], h=m&&m[vkHashSync(vkNorm(t))]; if(!h) return [];
+  var c=[]; if(who){ var n=vkRoleName(who); if(n) c.push('w:'+n); } if(ek) c.push('e:'+ek);
+  return c.filter(function(k){ return h.indexOf(vkHashSync(vkNorm(t)+'\u241f'+k).slice(0,8))>=0; });
+}
+function vkWho(res){ return res&&(res.speaker||res._who)||''; }
+function vkEk(res){ try{ return res&&(res._k||trKey(res._src||res.en||''))||''; }catch(x){ return ''; } }
+function vkFind(g,texts,who,ek){
+  var tries=[]; texts.forEach(function(x){ vkRoleKeys(g,x,who,ek).forEach(function(k){ tries.push([x,k]); }); });
+  texts.forEach(function(x){ tries.push([x,'']); });
+  return tries.reduce(function(p,a){ return p.then(function(u){ return u||vkClip(g,a[0],a[1]); }); },Promise.resolve(null)); }
 /* the next lines of the store, fetched while this one plays (no wait between two lines) */
 function vkAhead(g,res){
   try{ var T=S.tm; if(!T||!T.P||!res) return; var k=res._k||trKey(res._src||res.en||''), i0=tmI(T,k); if(i0==null) return;
@@ -8084,16 +8115,17 @@ function vkHashSync(t){
   return H.slice(0,2).map(function(v){ return ('00000000'+(v>>>0).toString(16)).slice(-8); }).join('');
 }
 /* the TV (LG / Samsung app, honggame.store/lg) plays the store's voice itself: the addresses of this line's clip go with it */
-function vkTvUrls(vi,en){
+function vkTvUrls(vi,en,who){
   try{ if(!vkOn()) return undefined; var g=vkGame(); if(!g) return undefined;
-    var a=[], e=tmE(S.tm,trKey(seqBody?seqBody(en||''):en||'')); if(e&&e.vi) a.push(e.vi); a.push(String(vi||''));
-    var seen={}, out=[]; a.forEach(function(x){ var n=vkNorm(x); if(!n||seen[n]) return; seen[n]=1; out.push(VK.host+'/a/'+encodeURIComponent(g)+'/'+vkHashSync(n)); });
+    var ek=trKey(seqBody?seqBody(en||''):en||''), a=[], e=tmE(S.tm,ek); if(e&&e.vi) a.push(e.vi); a.push(String(vi||''));
+    var seen={}, out=[]; a.forEach(function(x){ var n=vkNorm(x); if(!n) return; vkRoleKeys(g,n,who,ek).forEach(function(k){ out.push(VK.host+'/a/'+encodeURIComponent(g)+'/'+vkHashSync(n+'\u241f'+k)); }); });
+    a.forEach(function(x){ var n=vkNorm(x); if(!n||seen[n]) return; seen[n]=1; out.push(VK.host+'/a/'+encodeURIComponent(g)+'/'+vkHashSync(n)); });
     return out.length?out:undefined; }catch(x){ return undefined; }
 }
 /* speak() hands a line here first: true when the store's voice will read it (on this device) */
 function vkSpeak(t,res,fb){
   if(!vkOn()) return false; var g=vkGame(); if(!g) return false;
-  var texts=vkTexts(t,res), it={t:t,src:(res&&(res._src||res.en))||S.lastRaw||'',at:Date.now(),fb:fb,p:vkFind(g,texts)};
+  var texts=vkTexts(t,res), it={t:t,src:(res&&(res._src||res.en))||S.lastRaw||'',at:Date.now(),fb:fb,p:vkFind(g,texts,vkWho(res),vkEk(res))};
   it.p.then(function(u){ if(u){ VK.miss=0; } else if(++VK.miss===1||VK.miss%20===0) log('kho lồng tiếng chưa có giọng câu này, đọc bằng giọng đã chọn'); });
   VK.q.push(it); vkNext(); vkAhead(g,res);
   return true;
@@ -8101,7 +8133,7 @@ function vkSpeak(t,res,fb){
 /* the TV (Android TV over the home network) plays the store's voice too, sent from here like the computer's voice */
 function vkTv(t,res){
   if(!vkOn()||S.tvType!=='android'||!tvClipOn()) return null; var g=vkGame(); if(!g) return null;
-  return vkFind(g,vkTexts(t,res)).then(function(u){ if(!u) return null;
+  return vkFind(g,vkTexts(t,res),vkWho(res),vkEk(res)).then(function(u){ if(!u) return null;
     return fetch(u).then(function(r){ return r.blob(); }).then(function(b){ return new Promise(function(ok){ var fr=new FileReader(); fr.onload=function(){ ok({ok:1,b64:String(fr.result).split(',')[1],mime:b.type||'audio/mpeg',bk:1}); }; fr.onerror=function(){ ok(null); }; fr.readAsDataURL(b); }); }); }).catch(function(){ return null; });
 }
 function vkUi(){ var n=$('hsVoiceKhoNote'); if(!n) return; var g=S.tm&&S.tm.g;
