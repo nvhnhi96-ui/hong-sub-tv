@@ -13232,9 +13232,11 @@ function fsVBox(el){ var b=fsVB(), rcx=fsVX(), out=[]; if(!b.w||!b.h) return out
 function tvBarOf(q,c,lh){
   var W=TVM.W, H=TVM.H, x0=Math.max(0,Math.round(q.x0*W-lh*4)), x1=Math.min(W,Math.round(q.x1*W+lh*16)), y0=Math.max(0,Math.round(q.y0*H-lh*1.6)), y1=Math.min(H,Math.round(q.y1*H+lh*1.6)), w=x1-x0, h=y1-y0; if(w<8||h<8) return null; var d=TVM.g.getImageData(x0,y0,w,h).data, g=(c[0]*77+c[1]*150+c[2]*29)>>8,
     a=Math.max(1,Math.round(q.x0*W)-x0), b=Math.min(w-1,Math.round(q.x1*W)-x0), t=Math.max(1,Math.round(q.y0*H)-y0), u=Math.min(h-1,Math.round(q.y1*H)-y0), L=function(x,y){ var o=(y*w+x)*4; return (d[o]*77+d[o+1]*150+d[o+2]*29)>>8; }, x, y, row=function(y){ var n=0, m=0; for(var x=a;x<b;x+=2){ m++; if(Math.abs(L(x,y)-g)>30) n++; } return n>m*0.06; }, col=function(x,ref){ for(var y=t+2;y<u-2;y++) if(Math.abs(L(x,y)-L(ref,y))>14) return true; return false; };
-  var t0=t, u0=u; while(t>0&&!row(t-1)) t--; while(u<h&&!row(u)) u++; if(t<=0||u>=h){ t=t0; u=u0; } var a0=a, b0=b; while(a>1&&!col(a-1,Math.min(w-1,a+1))) a--; while(b<w-1&&!col(b,Math.max(0,b-2))) b++; var all=function(x,ref){ var n=0, m=0; for(var y=t+2;y<u-2;y++){ m++; if(Math.abs(L(x,y)-L(ref,y))>14) n++; } return n>m*0.8; };
-  if(b<w-1) b=all(Math.min(w-1,b+1),Math.max(0,b-2))?b+2:Math.max(b0,b-9); if(a>1) a=all(Math.max(0,a-2),Math.min(w-1,a+1))?a-2:Math.min(a0,a+9); if(t!==t0||u!==u0){ t-=2; u+=2; }   /* the bar's own edge: just past it; a letter or a button: stays off it */
-  return {x0:(x0+a)/W,x1:(x0+b)/W,y0:(y0+t)/H,y1:(y0+u)/H}; }
+  /* 28/12/2026: the piece begins a little before the bar (its padding): those points are no part of it. They made every row look like the bar's end, the patch stopped inside the white and its soft edge was a grey frame there */
+  var on=function(x){ var n=0, m=0; for(var y=t+2;y<u-2;y++){ m++; if(Math.abs(L(x,y)-g)<=30) n++; } return n>m*0.6; }, aq=a, bq=b; while(aq<b-4&&!on(aq)) aq++; while(bq>aq+4&&!on(bq-1)) bq--; if(bq-aq>(b-a)*0.4){ a=aq; b=bq; }
+  var t0=t, u0=u; while(t>0&&!row(t-1)) t--; while(u<h&&!row(u)) u++; if(t<=0) t=t0; if(u>=h) u=u0; var a0=a, b0=b; while(a>1&&!col(a-1,Math.min(w-1,a+1))) a--; while(b<w-1&&!col(b,Math.max(0,b-2))) b++; var all=function(x,ref){ var n=0, m=0; for(var y=t+2;y<u-2;y++){ m++; if(Math.abs(L(x,y)-L(ref,y))>14) n++; } return n>m*0.8; };
+  var end=0; if(b<w-1){ if(all(Math.min(w-1,b+1),Math.max(0,b-2))) b+=2; else { b=Math.max(b0,b-6); end=1; } } if(a>1) a=all(Math.max(0,a-2),Math.min(w-1,a+1))?a-2:Math.min(a0,a+9); if(t!==t0) t-=2; if(u!==u0) u+=2;   /* the bar's own edge: just past it; a letter or a button: stays off it */
+  return {x0:(x0+a)/W,x1:(x0+b)/W,y0:(y0+t)/H,y1:(y0+u)/H,end:end}; }
 /* 28/12/2026 11:12 (shop, picture 7: "phần tin nhắn, nên làm gì cho nhìn đẹp hơn"): on the TV the words of a message stood where the bubble had been when it was read, the patch where it is now (the phone sways in the hand): low in the
    bubble, or out of it at the right. Now the words go with their bubble: in the middle of its height, their left edge as far in as the English's, narrower when they would run out.
    t: the letters, D/w/h: the bubble's points, x0..: where that picture stands. Gives {x,y,sx} in points of it */
@@ -13252,18 +13254,23 @@ function tvRampOut(d,S1,D,w,h,RR,K){ var n=w*h, i, j, x, s, cur=[], nx;
       for(j=0;j<nx.length;j++){ var o4=nx[j]*4; tvPixA(K,RR[s],S1[o4],S1[o4+1],S1[o4+2],d,o4); d[o4+3]=Math.round(RR[s]*255); } cur=nx; } }
 var fsSc=document.createElement('canvas');
 function fsSoft(t,M){
-  var kx=t.cv.width/t.w, ky=t.cv.height/t.h, K=tvLut(1), N=M.ph?4:M.fl?Math.max(2,Math.min(9,M.gap===undefined?9:M.gap)):3, p=M.ph?0:N+1, V=M.fl&&!M.ph&&M.vb||[], BR=null, x0=Math.min(t.x,M.x-p/kx), y0=Math.min(t.y,M.y-p/ky), x1=Math.max(t.x+t.w,M.x+M.w+p/kx), y1=Math.max(t.y+t.h,M.y+M.h+p/ky), F=frameSrc();
-  if(V.length&&M.c&&M.c[0]*0.3+M.c[1]*0.59+M.c[2]*0.11>168){ var q0={x0:M.x,x1:M.x+M.w,y0:M.y+M.h*0.2,y1:M.y+M.h*0.8}; V.forEach(function(q){ q0.x0=Math.min(q0.x0,q.x0); q0.x1=Math.max(q0.x1,q.x1); }); BR=tvBarOf(q0,M.c,V[0].y1*TVM.H-V[0].y0*TVM.H); if(BR) V=V.concat([BR]); }
+  var kx=t.cv.width/t.w, ky=t.cv.height/t.h, K=tvLut(1), N=M.ph?4:M.fl?Math.max(1,Math.min(9,M.gap===undefined?9:M.gap)):3, p=M.ph?0:N+1, V=M.fl&&!M.ph&&M.vb||[], BR=null, x0=Math.min(t.x,M.x-p/kx), y0=Math.min(t.y,M.y-p/ky), x1=Math.max(t.x+t.w,M.x+M.w+p/kx), y1=Math.max(t.y+t.h,M.y+M.h+p/ky), F=frameSrc();
+  if(M.br!==undefined){ if(V.length&&(BR=M.br)) V=V.concat([BR]); }
+  else if(V.length&&M.c&&M.c[0]*0.3+M.c[1]*0.59+M.c[2]*0.11>168){ var q0={x0:M.x,x1:M.x+M.w,y0:M.y+M.h*0.2,y1:M.y+M.h*0.8}; V.forEach(function(q){ q0.x0=Math.min(q0.x0,q.x0); q0.x1=Math.max(q0.x1,q.x1); }); BR=tvBarOf(q0,M.c,V[0].y1*TVM.H-V[0].y0*TVM.H); if(BR) V=V.concat([BR]); }
   V.forEach(function(q){ x0=Math.min(x0,q.x0-p/kx); y0=Math.min(y0,q.y0-p/ky); x1=Math.max(x1,q.x1+p/kx); y1=Math.max(y1,q.y1+p/ky); }); x0=Math.max(0,x0); y0=Math.max(0,y0); x1=Math.min(1,x1); y1=Math.min(1,y1); x0=Math.round(x0*kx)/kx; y0=Math.round(y0*ky)/ky;
   var w=Math.ceil((x1-x0)*kx), h=Math.ceil((y1-y0)*ky), n=w*h; if(!F||!F.w||n>3e6||w<4||h<4) return null; var c=document.createElement('canvas'), g; c.width=w; c.height=h; g=c.getContext('2d',{willReadFrequently:true}); g.imageSmoothingEnabled=true; g.imageSmoothingQuality='high'; g.drawImage(M.cv,(M.x-x0)*kx,(M.y-y0)*ky,M.w*kx,M.h*ky);
   if(fsSc.width<w||fsSc.height<h){ fsSc.width=Math.max(fsSc.width,w); fsSc.height=Math.max(fsSc.height,h); } var sg=fsSc.getContext('2d',{willReadFrequently:true}); sg.imageSmoothingEnabled=true; sg.imageSmoothingQuality='high'; sg.drawImage(F.el,x0*F.w,y0*F.h,w/kx*F.w,h/ky*F.h,0,0,w,h);
-  var im=g.getImageData(0,0,w,h), d=im.data, S1=sg.getImageData(0,0,w,h).data, D=new Uint8Array(n), i, j, x, y, s, cur=[], nx; for(i=0,j=3;i<n;i++,j+=4){ if(d[j]>100){ D[i]=1; d[j]=255; } else d[j]=0; }
+  var im=g.getImageData(0,0,w,h), d=im.data, S1=sg.getImageData(0,0,w,h).data, D=new Uint8Array(n), i, j, x, y, s, cur=[], nx; for(i=0,j=3;i<n;i++,j+=4){ if(d[j]>100){ D[i]=1; if(d[j]<250&&!M.ph) tvPix(K,S1[j-3],S1[j-2],S1[j-1],d,j-3); d[j]=255; } else d[j]=0; }   /* the outermost points, half covered by the making smaller or bigger: ground, as it is in the picture */
   V.forEach(function(q){ var a0=Math.max(0,Math.round((q.x0-x0)*kx)), a1=Math.min(w,Math.round((q.x1-x0)*kx)), b0=Math.max(0,Math.round((q.y0-y0)*ky)), b1=Math.min(h,Math.round((q.y1-y0)*ky)); for(y=b0;y<b1;y++) for(x=a0,i=y*w+a0;x<a1;x++,i++) if(!D[i]){ D[i]=1; j=i*4; tvPix(K,S1[j],S1[j+1],S1[j+2],d,j); d[j+3]=255; } });
   if(M.ph){   /* a bubble: the edge goes inwards, it stays off the bubble's rim */
     for(i=0;i<n;i++) if(D[i]){ x=i%w; if(x===0||x===w-1||i<w||i>=n-w||!D[i-1]||!D[i+1]||!D[i-w]||!D[i+w]) cur.push(i); }
     for(s=N;s>=1&&cur.length;s--){ nx=[]; for(j=0;j<cur.length;j++) if(D[cur[j]]===1) D[cur[j]]=2; for(j=0;j<cur.length;j++){ i=cur[j]; if(D[i]!==2) continue; D[i]=3; var a9=1-s/(N+1); if(d[i*4+3]===255){ var q4=i*4; if(M.c&&Math.abs(S1[q4]-M.c[0])+Math.abs(S1[q4+1]-M.c[1])+Math.abs(S1[q4+2]-M.c[2])>42) continue;   /* an English letter this near the rim: stays covered */ tvPixA(K,a9,S1[q4],S1[q4+1],S1[q4+2],d,q4); d[q4+3]=Math.round(a9*255); } x=i%w; if(x>0&&D[i-1]===1) nx.push(i-1); if(x<w-1&&D[i+1]===1) nx.push(i+1); if(i>=w&&D[i-w]===1) nx.push(i-w); if(i<n-w&&D[i+w]===1) nx.push(i+w); } cur=nx; }
   } else {
     tvRampOut(d,S1,D,w,h,tvRamp(N),K);
+    /* its right end in the middle of the white (a counter follows, "1 / 3"): white cannot be told whiter, each point half clear there is a little grey: three of them, not a wide grey band */
+    if(BR&&(BR.end||BR.endL)){ var E9=[0.6,0.25,0.08], em=Math.min(h-1,Math.max(0,Math.round(((BR.y0+BR.y1)/2-y0)*ky))), cutE=function(e1,sg){ var xs=sg>0?e1-1:e1, e3; if(xs<0||xs>=w) return; e3=(em*w+xs)*4; if(S1[e3]*0.3+S1[e3+1]*0.59+S1[e3+2]*0.11<=205) return;
+        for(x=sg>0?e1:e1-1;x>=0&&x<w;x+=sg) for(y=0;y<h;y++){ j=(y*w+x)*4; if(!d[j+3]) continue; var a8=Math.min(d[j+3]/255,E9[sg>0?x-e1:e1-1-x]||0); if(!a8){ d[j+3]=0; continue; } tvPixA(K,a8,S1[j],S1[j+1],S1[j+2],d,j); d[j+3]=Math.round(a8*255); } };
+      if(BR.end) cutE(Math.round((BR.x1-x0)*kx),1); if(BR.endL) cutE(Math.round((BR.x0-x0)*kx),-1); }
   }
   g.putImageData(im,0,0); if(M.ph){ var pq=null; try{ pq=fsBubPut(t,D,w,h,(t.x-x0)*kx,(t.y-y0)*ky,(M.lh||0.025)*ky); }catch(e){} if(pq) g.drawImage(t.cv,pq.x,pq.y,t.cv.width*pq.sx,t.cv.height); else g.drawImage(t.cv,(t.x-x0)*kx,(t.y-y0)*ky); return {cv:c,x:x0,y:y0,w:w/kx,h:h/ky}; }
   if(!V.length&&!M.dark&&!M.ph) fsLight(c,g,t,(t.x-x0)*kx,(t.y-y0)*ky,M); else g.drawImage(t.cv,(t.x-x0)*kx,(t.y-y0)*ky); return {cv:c,x:x0,y:y0,w:w/kx,h:h/ky}; }
@@ -13399,10 +13406,24 @@ function pheTick(){ if(!PHE.L.length||!S.stream||S.fs.on){ PHE.on=0; pheHide(); 
    last one was ready. Now a picture made once is kept (the same text at the same place in the same look, the ground behind it the same), and what is ready goes out about nine times a second */
 var TVC=new Map(); TVC.hit=0;
 function tvcSame(a,b){ if(!a||!b||a.length!==b.length) return false; var s=0, n=a.length, bad=0; for(var i=0;i<n;i++){ var d=Math.abs(a[i]-b[i]); s+=d; if(d>12) bad++; } return s/n<2.5&&bad<=n*0.02; }
+/* 28/12/2026 (GTA VI's chosen row, white on the left and violet on the right, a name and a value on it): the patch of a text on a bright bar goes on to the bar's own edges. Two of them on one bar, or the soft edge of the
+   row above, lay over each other there, and where two soft edges meet the TV shows a bright line. Now it is planned before anything is drawn: the patches of one bar share it (the first one
+   ends just before the second one's words, where the bar is darkest), a neighbour's soft edge ends before the bar begins. e._br: the bar's part of this text, e._gap: how wide its soft edge may be */
+function tvPlan(kids,src,ks){
+  var b=fsVB(), cx=fsVX(), X=1920, Y=1080, bx=kids.map(function(e){ return e.getBoundingClientRect(); }), kf=Y/Math.max(1,videoBox().h), any=false, D=function(A,B){ return Math.max(A.x0-B.x1,B.x0-A.x1,A.y0-B.y1,B.y0-A.y1); };
+  var P=kids.map(function(e,i){ var q=fsVR(bx[i],cx), r={x0:(q.left-b.r.left-b.l)/b.w*X,x1:(q.right-b.r.left-b.l)/b.w*X,y0:(q.top-b.r.top-b.t)/b.h*Y,y1:(q.bottom-b.r.top-b.t)/b.h*Y}, it=src[i]||{}; e._br=null;
+    if(it.bg&&it.bg!==FS_DARK&&!it.inPh&&!fsTurn(it)&&!(e.dataset&&(e.dataset.rot||e.dataset.tilt||e.dataset.para))&&/^#[0-9a-f]{6}$/i.test(it.bg)&&mnLum(it.bg)>168) any=r.br=true; return r; });
+  if(any&&tvmPic()) P.forEach(function(p,i){ if(!p.br) return; var V=fsVBox(kids[i]), it=src[i]; p.br=null; if(!V.length) return; V.forEach(function(q){ p.x0=Math.min(p.x0,q.x0*X); p.x1=Math.max(p.x1,q.x1*X); });
+    var h=V[0].y1-V[0].y0, r=tvBarOf({x0:p.x0/X,x1:p.x1/X,y0:Math.min(V[0].y0,(p.y0*0.9+p.y1*0.1)/Y),y1:Math.max(V[V.length-1].y1,(p.y0*0.1+p.y1*0.9)/Y)},hexRgb(it.bg),h*TVM.H); if(r) p.br={x0:r.x0*X,x1:r.x1*X,y0:r.y0*Y,y1:r.y1*Y,end:r.end}; });
+  P.forEach(function(A,a){ if(!A.br) return; P.forEach(function(B,k){ if(k===a) return; var row=Math.min(A.y1,B.y1)-Math.max(A.y0,B.y0)>Math.min(A.y1-A.y0,B.y1-B.y0)*0.5; if(!row||B.x0<A.x1) return;   /* B: the next one to the right on this row */
+    if(B.br){ if(A.br.x1>B.br.x0-9){ var m=Math.max((A.x1+B.x0)/2,B.x0-10); B.br.x0=m; B.br.endL=1; A.br.x1=Math.max(A.x1+2,m-9); A.br.end=1; } } else if(A.br.x1>B.x0-13){ A.br.x1=Math.max(A.x1+2,B.x0-13); A.br.end=1; } }); });
+  kids.forEach(function(e,a){ var A=P[a], g=99, gb=99; P.forEach(function(B,k){ if(k===a) return; if(A.br){ g=Math.min(g,D(A.br,B.br||B)-(B.br?4:0)); } else if(B.br) gb=Math.min(gb,D(A,B.br)); else { var dx=Math.max(bx[a].left-bx[k].right,bx[k].left-bx[a].right), dy=Math.max(bx[a].top-bx[k].bottom,bx[k].top-bx[a].bottom); g=Math.min(g,Math.max(dx,dy)*kf); } });
+    e._gap=A.br?Math.max(1,Math.min(3,Math.floor(g/2))):Math.max(1,Math.min(Math.max(2,Math.floor(g/2)-2),Math.floor(gb)-6));
+    if(A.br){ var r=A.br; e._br={x0:r.x0/X,x1:r.x1/X,y0:r.y0/Y,y1:r.y1/Y,end:r.end,endL:r.endL}; ks[a]+='|'+[r.x0,r.x1,r.y0,r.y1].map(Math.round).join(','); } }); }
 function tvmJob(list,kids,view){
   var job=++TVM.job, i=0, w=0, nw=0, sAt=performance.now()-60, K=TVM.done||(TVM.done={}), ks=list.map(function(it){ return JSON.stringify(it); }); (S.fsTvList||[]).forEach(function(o){ if(o.snap&&o._k9&&!K[o._k9]) K[o._k9]=o; });
   /* how much room there is to the next text: two soft edges never lie over each other */
-  if(tvEk()===1) try{ var kb=videoBox(), kf=1080/Math.max(1,kb.h), bx=kids.map(function(e){ return e.getBoundingClientRect(); }); kids.forEach(function(e,a){ var g=99, A=bx[a]; bx.forEach(function(B,b){ if(a===b) return; var dx=Math.max(A.left-B.right,B.left-A.right), dy=Math.max(A.top-B.bottom,B.top-A.bottom); g=Math.min(g,Math.max(dx,dy)); }); e._gap=Math.max(2,Math.floor(g*kf/2)-2); }); }catch(e){}
+  if(tvEk()===1) try{ tvPlan(kids,view||list,ks); }catch(e){}
   var step=function(){
     if(job!==TVM.job) return; var t=performance.now();
     for(;i<list.length&&performance.now()-t<8;i++){ var it=list[i], o=K[ks[i]]; it._k9=ks[i]; if(o&&!o._re){ it.snap=o.snap; if(o._new&&o._un) it._new=1; continue; } if(o) it._new=1; var gd=S.fl.prev?flPatch(S.fl.prev,it):null, cc=!o&&gd?TVC.get(ks[i]):null; if(cc&&tvcSame(cc.g,gd)){ it.snap=cc.snap; cc.at=Date.now(); it._un=1; K[ks[i]]=it; TVC.hit++; nw++; continue; } if(!kids[i].isConnected) return;   /* drawn anew meanwhile: that drawing's own job goes on */
@@ -13435,7 +13456,7 @@ function fsCut(el){
   return over(el);
 }
 function fsSnap(el,it,src){
-  var M=src?tvMend(src):null, out0=null; if(M&&M.hd&&M.np&&tvEk()===1){ if(M.fl&&!(el.dataset&&(el.dataset.rot||el.dataset.tilt))) M.vb=fsVBox(el); M.gap=el._gap; }   /* the strokes of the English, for a TV that takes texts without boxes */
+  var M=src?tvMend(src):null, out0=null; if(M&&M.hd&&M.np&&tvEk()===1){ if(M.fl&&!(el.dataset&&(el.dataset.rot||el.dataset.tilt))) M.vb=fsVBox(el); M.gap=el._gap; M.br=el._br; }   /* the strokes of the English, for a TV that takes texts without boxes */
   if(el.dataset&&(el.dataset.rot||el.dataset.tilt)){   /* a turned box: drawn level, then turned like on the page (a leaning bubble, 9/12 23:13: turned round its anchored top corner) */
     var tf=el.style.transform, ang=parseFloat((/rotate\(([-\d.e]+)rad\)/.exec(tf)||[])[1])||0;
     el.style.transform='none'; var lv; try{ lv=fsSnap1(el,it,true,M,true); } finally { el.style.transform=tf; }
