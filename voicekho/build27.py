@@ -23,8 +23,26 @@ PUB = os.path.join(D, 'nghe27.pub.pem')
 def spec():
     out = []
     for l in gzip.open(os.path.join(D, os.environ.get('SPEC', 'named27.tsv.gz')), 'rt'):
-        h, v, e, n = l.rstrip('\n').split('\t'); out.append((h, v, e, int(n)))
+        h, v, e, n = l.rstrip('\n').split('\t')
+        # vai27.tsv.gz (28/12/2026, "đọc đúng theo vai đã phân"): the 4th column lists the role keys' hashes the clip is put under
+        out.append((h, v, e, n.split(',')) if re.match(r'^[0-9a-f]{16}', n) else (h, v, e, int(n)))
     return out
+
+def post_meta(n):
+    """the store's line count, then the list of lines with a clip per role (hashes only) under the hash of '#vai|' + the
+    store's new time (/g 'at'): the apps find it there, so a new list is never an old cached one"""
+    t = time.time() * 1000
+    build.post('/meta?game=' + urllib.parse.quote(GAME), {'n': n})
+    f = os.path.join(D, 'vai27idx.json.gz')
+    if not os.path.exists(f): return
+    for k in range(24):                                      # /g is cached up to 5 minutes
+        at = json.loads(build.get(build.STORE + '/g?game=' + urllib.parse.quote(GAME) + '&t=%d' % time.time())).get('at') or 0
+        if at >= t - 60000: break
+        time.sleep(30)
+    else: print('  roles list: the store time did not change'); return
+    h = build.lhash('#vai|%d' % at)
+    build.post('/put?game=' + urllib.parse.quote(GAME) + '&h=' + h, gzip.open(f).read(), 'application/json')
+    print('  roles list put at', h, 'for', at)
 
 def kho():
     K = {}
@@ -232,6 +250,7 @@ def voice(P, N):
     V = Voices()
     st = Counter(); t0 = time.time(); per = []; sample = []; lines = []
     for i, (h, v, e, n) in enumerate(mine):
+        puts = n if isinstance(n, list) else [h]
         t1 = time.time()
         try: w, info = make(V, K[h], v, e)
         except Exception as ex: print('  failed', h, str(ex)[:100]); st['failed'] += 1; continue
@@ -242,7 +261,7 @@ def voice(P, N):
             with tempfile.TemporaryDirectory() as td:
                 sf.write(td + '/a.wav', w, SR, subtype='PCM_16')
                 subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-i', td + '/a.wav', '-ac', '1', '-ar', '24000', '-b:a', '40k', td + '/a.mp3'], check=True)
-                build.post('/put?game=' + urllib.parse.quote(GAME) + '&h=' + h, open(td + '/a.mp3', 'rb').read(), 'audio/mpeg', {'x-who': v})
+                for ph in puts: build.post('/put?game=' + urllib.parse.quote(GAME) + '&h=' + ph, open(td + '/a.mp3', 'rb').read(), 'audio/mpeg', {'x-who': v})
         elif len(sample) < 60 and (e != 'calm' or len(sample) < 12):
             sample += [w, np.zeros(int(SR * 0.8), np.float32)]
             lines.append('%d. [%s, %s, dùng %s, máy nghe sai %.0f%%] %s' % (len(lines) + 1, v, e, 'bản cảm xúc' if info['used'] == 'B' else 'bản thường', 100 * min(info['wa'], info['wb']), K[h]))
@@ -253,7 +272,7 @@ def voice(P, N):
           'plain misheard avg %.1f%%' % (100 * sum(p[1] for p in per) / max(len(per), 1)))
     by = Counter(p[4] for p in per)
     for e in by: print('EMO', e, by[e], 'sec %.2f' % (sum(p[0] for p in per if p[4] == e) / by[e]), 'used B', sum(1 for p in per if p[4] == e and p[3] == 'B'))
-    if not DRY: build.post('/meta?game=' + urllib.parse.quote(GAME), {'n': len(K)})
+    if not DRY: post_meta(len(K))
     else:
         sf.write('/tmp/n.wav', np.concatenate(sample), SR)
         subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-i', '/tmp/n.wav', '-ac', '1', '-b:a', '96k', '/tmp/n.mp3'], check=True)
@@ -269,7 +288,7 @@ def verify(P, N):
     mine = part_of([s for s in S if s[0] in K], P, N)
     st = Counter(); ws = []
     for h, v, e, n in mine:
-        try: b = urllib.request.urlopen(urllib.request.Request(build.STORE + '/a/' + urllib.parse.quote(GAME) + '/' + h + '?v=' + str(int(time.time())), headers=build.UA), timeout=60).read()
+        try: b = urllib.request.urlopen(urllib.request.Request(build.STORE + '/a/' + urllib.parse.quote(GAME) + '/' + (n[0] if isinstance(n, list) else h) + '?v=' + str(int(time.time())), headers=build.UA), timeout=60).read()
         except Exception: st['no clip'] += 1; continue
         with tempfile.TemporaryDirectory() as td:
             open(td + '/a.mp3', 'wb').write(b)
