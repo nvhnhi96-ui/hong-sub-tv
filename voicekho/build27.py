@@ -44,10 +44,18 @@ def post_meta(n):
     build.post('/put?game=' + urllib.parse.quote(GAME) + '&h=' + h, gzip.open(f).read(), 'application/json')
     print('  roles list put at', h, 'for', at)
 
+TLH = set()   # 28/12/2026: hashes of the wordings only tl has (KHO_TL=1); TL_ONLY=1 voices just those
 def kho():
     K = {}
-    for x in build.kho_lines(GAME): K.setdefault(build.lhash(x['vi']), x['vi'])
+    for x in build.kho_lines(GAME):
+        h = build.lhash(x['vi'])
+        if h not in K:
+            K[h] = x['vi']
+            if x.get('tl'): TLH.add(h)
     return K
+
+def pick(S, K):
+    return [s for s in S if s[0] in K and (s[0] in TLH or os.environ.get('TL_ONLY') != '1')]
 
 def encrypt(files, outdir, tag):
     os.makedirs(outdir, exist_ok=True); k = os.urandom(32).hex()
@@ -239,7 +247,7 @@ def voice(P, N):
     signal.signal(signal.SIGALRM, lambda *a: (_ for _ in ()).throw(TimeoutError('piece over 90 s')))
     DRY = os.environ.get('DRY') == '1'
     S, K = spec(), kho()
-    mine = [s for s in part_of([s for s in S if s[0] in K], P, N)]
+    mine = [s for s in part_of(pick(S, K), P, N)]
     if DRY:
         random.seed(5); mine = random.sample(mine, min(int(os.environ.get('DRY_N', '120')), len(mine)))
         # make sure the trial has every expression the run will meet
@@ -285,7 +293,7 @@ def verify(P, N):
     import numpy as np, soundfile as sf
     SR = 24000
     S, K = spec(), kho()
-    mine = part_of([s for s in S if s[0] in K], P, N)
+    mine = part_of(pick(S, K), P, N)
     st = Counter(); ws = []
     for h, v, e, n in mine:
         try: b = urllib.request.urlopen(urllib.request.Request(build.STORE + '/a/' + urllib.parse.quote(GAME) + '/' + (n[0] if isinstance(n, list) else h) + '?v=' + str(int(time.time())), headers=build.UA), timeout=60).read()
@@ -308,7 +316,7 @@ def diag(P, N):
     from faster_whisper import WhisperModel
     SR = 24000
     S, K = spec(), kho()
-    mine = part_of([s for s in S if s[0] in K], P, N)
+    mine = part_of(pick(S, K), P, N)
     out = []; clips = {}
     for h, v, e, n in mine:
         try: b = urllib.request.urlopen(urllib.request.Request(build.STORE + '/a/' + urllib.parse.quote(GAME) + '/' + h + '?v=' + str(int(time.time())), headers=build.UA), timeout=60).read()

@@ -77,6 +77,23 @@ def kho_lines(game):
             after = b['last']
             if not b['more']: break
         print('kho rows before merging same Vietnamese:', json.dumps(raw))
+        if os.environ.get('KHO_TL'):   # 28/12/2026: also each dialogue line's own wording (table tl), the ones l has not
+            after, nt = 0, 0
+            while True:
+                u = KHO_CF + '/gh/lines?tl=1&n=10000&after=%d&game=%s' % (after, urllib.parse.quote(game))
+                for k in range(6):
+                    try:
+                        b = json.load(urllib.request.urlopen(urllib.request.Request(u, headers={'Authorization': 'Bearer ' + token('hongsub-kho'), **UA}), timeout=120)); break
+                    except Exception as e:
+                        if k == 5: raise
+                        print('  retry tl', str(e)[:100]); time.sleep(5 + 10 * k)
+                for _o, en, vi, who, gd in b['r']:
+                    vi = norm(vi)
+                    if len(vi) < 2 or vi in seen: continue
+                    seen.add(vi); out.append({'en': norm(en), 'vi': vi, 'who': who or '', 'gd': gd or '', 'tl': 1}); nt += 1
+                after = b['last']
+                if not b['more']: break
+            print('tl wordings l does not have:', nt)
         return out
     m = json.loads(get(KHO + urllib.parse.quote(game)))
     rows = []
