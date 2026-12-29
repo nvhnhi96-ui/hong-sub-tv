@@ -327,7 +327,7 @@ re_cut(r'<p class="hs-note">Hóng Sub tạo file ghi lại hoạt động gần 
 # ios/ui/app.js draws every screen; the functions of the engine it needs are handed out here, by name
 rep("steps();\n})();\n</script>", """window.hsN={where:function(v){ if(v){ save('speakWhere',v); if(v==='tv') stopSpeak(); if(tvIp()||tvCode().length>=4) tvSend({kind:'ctl',vi:''}).catch(function(){}); } return speakWhere(); },tvVol:function(v){ if(v) save('tvVol',v); return tvVol(); },tvHear:function(){ tvSend({vi:'Hóng Sub đọc phụ đề trên TV.',who:'Hóng Sub',speak:true}).catch(function(){}); },PS:PS,dps:function(){ return DPS; },autoRun:function(){ return psAutoRun(); },running:function(){ return PSST.running; },find:function(ip){ return psFind(ip); },login:function(){ return psLogin(); },logout:function(){ return DPS.logout().then(psRefresh); },
   refresh:function(){ return psRefresh(); },pairFail:function(h,r){ psPairFail(h,r); },tvIp:function(){ return tvIp(); },tvCode:function(){ return tvCode(); },tvUse:function(ip){ tvUse(ip); },tvOn:function(){ return S.tvOk===true||Date.now()-Math.max(S.tvSeen||0,S.tvLanSeen||0)<60000; },tvBye:function(){ zTvClearAll(); tvSend({vi:''}).catch(function(){}); },
-  mute:function(on){ gameMuteSet(!!on); },vp:function(){ return VP; },safe:function(){ var e=document.createElement('i'), z; e.style.cssText='position:fixed;visibility:hidden;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)'; document.body.appendChild(e); z=getComputedStyle(e); z={t:parseFloat(z.paddingTop)||0,r:parseFloat(z.paddingRight)||0,b:parseFloat(z.paddingBottom)||0,l:parseFloat(z.paddingLeft)||0}; e.remove(); return z; },
+  mute:function(on){ gameMuteSet(!!on); },safe:function(){ var e=document.createElement('i'), z; e.style.cssText='position:fixed;visibility:hidden;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)'; document.body.appendChild(e); z=getComputedStyle(e); z={t:parseFloat(z.paddingTop)||0,r:parseFloat(z.paddingRight)||0,b:parseFloat(z.paddingBottom)||0,l:parseFloat(z.paddingLeft)||0}; e.remove(); return z; },
   showRegion:function(){ if(S.stream) showRegion(); },zSave:zSave,zPush:function(){ zPush(); },zDelete:function(z){ zDelete(z); },zAdd:function(){ var n=S.zones.length; if(n>=ZMAX||!S.stream) return null; var used=S.zones.map(function(z){ return z.kind; }), kind=['quest','map','item','menu'].filter(function(k){ return used.indexOf(k)<0; })[0]||'other';
     var z={id:'z'+Date.now().toString(36),name:'',kind:kind,x:.06+(n%4)*.05,y:.08+(n%4)*.09,w:.34,h:.16,on:true,mode:'auto',size:'m',show:'float',hold:0,tv:true}; S.zones.push(z); zSave(); zShow(); zPush(); return z; },
   noStream:function(){ if(S.demo) S.demo=null; if(S.stream){ S.stream=null; video.srcObject=null; reg.hidden=true; $('hsEmpty').hidden=false; steps(); } },
@@ -348,16 +348,26 @@ _fo.mkdir(parents=True, exist_ok=True)
 for _f in sorted((ROOT / 'ios' / 'fonts').iterdir()):
     (_fo / _f.name).write_bytes(_f.read_bytes())
 
-# the virtual controller as approved: upright it sits at the bottom of the screen, sideways the keys stand further apart
-# and the corner stays free for the "hide the keys" button
-rep("var after=$('hsSubBox'); if(!after||after.parentNode!==stage.parentNode) after=stage;", "var after=$('nVpAt')||stage;")
-rep("top=dock.getBoundingClientRect().top+(sc?sc.scrollTop:0)", "top=(dock.parentNode.id==='nDock'?dock.parentNode:dock).getBoundingClientRect().top+(sc?sc.scrollTop:0)")
-rep("sx=58*k, sy=42*k, S3=36*k;", "sy=50*k, S3=38*k, eL=Math.max(L+2*k,58), eR=Math.max(R+2*k,58), cg=18*k, x0=W/2-(3*SM+TP+3*cg)/2;\n    if(x0-8*k-Math.max(eL,eR)<166*k+S3){ cg=8*k; x0=W/2-(3*SM+TP+3*cg)/2; }\n    var o3=Math.min(166*k,x0-8*k-S3-Math.max(eL,eR)), o2=Math.min(68*k,o3-4*k-SHw);")
-rep("G.l1=put(E.l1,L+2*k,ty,SHw,SHh); G.l2=put(E.l2,L+2*k+sx,ty+sy,SHw,SHh); put(E.l3,L+2*k+SHw+6*k,ty,S3,S3);", "G.l1=put(E.l1,eL,ty,SHw,SHh); G.l2=put(E.l2,eL+o2,ty+sy,SHw,SHh); put(E.l3,eL+o3,ty+22*k,S3,S3);")
-rep("G.r1=put(E.r1,W-R-2*k-SHw,ty,SHw,SHh); G.r2=put(E.r2,W-R-2*k-sx-SHw,ty+sy,SHw,SHh); put(E.r3,W-R-2*k-SHw-6*k-S3,ty,S3,S3);", "G.r1=put(E.r1,W-eR-SHw,ty,SHw,SHh); G.r2=put(E.r2,W-eR-o2-SHw,ty+sy,SHw,SHh); put(E.r3,W-eR-o3-S3,ty+22*k,S3,S3);")
-rep("var x0=W/2-(3*SM+TP+3*8*k)/2;", "")
-rep("put(E.cre,x0,ty,SM,SM); put(E.tp,x0+SM+8*k,ty,TP,SM); put(E.opt,x0+SM+TP+16*k,ty,SM,SM); put(E.ps,x0+2*SM+TP+24*k,ty,SM,SM);", "put(E.cre,x0,ty,SM,SM); put(E.tp,x0+SM+cg,ty,TP,SM); put(E.opt,x0+SM+TP+2*cg,ty,SM,SM); put(E.ps,x0+2*SM+TP+3*cg,ty,SM,SM);")
-
+# 29/12/2026 (shop: "gỡ 2 tính năng này"): no controller on the screen, and the console is not turned on by itself when the
+# app (or the TV app) opens. It is still woken when the person presses Chơi. Cut out, not hidden
+cut_range('/* ---------- 12/2026: on-screen controller ("tay cầm ảo") ----------', "function psPadStart(){")
+cut_el('hsPsVpad')
+cut_range("  if($('hsPsVpad')) $('hsPsVpad').addEventListener('click',", "  if($('hsPsMute')) $('hsPsMute').addEventListener('click',")
+rep(",'hsPsVpad']", ']', 2)
+re_cut(r" if\([^;{}]*\$\('hsPsVpad'\)\) \$\('hsPsVpad'\)\.classList\.add\('hs-off'\);")
+rep(" vpAuto();", '')
+rep(" vpShow(false,true);", '')
+rep("  var v=VP.on&&VP.st; if(v){ b|=v.b; if(v.l2) l2=255; if(v.r2) r2=255; if(v.lx||v.ly){ lx=v.lx; ly=v.ly; } if(v.rx||v.ry){ rx=v.rx; ry=v.ry; } }\n", '')
+rep("tayCamAo:{bat:!!VP.on,cham:VP.taps||0,gui:", "nutGui:{gui:")
+re_cut(r"if\(typeof VP!=='undefined'&&VP\.on\) return; ")
+re_cut(r'(?m)^#hsVpad\{.*?(?=#hsPsMute\.on\{)')
+re_cut(r'<label[^<>]*>[^<]*<input[^<>]*id="hsPsAutoWake"[^<>]*>[^<]*</label>')
+re_cut(r"\$\('hsPsAutoWake'\)\.checked=load\('psWake',true\);[^\n]*?save\('psAuto',this\.checked\); \}\);")
+re_cut(r"  if\(!\$\('hsPsAutoWake'\)\|\|\$\('hsPsAutoWake'\)\.checked\)\{\n.*?\n.*?\n  \}\n")
+t = re.sub(r'(?:html\.hs-mps )?#hsPsVpad[^{},]*\{[^}]*\}', '', t)
+rep("máy thiếu bộ nhớ, đang tự nối lại máy PS...'", "máy thiếu bộ nhớ. Bấm Chơi để nối lại máy.'")
+for _w in ('hsVpad', 'hsPsVpad', 'hsVpDock', 'vpShow', 'vpBuild', 'hsPsAutoWake', 'psWake\''):
+    if _w in t: die('ban1: %r is still in the page: ...%s' % (_w, t[max(0, t.index(_w) - 80):t.index(_w) + 60]))
 rep(' Cài từ điện thoại Android hoặc máy tính thì mã TV được điền sẵn.', '')
 
 # ================================================================ việc 4: the library holds only the games of KHO1
