@@ -22,10 +22,10 @@
   var R=document.createElement('div'); R.id='n1'; R.className='n1'; document.body.appendChild(R);
   var play=document.createElement('section'); play.id='nPlay'; play.className='hs'; R.appendChild(play);
   play.style.background='#0C0D10';
-  play.innerHTML='<div class="wr"><div class="hd n1-top"><b id="nGame"></b><span class="n1-pill" id="nPill"><i></i><span></span></span><button type="button" class="n1-pill" id="nHide">Ẩn tay cầm</button></div><div class="st" id="nSt"><button class="zoom" type="button" id="nZoom">'+ART.big+'Phóng to</button></div>'
+  play.innerHTML='<div class="wr"><div class="hd n1-top"><b id="nGame"></b><span class="n1-pill" id="nPill"><i></i><span></span></span><button type="button" class="n1-pill" id="nHide">Ẩn tay cầm</button><button class="n1-zm" type="button" id="nZoom" aria-label="Phóng to">'+ART.big+'</button></div><div class="st" id="nSt"></div>'
     +'<div class="bt"><div class="pre" id="nPre"></div><div class="n1-ask en" id="nEn"></div><div class="n1-ans"><span class="tx"><b id="nVi"></b></span></div><div class="n1-sp"></div>'
     +'<div class="tl" id="nTl"></div><button class="n1-bt stop" type="button" id="nStop">Dừng dịch</button></div><div id="nDock"><i id="nVpAt"></i></div></div>';
-  var stage=$('hsStage'), sub=$('hsSubBox'); $('nSt').insertBefore(stage,$('nZoom')); $('nSt').parentNode.insertBefore(sub,$('nSt').nextSibling);
+  var stage=$('hsStage'), sub=$('hsSubBox'); $('nSt').appendChild(stage); $('nSt').parentNode.insertBefore(sub,$('nSt').nextSibling);
   /* the box of the upright controller goes after the subtitle box: both beside the picture's own parent */
   var vid=$('hsVideo');
   var PG={}, cur='', stack=[];
@@ -38,9 +38,9 @@
   function live(){ return !!S.stream; }
   function go(p,back){
     if(!p) return; if(!back&&cur&&cur!==p&&!(PG[p]&&PG[p].classList.contains('tab'))) stack.push(cur);
-    cur=p; Object.keys(PG).forEach(function(k){ PG[k].classList.toggle('on',k===p&&!(p==='home'&&live())); });
+    cur=p; R.dataset.cur=p; Object.keys(PG).forEach(function(k){ PG[k].classList.toggle('on',k===p&&!(p==='home'&&live())); });
     if(p!=='home'&&!PG[p]) mk(p).classList.add('on');
-    var tab=p==='home'||p==='kho'||p==='set'; nav.classList.toggle('on',tab&&!(p==='home'&&live()));
+    var tab=p==='home'||p==='kho'||p==='set'; nav.classList.toggle('on',tab);
     [].forEach.call(nav.children,function(b){ if(b.dataset.t===p) b.setAttribute('aria-current','page'); else b.removeAttribute('aria-current'); });
     var s=PG[p]; if(s){ s.scrollTop=0; draw(p); if(!s.classList.contains('on')&&!(p==='home'&&live())) s.classList.add('on'); }
     if(p==='home'&&live()) setTimeout(function(){ window.dispatchEvent(new Event('resize')); },60);
@@ -71,7 +71,7 @@
   });
   var CK={ speak:function(on){ A.setSpeak(on); }, sound:function(on){ N.mute(!on); }, ai:function(on){ if(on) B1.ai(function(){ redraw(); }); else { G.set({ai:false}); } } };
   var RNG={ size:{id:'hsSize',lo:18,hi:44,by:2,t:function(v){ return v; }}, bg:{id:'dkBg',lo:0,hi:100,by:10,t:function(v){ return v+'%'; }}, hold:{id:'dkHold',lo:0,hi:20,by:1,t:function(v){ return v+' giây'; }},
-    rate:{id:'hsRate',lo:.6,hi:2,by:.1,t:function(v){ return String(Math.round(v*10)/10).replace('.',',')+'x'; }}, wid:{id:'dkWidth',lo:20,hi:100,by:5,t:function(v){ return v+'%'; }}, hgt:{id:'dkHgt',lo:40,hi:300,by:10,t:function(v){ return v+'%'; }}, vol:{get:function(){ return A.load('voVol',100); },set:function(v){ A.save('voVol',v); },lo:10,hi:100,by:10,t:function(v){ return v+'%'; }} };
+    rate:{id:'hsRate',lo:.6,hi:2,by:.1,t:function(v){ return String(Math.round(v*10)/10).replace('.',',')+'x'; }}, wid:{id:'dkWidth',lo:20,hi:100,by:5,t:function(v){ return v+'%'; }}, hgt:{id:'dkHgt',lo:40,hi:300,by:10,t:function(v){ return v+'%'; }}, tvv:{get:function(){ return N.tvVol(); },set:function(v){ N.tvVol(v); },lo:50,hi:300,by:10,t:function(v){ return v+'%'; }}, vol:{get:function(){ return A.load('voVol',100); },set:function(v){ A.save('voVol',v); },lo:10,hi:100,by:10,t:function(v){ return v+'%'; }} };
   function rget(r){ return r.get?r.get():+($(r.id)||{}).value||0; }
   function step(k,d){ var r=RNG[k]; if(!r) return; var v=Math.max(r.lo,Math.min(r.hi,Math.round((rget(r)+d*r.by)*100)/100)); if(r.set) r.set(v); else setVal(r.id,v); [].forEach.call(document.querySelectorAll('[data-v="'+k+'"]'),function(x){ x.textContent=r.t(rget(r)); }); if(cur==='phude') prev(); }
   function stR(k,a,b){ return stp(k,a,b,RNG[k].t(rget(RNG[k]))); }
@@ -180,7 +180,7 @@
   function act(k){
     if(k==='out'){ window.hsFullOff(); }
     else if(k==='stop') stop();
-    else if(k==='spk'){ A.setSpeak(!$('hsSpeak').checked); toast($('hsSpeak').checked?'Đang đọc to phụ đề':'Đã tắt đọc to',false,1800); sync(); }
+    else if(k==='spk') spkSheet();
     else if(k==='aa') sizeSheet();
     else if(k==='reg') edit(true);
     else if(k==='pad') padOn(!padUp());
@@ -199,7 +199,7 @@
     var tl=$('nTl'), L=[['spk',ART.spk,'Đọc to',$('hsSpeak').checked],['aa',ART.aa,'Cỡ chữ'],['reg',ART.reg,'Vùng']]; if(!S.demo&&!tv) L.push(['pad',ART.gp,'Tay cầm',padUp()]); L.push(['off',ART.off,'Tắt màn']);
     var h=L.map(function(x){ return '<button type="button" data-p="'+x[0]+'"'+(x.length>3?' aria-pressed="'+!!x[3]+'"':'')+'>'+x[1]+x[2]+'</button>'; }).join(''); if(tl._h!==h){ tl._h=h; tl.innerHTML=h; tl.style.gridTemplateColumns='repeat('+L.length+',minmax(0,1fr))'; }
     $('nStop').textContent=S.running?'Dừng dịch':'Bắt đầu dịch'; $('nStop').classList.toggle('y',!S.running);
-    bar.querySelector('[data-p=spk]').setAttribute('aria-pressed',$('hsSpeak').checked); bar.querySelector('[data-p=pad]').hidden=!!S.demo||tv; bar.querySelector('[data-p=stop]').textContent=S.running?'Dừng dịch':'Bắt đầu dịch';
+    nav.classList.toggle('live',live()); bar.querySelector('[data-p=spk]').setAttribute('aria-pressed',$('hsSpeak').checked); bar.querySelector('[data-p=pad]').hidden=!!S.demo||tv; bar.querySelector('[data-p=stop]').textContent=S.running?'Dừng dịch':'Bắt đầu dịch';
     stage.classList.toggle('n1-vp',padUp()); }
   $('nStop').addEventListener('click',function(e){ },true);
   var _stop=stop; stop=function(){ if(!S.running&&live()){ A.start(); setTimeout(sync,200); return; } _stop(); };
@@ -219,6 +219,13 @@
   /* ---- sheets ---- */
   function sheet(t,h,f,clear){ var o=document.createElement('div'); o.className='n1-sheet'+(clear?' clear':''); o.setAttribute('role','dialog'); o.setAttribute('aria-modal','true'); o.innerHTML='<div class="bd"><h2><span>'+t+'</span><button type="button" data-s="x">Xong</button></h2>'+h+'</div>'; document.body.appendChild(o);
     var c=function(){ o.remove(); }; o.addEventListener('click',function(e){ if(e.target===o) return c(); var b=e.target.closest('[data-s],[data-st]'); if(!b) return; if(b.dataset.s==='x') return c(); if(b.dataset.st) return step(b.dataset.st,+b.dataset.d); f&&f(b.dataset.s,b,c); }); return c; }
+  /* read aloud: off, on the iPhone, on the TV, or both */
+  function spkNow(){ return !$('hsSpeak').checked?'off':N.where(); }
+  function spkRows(d){ var w=spkNow(), tv=hasTv(), net=S.tvType!=='android'; return [['off','Tắt đọc',''],['pc','Trên iPhone','Giọng tiếng Việt có sẵn của iPhone'],['tv','Trên TV',tv?(net?'TV không có giọng Việt thì lấy giọng Google':'Giọng có sẵn của TV'):'Nối TV trước'],['both','Cả iPhone và TV','']].map(function(x){ return '<button class="n1-r" type="button" role="radio" aria-checked="'+(w===x[0])+'" '+d+'="spkw" data-w="'+x[0]+'">'+lab(x[1],x[2])+'<span class="n1-rd"></span></button>'; }).join(''); }
+  function spkSet(w){ if(w!=='off'&&w!=='pc'){ if(!hasTv()){ toast('Chưa nối TV. Vào Cài đặt, TV để nối trước.',true,4000); return; } if(S.tvType!=='android'&&!G.srv()){ toast('Đang để Không gửi nên TV chưa đọc được. Đổi ở Cài đặt, Dữ liệu gửi đi.',true,5000); return; } }
+    if(w==='off') A.setSpeak(false); else { N.where(w); if(!$('hsSpeak').checked) A.setSpeak(true); if(w!=='pc') N.tvHear(); } sync(); redraw(); }
+  function spkSheet(){ sheet('Đọc to phụ đề',grp('',spkRows('data-s')).replace('n1-bx','n1-bx n1-bs')+grp('',stR('rate','Tốc độ đọc')+(hasTv()?stR('tvv','Âm lượng trên TV'):'')).replace('n1-bx','n1-bx n1-bs'),function(k,b){ if(k!=='spkw') return; spkSet(b.dataset.w); var w=spkNow(); [].forEach.call(b.parentNode.children,function(x){ x.setAttribute('aria-checked',x.dataset.w===w); }); }); }
+  KEY.spkw=function(b){ spkSet(b.dataset.w); };
   function sizeSheet(){ sheet('Cỡ chữ',grp('',stR('size','Cỡ chữ','28 là bằng chữ trong game')+(N.subStyle()==='above'?stR('bg','Độ đậm nền'):'')).replace('n1-bx','n1-bx" style="background:#30343D;margin:0'),null,true); }
   function fontSheet(){ var F=A.fonts, c=$('dkFont').value; sheet('Kiểu chữ',Object.keys(F).map(function(k){ return '<button class="n1-ft" type="button" role="radio" aria-checked="'+(k===c)+'" data-s="f" data-f="'+k+'" style="font-family:'+esc(String(F[k].css).replace(/"/g,"'"))+'">'+esc(F[k].n.replace(/\s*\(.*\)$/,''))+'</button>'; }).join(''),function(k,b){ setVal('dkFont',b.dataset.f); [].forEach.call(b.parentNode.querySelectorAll('.n1-ft'),function(x){ x.setAttribute('aria-checked',x===b); }); redraw(); },true); Object.keys(F).forEach(function(k){ A.fontLoad(k); }); }
 
@@ -307,7 +314,7 @@
   DRAW.gamenay=function(o){ var g=game(); o.innerHTML=top(g?esc(g):'Game đang chơi')+(g?'<p class="n1-nt">Chỉ dẫn riêng cho game này. Dùng khi dịch bằng mã Gemini hoặc Groq.</p>'+area('hsNotes','Nhân vật và cách xưng hô','Ví dụ: Bond gọi M là bà, xưng tôi')+area('hsGloss','Từ điển riêng','Ví dụ: safe = két sắt')+area('hsRules','Luật dịch riêng','Ví dụ: giữ nguyên tên vũ khí'):'<p class="n1-nt">Chọn game trong Kho game trước, rồi quay lại đây.</p><button class="n1-bt y" type="button" data-go="kho">Mở Kho game</button>'); bind(o); };
   KEY.menunow=function(){ if(!live()){ toast('Bấm Chơi luôn trước, mở menu trong game rồi bấm lại.',false,4000); return; } stack=[]; go('home'); setTimeout(function(){ $('hsMenuBtn').click(); },150); };
   DRAW.giong=function(o){ var c=N.cast(), ks=Object.keys(c);
-    o.innerHTML=top('Giọng đọc và nhân vật')+grp('',tog('speak','Đọc to phụ đề','Bằng giọng tiếng Việt có sẵn của iPhone',$('hsSpeak').checked)+stR('rate','Tốc độ đọc')+stR('vol','Âm lượng đọc')+tog('hsFit','Đọc kịp lời nhân vật','Câu dài thì tự đọc nhanh hơn'))+'<button class="n1-bt" type="button" data-k="hear">Nghe thử</button><p class="n1-nt">Muốn giọng hay hơn: mở Cài đặt của iPhone, vào Trợ năng, Nội dung được đọc, Giọng nói, rồi tải giọng Tiếng Việt bản nâng cao.</p>'
+    o.innerHTML=top('Giọng đọc và nhân vật')+grp('Đọc to phụ đề',spkRows('data-k'))+grp('',stR('rate','Tốc độ đọc')+stR('vol','Âm lượng trên iPhone')+(hasTv()?stR('tvv','Âm lượng trên TV'):'')+tog('hsFit','Đọc kịp lời nhân vật','Câu dài thì tự đọc nhanh hơn'))+'<button class="n1-bt" type="button" data-k="hear">Nghe thử</button><p class="n1-nt">Muốn giọng hay hơn: mở Cài đặt của iPhone, vào Trợ năng, Nội dung được đọc, Giọng nói, rồi tải giọng Tiếng Việt bản nâng cao.</p>'
       +grp('Nhân vật'+(game()?' trong '+esc(game()):''),tog('hsCastAuto','Mỗi nhân vật một giọng','Khác nhau độ trầm, bổng')+tog('hsMainOn','Câu của nhân vật chính có màu riêng')+'<label class="n1-r">'+lab('Màu của nhân vật chính')+'<input type="color" class="n1-co" data-col="hsMainCol" value="'+esc($('hsMainCol').value)+'"></label>'+ks.slice(0,40).map(function(k){ var x=c[k]; return '<div class="n1-r"><span style="flex:none;width:40px;height:40px;border-radius:14px;display:grid;place-items:center;color:#111;font-weight:700;background:'+esc(x.c||'#FFC400')+'">'+esc(String(x.n||'?').charAt(0).toUpperCase())+'</span>'+lab(esc(x.n))+'<span class="n1-sg" style="flex:none"><button type="button" data-k="sex" data-n="'+esc(k)+'" data-g="male" aria-pressed="'+(x.g==='male')+'">Nam</button><button type="button" data-k="sex" data-n="'+esc(k)+'" data-g="female" aria-pressed="'+(x.g==='female')+'">Nữ</button></span></div>'; }).join(''))
       +'<p class="n1-nt">Tên nhân vật tự vào đây khi phụ đề của game có ghi tên người nói.</p>'; bind(o); };
   KEY.hear=function(){ N.sample(); }; KEY.sex=function(b){ N.sex(b.dataset.n,b.dataset.g); redraw(); };

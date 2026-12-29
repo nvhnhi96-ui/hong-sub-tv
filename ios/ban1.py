@@ -310,8 +310,10 @@ first_line('nrSync', "if(!window.hsGate.srv()) return;")
 rep('<button class="hs-btn" id="hsReport" type="button">Gửi lỗi cho shop</button>', '<label class="hs-sw dk-sw" style="width:100%">Kèm một ảnh nhỏ hình game lúc này <input type="checkbox" id="hsShotOk"></label><button class="hs-btn" id="hsReport" type="button">Gửi lỗi cho shop</button>')
 rep("shot=REPORT_SHOT?reportShot():''", "shot=REPORT_SHOT&&$('hsShotOk')&&$('hsShotOk').checked?reportShot():''")
 cut_range("if(REPORT_SHOT){ try{ var rn=$('hsReport')", "\n")
-# read aloud on the iPhone only, with its own voice (the TV LG / Samsung app reads with Google's voice through a server)
-fold('speakWhere', "'pc'", 5)
+# read aloud on the iPhone with its own voice, on the TV with the TV's own, or both (29/12/2026, shop: "loa k có chọn đọc ở
+# đâu"). A TV LG / Samsung without a Vietnamese voice fetches Google's: said in the app, and off with "Không gửi"
+set_fn('speakWhere', "function speakWhere(){ var v=load('speakWhere','pc'); if(v==='pc'||!(tvIp()||tvCode().length>=4)) return 'pc'; if(S.tvType!=='android'&&!window.hsGate.srv()) return 'pc'; return v==='tv'||v==='both'?v:'pc'; }")
+fold('tvVoiceSel', "'tv'", 2)
 cut_range("if($('hsSpeakWhere')) $('hsSpeakWhere').addEventListener('change',", "\n")
 re_cut(r'<label class="lab" for="hsSpeakWhere">.*?</select>\s*<p class="hs-note">Khi đã nối TV: chọn đọc.*?</p>')
 re_cut(r'<div class="dk-set"><label class="lab" for="hsTvRead">.*?</select></div>')
@@ -323,7 +325,7 @@ re_cut(r'<p class="hs-note">Hóng Sub tạo file ghi lại hoạt động gần 
 
 # ================================================================ việc 3 (29/12/2026): the approved new look
 # ios/ui/app.js draws every screen; the functions of the engine it needs are handed out here, by name
-rep("steps();\n})();\n</script>", """window.hsN={PS:PS,dps:function(){ return DPS; },autoRun:function(){ return psAutoRun(); },running:function(){ return PSST.running; },find:function(ip){ return psFind(ip); },login:function(){ return psLogin(); },logout:function(){ return DPS.logout().then(psRefresh); },
+rep("steps();\n})();\n</script>", """window.hsN={where:function(v){ if(v){ save('speakWhere',v); if(v==='tv') stopSpeak(); if(tvIp()||tvCode().length>=4) tvSend({kind:'ctl',vi:''}).catch(function(){}); } return speakWhere(); },tvVol:function(v){ if(v) save('tvVol',v); return tvVol(); },tvHear:function(){ tvSend({vi:'Hóng Sub đọc phụ đề trên TV.',who:'Hóng Sub',speak:true}).catch(function(){}); },PS:PS,dps:function(){ return DPS; },autoRun:function(){ return psAutoRun(); },running:function(){ return PSST.running; },find:function(ip){ return psFind(ip); },login:function(){ return psLogin(); },logout:function(){ return DPS.logout().then(psRefresh); },
   refresh:function(){ return psRefresh(); },pairFail:function(h,r){ psPairFail(h,r); },tvIp:function(){ return tvIp(); },tvCode:function(){ return tvCode(); },tvUse:function(ip){ tvUse(ip); },tvOn:function(){ return S.tvOk===true||Date.now()-Math.max(S.tvSeen||0,S.tvLanSeen||0)<60000; },tvBye:function(){ zTvClearAll(); tvSend({vi:''}).catch(function(){}); },
   mute:function(on){ gameMuteSet(!!on); },vp:function(){ return VP; },safe:function(){ var e=document.createElement('i'), z; e.style.cssText='position:fixed;visibility:hidden;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)'; document.body.appendChild(e); z=getComputedStyle(e); z={t:parseFloat(z.paddingTop)||0,r:parseFloat(z.paddingRight)||0,b:parseFloat(z.paddingBottom)||0,l:parseFloat(z.paddingLeft)||0}; e.remove(); return z; },
   showRegion:function(){ if(S.stream) showRegion(); },zSave:zSave,zPush:function(){ zPush(); },zDelete:function(z){ zDelete(z); },zAdd:function(){ var n=S.zones.length; if(n>=ZMAX||!S.stream) return null; var used=S.zones.map(function(z){ return z.kind; }), kind=['quest','map','item','menu'].filter(function(k){ return used.indexOf(k)<0; })[0]||'other';

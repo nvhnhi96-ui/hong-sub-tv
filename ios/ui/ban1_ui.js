@@ -78,7 +78,7 @@
     page('b1Rt',BACK+'<h1>Chính sách riêng tư</h1><p class="lead">Không cần tạo tài khoản Hóng Sub. Không quảng cáo, không theo dõi bạn, không bán dữ liệu.</p>'
       +grp('Gửi đi khi bạn đồng ý',[
         ['Máy chủ Hóng Sub','Câu phụ đề tiếng Anh, câu đã dịch, tên nhân vật và tên game, để tìm và lưu câu dịch dùng chung. Kèm một mã ngẫu nhiên do app tự tạo, không phải số máy hay tài khoản của bạn.'],
-        ['Chuyển phụ đề lên TV','Khi iPhone và TV không nối thẳng được, chữ phụ đề đi qua máy chủ Hóng Sub tới TV của bạn và không được lưu lại.'],
+        ['Đọc to trên TV','Chỉ khi bạn chọn đọc trên TV: TV đọc bằng giọng của TV. TV LG, Samsung không có giọng Việt thì TV gửi câu tiếng Việt tới Google để lấy tiếng đọc.'],['Chuyển phụ đề lên TV','Khi iPhone và TV không nối thẳng được, chữ phụ đề đi qua máy chủ Hóng Sub tới TV của bạn và không được lưu lại.'],
         ['Google Gemini, Groq','Câu phụ đề cần dịch, tên nhân vật và ghi chú của bạn, không kèm hình. Chỉ khi bạn tự nhập mã và bật cho phép. Hai bên này xử lý theo chính sách của họ.'],
         ['Thống kê ẩn danh','Mỗi ngày một lần: loại máy, phiên bản app, mã ngẫu nhiên và đã nối máy tới bước nào. Không kèm tên bạn hay câu thoại.'],
         ['Báo lỗi tự động','Khi không nối được máy hoặc app TV bị lỗi: đời máy, phiên bản, mã lỗi và hoạt động gần nhất của app, có thể gồm vài câu phụ đề vừa đọc. Không kèm hình.']])
