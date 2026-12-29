@@ -357,3 +357,29 @@ rep("var x0=W/2-(3*SM+TP+3*8*k)/2;", "")
 rep("put(E.cre,x0,ty,SM,SM); put(E.tp,x0+SM+8*k,ty,TP,SM); put(E.opt,x0+SM+TP+16*k,ty,SM,SM); put(E.ps,x0+2*SM+TP+24*k,ty,SM,SM);", "put(E.cre,x0,ty,SM,SM); put(E.tp,x0+SM+cg,ty,TP,SM); put(E.opt,x0+SM+TP+2*cg,ty,SM,SM); put(E.ps,x0+2*SM+TP+3*cg,ty,SM,SM);")
 
 rep(' Cài từ điện thoại Android hoặc máy tính thì mã TV được điền sẵn.', '')
+
+# ================================================================ việc 4: the library holds only the games of KHO1
+# (28/12/2026, shop: "cách 1"): translated by the shop itself from English, or with the translator's permission. To add
+# a game: its publisher title in this list, nothing else. A game not in it is never asked of the store, and a line that
+# comes back for one is dropped; it is translated like any game with no library (Apple's translation, the player's key)
+KHO1 = json.loads((ROOT / 'ios' / 'kho1.json').read_text(encoding='utf-8'))['games']
+_k1 = json.dumps(KHO1, ensure_ascii=False)
+sub1 = re.search(r'var LIB_GAMES=\[\[.*?\]\];', t, re.S)
+if not sub1: die('ban1: LIB_GAMES not found')
+t = t[:sub1.start()] + 'var KHO1=' + _k1 + ', LIB_GAMES=KHO1.map(function(n){ return [n,1000]; });\n' \
+    + 'function khoOk(n){ var k=akaKey(n||\'\'), p; if(!k) return false; if(!khoOk.m){ khoOk.m={}; KHO1.forEach(function(x){ khoOk.m[akaKey(x)]=1; khoOk.m[akaKey(tmGame(x))]=1; }); } return !!khoOk.m[k]; }\n' + t[sub1.end():]
+_fg = re.search(r'var FULL_GAMES=\[\n.*?\n\];', t, re.S)
+if not _fg: die('ban1: FULL_GAMES not found')
+t = t[:_fg.start()] + 'var FULL_GAMES=[];' + t[_fg.end():]
+set_fn('gfList', "function gfList(){ return KHO1.map(function(n){ return {n:n,c:1000,f:{n:n,lib:1},p:presetOf(n)}; }); }")
+set_fn('gfAiLoad', "function gfAiLoad(){}")
+set_fn('khoHas', "function khoHas(){ var T=S.tm; return !T||!T.g||khoOk(T.name||T.g); }")
+first_line('seqLoad', "if(!khoOk(g)) return;")
+first_line('tmLabels', "if(!khoOk(g)) return;")
+first_line('seenLoad', "if(g&&!khoOk(g)){ SEEN={g:'',m:null,from:{},t:0}; return; }")
+first_line('tmAsk', "if(S.tm&&S.tm.g&&!khoOk(S.tm.name||S.tm.g)) return Promise.resolve(false);")
+first_line('tmcLoad', "S.tmc={}; return;")
+rep("(d.r||[]).forEach(function(l){ tmPutLocal(", "d.r=(d.r||[]).filter(function(l){ return l[8]?khoOk(l[8]):!!g; }); (d.r||[]).forEach(function(l){ tmPutLocal(")
+rep("if(!row) return null;\n      var g=typeof row[8]==='string'?row[8]:'';", "if(!row||!khoOk(row[8])) return null;\n      var g=typeof row[8]==='string'?row[8]:'';")
+first_line('khoWarm', "if(S.tm&&S.tm.g&&!khoOk(S.tm.name||S.tm.g)) return;")
+first_line('tmAdd', "if(!khoOk(S.tm.name||S.tm.g)){ if(S.tm.g&&en&&vi&&!creditPair(en,vi)) tmPutLocal(kind,en,String(vi),who,gd,0); return; }")

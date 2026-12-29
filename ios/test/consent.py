@@ -27,7 +27,7 @@ WORK = """async(g)=>{ const S=hsApi.S, w=ms=>new Promise(r=>setTimeout(r,ms)), $
  out.rep=hsRep.send('ps-connect','thử');
  const f=window.hsFitT; try{ if(f&&f.tmadd) f.tmadd('We need to get out of here right now.','Ta phải rời khỏi đây ngay.'); }catch(e){}
  try{ out.tr=await __hsT.gtxMany(['We need to get out of here right now.']); }catch(e){ out.tr=String(e); }
- for(const l of ['Where did you put the keys to the car?','He went that way, follow him quickly!','I told you to stay behind me at all times.']){ try{ await Promise.race([hsT2.ask(l),w(2500)]); }catch(e){} }
+ for(const l of ['Where did you put the keys to the car?','He went that way, follow him quickly!','I told you to stay behind me at all times.']){ try{ out.n=(out.n||0)+1; hsApi.S.allowFree=true; await Promise.race([hsFitT.tt(l),w(4000)]); }catch(e){ out.err=String(e); } }
  await w(9500); return out; }"""
 
 
@@ -68,7 +68,7 @@ async def main():
             pub = sorted({x for x in sent} - set(own) - set(ai))
             print('== %s: hỏi=%s, kết quả %s' % (mode, ask, out)); print('   máy chủ Hóng Sub:', own); print('   AI:', [a[1][:70] for a in ai]); print('   tải tệp chung:', pub); print('   qua app:', cmds, ' lỗi:', errs[:3])
             no = mode in ('chưa trả lời', 'Không gửi')
-            if (no and own) or (mode != 'Đồng ý và cho AI' and ai) or errs or ask != (mode == 'chưa trả lời') or any(x[0] != 'GET' for x in pub): bad += 1; print('   HỎNG')
+            if out.get('err') or out.get('n') != 3 or (no and own) or (mode != 'Đồng ý và cho AI' and ai) or errs or ask != (mode == 'chưa trả lời') or any(x[0] != 'GET' for x in pub): bad += 1; print('   HỎNG')
             if not no and not own: bad += 1; print('   HỎNG: đã đồng ý mà không gửi gì (phép thử không chạm tới phần gửi)')
             if mode == 'Đồng ý và cho AI' and not ai: bad += 1; print('   HỎNG: đã cho AI mà không gọi AI')
         await br.close()
