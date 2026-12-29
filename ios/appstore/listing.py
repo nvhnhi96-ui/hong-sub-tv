@@ -197,7 +197,8 @@ def do_availability():
     url = '/v1/territories'
     params = {'limit': 200}
     terr = [t['id'] for t in call('GET', url, params=params)['data']]
-    inc = [{'type': 'territoryAvailabilities', 'id': '${t%d}' % i, 'attributes': {'available': True},
+    off = ('CHN', 'FRA')   # shop, 29/12/2026: not in mainland China, not in France
+    inc = [{'type': 'territoryAvailabilities', 'id': '${t%d}' % i, 'attributes': {'available': t not in off},
             'relationships': {'territory': {'data': {'type': 'territories', 'id': t}}}} for i, t in enumerate(terr)]
     call('POST', '/v2/appAvailabilities', {'data': {'type': 'appAvailabilities', 'attributes': {'availableInNewTerritories': True},
          'relationships': {'app': {'data': {'type': 'apps', 'id': APP}},
