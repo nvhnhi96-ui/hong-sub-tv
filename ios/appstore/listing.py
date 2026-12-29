@@ -317,6 +317,31 @@ def do_build():
     raise RuntimeError('no processed build yet')
 
 
+def do_xem_ban():
+    """29/12/2026, this test branch only: reads, changes nothing. Which builds Apple has, their state, and which TestFlight groups see them"""
+    gs = call('GET', '/v1/apps/%s/betaGroups' % APP, params={'limit': 50})['data']
+    see = {}
+    for g in gs:
+        a = g['attributes']
+        try:
+            n = len(call('GET', '/v1/betaGroups/%s/relationships/betaTesters' % g['id'], params={'limit': 200})['data'])
+        except Exception:
+            n = '?'
+        try:
+            ids = {b['id'] for b in call('GET', '/v1/betaGroups/%s/relationships/builds' % g['id'], params={'limit': 200})['data']}
+        except Exception:
+            ids = set()
+        see[a['name']] = ids
+        print('   NHOM', json.dumps({'ten': a['name'], 'noi bo': a.get('isInternalGroup'), 'thay moi ban': a.get('hasAccessToAllBuilds'), 'so nguoi': n, 'so ban': len(ids)}, ensure_ascii=False))
+    for b in call('GET', '/v1/builds', params={'filter[app]': APP, 'sort': '-uploadedDate', 'limit': 8})['data']:
+        a = b['attributes']
+        try:
+            s = call('GET', '/v1/builds/%s/buildBetaDetail' % b['id'])['data']['attributes']
+        except Exception:
+            s = {}
+        print('   BAN', a['version'], a['processingState'], a['uploadedDate'], 'het han' if a.get('expired') else '', 'ma hoa', a.get('usesNonExemptEncryption'), json.dumps(s), 'nhom', [k for k, v in see.items() if b['id'] in v])
+
+
 ONLY = [a for a in sys.argv[1:] if not a.startswith('--')]
 if ONLY:
     for n in ONLY: step(n, globals()[n])
