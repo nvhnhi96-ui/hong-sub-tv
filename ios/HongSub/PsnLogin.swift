@@ -7,7 +7,7 @@ import WebKit
 final class PsnLogin: UIViewController, WKNavigationDelegate {
     private static let clientId = "ba495a24-818c-472b-b12d-ff231c1b5745"
     private static let clientSecret = "mvaiZkRsAsI1IBkY"
-    private static let scope = "psn:clientapp referenceDataService:countryConfig.read pushNotification:webSocket.desktop.connect sessionManager:remotePlaySession.system.update"
+    private static let scope = "psn:clientapp"
     private static let redirect = "https://remoteplay.dl.playstation.net/remoteplay/redirect"
     private static let tokenUrl = "https://auth.api.sonyentertainmentnetwork.com/2.0/oauth/token"
 
@@ -178,16 +178,6 @@ final class PsnLogin: UIViewController, WKNavigationDelegate {
         return s.addingPercentEncoding(withAllowedCharacters: a) ?? s
     }
 
-    /// a fresh sign-in token from the saved refresh token (playing away from home, 12/2026)
-    static func refresh(_ rt: String, done: @escaping ([String: Any]) -> Void) {
-        let body = "grant_type=refresh_token&refresh_token=\(form(rt))&scope=\(form(scope))&redirect_uri=\(form(redirect))&"
-        request(tokenUrl, body: body) { tok, err in
-            guard let at = tok?["access_token"] as? String, !at.isEmpty else { done(["ok": false, "err": err ?? "token"]); return }
-            let exp = Date().timeIntervalSince1970 * 1000 + 1000 * ((tok?["expires_in"] as? NSNumber)?.doubleValue ?? 3600)
-            done(["ok": true, "token": at, "refresh": (tok?["refresh_token"] as? String) ?? rt, "exp": exp])
-        }
-    }
-
     /// the code from Sony's page -> the account id (8 bytes, little endian, base64) that pairing needs
     private static func exchange(_ code: String, done: @escaping ([String: Any]) -> Void) {
         let body = "grant_type=authorization_code&code=\(form(code))&scope=\(form(scope))&redirect_uri=\(form(redirect))&"
@@ -199,9 +189,8 @@ final class PsnLogin: UIViewController, WKNavigationDelegate {
                 guard let uid = UInt64(uidStr) else { done(["ok": false, "err": err2 ?? "account"]); return }
                 var le = uid.littleEndian
                 let acc = withUnsafeBytes(of: &le) { Data($0) }.base64EncodedString()
-                let exp = Date().timeIntervalSince1970 * 1000 + 1000 * ((tok?["expires_in"] as? NSNumber)?.doubleValue ?? 3600)
-                done(["ok": true, "account": acc, "onlineId": (me?["online_id"] as? String) ?? "",
-                      "token": at, "refresh": (tok?["refresh_token"] as? String) ?? "", "exp": exp])
+                /* the token is used for this one question and then forgotten: nothing of it is kept or handed to the page */
+                done(["ok": true, "account": acc, "onlineId": (me?["online_id"] as? String) ?? ""])
             }
         }
     }

@@ -1,0 +1,274 @@
+# Bản 1 cho App Store (29/12/2026). Run by ios/store_page.py (same names: t, rep, cut_js, cut_el, fold, drop_fn, ...), just
+# before the styles are cleaned and the dead branches are removed.
+#
+# The shop's decisions of 28 and 29/12/2026: the first App Store release translates subtitles and nothing else. These parts
+# are CUT from the iPhone page (never hidden, guideline 2.5.19), and the check at the end of store_page.py stops the build
+# if any of them comes back:
+#   A. Hồ sơ game thủ, bạn bè, chat, điểm danh, Hóng Xu, bảng xếp hạng
+#   B. OpenRouter, DeepL, Google's unofficial free translator, the AI on the computer. In their place: Apple's own translator
+#      on the iPhone (ios/HongSub/AppleTranslate.swift). Gemini and Groq (the person's own key) stay, as an option
+#   C. playing away from home (PSN connection); the core is built without it too (HSRP_REMOTE=OFF, ios/build-rp.sh)
+# To follow a newer phone page: run ios/store_page.py; every cut below stops with a message when its text has moved.
+
+
+def cut_range(start, end, put=''):
+    """like cut_js, but `end` only has to follow `start` (it may be in the page more than once)"""
+    global t
+    if t.count(start) != 1:
+        die('ban1: expected 1 of %r, found %d' % (start[:90], t.count(start)))
+    a = t.index(start); b = t.find(end, a + len(start))
+    if b < 0:
+        die('ban1: end %r not found after %r' % (end[:90], start[:60]))
+    t = t[:a] + put + t[b:]
+
+
+def set_fn(name, code):
+    """write another body for the function `name` (declared once in a script)"""
+    global t
+    bl = _blank()
+    ms = list(re.finditer(r'(?<![\w$.])(?:async\s+)?function\s+' + re.escape(name) + r'\s*\(', bl))
+    if len(ms) != 1:
+        die('ban1: expected 1 declaration of function %s, found %d' % (name, len(ms)))
+    a = ms[0].start(); b = _close(bl, bl.index('{', _close(bl, ms[0].end() - 1)))
+    t = t[:a] + code + t[b:]
+
+
+# ---------------------------------------------------------------- A. hồ sơ, bạn bè, chat
+cut_range("/* ---------- Hồ sơ game thủ: tên, ảnh đại diện, danh hiệu, điểm danh, Hóng Xu, báo câu dịch sai", "</script>")
+for el in ('p-ban', 'p-hoso', 'dkBanNav', 'dkMeChip', 'hsBadBtn'):
+    cut_el(el)
+rep(",\n  me:{dev:function(){ return devId(); },plat:function(){ return pingPlat(); }}};", "};")
+
+# ---------------------------------------------------------------- B. máy dịch: chỉ còn bộ dịch của Apple, Gemini, Groq
+cut_range("/* ---------- OpenRouter: one key, many larger models", "var SHAPE_SUB=")
+cut_range("/* ---------- free machine translation when every AI key is out: DeepL (own key, best), then Google ----------",
+          "/* how many lines each key translated today */", """/* ---------- the iPhone's own translator (Apple's Translation framework, iOS 18), through the app (AppleTranslate.swift) ----------
+   Runs on the phone: the text does not leave it. The language files are downloaded once by iOS (it asks the person). */
+S.mtVia='apple'; S.gtxOut=0; S.gtxRest=0;
+var ATR={st:'',at:0};   /* installed | supported (files not downloaded) | unsupported | old (before iOS 18) */
+function appleAsk(o){
+  if(!(DPS&&DPS.raw&&DPS.raw.call)) return Promise.reject(new Error('bộ dịch của iPhone chưa sẵn sàng'));
+  var ask=DPS.raw.call('trans:'+JSON.stringify(o));
+  if(o.op!=='prepare') ask=Promise.race([ask,new Promise(function(_,no){ setTimeout(function(){ no(new Error('bộ dịch của iPhone chậm')); },8000); })]);   /* the download waits for the person */
+  return ask.then(function(r){ if(r&&r.st) ATR.st=r.st; if(!r||!r.ok) throw new Error((r&&r.err)||'bộ dịch của iPhone không trả lời'); return r; });
+}
+function appleState(){ return appleAsk({op:'state',from:LG()}).then(function(r){ return r.st; },function(){ return ATR.st||'old'; }); }
+function appleGet(){ return appleAsk({op:'prepare',from:LG()}); }
+async function gtx(text){ var v=await gtxMany([text]); if(!v[0]) throw new Error('Bộ dịch của iPhone không trả lời'); return v[0]; }
+async function gtxMany(texts){
+  var out=texts.map(function(){ return ''; }), ix=[], q=[];
+  texts.forEach(function(x,i){ var s=String(x||'').replace(/\\s*\\n\\s*/g,' ').trim(); if(s){ ix.push(i); q.push(s); } });
+  if(!q.length) return out;
+  var r=await appleAsk({op:'text',from:LG(),t:q});
+  (r.t||[]).forEach(function(v,k){ if(k<ix.length) out[ix[k]]=String(v||'').trim(); });
+  return out;
+}
+""")
+
+# the settings: only the person's own Gemini / Groq key, and it is optional
+for el in ('dkAiAdv', 'hsKeyNeed', 'hsGroqNeed'):
+    cut_el(el)
+cut_stmt("if($('hsDeepl')){")
+fold('orKeys', '[]', 8)
+fold('orReady', 'false', 4)
+fold('localOk', 'false', 2)
+fold('orShort', "''", 1)
+rep("  if(orReady()) ps.push(orAsk(prompt,SHAPE_SUB));\n", '') if "  if(orReady()) ps.push(orAsk(prompt,SHAPE_SUB));\n" in t else rep("  if(false) ps.push(orAsk(prompt,SHAPE_SUB));\n", '')
+rep("  if([].length) orList(false).then(function(){},function(){});\n", '')
+rep("k==='o'?orAsk(prompt,shape):k==='l'?localAsk(text):", '')
+cut_range("/* ---------- AI dịch trên máy (Windows/Mac app): llama.cpp", "function preferMode(){")
+rep("hasO=false, hasL=!!text&&shape===SHAPE_SUB&&false;", "hasO=false, hasL=false;")
+rep("(S.mtVia==='deepl'?'DeepL':'Google dịch')", "'Bộ dịch của iPhone'")
+rep("""  if(!b64&&false){
+    try{ var o=await orAsk(prompt,shape); S.via='smart'; return o; }
+    catch(e){ err=err&&err.cool&&!e.cool?e:(err||e); }
+  }
+""", '')
+rep("""  var o=$('hsOr')?$('hsOr').value.split(/[\\s,]+/).filter(function(x){return x.length>20;}).length:0;
+  var lo=!!(LM.st&&LM.st.ready&&LM.st.on);
+""", '')
+rep("o?'AI thông minh':lo?'AI trên máy':(S.allowFree?'máy dịch miễn phí':'chưa có mã'))+(o&&(k||q)?' + AI thông minh':'')+(lo&&(k||q||o)?' + AI trên máy':'')", "'bộ dịch của iPhone')")
+rep("$('dkKeyBadge').hidden=!!(k||q||o);", "$('dkKeyBadge').hidden=true;")
+cut_range("/* ---------- AI dịch trên máy: llama.cpp + a small Qwen model", "/* ---------- cloning a voice:")
+
+
+def sub_js(pat, put, least=1):
+    """regular-expression replacement inside the scripts only (comments and texts are left alone)"""
+    global t
+    bl = _blank(); ms = list(re.finditer('(?:' + pat + r')(?!\s*=(?!=))', bl))   # never where it is given a value
+    if len(ms) < least:
+        die('ban1: expected at least %d of /%s/, found %d' % (least, pat, len(ms)))
+    for m in reversed(ms):
+        t = t[:m.start()] + put + t[m.end():]
+
+
+# ---------------------------------------------------------------- C. chơi khi không ở nhà
+cut_range("  /* \"Chơi khi không ở nhà\" on the play screen", "  if(IOS) document.documentElement.classList.add('hs-phone','hs-ios');")
+cut_range("/* ---------- 12/2026: playing away from home (Windows app) ----------", "/* \"Kết nối\" on one machine of the list:")
+rep("  psRemoteUi();\n", '')
+cut_el('hsPsRemote')
+cut_range("  function psnTok(){", "  var brw=null;")
+cut_range("    /* playing away from home (12/2026): the consoles on the PSN account", "    connect:function(id,o){")
+cut_range("      if(o&&o.remote){", "      var h=cfg.hosts[id]; if(!h) return Promise.resolve({ok:false,err:'not registered'});\n      var res=")
+rep("      if(r.refresh) cfg.psn={refresh:r.refresh,token:r.token||'',exp:+r.exp||0};   /* playing away from home (12/2026) */\n", "      delete cfg.psn; delete cfg.remote;\n")
+rep("remoteOk:!!(cfg.psn&&cfg.psn.refresh),remote:cfg.remote||[],", '')
+drop_fn('psRemoteFail')
+rep("    if(PS.host&&PS.host.remote&&!PS.frames&&/^psn\\b/i.test(t)){ psRemoteFail(ev.str||'',t); return; }\n", '')
+cut_range("  /* away from home the picture goes through the home's upload speed", "  if(!h.remote&&psWeakNow()")
+rep("    if(r&&r.err==='login'){ psMsg('err','Cần đăng nhập PSN lại để chơi khi không ở nhà: bấm Đăng nhập PSN ở bước 1.'); return; }\n", '')
+rep("    if(tries<2&&h.remote){ await sleepMs(2000); continue; }\n", '')
+rep(",remote:h.remote||''}", '}')
+sub_js(r"(?<![\w$.])(?:PS\.host&&)?(?:PS\.host|h)\.remote(?![\w$(])", 'false', 3)
+
+# ---------------------------------------------------------------- D. giọng đọc: chỉ giọng có sẵn của iPhone (và giọng của TV)
+cut_el('dkAiCard')
+cut_range("/* ---------- Azure voice: key and region pasted here", "/* --- who says each line: the main character")
+fold('engineUi', 'void 0', 3)
+cut_range("/* \"Bộ đọc\": one tap picks the reading engine", "\n", '')
+cut_range("/* ---------- kho lồng tiếng chung (9/12/2026", "/* 28/12/2026: \"Đọc ở: TV\" with a TV that cannot read", """/* the sound comes back (the app is on screen again, the call is over: MainViewController calls this) */
+function soundBack(){
+  try{ if(typeof PS!=='undefined'&&PS.actx&&PS.actx.state!=='running'&&PS.actx.state!=='closed'){ var r=PS.actx.resume(); if(r&&r.catch) r.catch(function(){}); } }catch(e){}
+  try{ if('speechSynthesis' in window&&speechSynthesis.paused) speechSynthesis.resume(); }catch(e){}
+}
+window.hsSoundBack=soundBack;
+document.addEventListener('visibilitychange',function(){ if(!document.hidden) soundBack(); });
+""")
+cut_range("/* speak() hands a line here first: true when the store's voice will read it", "function speak(t,res){")
+fold('vkTvUrls', 'undefined', 1)
+fold('tvClipOn', 'false', 4)
+fold('voAhead', 'void 0', 1)
+fold('voWarm', 'void 0', 1)
+fold('tvVoiceUi', 'void 0', 1)
+rep("  if(typeof vkStop==='function') vkStop();\n", '')
+rep("ggStop(); }\n}\n/* the Google voice on the web page", "}\n}\n/* the Google voice on the web page")
+rep("||(typeof vkPlaying==='function'&&vkPlaying())", '') if "||(typeof vkPlaying==='function'&&vkPlaying())" in t else None
+cut_range("  /* kho lồng tiếng: the line's voice is already made", "  if(where==='tv'&&!clipTv) return;")
+cut_range("  if(where==='tv'&&!clipTv) return;", "\n}\n", "  if(where==='tv') return;            /* the TV reads it with its own voice (said in the subtitle message) */\n  devSpeak(t,mode,g,who,null,true,src);")
+rep("  var t0vk=t;                                   /* the line as shown: the kho lồng tiếng finds its voice by these words */\n", '')
+cut_range("/* the Google voice on the web page: honggame.store passes it on", "/* catching up (25/11/2026)")
+fold('voFix', 'void 0', 1)
+cut_range("function ggWeb(t,rate,queue){", "/* voices on this device, picked by gender")
+rep("+'<option value=\"gg:vi\">Google (nữ, online)</option>'", '')
+rep("  var v0=mode==='gg:vi'?null:webVoice(mode,g);", "  var v0=webVoice(mode,g);")
+cut_range("  if(mode==='gg:vi'||!v0||!('speechSynthesis' in window)){", "  /* every line is read in full: a new one waits", """  if(!v0||!('speechSynthesis' in window)){ if(!S.noViV||Date.now()-S.noViV>600000){ S.noViV=Date.now(); status('warn','iPhone chưa có giọng đọc tiếng Việt. Mở Cài đặt › Trợ năng › Nội dung đọc › Giọng nói › Tiếng Việt để tải.'); } return; }
+""")
+sub_js(r"(?<![\w$.])AIV\.ready(?![\w$])", 'false', 4)
+cut_range("/* ---------- AI voices ---------- */", "/* ---------- left rail summary ---------- */")
+
+# ---------------------------------------------------------------- E. micro, camera, chia sẻ màn hình, lời nhân vật nói
+cut_el('p-loinoi')
+for el in ('hsCam', 'hsCamQW'):
+    cut_el(el)
+cut_range("$('hsCam').addEventListener('click',", "\n")
+cut_range("/* capture card or camera (PS5 -> capture card -> USB;", "/* 8/12/2026 (Nhi, iPhone 1117/1118:")
+cut_range("function camAudioPlay(st){", "$('hsPick')" if False else "/* ---------- demo scene")
+rep("  try{ if($('hsCamQW')) $('hsCamQW').hidden=true; }catch(e){}\n", '') if "  try{ if($('hsCamQW')) $('hsCamQW').hidden=true; }catch(e){}\n" in t else rep(" try{ if($('hsCamQW')) $('hsCamQW').hidden=true; }catch(e){}", '')
+cut_range("async function voStop(){", "/* ---------- who is talking: the pitch of the voice")
+sub_js(r"(?<![\w$.])VO\.node(?![\w$])", 'false', 3)
+sub_js(r"(?<![\w$.])S\.cam(?![\w$])(?!\s*=(?!=))", 'false', 5)
+cut_range("    'Lồng tiếng có sẵn: '+(typeof vkOn==='function'", "    'Nhật ký TV'+")
+cut_range("/* settings: the look of spoken lines */", "/* the Windows/Mac app is closing:")
+rep(" pickCam:function(){save('cam',''); return pickCam();},", '')
+rep("    if($('hsCam')) $('hsCam').style.display='none';   /* no camera pointed at the TV (not workable) */\n", '')
+rep("    if($('hsPick')) $('hsPick').style.display='none';\n", '')
+
+# ---------------------------------------------------------------- F. phần của web, Windows, Mac: nguồn hình khác, phím tắt, cài TV từ máy tính, ảnh bìa
+def cut_class(cls):
+    """every element of the markup with this class"""
+    global t
+    n = 0
+    while True:
+        mask = markup_mask(t)
+        m = re.search(r'<([A-Za-z][A-Za-z0-9]*)\b[^>]*\bclass="[^"]*(?<![\w-])' + re.escape(cls) + r'(?![\w-])[^"]*"[^>]*>', mask)
+        if not m:
+            return n
+        # the PS button, the "Kết nối PS và TV" words and "find the TV / type its IP" are for the phones too: only the mark goes
+        if re.search(r'id="hsPsGo"|id="dkSrcPs"|data-src="dkSrcPs"|kn-lan', m.group(0)) or t[m.end():m.end() + 10] == 'Kết nối PS':
+            t = t[:m.start()] + re.sub(r'\s*(?<![\w-])' + re.escape(cls) + r'(?![\w-])', '', m.group(0)) + t[m.end():]
+            continue
+        tag, a = m.group(1), m.start(); depth, b = 0, -1
+        for x in re.finditer(r'<(/?)%s\b[^>]*>' % tag, mask[a:], re.I):
+            depth += -1 if x.group(1) else 1
+            if depth == 0:
+                b = a + x.end(); break
+        if b < 0 or b - a > 30000:
+            die('ban1: element of class %s not closed or too large: %r' % (cls, m.group(0)[:90]))
+        t = t[:a] + t[b:]; n += 1
+
+
+cut_class('hs-web')
+cut_class('dk-only')
+for el in ('hsPick', 'dkSrcSony', 'dkSrcCam', 'dkSrcWin', 'hsSrcModal', 'p-phim', 'knHelp', 'knTvBackup', 'dkLg', 'dkLgMsg', 'dkLgDone', 'dkLgAutoRow', 'dkLgWayRow',
+           'dkTz', 'dkTzMsg', 'dkTzDone', 'knTzHelp', 'knAndThu', 'hsPsFw'):
+    if 'id="%s"' % el in markup_mask(t):   # some went with the parts cut just above
+        cut_el(el)
+t = re.sub(r'\s*<button type="button" data-p="(?:phim|loinoi|hoso)"[^>]*>.*?</button>', '', t)
+t = re.sub(r'<button type="button"[^>]*data-src="dkSrc(?:Sony|Cam|Win)"[^>]*>.*?</button>', '', t)
+cut_range("/* ---------- capture source ---------- */", "function setStream(st,demo){", """/* the picture comes from the person's own PS5 / PS4 at home, nothing else */
+async function pick(){ if(window.hsGo) hsGo('ketnoi'); return false; }
+""")
+cut_range("$('hsPick').addEventListener('click',", "\n")
+cut_range("$('dkSrcCam').addEventListener('click',", "/* ---------- translation ---------- */")
+rep("$('dkMove').addEventListener('click',function(){ D.overlay('move'); });\n", '')
+rep("$('dkReset').addEventListener('click',function(){ D.overlayReset().then(function(){ D.overlaySize(ST.width); }); });\n", '')
+cut_range("D.onOverlay(function(st){ $('dkOvl').checked=!st.hidden;", "\n")
+rep("$('dkOvl').addEventListener('change',function(){ D.overlay('toggle'); });\n", '')
+rep(" mirror('dkQOvl','dkOvl');", '')
+rep("phuDeNoi:!!($('dkOvl')&&$('dkOvl').checked),", '')
+rep("  if(p==='phim') keysLoad();\n", '')
+rep(" else if(x==='fw') b.onclick=function(){ psFwFix(); };", '')
+rep("  $('hsPsFw').onclick=function(){ psFwFix(); };\n", '')
+cut_range("/* ---------- shortcuts ---------- */", "/* ---------- left rail summary ---------- */")
+cut_range("/* ---------- TV LG: Hóng Sub installs its app on the TV (Developer Mode), so", "/* ---------- how to put the TV app on each kind of TV ---------- */")
+cut_range("/* ---------- Mac ---------- */", "</script>")
+cut_range("/* ---------- floating window (Document Picture-in-Picture) ---------- */", "/* ---------- settings ---------- */")
+cut_range("async function psFwCheck(auto){", "/* --- picture --- */")
+fold('psFwCheck', 'void 0', 1)
+fold('pipRender', 'void 0', 5)
+# the covers from PlayStation Store
+cut_range("var GF_IMG=", "var GF_ARTK=null;", "var GF_ART=[];\n")
+cut_range("var GF_ARTK=null;", "function psBase(n){", "function gfArt(){ return ''; }\n")
+cut_range("function psArtLoad(){", "/* a picture shows only once it has loaded;")
+
+# ---------------------------------------------------------------- G. lời chữ còn nhắc tới các phần đã gỡ
+def re_cut(pat, put='', n=1):
+    global t
+    t, k = re.subn(pat, lambda m: put, t, flags=re.S)
+    if k != n:
+        die('ban1: expected %d of /%s/, found %d' % (n, pat[:80], k))
+
+
+cut_range("    if(S.allowFree){ var u='https://translate.googleapis.com/", "\n")
+cut_range("  if(S.allowFree&&!D) fetch('https://translate.googleapis.com/", "\n")
+re_cut(r'<details class="dk-card pg-adv">\s*<summary><span><b>Nâng cao</b><small>Giọng Azure.*?</details>')
+re_cut(r'<label class="hs-sw dk-sw">Lồng tiếng có sẵn.*?</label>')
+re_cut(r'<p class="hs-note"[^>]*id="hsVoiceKhoNote"[^>]*>.*?</p>')
+re_cut(r'<p class="hs-note"[^>]*>Các bộ đọc có trong danh sách:.*?</p>', '<p class="hs-note">Giọng tiếng Việt có sẵn của iPhone, đọc không cần mạng. Thêm giọng: Cài đặt › Trợ năng › Nội dung đọc › Giọng nói › Tiếng Việt.</p>')
+cut_el('hsTvVoiceRow')
+cut_el('hsEngine')
+rep("giọng AI khác nhau nếu đã tải bộ giọng AI, và cao độ khác nhau", "cao độ khác nhau")
+rep(" Nên đăng nhập PSN bằng tài khoản phụ.", '')
+rep(" Dùng tài khoản đang có trên máy PS, nên là <b>tài khoản phụ</b>.", " Dùng tài khoản đang có trên máy PS.")
+rep("Hết mã thì dùng máy dịch miễn phí (DeepL nếu có mã, Google)", "Hết mã thì dùng bộ dịch có sẵn của iPhone")
+re_cut(r'<p class="hs-note">Máy dịch của Google: không cần mã.*?</p>')
+rep(", và chép lời nhân vật nói nhanh, chuẩn nhất.", '.')
+re_cut(r'<label class="hs-sw" hidden>Dịch lời nhân vật nói \(không cần phụ đề\).*?</label>')
+rep(" mirror('dkQTalk','hsTalk');", '')
+re_cut(r'<div class="dk-set"><label class="lab" for="hsPrefer">.*?</div>')
+rep("+(S.via==='groq'?' bằng Groq':S.via==='smart'?' bằng AI thông minh':S.via==='local'?' bằng AI trên máy':'')", "+(S.via==='groq'?' bằng Groq':'')")
+rep(",smart:'AI thông minh',local:'AI trên máy',", ',')
+rep(":S.via==='local'?'AI trên máy':S.via==='smart'?'':", ':')
+cut_range("  [].forEach(function(k,i){ var c=S.or.cool[k]", "\n")
+rep(",hoso:'Hồ sơ game thủ',ban:'Bạn bè và tin nhắn'", '')
+rep(",loinoi:'Cài đặt › Lời nhân vật nói'", '')
+rep(",phim:'Cài đặt › Phím tắt'", '')
+rep("Không cần Tizen Studio: Hóng Sub tự xin", "Hóng Sub tự xin")
+for a in ('đang dùng máy dịch miễn phí', 'Đang dùng máy dịch miễn phí', 'chuyển sang máy dịch miễn phí', 'bằng máy dịch miễn phí', "'máy dịch miễn phí'", 'Câu do máy dịch miễn phí'):
+    b = a.replace('máy dịch miễn phí', 'bộ dịch của iPhone')
+    rep(a, b, t.count(a))
+rep("else { var pk=$('hsPick'); if(pk) pk.click(); }", "else go('ketnoi');")
+cut_range("if($('hsTvVoice')) $('hsTvVoice').addEventListener('change',", "\n")
+set_fn('preferMode', "function preferMode(){ return 'fast'; }")   # the shop: the fastest, nothing to choose
+cut_class('mp-ios')   # "the iPhone cannot put the app on a TV LG yet": it can (LGJ in the page), these words were never shown
+rep("  if(!andr){ [].forEach.call(document.querySelectorAll('#mpLgBox .mp-ios')", "  if(false){ [].forEach.call(document.querySelectorAll('#mpLgBox .mp-ios')")
+re_cut(r'<div class="lab"[^>]*>Bộ đọc</div>')

@@ -179,7 +179,7 @@ async def main():
         except Exception as e:
             log = 'ReferenceError or other script error in the check (or it took over 3 minutes): ' + str(e)[:300]
         n_steps = len(errs)
-        want = ['choi', 'game', 'hoso', 'ban'] + ([] if KIND == 'iphone' else ['vip'])
+        want = ['choi', 'ketnoi', 'game', 'phude'] if KIND == 'iphone' else ['choi', 'game', 'hoso', 'ban', 'vip']   # bản 1 on the App Store: no profile, no friends
         try:
             scr = await asyncio.wait_for(pg.evaluate(SCREENS, want), 120)
         except Exception as e:

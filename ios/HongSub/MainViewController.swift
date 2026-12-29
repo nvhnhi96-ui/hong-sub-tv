@@ -203,8 +203,9 @@ final class MainViewController: UIViewController, WKScriptMessageHandler, WKNavi
             reply(id, ["ok": true])
         default:
             /* TV Samsung: the account sign-in window, and requests to Samsung's certificate service */
-            if cmd.hasPrefix("psnRefresh:") {
-                PsnLogin.refresh(String(cmd.dropFirst(11))) { [weak self] res in self?.reply(id, res) }
+            if cmd.hasPrefix("trans:"), let data = String(cmd.dropFirst(6)).data(using: .utf8),
+               let a = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {   /* Apple's translator on the iPhone itself */
+                AppleTranslate.run(a, on: self) { [weak self] res in self?.reply(id, res) }
             } else if cmd.hasPrefix("psnCode:") {
                 PsnLogin.fromUrl(String(cmd.dropFirst(8))) { [weak self] res in self?.reply(id, res) }
             } else if cmd.hasPrefix("samsungLogin:") {
@@ -248,13 +249,6 @@ final class MainViewController: UIViewController, WKScriptMessageHandler, WKNavi
         Self.webKills += 1
         Self.afterKill = true
         load()
-    }
-
-    /* the camera, for "Camera chĩa vào TV" (iOS asks the person once) */
-    @available(iOS 15.0, *)
-    func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo,
-                 type: WKMediaCaptureType, decisionHandler: @escaping (WKPermissionDecision) -> Void) {
-        decisionHandler(origin.host == "127.0.0.1" ? .grant : .prompt)
     }
 
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {

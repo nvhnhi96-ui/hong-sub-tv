@@ -157,6 +157,8 @@ if(HSRP_REMOTE)
 	target_include_directories(hs_chiaki PRIVATE "${HS_INC}")
 	target_link_libraries(hs_chiaki libcurl_static json-c libminiupnpc-static)
 	target_compile_definitions(hs_chiaki PUBLIC HSRP_REMOTE=1 MINIUPNP_STATICLIB CURL_STATICLIB)
+else()
+	target_include_directories(hs_chiaki PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/shim_off")
 endif()
 target_compile_definitions(hs_chiaki PUBLIC CHIAKI_LIB_ENABLE_MBEDTLS PB_C99_STATIC_ASSERT
 	CHIAKI_VERSION_MAJOR=1 CHIAKI_VERSION_MINOR=10 CHIAKI_VERSION_PATCH=1 CHIAKI_VERSION="chiaki-ng-1.10.1-hongsub")

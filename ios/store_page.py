@@ -482,8 +482,13 @@ def dead_code():
     t = ''.join(out)
 
 
+# ---------------------------------------------------------------- 4d. bản 1 (29/12/2026): what the first App Store release leaves out
+exec(compile((ROOT / 'ios' / 'ban1.py').read_text(encoding='utf-8'), 'ios/ban1.py', 'exec'), globals())
+
+
 # ---------------------------------------------------------------- 5. the styles of what was cut
-CSSCUT = re.compile(r'VIP|Vip|(?<![A-Za-z])vip|\.(?:vq|vt|vn|vh|sw|cmp)-[A-Za-z]|\.cmp(?![A-Za-z0-9_-])'
+CSSCUT = re.compile(r'#p-hoso|#p-ban(?![\w-])|data-p="?(?:hoso|ban|phim|loinoi)|\.me-|\.dk-me|\.rm-|\.fr-|\.dk-ban|hs-meoff|#dkMeChip|#hsPick(?!2)|\.hs-quad|\.dk-clv|\.hs-bad(?![\w-])|#dkLm|#hsCam|#hsPip|\.hs-psrm|#hsPsAway'   # bản 1
+                    r'|VIP|Vip|(?<![A-Za-z])vip|\.(?:vq|vt|vn|vh|sw|cmp)-[A-Za-z]|\.cmp(?![A-Za-z0-9_-])'
                     r'|\.gf-buy|\.gf-lock|\.dk-buy|\.gf-go\.lock|\.hs-btn\.lock|\.pl-lock|\.gold(?![\w-])|\.me-crown'
                     r'|\.dk-bell|\.dk-toast|\.hs-upd(?![\w-])|\.rm-pin|#dkUpdBtn|#dkBell|#dkNoti(?![\w-])|#hsUpd(?![\w-])|#rmPin|\.kho-plan')
 CSSNOTE = re.compile(r'VIP|Vip|(?<![A-Za-z])vip|gói câu|quyền lợi')   # comments about the cut styles
@@ -676,6 +681,15 @@ GONE = [
     (r'importScripts|onnxruntime|createElement\(\s*[\'"]script|HS_OCR_WASM|HS_OCR_BASE|HS_OCR_LANG', 'program code or reader files fetched from the internet'),
     (r"me-crown|classList\.toggle\(\s*'gold'|RM\.pin|rmPin|<b>Shop:</b>", "a paying customer's mark, or the shop's pinned note"),
     (r'dkBell|dkNoti(?![\w-])|dkUpdBtn', 'the bell and the update button'),
+    # bản 1 (29/12/2026, ios/ban1.py): the parts the first App Store release does not have
+    (r'(?i)openrouter|deepl|translate\.googleapis|client=gtx|cognitiveservices|speech\.microsoft|portal\.azure', 'a translation or voice service that is not in this release'),
+    (r'psnRefresh|psnlist|Chơi khi không ở nhà|hsPsRemote', 'playing away from home'),
+    (r'getUserMedia|getDisplayMedia\(|documentPictureInPicture', 'the microphone, the camera or screen sharing'),
+    (r'id="p-(?:hoso|ban|loinoi|phim)"|Hóng Xu|Hồ sơ game thủ|/hgs-sub/v1/me|meFrCard', 'the player profile, friends, chat, Hóng Xu'),
+    (r'hongsub-voice|dkAiGet|dkClone|dkAzCard|hsVoiceKho', 'AI voices or the made voices'),
+    (r'dkLmGet|llama\.cpp|D\.llm', 'the AI on the computer'),
+    (r'image\.api\.playstation', 'covers from PlayStation Store'),
+    (r'Tối thiểu \d mã|tài khoản phụ|đổi mật khẩu', 'an instruction that does not belong here (a key is optional; no second PSN account)'),
     (r'(?i)giảm giá|meCpBox|\.cp\.mine', "the shop's discount coupons (exchanged for Hóng Xu on the other platforms)"),
 ]
 for pat, what in GONE:
@@ -722,7 +736,8 @@ def _code_only(s):
         keep.append(seg[q:]); out.append(''.join(keep))
     return '\n'.join(out)
 # called only behind "typeof gpEvt==='function'&&" (Google Play billing), never reached here
-_GUARDED = {'gPlay', 'gpEvt'}
+_GUARDED = {'gPlay', 'gpEvt',
+            'call', 'get', 'num', 'bad', 'i', 'wait'}   # bản 1: also names of local functions elsewhere in the page; step 10 reads them properly
 _now = _code_only(t)
 for name in sorted(_defs(T0) - _defs(_now) - _GUARDED):
     calls = [m for m in re.finditer(r'(?<![\w$.])' + re.escape(name) + r'\s*\(', _now)
