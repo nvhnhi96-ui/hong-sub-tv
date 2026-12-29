@@ -737,7 +737,7 @@ def _code_only(s):
     return '\n'.join(out)
 # called only behind "typeof gpEvt==='function'&&" (Google Play billing), never reached here
 _GUARDED = {'gPlay', 'gpEvt',
-            'call', 'get', 'num', 'bad', 'i', 'wait'}   # bản 1: also names of local functions elsewhere in the page; step 10 reads them properly
+            'call', 'get', 'num', 'bad', 'i', 'wait', 'g', 'gi'}   # bản 1: also names of local functions elsewhere in the page; step 10 reads them properly
 _now = _code_only(t)
 for name in sorted(_defs(T0) - _defs(_now) - _GUARDED):
     calls = [m for m in re.finditer(r'(?<![\w$.])' + re.escape(name) + r'\s*\(', _now)

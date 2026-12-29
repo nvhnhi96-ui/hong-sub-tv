@@ -42,7 +42,7 @@
       +l('Gửi cho ai, để làm gì','Máy chủ Hóng Sub (của Hóng Game Store), để tìm và lưu câu dịch dùng chung, và chuyển phụ đề lên TV')
       +l('Google Gemini và Groq','Chỉ khi bạn tự nhập mã, app sẽ hỏi riêng')
       +l('Thống kê và báo lỗi tự động','Không kèm tên, để shop sửa app')+'</div>'
-      +'<div class="no">Bấm Không gửi thì không mục nào ở trên được gửi, app vẫn dịch ngay trên iPhone. Đổi ý trong Cài đặt › Hỗ trợ.</div>'
+      +'<div class="no">Bấm Không gửi thì không mục nào ở trên được gửi, app vẫn dịch ngay trên iPhone. Đổi ý trong Cài đặt.</div>'
       +(again?'<div class="no"><b>Đang chọn: '+(G.srv()?'Đồng ý gửi':'Không gửi')+'</b></div>':'')
       +'<div class="sp"></div><div class="two"><button class="bt" type="button" data-do="no">Không gửi</button><button class="bt" type="button" data-do="yes">Đồng ý gửi</button></div>'
       +'<button class="ln" type="button" data-do="rt">Chính sách riêng tư</button>',function(k,b,d){
@@ -104,23 +104,6 @@
   }
   window.hsB1={consent:consent,privacy:privacy,sources:sources,pack:pack,ai:aiAsk};
 
-  /* ---- where they are opened from: Hỗ trợ, and the switch on the page of the keys ---- */
-  function $(i){ return document.getElementById(i); }
-  (function(){
-    var k=document.querySelector('#p-khac .dk-cols>div:last-child'); if(!k) return;
-    var c=document.createElement('div'); c.className='dk-card'; c.innerHTML='<h2>Dữ liệu và quyền riêng tư</h2><p class="hs-note" id="b1Now"></p><div class="hs-row" style="margin-top:8px"><button class="hs-btn" type="button" data-b1="consent">Dữ liệu gửi đi</button><button class="hs-btn" type="button" data-b1="privacy">Chính sách riêng tư</button><button class="hs-btn" type="button" data-b1="pack">Gói dịch tiếng Việt</button><button class="hs-btn" type="button" data-b1="sources">Nguồn mở và bản quyền</button></div>';
-    k.insertBefore(c,k.firstChild);
-    c.addEventListener('click',function(e){ var b=e.target.closest('[data-b1]'); if(b) window.hsB1[b.dataset.b1](b.dataset.b1==='consent'?true:undefined); });
-  })();
-  (function(){
-    var s=$('dkAiSum'); if(!s) return; var c=document.createElement('div'); c.className='dk-card';
-    c.innerHTML='<label class="hs-sw dk-sw">Cho gửi chữ tới Google và Groq <input type="checkbox" id="b1AiOn"></label><p class="hs-note">Chỉ gửi câu phụ đề để dịch. Tắt thì mã không được dùng, app dịch bằng bộ dịch của iPhone.</p>';
-    s.parentNode.insertBefore(c,s.nextSibling);
-    $('b1AiOn').addEventListener('change',function(){ if(this.checked) aiAsk(); else { G.set({ai:false}); A.log('gửi chữ tới Google, Groq: không'); sync(); } });
-    ['hsKeys','hsGroq'].forEach(function(id){ var t=$(id); if(t) t.addEventListener('change',function(){ if(t.value.trim().length>20&&!G.ai()&&!$('b1Ai')) aiAsk(); }); });
-    var ck=$('hsCheck'); if(ck) ck.addEventListener('click',function(e){ if(G.ai()) return; e.stopImmediatePropagation(); aiAsk(function(ok){ if(ok) ck.click(); }); },true);
-  })();
-  function sync(){ var n=$('b1Now'); if(n) n.textContent=G.srv()?'Đang chọn Đồng ý gửi: chữ phụ đề được gửi tới máy chủ Hóng Sub để tìm câu dịch có sẵn.':'Đang chọn Không gửi: app chỉ dịch ngay trên iPhone, không dùng kho câu dịch chung. TV chỉ nối được khi chung Wi-Fi nhà.'; var c=$('b1AiOn'); if(c) c.checked=G.ai(); }
-  sync();
+  function sync(){}
   if(!G.asked()) consent(false,function(){ window.hsAppleTr.state().then(function(s){ if(s==='supported') pack(); }); });
 })();

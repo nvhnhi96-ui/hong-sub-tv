@@ -186,6 +186,9 @@ final class MainViewController: UIViewController, WKScriptMessageHandler, WKNavi
         case "psnCancel":
             PsnLogin.cancel()
             reply(id, ["ok": true])
+        case "openSettings":   /* "Cho phép Mạng cục bộ": the app's own page in the iPhone's settings */
+            if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
+            reply(id, ["ok": true])
         case "psnBrowser":
             PsnLogin.browser()
             reply(id, ["ok": true])

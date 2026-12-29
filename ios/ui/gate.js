@@ -21,7 +21,7 @@
     if(get&&(h==='hongsub-goi.nvhnhi96.workers.dev'||h==='hongsub-kho.nvhnhi96.workers.dev'&&/^\/wp\//.test(p)||h==='honggame.store'&&(/^\/wp-content\/uploads\/hgs-tm\//.test(p)||/^\/wp-json\/hgs-sub\/v1\/(hot|tm\/(games|aigames))$/.test(p)))) return 'pub';
     if(/^hongsub-[a-z]+\.nvhnhi96\.workers\.dev$/.test(h)||h==='honggame.store') return 'srv';
     if(/\/presets\/seq\//.test(p)) return 'srv';   /* one file for each game: asking for it tells which game is played */
-    if(get&&(h==='raw.githubusercontent.com'||h==='cdn.jsdelivr.net'||h==='github.com'||h==='itunes.apple.com'||h==='fonts.googleapis.com'||h==='fonts.gstatic.com')) return 'pub';
+    if(get&&(h==='raw.githubusercontent.com'||h==='cdn.jsdelivr.net'||h==='github.com'||h==='itunes.apple.com')) return 'pub';
     if(/(^|\.)(samsung|samsungqbe)\.com$/.test(h)) return 'pub';   /* the certificate for the person's own TV, asked when they press "Cài app lên TV" */
     return 'no';
   }
