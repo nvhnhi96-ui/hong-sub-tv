@@ -111,5 +111,41 @@ if (fails) console.log('app log: ' + JSON.stringify(logs.slice(0, 3)));
   ok(readdirSync(out).length === 2, 'make: nothing else left in the folder');
   rmSync(out, { recursive: true, force: true });
 }
+// 28/12/2026: the script (tl) in the files (t/): each sentence's places and Vietnamese lines, read with the app's own code
+{
+  const TLR = [[1, "Hey, it's me.", 'Này, anh đây.', 'Jason', 'nam', ''], [2, "Okay. I'm done.", 'Rồi, anh thôi.', 'Jason', 'nam', ''],
+    [3, 'Yeah, go head.', 'Ừ, cứ làm đi.', 'Lucia', 'nu', ''], [4, "Okay. I'm done.", 'Rồi, em thôi.', 'Lucia', 'nu', 'mệt'],
+    [5, 'Watch it, idiot!', 'Coi chừng, thằng ngu!', 'Người đi đường', 'nam', ''], [6, "Okay. I'm done.", 'Rồi, tao thôi.', 'Người đi đường', 'nam', '']];
+  for (let i = 7; i <= 400; i++) TLR.push([i, 'Filler line ' + i + ' here.', 'Dòng ' + i + '.', i % 2 ? 'Jason' : '', '', '']);
+  const f = buildGame(K['gta vi'], store['gta vi'], TLR), ix = JSON.parse(f['i.json']);
+  ok(ix.nt === 4 && ix.tn === 400 && ix.nk === Math.ceil(397 / 128), 'tl: the script\'s files (' + JSON.stringify(ix) + ')');
+  ok(f['c/0.bin'].equals(buildGame(K['gta vi'], store['gta vi'])['c/0.bin']), 'tl: the lines\' own files stay the same');
+  for (const [p, b] of Object.entries(f)) site['https://hongsub-goi.nvhnhi96.workers.dev/' + gidOf('gta vi') + '/9/' + p] = b;
+  const P = { k: K['gta vi'], base: 'https://hongsub-goi.nvhnhi96.workers.dev/' + gidOf('gta vi') + '/9/', nb: ix.nb, nc: ix.nc, nt: ix.nt };
+  // an app that reads the script (goiChunk with a sub folder) reads it; an older app (no script code) still finds
+  // every line of l in files that have a script (its bucket entries are only l's kinds)
+  if (/function goiChunk\(P,c,key,sub\)/.test(code)) {
+    const at = await G.goiFind(P, 't', trKey("Okay. I'm done.")), kd = at && await G.goiChunk(P, at.c, at.key, 't/k/'), e = kd && kd.r[at.pos];
+    ok(e && JSON.stringify(e[0]) === JSON.stringify(['Rồi, anh thôi.', 'Rồi, em thôi.', 'Rồi, tao thôi.']) && e[1].map(x => x[0]).join() === '2,4,6' && e[1].map(x => x[3]).join() === 'jason,lucia,nguoi', 'tl: the sentence\'s places, speakers and ways (' + JSON.stringify(e) + ')');
+    const pl = e && e[1][1], cd = pl && await G.goiChunk(P, pl[1], Buffer.from(kd.ck[pl[1]], 'hex'), 't/c/');
+    ok(cd && JSON.stringify(cd.r[pl[2]]) === JSON.stringify(TLR[3]) && cd.nx && cd.nx[0] === 1, 'tl: Lucia\'s row, from its chunk');
+    ok(!(await G.goiFind(P, 's', trKey('Filler line 9 here.'))) && !!(await G.goiFind(P, 't', trKey('Filler line 9 here.'))), 'tl: a sentence of the script only (not in l) is found as t only');
+    ok(!(await G.goiFind({ ...P, k: 'wrong' }, 't', trKey("Okay. I'm done."))), 'tl: not without the game\'s key');
+  } else {
+    const sl = store['gta vi'].filter(r => r[1] === 's').slice(0, 300); let found = 0;
+    for (const r of sl) { const x = await G.goiFind(P, 's', trKey(r[2])); if (x) found++; }
+    ok(found === sl.length, 'tl: an older app finds l\'s lines in files with a script (' + found + ')');
+  }
+  // make(): a game that now has a script is made again; its files are counted
+  const out = mkdtempSync(tmpdir() + '/goi-') + '/';
+  const g1 = { g: 'gta vi', n: 3000, v: '9', k: K['gta vi'] }, rowsOf = async () => store['gta vi'];
+  const r1 = await make({ games: [g1], rowsOf, out, state: null, full: false });
+  let asked = 0; const r2 = await make({ games: [{ ...g1, tl: 1 }], rowsOf, tlOf: async () => { asked++; return TLR; }, out, state: r1.state, full: false });
+  ok(asked === 1 && r2.sum.made.length === 1 && r2.state.games['gta vi'].t === 400 && r2.state.games['gta vi'].f === Object.keys(f).length, 'tl: make, the script added');
+  asked = 0; const r3 = await make({ games: [{ ...g1, tl: 1 }], rowsOf, tlOf: async () => { asked++; return TLR; }, out, state: r2.state, full: false });
+  ok(asked === 0 && r3.sum.kept === 1, 'tl: make, kept when nothing changed');
+  ok(finger([g1]) !== finger([{ ...g1, tl: 1 }]), 'tl: finger');
+  rmSync(out, { recursive: true, force: true });
+}
 console.log(fails ? fails + ' failed' : 'all ok (' + n + ' lines)');
 process.exit(fails ? 1 : 0);

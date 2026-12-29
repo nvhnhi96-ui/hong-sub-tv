@@ -24,6 +24,7 @@ import { deflateRawSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, readdirSync, appendFileSync } from 'node:fs';
 import { trKey, hk, h53 } from '../kho/src/index.js';
+import { vnorm, first } from '../kho/src/tl.js';
 
 const KHO = process.env.KHO || 'https://hongsub-kho.nvhnhi96.workers.dev';
 const SITE = process.env.SITE || 'https://hongsub-goi.nvhnhi96.workers.dev/';
@@ -42,8 +43,47 @@ const xor = (a, b) => { const o = Buffer.alloc(a.length); for (let i = 0; i < a.
 export const lineKey = (K, kind, ck) => sha(Buffer.from(K + '|' + kind + '|' + ck, 'utf8'));
 export const gidOf = g => h53(g).toString(36);
 
-/* one game's rows ([id,kind,en,vi,who,gd,std], in id order) -> its files, as { path: Buffer } */
-export function buildGame(K, rows) {
+/* 28/12/2026 (shop: "Cho app lấy lời dịch từ bảng từng câu thoại ... File dựng sẵn cho app cũng phải có phần này"): a game
+   with a script (table tl, one row per dialogue line in the game's order) also has, under t/:
+     t/c/<i>.bin  128 rows of the script each, in its order: deflate-raw of {"r":[[ord,en,vi,who,gd,emo]...],"nx":[next, its key]},
+                  locked with the chunk's key (as c/).
+     t/k/<j>.bin  128 sentences each: deflate-raw of {"r":[[vis, places]...],"ck":{chunk: its key}}: vis the sentence's
+                  Vietnamese lines (one when the game says it one way), places [[ord, chunk, place, speaker, vi]...] every
+                  row it is said in (speaker: tl.js first(), the first word of the name; vi: its place in vis).
+   and in the buckets (b/) one entry per sentence, kind 't': where its sentence is in t/k. The app picks the row as the
+   server does (kho/src/tl.js): the place near the line before, the speaker's own line, the row just after a line read
+   just before; still not sure, l's line. */
+export const TCH = 128;
+function lock(K, tag, c, obj) {
+  const plain = deflateRawSync(Buffer.from(JSON.stringify(obj), 'utf8'), { level: 9 });
+  const ck = sha(Buffer.concat([Buffer.from(K + '|' + tag + '|' + c + '|', 'utf8'), sha(plain)])).subarray(0, 16);
+  return [ck, xor(plain, stream(ck, plain.length))];
+}
+export function buildTl(K, tl, files, ent) {
+  const T = tl.slice().sort((a, b) => a[0] - b[0]), nt = Math.ceil(T.length / TCH), keyOf = new Array(nt);
+  for (let c = nt - 1; c >= 0; c--) {
+    const r = T.slice(c * TCH, (c + 1) * TCH), nx = c + 1 < nt ? [c + 1, keyOf[c + 1].toString('hex')] : 0;
+    const [ck, buf] = lock(K, 't', c, { r, nx }); keyOf[c] = ck; files['t/c/' + c + '.bin'] = buf;
+  }
+  const by = new Map();
+  T.forEach((r, i) => { const k = trKey(r[1]); if (k.length < 2) return; let e = by.get(k); if (!e) by.set(k, e = { vis: [], pl: [] });
+    const v = vnorm(r[2]); let vi = e.vis.indexOf(v); if (vi < 0) { vi = e.vis.length; e.vis.push(v); }
+    e.pl.push([r[0], Math.floor(i / TCH), i % TCH, first(r[3]), vi]); });
+  const ks = [...by.keys()], nk = Math.ceil(ks.length / TCH);
+  for (let j = 0; j < nk; j++) {
+    const part = ks.slice(j * TCH, (j + 1) * TCH), cks = {};
+    const r = part.map(k => { const e = by.get(k); e.pl.forEach(p => { cks[p[1]] = keyOf[p[1]].toString('hex'); }); return [e.vis, e.pl]; });
+    const [kk, buf] = lock(K, 'k', j, { r, ck: cks }); files['t/k/' + j + '.bin'] = buf;
+    part.forEach((k, p) => { const h = hk('t', k); if (ent.has(h)) return;
+      const pl = Buffer.alloc(24); pl.writeUInt32BE(j, 0); pl[4] = p; kk.copy(pl, 5); pl.write('HS1', 21, 'latin1');
+      ent.set(h, xor(pl, lineKey(K, 't', k))); });
+  }
+  return { nt, nk, tn: T.length };
+}
+
+/* one game's rows ([id,kind,en,vi,who,gd,std], in id order) -> its files, as { path: Buffer }; tl: the game's script
+   ([ord,en,vi,who,gd,emo]), when it has one */
+export function buildGame(K, rows, tl) {
   const s = rows.filter(r => r[1] === 's'), o = rows.filter(r => r[1] !== 's');
   const chunks = []; for (let i = 0; i < s.length; i += CH) chunks.push({ r: s.slice(i, i + CH), seq: 1 });
   for (let i = 0; i < o.length; i += CH) chunks.push({ r: o.slice(i, i + CH), seq: 0 });
@@ -62,6 +102,7 @@ export function buildGame(K, rows) {
     const pl = Buffer.alloc(24); pl.writeUInt32BE(c, 0); pl[4] = p; keyOf[c].copy(pl, 5); pl.write('HS1', 21, 'latin1');
     ent.set(h, xor(pl, lineKey(K, r[1], k)));
   }));
+  const T = tl && tl.length ? buildTl(K, tl, files, ent) : null;
   const hs = [...ent.keys()].sort((a, b) => a - b), nb = Math.max(1, Math.ceil(hs.length / PER_B));
   const B = Array.from({ length: nb }, () => []);
   hs.forEach(h => B[h % nb].push(h));
@@ -70,26 +111,26 @@ export function buildGame(K, rows) {
     L.forEach((h, j) => { let x = h; for (let q = 6; q >= 0; q--) { buf[j * 31 + q] = x % 256; x = Math.floor(x / 256); } ent.get(h).copy(buf, j * 31 + 7); });
     files['b/' + i + '.bin'] = buf;
   });
-  files['i.json'] = Buffer.from(JSON.stringify({ nb, nc: chunks.length, n: rows.length }));
+  files['i.json'] = Buffer.from(JSON.stringify({ nb, nc: chunks.length, n: rows.length, ...(T || {}) }));
   return files;
 }
 
 /* the list the files are made from as one word (names, versions, counts; never the games' keys) */
-export const finger = games => createHash('sha256').update(JSON.stringify(games.map(x => [String(x.g), String(x.v), +x.n || 0]).sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))).digest('hex').slice(0, 32);
+export const finger = games => createHash('sha256').update(JSON.stringify(games.map(x => [String(x.g), String(x.v), +x.n || 0].concat(x.tl ? [1] : [])).sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))).digest('hex').slice(0, 32);
 
 /* every game's files under out. state: what the files already there were made from ({ games: { g: { gid, v, q, n, f, b } } },
    q = the store's count of the game's locked lines then, n = lines in the files, f = files, b = bytes). A game with the
    same version and count, and all its files still there, is left as it is; any other is read (rowsOf) and made again.
    Files of a game's earlier version and of a game no longer in the store are removed. */
-export async function make({ games, rowsOf, out, state, full, onGame }) {
+export async function make({ games, rowsOf, tlOf, out, state, full, onGame }) {
   const st = !full && state && state.games ? state.games : {}, next = {}, keep = new Set();
   const sum = { games: 0, rows: 0, files: 0, bytes: 0, made: [], kept: 0, gone: [] };
   mkdirSync(out, { recursive: true });
   for (const G of games) {
     const gid = gidOf(G.g), v = String(G.v), dir = out + gid + '/' + v + '/', p = st[G.g];
     let same = false;
-    if (p && p.gid === gid && String(p.v) === v && +p.q === (+G.n || 0)) {
-      try { const i = JSON.parse(readFileSync(dir + 'i.json', 'utf8')); same = i.n === p.n && readdirSync(dir + 'b').length === i.nb && readdirSync(dir + 'c').length === i.nc && i.nb + i.nc + 1 === p.f; } catch (e) {}
+    if (p && p.gid === gid && String(p.v) === v && +p.q === (+G.n || 0) && !!p.t === !!G.tl) {
+      try { const i = JSON.parse(readFileSync(dir + 'i.json', 'utf8')); same = i.n === p.n && readdirSync(dir + 'b').length === i.nb && readdirSync(dir + 'c').length === i.nc && (!i.nt || (readdirSync(dir + 't/c').length === i.nt && readdirSync(dir + 't/k').length === i.nk)) && i.nb + i.nc + (i.nt || 0) + (i.nk || 0) + 1 === p.f; } catch (e) {}
     }
     if (same) {
       for (const o of readdirSync(out + gid)) if (o !== v) rmSync(out + gid + '/' + o, { recursive: true, force: true });
@@ -98,10 +139,11 @@ export async function make({ games, rowsOf, out, state, full, onGame }) {
     rmSync(out + gid, { recursive: true, force: true });
     const rows = await rowsOf(G);
     if (!rows.length) continue;
-    const files = buildGame(G.k, rows); let b = 0;
+    const tl = G.tl && tlOf ? await tlOf(G) : null;
+    const files = buildGame(G.k, rows, tl); let b = 0;
     for (const [q, buf] of Object.entries(files)) { mkdirSync(dir + q.replace(/[^/]*$/, ''), { recursive: true }); writeFileSync(dir + q, buf); b += buf.length; }
     const f = Object.keys(files).length;
-    next[G.g] = { gid, v, q: +G.n || 0, n: rows.length, f, b }; keep.add(gid);
+    next[G.g] = { gid, v, q: +G.n || 0, n: rows.length, f, b, ...(tl && tl.length ? { t: tl.length } : {}) }; keep.add(gid);
     sum.games++; sum.rows += rows.length; sum.files += f; sum.bytes += b; sum.made.push(G.g);
     if (onGame) await onGame(G, rows, f);
   }
@@ -159,6 +201,9 @@ if (import.meta.url === 'file://' + process.argv[1]) {
   const { state: ns, sum } = await make({ games, out: OUT, state, full,
     rowsOf: async G => { const rows = []; let after = 0;
       for (;;) { const d = await get('/gh/goi-rows?game=' + encodeURIComponent(G.g) + '&after=' + after + '&n=20000', await tk()); rows.push(...d.r); after = d.last; if (!d.more) break; }
+      return rows; },
+    tlOf: async G => { const rows = []; let after = -1;
+      for (;;) { const d = await get('/gh/goi-rows?tl=1&game=' + encodeURIComponent(G.g) + '&after=' + after + '&n=20000', await tk()); rows.push(...d.r); after = d.last; if (!d.more) break; }
       return rows; },
     onGame: async (G, rows, f) => {
       if (process.env.CHECK && checked < maxCheck && rows.length > 500) checked += await check(G.g, rows);
