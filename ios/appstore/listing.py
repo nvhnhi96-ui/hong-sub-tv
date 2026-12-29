@@ -95,6 +95,9 @@ def do_age():
     if gone:
         raise RuntimeError('age rating: Apple asks no question named %s; its questions are: %s' % (gone, sorted(attrs)))
     for k in yes: attrs[k] = True
+    lv = dict(M.get('ageRatingLevels') or {})   # 29/12/2026: the library holds the dialogue of games with violence and strong language
+    if [k for k in lv if k not in attrs]: raise RuntimeError('age rating: Apple asks no question named %s' % [k for k in lv if k not in attrs])
+    attrs.update(lv); print('   levels:', lv)
     print('   answered yes:', yes)
     for _ in range(8):
         r = requests.patch(BASE + '/v1/ageRatingDeclarations/' + ard['id'], headers={'Authorization': 'Bearer ' + tok(), 'Content-Type': 'application/json'},
@@ -107,6 +110,7 @@ def do_age():
         for e in errs:
             k = (e.get('source') or {}).get('pointer', '').split('/')[-1]
             if not k: continue
+            if k in lv: raise RuntimeError('age rating: Apple refused %s=%s: %s' % (k, lv[k], e.get('detail', '')[:300]))
             if k not in attrs: attrs[k] = 'NONE' if k in levels else False; changed = True
             elif k in yes:
                 raise RuntimeError('age rating: Apple refused "yes" for %s: %s' % (k, e.get('detail', '')[:200]))
