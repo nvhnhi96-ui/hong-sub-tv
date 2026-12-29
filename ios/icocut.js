@@ -10,7 +10,7 @@ function natTrim(l){ var s=l.t, ws=l.w||[], n=ws.length; if(!n||n>6||!/^[^a-zà-
 function natIco(src,W,H,l){
   var ws=l.w||[], s=l.t, sw=src.videoWidth||src.naturalWidth||src.width||W, sh=src.videoHeight||src.naturalHeight||src.height||H; if(!ws.length||ws.length>8||s.length>48) return null;
   /* the words that are words for sure: the longest one tells how tall the capitals are */
-  var R=-1, best=0, i; for(i=0;i<ws.length;i++){ var t=s.slice(ws[i][0],ws[i][1]), n=(t.match(/[A-Za-zÀ-ỹ]+/g)||['']).reduce(function(a,b){ return b.length>a.length?b:a; },'').length; if(t.length-n>2) n=0; if(n>best){ best=n; R=i; } } if(best<2) return null;
+  var R=-1, best=0, i; for(i=0;i<ws.length;i++){ var t=s.slice(ws[i][0],ws[i][1]), n=(t.match(/[A-Za-zÀ-ỹ]+/g)||['']).reduce(function(a,b){ return b.length>a.length?b:a; },'').length; if(t.length-n>2) n=0; if(n>=2&&/[A-ZÀ-ÝbdfhklĐ]/.test(t)) n+=n>=3?200:100; if(n>best){ best=n; R=i; } } if(best<2) return null;
   /* the first and the last sure word: an icon stands outside them (the "/" of "JUMP / CLIMB" is tall and deep too) */
   var sure=function(q){ return /[A-Za-zÀ-ỹ]{3}/.test(s.slice(q[0],q[1])); }, S=ws.filter(sure), wl=S.length?S[0]:ws[R], wr=S.length?S[S.length-1]:ws[R];
   var y0=Math.min(l.tl[1],l.tr[1])*H, y1=Math.max(l.bl[1],l.br[1])*H, th=y1-y0, cy=(y0+y1)/2, x0=Math.min(l.tl[0],ws[0][2])*W, x1=Math.max(l.tr[0],ws[ws.length-1][3])*W; if(!(th>5)) return null;
@@ -26,17 +26,19 @@ function natIco(src,W,H,l){
   /* top and foot of the capitals: the rows of that word; a tail ("p", "g") is few points and does not count as the foot */
   var rt=s.slice(ws[R][0],ws[R][1]), caps=rt.length>=4&&rt===rt.toUpperCase(), cr=(rb-ra)/rt.length, ia=caps?Math.round(ra+cr*1.15):ra, ib=caps?Math.round(rb-cr*1.15):rb;   /* in capitals every letter tells: without the two at its ends, where an icon read as a letter may be ("THEAVY") */
   var row=[], mx=0, inn=function(y,x,m){ return Math.abs(L[y*w+x]-bg[x])>m; }; for(y=0;y<h;y++){ v=0; for(x=ia;x<=ib;x++) if(inn(y,x,tr)) v++; row.push(v); if(Math.abs(y-mid)<q) mx=Math.max(mx,v); } if(mx<3) return null;
-  var up=Math.round(mid), dn=up, tol=Math.round(th*k*0.2), z8; for(y=up-1,z8=0;y>=0&&z8<=tol;y--) if(row[y]>0&&row[y]>=mx*0.06){ up=y; z8=0; } else z8++; for(y=dn+1,z8=0;y<h&&z8<=tol;y++) if(row[y]>=mx*0.3){ dn=y; z8=0; } else z8++; var cap=dn-up+1; if(cap<6||cap>h*0.8) return null;
+  var up=Math.round(mid), dn=up, tol=Math.round(th*k*0.2), z8; for(y=up-1,z8=0;y>=0&&z8<=tol;y--) if(row[y]>0&&row[y]>=mx*0.06){ up=y; z8=0; } else z8++; for(y=dn+1,z8=0;y<h&&z8<=tol;y++) if(row[y]>=mx*0.3){ dn=y; z8=0; } else z8++; if(best<100) up=Math.max(0,Math.round(up-(dn-up)*0.42));   /* only small letters: a capital stands higher */ var cap=dn-up+1; if(cap<6||cap>h*0.8) return null;
   /* pieces along the row, in the band of the letters and a little round it: apart when a blank strip is between them */
   var col=new Uint8Array(w), g=Math.max(2,Math.round(cap*0.17)), P=[], st=-1, last=-9, yA=Math.max(0,up-Math.round(cap*0.35)), yB=Math.min(h-1,dn+Math.round(cap*0.35)); for(x=0;x<w;x++){ v=0; for(y=yA;y<=yB;y++) if(inn(y,x,ti)) v++; col[x]=v>=Math.max(1,cap*0.09)?1:0; }
   var xl=null, xr=null;
   /* what the reader made of a piece: its characters */
+  /* characters of the words a piece is a good part of, and the signs written right after them */
+  var near=function(p){ var n=0, z=''; ws.forEach(function(q){ var a=px(q[2]), b=px(q[3]), c=Math.min(b,p[1])-Math.max(a,p[0]); if(c>(b-a)*0.4||c>(p[1]-p[0])*0.6){ n+=q[1]-q[0]; z+=s.slice(Math.max(0,q[0]-1),q[1]+1); } }); return [n,z]; };
   var on=function(p){ var o=''; ws.forEach(function(q){ var a=px(q[2]), n=q[1]-q[0], cw=(px(q[3])-a)/Math.max(1,n); for(var j=0;j<n;j++){ var c=a+cw*(j+0.5); if(c>=p[0]-1&&c<=p[1]+1) o+=s[q[0]+j]; } }); return o; };
-  var m=Math.max(2,cap*0.12), ext=function(p){ var u=up, f=dn, z, hole=Math.max(1,Math.round(cap*0.14)), c=function(y){ var n=0; for(var x=p[0];x<=p[1];x++) if(inn(y,x,ti)) n++; return n; }; for(y=up-1,z=0;y>=0&&z<=hole;y--) if(c(y)>=2){ u=y; z=0; } else z++; for(y=dn+1,z=0;y<h&&z<=hole;y++) if(c(y)>=2){ f=y; z=0; } else z++; return [u,f]; }, cwR=(px(ws[R][3])-px(ws[R][2]))/rt.length, isIc=function(p){ var pw=p[1]-p[0]+1; if(pw<cap*0.42||pw>cap*2.9) return false; var e9=ext(p), u=e9[0], f=e9[1]; if(/^[A-Za-zÀ-ỹ]{3,}$/.test(on(p))&&!(up-u>=m*1.8&&f-dn>=m*1.8)) return false;   /* round letters stand a point over and under the others ("USE") */
+  var m=Math.max(1.9,cap*0.105), ext=function(p){ var u=up, f=dn, z, hole=Math.max(1,Math.round(cap*0.14)), c=function(y){ var n=0; for(var x=p[0];x<=p[1];x++) if(inn(y,x,ti)) n++; return n; }; for(y=up-1,z=0;y>=0&&z<=hole;y--) if(c(y)>=2){ u=y; z=0; } else z++; for(y=dn+1,z=0;y<h&&z<=hole;y++) if(c(y)>=2){ f=y; z=0; } else z++; return [u,f]; }, cwR=(px(ws[R][3])-px(ws[R][2]))/rt.length, isIc=function(p){ var pw=p[1]-p[0]+1; if(pw<cap*0.42||pw>cap*2.9) return false; var e9=ext(p), u=e9[0], f=e9[1]; if(/^[A-Za-zÀ-ỹ]{3,}$/.test(on(p))&&!(up-u>=m*1.8&&f-dn>=m*1.8)) return false;   /* round letters stand a point over and under the others ("USE") */
     if(f-u>=cap*2.7) return false; var A9=up-u>=m, B9=f-dn>=m; if(A9&&B9) return true;
     /* out at one side only: enough where it was read as capitals or digits, none of which does that; or far wider than what was read there */
-    var c9=on(p); if(c9.length>2) return false; if((up-u>=m*1.5||f-dn>=m*1.5)&&/^[A-Z0-9]*$/.test(c9)&&!/[QJ]/.test(c9)&&(c9||pw>cap*0.8)) return true;
-    return c9.length>0&&/^[^a-z]*$/.test(c9)&&pw>cap*1.3&&pw>c9.length*cwR*1.7&&(A9||B9||pw>cap*1.6); };
+    var c9=on(p), N9=near(p); if(c9.length>2) return false; if((up-u>=m*1.5||f-dn>=m*1.5)&&/^[A-Z0-9]*$/.test(c9)&&!/[QJ,;:()\[\]{}@&$|\/"'“”‘’]/.test(N9[1])&&(c9||pw>cap*0.8)) return true;
+    return N9[0]===1&&!/[a-z]/.test(N9[1].replace(/^.? | .?$/g,''))&&!/[^A-Za-z0-9 ]/.test(N9[1])&&pw>cap*1.25; };
   var wa=px(wl[2]), wb=px(wr[3]), ca=(px(wl[3])-wa)/(wl[1]-wl[0]), cb=(wb-px(wr[2]))/(wr[1]-wr[0]);
   /* over a scene (leaves behind the row) faint shapes join the icon with what is round it: looked at again with the clear ones only */
   for(var ps=0;ps<2;ps++){ if(ps){ if(xl!=null||xr!=null) break; ti=Math.max(ti,C*0.36); P=[]; st=-1; last=-9; for(x=0;x<w;x++){ v=0; for(y=yA;y<=yB;y++) if(inn(y,x,ti)) v++; col[x]=v>=Math.max(1,cap*0.09)?1:0; } }
@@ -46,7 +48,7 @@ function natIco(src,W,H,l){
      without. Not when what is past the blank is of a letter's size ("GRADEA": a space the reader missed) */
   var en=window.hsEnW||function(){ return 0; }, G9=[], a9, gp=function(q,dir){ var a=px(q[2])-1, b=px(q[3])+1, t=s.slice(q[0],q[1]), I=P.filter(function(p){ var c=(p[0]+p[1])/2; return c>a&&c<b; }), j, x; if(I.length<2||t.length<2) return null;
     if(!G9.length){ var on0=0, z0=0; G9.push(0); for(x=Math.round(a+(b-a)*0.05);x<b;x++){ var v=0; for(y=up;y<=dn;y++) if(inn(y,x,tr)) v++; if(v){ if(on0&&z0) G9.push(z0); on0=1; z0=0; } else z0++; } G9.sort(function(p,q){ return p-q; }); } var lim=Math.max(cap*0.42,G9[G9.length>>1]*2.2), full=/^[A-Za-z'’]+$/.test(t)&&en(t)>0;
-    var bad9=function(L){ var p=[L[0][0],L[L.length-1][1]], e=ext(p), z=p[1]-p[0]+1; if(full) return true; if(L.length>3) return false; var k=dir<0?t.slice(1):t.slice(0,-1), k2=dir<0?t.slice(2):t.slice(0,-2); if(!(up-e[0]>=m||e[1]-dn>=m||z>cap*1.2||z<cap*0.3)) return false; return en(k)>0||k2.length>1&&en(k2)>0||!/^[A-Za-z'’]+$/.test(t)&&/^[A-Za-z'’]{2,}$/.test(k); };
+    var bad9=function(L){ var p=[L[0][0],L[L.length-1][1]], e=ext(p), z=p[1]-p[0]+1; if(full) return true; if(L.length>3) return false; var k=dir<0?t.slice(1):t.slice(0,-1), k2=dir<0?t.slice(2):t.slice(0,-2); if(!(up-e[0]>=m||e[1]-dn>=m||z>cap*1.2)) return false; return en(k)>0||k2.length>1&&en(k2)>0||!/^[A-Za-z'’]+$/.test(t)&&/^[A-Za-z'’]{2,}$/.test(k); };
     if(dir>0){ for(j=1;j<I.length;j++) if(I[j][0]-I[j-1][1]-1>=lim&&I[j-1][1]-I[0][0]>cap*0.8) return bad9(I.slice(j))?I[j][0]:null; }
     else for(j=I.length-1;j>0;j--) if(I[j][0]-I[j-1][1]-1>=lim&&I[I.length-1][1]-I[j][0]>cap*0.8) return bad9(I.slice(0,j))?I[j-1][1]+1:null; return null; };
   var one=wl===wr, g1=xr==null&&!(one&&xl!=null)?gp(wr,1):null, g0=null; G9=[]; if(xl==null&&!(one&&xr!=null)) g0=gp(wl,-1); if(g1!=null&&g0!=null&&wl===wr){ if(g1-px(wl[2])>=px(wl[3])-g0) g0=null; else g1=null; }   /* one word cut at both sides: its wider part is the word */
@@ -57,11 +59,11 @@ function natIco(src,W,H,l){
      reader's box of a word often takes the icon in without a letter for it: a whole English word stays whole, one that is a word
      without them loses them; a name goes by its letters counted in the picture */
   var part=function(t,n,dir,q){ var cutN=function(k){ return dir<0?t.slice(k):t.slice(0,t.length-k); }, w=function(x){ return /^[A-Za-z'’]+$/.test(x)?en(x):-1; }, f=w(t), c, k; if(f>0) return 0;
-    if(f<0){ c=[n,1,2,3]; for(k=0;k<4;k++) if(c[k]>0&&c[k]<=3&&t.length-c[k]>=2&&w(cutN(c[k]))>0) return c[k]; } if(!/^[A-Za-z'’]+$/.test(t)&&/^[A-Za-z'’]+$/.test(cutN(n))) return n;
-    var a=Math.max(0,Math.round(dir<0?xl:px(q[2]))), b=Math.min(w9-1,Math.round(dir<0?px(q[3]):xr-1)), ns=0, on1=0; for(var x=a;x<=b;x++){ var v=0; for(var y=up;y<=dn;y++) if(inn(y,x,tr)) v++; if(v>0){ if(!on1) ns++; on1=1; } else on1=0; } return ns>=t.length?0:n; }, w9=w;
+    if(f<0){ c=/^[A-Za-z'’]+$/.test(t)?[1]:[n,1,2,3]; for(k=0;k<c.length;k++) if(c[k]>0&&c[k]<=3&&t.length-c[k]>=2&&w(cutN(c[k]))>0) return c[k]; } if(!/^[A-Za-z'’]+$/.test(t)&&/^[A-Za-z'’]+$/.test(cutN(n))) return n;
+    var a=Math.max(0,Math.round(dir<0?xl:px(q[2]))), b=Math.min(w9-1,Math.round(dir<0?px(q[3]):xr-1)), ns=0, on1=0; for(var x=a;x<=b;x++){ var v=0; for(var y=up;y<=dn;y++) if(inn(y,x,tr)) v++; if(v>0){ if(!on1) ns++; on1=1; } else on1=0; } return ns>=t.length||n>1&&/^[A-Za-z'’]+$/.test(t)?0:n; }, w9=w;
   var from=0, to=s.length, bad=false; ws.forEach(function(q){ var a=px(q[2]), b=px(q[3]), n=q[1]-q[0], cw=(b-a)/Math.max(1,n), t=s.slice(q[0],q[1]), j;
-    if(xl!=null&&a<xl-cw*0.3){ var nl=0; for(j=0;j<n;j++) if(a+cw*(j+0.5)<xl-cw*0.05) nl=j+1; if(b<=xl+cw*0.3) nl=n; else if(nl&&nl<n) nl=part(t,nl,-1,q); if(nl){ if(nl===n?(n>4&&/^[A-Za-z]+$/.test(t)):nl>2) bad=true; from=Math.max(from,q[0]+nl); } }
-    if(xr!=null&&b>xr+cw*0.3){ var nr=0; for(j=n-1;j>=0;j--) if(a+cw*(j+0.5)>xr+cw*0.05) nr=n-j; if(a>=xr-cw*0.3) nr=n; else if(nr&&nr<n) nr=part(t,nr,1,q); if(nr){ if(nr===n?(n>4&&/^[A-Za-z]+$/.test(t)):nr>2) bad=true; to=Math.min(to,q[1]-nr); } } });
+    if(xl!=null&&a<xl-cw*0.3){ var nl=0; for(j=0;j<n;j++) if(a+cw*(j+0.5)<xl-cw*0.05) nl=j+1; if(b<=xl+cw*0.6||!P.some(function(p){ var c=(p[0]+p[1])/2; return c>xl&&c<b; })) nl=n; else if(nl&&nl<n) nl=part(t,nl,-1,q); if(nl){ if(nl===n?(n>4&&/^[A-Za-z]+$/.test(t)):nl>2) bad=true; from=Math.max(from,q[0]+nl); } }
+    if(xr!=null&&b>xr+cw*0.3){ var nr=0; for(j=n-1;j>=0;j--) if(a+cw*(j+0.5)>xr+cw*0.05) nr=n-j; if(a>=xr-cw*0.6||!P.some(function(p){ var c=(p[0]+p[1])/2; return c<xr&&c>a; })) nr=n; else if(nr&&nr<n) nr=part(t,nr,1,q); if(nr){ if(nr===n?(n>4&&/^[A-Za-z]+$/.test(t)):nr>2) bad=true; to=Math.min(to,q[1]-nr); } } });
   if(bad||to-from<2) return null;
   if(xr!=null&&l.tr[0]*W>un(xr)+th*0.15){ var z9=ws[ws.length-1]; if(to>z9[1]) to=z9[1]; } if(xl!=null&&l.tl[0]*W<un(xl)-th*0.15&&from<ws[0][0]) from=ws[0][0];
   while(from<to&&!/[A-Za-z0-9À-ỹ"'“‘¿¡]/.test(s[from])) from++; while(to>from&&!/[A-Za-z0-9À-ỹ"'”’.!?…%)+]/.test(s[to-1])) to--;
