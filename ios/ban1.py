@@ -272,3 +272,51 @@ set_fn('preferMode', "function preferMode(){ return 'fast'; }")   # the shop: th
 cut_class('mp-ios')   # "the iPhone cannot put the app on a TV LG yet": it can (LGJ in the page), these words were never shown
 rep("  if(!andr){ [].forEach.call(document.querySelectorAll('#mpLgBox .mp-ios')", "  if(false){ [].forEach.call(document.querySelectorAll('#mpLgBox .mp-ios')")
 re_cut(r'<div class="lab"[^>]*>Bộ đọc</div>')
+
+# ================================================================ việc 2 (29/12/2026): the person decides what leaves the iPhone
+# ios/ui/gate.js stands before every request (first script of the page); the places below ask it early, so nothing is
+# tried, waited for or announced when the answer is no.
+_ui = ROOT / 'ios' / 'ui'
+_h = t.index('<title>')
+if '<script' in t[:_h] or '<link' in t[:_h]:
+    die('ban1: something runs before <title>')
+t = t[:_h] + '<script>\n' + (_ui / 'gate.js').read_text(encoding='utf-8') + '</script>\n' + t[_h:]
+_e = t.rindex('</script>') + 9
+t = t[:_e] + '<script>\n' + (_ui / 'ban1_ui.js').read_text(encoding='utf-8') + '</script>\n' + t[_e:]
+rep("function callNat(cmd){ return new Promise(function(r){", "function callNat(cmd){ if(cmd.indexOf('http:')===0){ var hq={}; try{ hq=JSON.parse(cmd.slice(5)); }catch(e){} if(!window.hsGate.may(hq.url,hq.method,hq.body)) return Promise.resolve({ok:false,err:'Đang để Không gửi'}); }\n    return new Promise(function(r){")
+# Google and Groq: only with their own switch on, and only text
+rep("function keys(){ return gKeys(); }", "function keys(){ return window.hsGate.ai()?gKeys():[]; }")
+rep("function groqKeys(){return $('hsGroq').value", "function groqKeys(){ return window.hsGate.ai()?groqAll():[]; }\nfunction groqAll(){return $('hsGroq').value")
+rep("akWire('hsGroqList','hsGroq',groqKeys);", "akWire('hsGroqList','hsGroq',groqAll);")
+rep("save('groq',groqKeys())", "save('groq',groqAll())")
+rep("  var err=null;\n  if(keys().length){\n    try{ var r=await gemini(prompt,b64,schema);", "  var err=null;\n  if(keys().length&&!b64){\n    try{ var r=await gemini(prompt,null,schema);")
+# Hóng Sub's servers
+def first_line(fn, line):
+    """put a line at the start of the function's body"""
+    global t
+    bl = _blank(); ms = list(re.finditer(r'(?<![\w$.])function\s+' + re.escape(fn) + r'\s*\(', bl))
+    if len(ms) != 1:
+        die('ban1: expected 1 declaration of function %s, found %d' % (fn, len(ms)))
+    a = bl.index('{', _close(bl, ms[0].end() - 1)) + 1
+    t = t[:a] + ' ' + line + t[a:]
+
+
+for fn, ans in (('usePing', ''), ('autoReport', ' false'), ('tmAsk', ' Promise.resolve(false)'), ('tmMiss', ''), ('khoWait', ' 0'), ('khoWarm', ''),
+                ('tmAskOther', ' Promise.resolve(null)'), ('goiKey', ' Promise.resolve(null)'), ('tmAdd', ''), ('seeSend2', ''),
+                ('tvRelayNow', " Promise.reject(new Error('đang để Không gửi: TV chỉ nối được khi chung Wi-Fi nhà'))")):
+    first_line(fn, 'if(!window.hsGate.srv()) return%s;' % ans)
+first_line('nrSync', "if(!window.hsGate.srv()) return;")
+# the picture in a report goes only when the person ticks it
+rep('<button class="hs-btn" id="hsReport" type="button">Gửi lỗi cho shop</button>', '<label class="hs-sw dk-sw" style="width:100%">Kèm một ảnh nhỏ hình game lúc này <input type="checkbox" id="hsShotOk"></label><button class="hs-btn" id="hsReport" type="button">Gửi lỗi cho shop</button>')
+rep("shot=REPORT_SHOT?reportShot():''", "shot=REPORT_SHOT&&$('hsShotOk')&&$('hsShotOk').checked?reportShot():''")
+cut_range("if(REPORT_SHOT){ try{ var rn=$('hsReport')", "\n")
+# read aloud on the iPhone only, with its own voice (the TV LG / Samsung app reads with Google's voice through a server)
+fold('speakWhere', "'pc'", 5)
+cut_range("if($('hsSpeakWhere')) $('hsSpeakWhere').addEventListener('change',", "\n")
+re_cut(r'<label class="lab" for="hsSpeakWhere">.*?</select>\s*<p class="hs-note">Khi đã nối TV: chọn đọc.*?</p>')
+re_cut(r'<div class="dk-set"><label class="lab" for="hsTvRead">.*?</select></div>')
+re_cut(r"'<h3>Đọc ở</h3><div class=\"sm-row\">'\+opt\('pc','Điện thoại'\)\+opt\('tv','TV'\)\+opt\('both','Cả điện thoại và TV'\)\+'</div>'\+\n", "'<div class=\"sm-row\">'+opt('pc','Bật đọc')+'</div>';\n")
+re_cut(r"      \(tv\?'':'<p class=\"hs-note\" style=\"margin:8px 10px 6px\">Chưa nối TV:.*?</p>'\);\n")
+# Apple's translator for the page of the language files
+rep("function appleGet(){", "window.hsAppleTr={state:function(){ return appleState(); },get:function(){ return appleGet(); }};\nfunction appleGet(){")
+re_cut(r'<p class="hs-note">Hóng Sub tạo file ghi lại hoạt động gần nhất.*?</p>', '<p class="hs-note">Gửi cho shop đời máy, phiên bản và hoạt động gần nhất của app. Mã Gemini, Groq được che. Chỉ gửi khi bạn bấm.</p>')
