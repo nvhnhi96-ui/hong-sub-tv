@@ -366,6 +366,34 @@ re_cut(r"\$\('hsPsAutoWake'\)\.checked=load\('psWake',true\);[^\n]*?save\('psAut
 re_cut(r"  if\(!\$\('hsPsAutoWake'\)\|\|\$\('hsPsAutoWake'\)\.checked\)\{\n.*?\n.*?\n  \}\n")
 t = re.sub(r'(?:html\.hs-mps )?#hsPsVpad[^{},]*\{[^}]*\}', '', t)
 rep("máy thiếu bộ nhớ, đang tự nối lại máy PS...'", "máy thiếu bộ nhớ. Bấm Chơi để nối lại máy.'")
+# 29/12/2026 21:54 (shop: "gỡ luôn"): the app sends the console no button at all, not from a controller paired with the
+# iPhone either, and never wakes it: the player turns the console on and plays with the console's own controller.
+# The commands are out of the core as well (HSRP_VIEW_ONLY, rp/mobile/hsrp.c)
+cut_range("/* --- controller --- */\nvar PAD_BTN=", "function psPadStart(){")
+drop_fn('psPadStart'); drop_fn('psPadStop')
+rep("  psPadStart();\n", '')
+rep(" psPadStop();", '')
+rep("  document.addEventListener('keydown',function(e){psKey(e,true);},true);\n", '')
+rep("  document.addEventListener('keyup',function(e){psKey(e,false);},true);\n", '')
+cut_range("    wake:function(id){\n", "    connect:function(id,o){")
+rep("    input:function(line){ PS.padN=(PS.padN||0)+1; if(!(ws&&ws.readyState===1)) PS.padDrop=(PS.padDrop||0)+1; else if(line!=='c 0 0 0 0 0 0 0') PS.padOn=(PS.padOn||0)+1; send(line); },", "    input:function(line){ send(line); },")
+rep("stop:function(sleep){ send(sleep?'s':'q'); }", "stop:function(){ send('q'); }")
+cut_range("    var st0=h.state;   /* standby: the PS5 answers", "  }\n  var q=opt?[opt.res", """    var l0=await DPS.discover(h.addr), x0=(l0||[]).filter(function(y){ return y.id===h.id; })[0];
+    if(x0&&x0.state==='ready') h=x0;
+    else { var nm=h.name||'Máy', wt=(x0?x0.state:h.state)==='standby'?nm+' đang nghỉ. Bấm nút PS trên tay cầm để bật máy, rồi bấm Chơi.':'Không thấy '+nm+': máy đang tắt, hoặc khác Wi-Fi với '+psDev()+'. Bấm nút PS trên tay cầm để bật máy, rồi bấm Chơi.'+psIosLan();
+      PS.err='máy chưa bật'; psMsg('err',wt); status('err',wt.split('. ')[0]+'. Bật máy bằng tay cầm rồi bấm Chơi.'); tvNotice(nm+' chưa bật. Hãy bật máy bằng tay cầm.'); return; }
+""")
+rep(" await DPS.wake(h.id); await sleepMs(3000); }", " await sleepMs(3000); }")
+re_cut(r"    if\(h\.state==='offline'\)\{ psMsg\('','Đang thử bật '[^\n]*?h\.state='standby'; \}\n")
+rep("tvNotice((h.state==='ready'?'Đang kết nối ':'Đang bật ')+h.name+'...');", "tvNotice('Đang kết nối '+h.name+'...');")
+re_cut(r"nutGui:\{gui:PS\.padN.*?\.checked\)\},")
+re_cut(r'<label[^<>]*>[^<]*<input[^<>]*id="hsPsWatch"[^<>]*>[^<]*</label>')
+re_cut(r"\$\('hsPsWatch'\)\.checked=load\('psWatch',null\)===null[^\n]*\n")
+re_cut(r"\$\('hsPsWatch'\)\.addEventListener\('change',function\(\)\{ save\('psWatch',this\.checked\); \}\);\n")
+re_cut(r"  if\(load\('psWatch',null\)===null\) \$\('hsPsWatch'\)\.checked=true;\n")
+set_fn('micPadPoll', 'function micPadPoll(){ }')   # the mic button of a controller paired with the iPhone; the console's own mic sign on the picture still counts
+for _w in ('DPS.wake', "'wake ", 'psPad', 'psKey', 'PAD_BTN', 'KEY_BTN', 'hsPsWatch', 'psWatch\'', "send(sleep"):
+    if _w in t: die('ban1: %r is still in the page: ...%s' % (_w, t[max(0, t.index(_w) - 80):t.index(_w) + 60]))
 for _w in ('hsVpad', 'hsPsVpad', 'hsVpDock', 'vpShow', 'vpBuild', 'hsPsAutoWake', 'psWake\''):
     if _w in t: die('ban1: %r is still in the page: ...%s' % (_w, t[max(0, t.index(_w) - 80):t.index(_w) + 60]))
 rep(' Cài từ điện thoại Android hoặc máy tính thì mã TV được điền sẵn.', '')

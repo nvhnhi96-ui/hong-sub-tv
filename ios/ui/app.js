@@ -95,13 +95,13 @@
   function hasTv(){ return !!(N.tvIp()||N.tvCode().length>=4); }
   function where(){ return WH||(hasTv()?'tv':'ip'); }
   DRAW.home=function(o){
-    var ok=known(), h=regHost(), on=h&&h.state!=='offline';
-    var t='<div class="n1-top"><div class="n1-logo">Hóng <span>Sub</span></div><span class="n1-pill'+(lost?' bad':ok&&on?' ok':'')+'"><i></i><span>'+(lost?'Mất kết nối':ok?(on?'Đã thấy máy':'Máy đang tắt'):'Chưa nối máy')+'</span></span></div>';
+    var ok=known(), h=regHost(), on=h&&h.state==='ready';
+    var t='<div class="n1-top"><div class="n1-logo">Hóng <span>Sub</span></div><span class="n1-pill'+(lost?' bad':ok&&on?' ok':'')+'"><i></i><span>'+(lost?'Mất kết nối':ok?(on?'Đã thấy máy':h&&h.state==='standby'?'Máy đang nghỉ':'Máy đang tắt'):'Chưa nối máy')+'</span></span></div>';
     if(lost){ t+='<div class="n1-ask">Ủa, máy đâu mất rồi?</div>'+ans(ART.boxl,busy?'Đang nối lại':'Nối lại ngay!',busy?'App đang tự nối lại với máy':'Chạm để nối lại với máy',{k:'play',busy:busy})
       +'<div class="n1-bx"><div class="n1-r">'+lab('Game của bạn vẫn chạy','Chỉ phụ đề tạm dừng, bạn cứ chơi tiếp trên TV')+'</div><div class="n1-r">'+lab('Hay bị mất kết nối?','Để iPhone gần cục Wi-Fi, hoặc hạ chất lượng hình trong Máy và tài khoản')+'</div></div><div class="n1-sp"></div><button class="n1-bt" type="button" data-k="unlost">Dừng dịch</button>'; }
     else if(!ok){ t+='<div class="n1-ask">Máy chơi game đâu rồi?</div>'+ans(ART.pad,'Nối máy đã!','App tự tìm máy trong Wi-Fi nhà bạn',{k:'join',wide:1})
       +'<div class="n1-bx"><div class="n1-r">'+lab('<span style="font-weight:400;font-size:15px">Bật máy chơi game, để chung Wi-Fi với iPhone rồi chạm vào ô vàng.</span>')+'</div></div><button class="n1-ln" type="button" data-k="demo" style="margin-top:14px">Xem thử, chưa cần máy chơi game</button>'; }
-    else { t+='<div class="n1-ask">'+(busy?'Đợi chút nhé':'Sẵn sàng chơi chưa?')+'</div>'+ans(ART.pad,busy?'Đang nối':'Chơi luôn!',busy?esc((psTxt()||{}).t||'Đang nối với '+((h&&h.name)||'máy')):esc((game()||'Game nào cũng được')+(where()==='tv'?', phụ đề trên TV':', phụ đề trên iPhone')),{k:'play',wide:1,busy:busy})
+    else { t+='<div class="n1-ask">'+(busy?'Đợi chút nhé':on||!h?'Sẵn sàng chơi chưa?':'Bật máy chơi game trước nhé!')+'</div>'+ans(ART.pad,busy?'Đang nối':'Chơi luôn!',busy?esc((psTxt()||{}).t||'Đang nối với '+((h&&h.name)||'máy')):esc((game()||'Game nào cũng được')+(where()==='tv'?', phụ đề trên TV':', phụ đề trên iPhone')),{k:'play',wide:1,busy:busy})
       +'<div class="n1-wh"><span>Hiện phụ đề ở</span><span class="n1-sg"><button type="button" data-k="wh" data-w="ip" aria-pressed="'+(where()==='ip')+'">iPhone</button><button type="button" data-k="wh" data-w="tv" aria-pressed="'+(where()==='tv')+'">TV</button></span></div>'
       +'<div class="n1-two"><button type="button" data-go="kho"><small>Game</small><b>'+esc(game()||'Tự nhận')+'</b></button><button type="button" data-go="giong"><small>Đọc to phụ đề</small><b>'+($('hsSpeak').checked?'Đang bật':'Đang tắt')+'</b></button></div>'; }
     if(!lost) t+=noteErr();
@@ -110,8 +110,8 @@
   KEY.wh=function(b){ setWhere(b.dataset.w); };
   /* where the Vietnamese shows: the TV's address is put aside while "iPhone" is chosen, and given back for "TV" */
   function setWhere(w){
-    if(w==='tv'){ var k=A.load('n1Tv',null); if(!hasTv()&&k&&(k.ip||k.code)){ if($('hsTvIp')) setVal('hsTvIp',k.ip||''); A.save('tvip',k.ip||''); if(k.code) setVal('hsTv',k.code); if(k.ip) N.tvUse(k.ip); } if(!hasTv()){ go('tv'); return; } setCk('hsPsWatch',true); N.mute(true); }
-    else { if(hasTv()) A.save('n1Tv',{ip:N.tvIp(),code:N.tvCode()}); try{ N.tvBye(); }catch(e){} if($('hsTvIp')) setVal('hsTvIp',''); A.save('tvip',''); setVal('hsTv',''); setCk('hsPsWatch',false); N.mute(false); }
+    if(w==='tv'){ var k=A.load('n1Tv',null); if(!hasTv()&&k&&(k.ip||k.code)){ if($('hsTvIp')) setVal('hsTvIp',k.ip||''); A.save('tvip',k.ip||''); if(k.code) setVal('hsTv',k.code); if(k.ip) N.tvUse(k.ip); } if(!hasTv()){ go('tv'); return; } N.mute(true); }
+    else { if(hasTv()) A.save('n1Tv',{ip:N.tvIp(),code:N.tvCode()}); try{ N.tvBye(); }catch(e){} if($('hsTvIp')) setVal('hsTvIp',''); A.save('tvip',''); setVal('hsTv',''); N.mute(false); }
     WH=w; A.save('n1Where',w); redraw(); }
   /* the drawn scene is read and translated like a game; with no translator on this iPhone (its language files not fetched, iOS below 18) our own sample lines show, and the screen says so */
   KEY.demo=function(){ var T=window.hsAppleTr, st=function(){ return T.state().catch(function(){ return ''; }); };
@@ -220,6 +220,9 @@
     if(l&&S.running) mine=true;
     if(l) sync(); else if(cur==='home'&&!H.classList.contains('n1-ed')){ var sg=[busy,lost,known(),(regHost()||{}).state,game(),where(),$('hsSpeak').checked,(psTxt()||{}).t].join('|'); if(sg!==tick.s){ tick.s=sg; redraw(); } } }
   setInterval(tick,400);
+  /* the player turns the console on by hand: the first screen sees it come up by itself, with nothing sent but the question who is there */
+  var asking=false; setInterval(function(){ var h=regHost(); if(asking||cur!=='home'||busy||live()||!h||h.state==='ready'||document.hidden) return; asking=true;
+    DPS().discover(h.addr||null).then(function(L){ var x=(L||[]).filter(function(y){ return y.id===h.id; })[0]; if(x&&x.state!==h.state){ h.state=x.state; if(x.state==='ready') $('hsPsMsg').hidden=true; } }).catch(function(){}).then(function(){ asking=false; }); },5000);
 
   /* ---- sheets ---- */
   function sheet(t,h,f,clear){ var o=document.createElement('div'); o.className='n1-sheet'+(clear?' clear':''); o.setAttribute('role','dialog'); o.setAttribute('aria-modal','true'); o.innerHTML='<div class="bd"><h2><span>'+t+'</span><button type="button" data-s="x">Xong</button></h2>'+h+'</div>'; document.body.appendChild(o);
@@ -334,7 +337,7 @@
   KEY.u=function(b){ window.open(b.dataset.u,'_blank','noopener'); };
   DRAW.may=function(o){ var a=PS.acc||{}, L=PS.hosts||[], q=$('hsPsQ').value, dot='<span style="flex:none;width:8px;height:8px;border-radius:4px;background:#5BE08A"></span>';
     o.innerHTML=top('Máy và tài khoản')+grp('Tài khoản PlayStation Network',a.loggedIn?'<div class="n1-r">'+lab(esc(a.onlineId||'Tài khoản của bạn'),'Đã đăng nhập')+dot+'</div><button class="n1-r" type="button" data-k="relog">'+lab('Đổi tài khoản')+'</button>':nv('dangnhap','Đăng nhập','Chưa đăng nhập'))
-      +grp('Máy chơi game',L.filter(function(h){ return h.registered; }).map(function(h){ return '<div class="n1-r">'+lab(esc(h.name),(h.ps5?'PS5':'PS4')+', '+({ready:'đang bật',standby:'đang nghỉ'}[h.state]||'đang tắt'))+(h.state==='ready'?dot:'')+'<button class="n1-ln" type="button" style="color:#FF9C8A" data-k="forget" data-i="'+esc(h.id)+'">Bỏ</button></div>'; }).join('')+nv('noimay','Nối máy khác')+tog('hsPsWatch','Chỉ xem để dịch','Bạn vẫn chơi bằng tay cầm trên TV')+tog('sound','Phát tiếng game trên iPhone','',!A.load('gameMute',false)))
+      +grp('Máy chơi game',L.filter(function(h){ return h.registered; }).map(function(h){ return '<div class="n1-r">'+lab(esc(h.name),(h.ps5?'PS5':'PS4')+', '+({ready:'đang bật',standby:'đang nghỉ'}[h.state]||'đang tắt'))+(h.state==='ready'?dot:'')+'<button class="n1-ln" type="button" style="color:#FF9C8A" data-k="forget" data-i="'+esc(h.id)+'">Bỏ</button></div>'; }).join('')+nv('noimay','Nối máy khác')+tog('sound','Phát tiếng game trên iPhone','',!A.load('gameMute',false)))
       +grp('Chất lượng hình trên iPhone',[['1080/60/15000','1080p, 60 hình mỗi giây','Nét và mượt, Wi-Fi khỏe'],['720/30/6000','720p, 30 hình mỗi giây','Đủ để dịch, nên dùng'],['540/30/4000','540p, 30 hình mỗi giây','Wi-Fi yếu']].map(function(x){ return '<button class="n1-r" type="button" role="radio" aria-checked="'+(q===x[0])+'" data-k="ql" data-q="'+x[0]+'">'+lab(x[1],x[2])+'<span class="n1-rd"></span></button>'; }).join(''))
       +(live()&&PS.host?'<button class="n1-bt x" type="button" data-k="cut">Ngắt kết nối máy</button>':''); };
   KEY.relog=function(){ stack=['may']; N.logout().then(function(){ go('dangnhap',true); }); }; KEY.ql=function(b){ setVal('hsPsQ',b.dataset.q); draw('may'); }; KEY.cut=function(){ _stop(); };

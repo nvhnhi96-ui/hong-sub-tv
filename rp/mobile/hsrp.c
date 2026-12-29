@@ -838,6 +838,7 @@ static void cmd_discover(int ms, const char *extra)
 	free(out); free(t); close(fd);
 }
 
+#ifndef HSRP_VIEW_ONLY   /* the iPhone app only shows and reads the picture: it neither wakes the console nor sends a button */
 static void cmd_wake(const char *ip, int ps5, const char *cred)
 {
 	char pk[512];
@@ -856,6 +857,7 @@ static void cmd_wake(const char *ip, int ps5, const char *cred)
 	char buf[96]; snprintf(buf, sizeof(buf), "{\"ev\":\"wake\",\"ok\":%s}", ok ? "true" : "false");
 	emit_event(buf);
 }
+#endif
 
 
 #ifdef HSRP_TEST_CMDS
@@ -912,6 +914,7 @@ static void *discover_thread(void *arg) { DiscJob *j = (DiscJob *)arg; cmd_disco
 
 static void command(char *line)
 {
+#ifndef HSRP_VIEW_ONLY
 	if(line[0] == 'c' && line[1] == ' ')
 	{
 		unsigned long buttons = 0; int l2 = 0, r2 = 0, lx = 0, ly = 0, rx = 0, ry = 0;
@@ -924,6 +927,7 @@ static void command(char *line)
 		pthread_mutex_lock(&st_mx); if(cur && cur->started) chiaki_session_set_controller_state(&cur->session, &st); pthread_mutex_unlock(&st_mx);
 		return;
 	}
+#endif
 	char *av[12]; int ac = split(line, av, 12);
 	if(ac == 0) return;
 	const char *c = av[0];
@@ -933,7 +937,9 @@ static void command(char *line)
 		pthread_mutex_lock(&st_mx); if(cur && cur->started) chiaki_session_set_login_pin(&cur->session, (const uint8_t *)pin, strlen(pin)); pthread_mutex_unlock(&st_mx);
 	}
 	else if(!strcmp(c, "i")) { pthread_mutex_lock(&st_mx); if(cur && cur->started) { last_idr = now_ms(); idr_if_open(&cur->session); } pthread_mutex_unlock(&st_mx); }
+#ifndef HSRP_VIEW_ONLY
 	else if(!strcmp(c, "s")) stream_stop(true);
+#endif
 	else if(!strcmp(c, "q")) stream_stop(false);
 	else if(!strcmp(c, "stream")) stream_start(av, ac);
 #ifdef HSRP_REMOTE
@@ -957,7 +963,9 @@ static void command(char *line)
 		if(ac > 2) snprintf(j->extra, sizeof(j->extra), "%s", av[2]);
 		pthread_t th; if(pthread_create(&th, NULL, discover_thread, j) == 0) pthread_detach(th);
 	}
+#ifndef HSRP_VIEW_ONLY
 	else if(!strcmp(c, "wake") && ac >= 4) cmd_wake(av[1], atoi(av[2]), av[3]);
+#endif
 	else if(!strcmp(c, "tvfind")) { pthread_t th; if(pthread_create(&th, NULL, tvfind_thread, (void *)(intptr_t)(ac > 1 ? atoi(av[1]) : 1800)) == 0) pthread_detach(th); }
 	else if(!strcmp(c, "lanon")) cmd_lanon(ac > 1 ? av[1] : NULL);
 	/* TV Samsung from the phone: sdb over TCP, spoken by the page; the Samsung sign-in callback (hsnet.c) */
