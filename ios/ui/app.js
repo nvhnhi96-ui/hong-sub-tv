@@ -107,7 +107,10 @@
     if(w==='tv'){ var k=A.load('n1Tv',null); if(!hasTv()&&k&&(k.ip||k.code)){ if($('hsTvIp')) setVal('hsTvIp',k.ip||''); A.save('tvip',k.ip||''); if(k.code) setVal('hsTv',k.code); if(k.ip) N.tvUse(k.ip); } if(!hasTv()){ go('tv'); return; } setCk('hsPsWatch',true); N.mute(true); }
     else { if(hasTv()) A.save('n1Tv',{ip:N.tvIp(),code:N.tvCode()}); try{ N.tvBye(); }catch(e){} if($('hsTvIp')) setVal('hsTvIp',''); A.save('tvip',''); setVal('hsTv',''); setCk('hsPsWatch',false); N.mute(false); }
     WH=w; A.save('n1Where',w); redraw(); }
-  KEY.demo=function(){ mine=true; want=true; var r=S.region&&JSON.parse(JSON.stringify(S.region)); $('hsDemo').click(); demoR=r; };
+  /* the drawn scene is read and translated like a game; with no translator on this iPhone (its language files not fetched, iOS below 18) our own sample lines show, and the screen says so */
+  KEY.demo=function(){ var T=window.hsAppleTr, st=function(){ return T.state().catch(function(){ return ''; }); };
+    var run=function(s){ mine=true; want=true; var r=S.region&&JSON.parse(JSON.stringify(S.region)); $('hsDemo').click(); S.offlineDemo=s!=='installed'&&S.offlineDemo; demoR=r; };
+    st().then(function(s){ if(s==='supported') window.hsB1.pack(function(){ st().then(run); }); else run(s); }); };
   var demoR=null;
   KEY.join=function(){ join(); };
   KEY.unlost=function(){ lost=false; want=false; redraw(); };
@@ -197,7 +200,7 @@
   function stop(){ mine=false; want=false; lost=false; window.hsFullOff(); if(S.running) A.stop(); if(PS.host) $('hsPsEnd').click(); else if(S.demo){ S.demo.stop(); N.noStream(); } if(demoR){ S.region=demoR; A.save('region',demoR); demoR=null; } S.offlineDemo=false; stack=[]; setTimeout(function(){ go('home'); },80); }
   function pill(c,t){ var p=$('nPill'); p.className='n1-pill '+c; p.lastChild.textContent=t; }
   function sync(){
-    $('nGame').textContent=S.demo?'Xem thử':game()||'Đang chơi';
+    $('nGame').textContent=S.demo?(S.offlineDemo?'Xem thử (câu mẫu)':'Xem thử'):game()||'Đang chơi';
     var tv=where()==='tv'&&hasTv(); if(!S.running) pill('','Chưa dịch'); else if(tv) pill(N.tvOn()?'ok':'',N.tvOn()?'Đang hiện trên TV':'Đang tìm TV'); else pill('ok','Đang dịch');
     var tl=$('nTl'), L=[['spk',ART.spk,'Đọc to',$('hsSpeak').checked],['aa',ART.aa,'Cỡ chữ'],['reg',ART.reg,'Vùng']]; if(!S.demo&&!tv) L.push(['pad',ART.gp,'Tay cầm',padUp()]); L.push(['off',ART.off,'Tắt màn']);
     var h=L.map(function(x){ return '<button type="button" data-p="'+x[0]+'"'+(x.length>3?' aria-pressed="'+!!x[3]+'"':'')+'>'+x[1]+x[2]+'</button>'; }).join(''); if(tl._h!==h){ tl._h=h; tl.innerHTML=h; tl.style.gridTemplateColumns='repeat('+L.length+',minmax(0,1fr))'; }

@@ -304,7 +304,7 @@ def first_line(fn, line):
 for fn, ans in (('usePing', ''), ('autoReport', ' false'), ('tmAsk', ' Promise.resolve(false)'), ('tmMiss', ''), ('khoWait', ' 0'), ('khoWarm', ''),
                 ('tmAskOther', ' Promise.resolve(null)'), ('goiKey', ' Promise.resolve(null)'), ('seeSend2', ''),
                 ('tvRelayNow', " Promise.reject(new Error('đang để Không gửi: TV chỉ nối được khi chung Wi-Fi nhà'))")):
-    first_line(fn, 'if(!window.hsGate.srv()) return%s;' % ans)
+    first_line(fn, 'if(!window.hsGate.srv()%s) return%s;' % ('||S.demo' if fn in ('tmAsk', 'tmMiss', 'khoWait', 'khoWarm', 'tmAskOther', 'seeSend2') else '', ans))
 first_line('nrSync', "if(!window.hsGate.srv()) return;")
 # the picture in a report goes only when the person ticks it
 rep('<button class="hs-btn" id="hsReport" type="button">Gửi lỗi cho shop</button>', '<label class="hs-sw dk-sw" style="width:100%">Kèm một ảnh nhỏ hình game lúc này <input type="checkbox" id="hsShotOk"></label><button class="hs-btn" id="hsReport" type="button">Gửi lỗi cho shop</button>')
@@ -412,7 +412,7 @@ rep("if(!/^(gemini|groq|smart|local)$/.test(via||'')||!S.tm.g||S.tm.g.length<2||
 rep("var k=trKey(en); if(k.length<4) return; aikMap()[k]=[String(vi),String(who||''),String(gd||''),Date.now()];\n  if(!AIK.t) AIK.t=setTimeout(aikSave,5000);",
     "var k=trKey(en), M=aikMap(); if(k.length<4||via==='free'&&M[k]&&!M[k][4]) return; M[k]=[String(vi),String(who||''),String(gd||''),Date.now()]; if(via==='free') M[k][4]=1;\n  AIK.n=(AIK.n||0)+1; if(!AIK.t) AIK.t=setTimeout(aikSave,AIK.big?30000:5000);")
 rep("function aikFind(t){ if(!S.tm.g||S.tm.g.length<2) return null; var e=aikMap()[trKey(t)]; if(!e) return null; e[3]=Date.now();",
-    "function aikFind(t){ var e=aikMap()[trKey(t)]; if(!e||e[4]&&window.hsGate.ai()&&(groqKeys().length||keys().length)) return null; e[3]=Date.now();")
+    "function aikFind(t){ var e=S.demo?null:aikMap()[trKey(t)]; if(!e||e[4]&&window.hsGate.ai()&&(groqKeys().length||keys().length)) return null; e[3]=Date.now();")
 rep("if(ks.length>3000) ks.sort(function(a,b){ return A.m[b][3]-A.m[a][3]; }).slice(3000).forEach(", "A.big=ks.length>3000; if(ks.length>20000) ks.sort(function(a,b){ return A.m[b][3]-A.m[a][3]; }).slice(20000).forEach(")
 rep("var old=Date.now()-60*86400e3, n=0;", "var old=Date.now()-730*86400e3, n=0;")
 rep("if(n) log('câu AI đã dịch lần trước có sẵn trên máy: '+n+' câu');", "if(n) log('câu đã dịch lần trước có sẵn trên máy: '+n+' câu');")
@@ -461,3 +461,15 @@ if _n < 1: die('ban1: the phone card was not found')
 
 # "Không gửi" holds for the app on the TV too: every message tells it whether it may send a report by itself
 rep("  o=tvBody(o); var ip=tvIp();", "  o=tvBody(o); o.nrp=(function(g){ return g&&g.srv()?0:1; })(window.hsGate); var ip=tvIp();")
+
+# "Xem thử" (29/12/2026): the drawn scene is read and translated for real, like a game (ios/ui/app.js KEY.demo). Its lines are
+# ours, not a game's: never kept, never asked for in the library, never sent
+first_line('tmAdd', 'if(S.demo) return;')
+for fn in ('gdVerify', 'gdCheck'): first_line(fn, 'if(S.demo) return;')
+rep("""  {en:'Grab the map. We head north at dawn.',vi:'Cầm lấy bản đồ. Rạng sáng ta lên phía bắc.'}
+];""", """  {en:'Grab the map. We head north at dawn.',vi:'Cầm lấy bản đồ. Rạng sáng ta lên phía bắc.'},
+  {en:'Do you hear that? Someone is following us.',vi:'Anh nghe thấy không? Có ai đó đang bám theo ta.'},
+  {en:'Keep your voice down and walk slowly.',vi:'Nói nhỏ thôi và đi chậm lại.'},
+  {en:'The old lighthouse is just over that hill.',vi:'Ngọn hải đăng cũ ở ngay sau ngọn đồi kia.'},
+  {en:'When this is over, dinner is on me.',vi:'Xong vụ này tôi mời cơm tối.'}
+];""")
