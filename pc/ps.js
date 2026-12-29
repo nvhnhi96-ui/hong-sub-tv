@@ -2,7 +2,7 @@
 // PlayStation side of Hóng Sub for Windows: PSN login, finding and waking the console on the
 // local network, pairing (via hongsub-rp regist) and the Remote Play stream (via hongsub-rp stream).
 // The console protocol itself lives in hongsub-rp, built on chiaki-ng (AGPL-3.0).
-const { BrowserWindow, ipcMain, net, shell, clipboard } = require('electron');
+const { BrowserWindow, ipcMain, net, shell, clipboard, MessageChannelMain } = require('electron');
 const dgram = require('dgram');
 const os = require('os');
 const fs = require('fs');
@@ -11,6 +11,7 @@ const crypto = require('crypto');
 const { spawn } = require('child_process');
 const http = require('http');
 const netMod = require('net');
+const { monitorEventLoopDelay } = require('perf_hooks');
 
 const CLIENT_ID = 'ba495a24-818c-472b-b12d-ff231c1b5745';
 const CLIENT_SECRET = 'mvaiZkRsAsI1IBkY';
@@ -303,7 +304,7 @@ function setup(opts) {
   }
 
   /* ---------- stream ---------- */
-  let sp = null, buf = Buffer.alloc(0);
+  let sp = null, vp = null, buf = Buffer.alloc(0);
   function stop(sleep) {
     if (!sp) return;
     try { sp.stdin.write(sleep ? 's\n' : 'q\n'); } catch (e) { /* ignore */ }
@@ -336,7 +337,7 @@ function setup(opts) {
         if (buf.length < 5 + len) break;
         const type = buf[0], payload = buf.subarray(5, 5 + len);
         buf = buf.subarray(5 + len);
-        if (type === 1) send('ps-v', payload);
+        if (type === 1) { if (vp) { try { vp.postMessage(new Uint8Array(payload)); } catch (e) { vp = null; send('ps-v', payload); } } else send('ps-v', payload); }
         else if (type === 2) send('ps-ah', JSON.parse(payload.toString('utf8')));
         else if (type === 3) send('ps-a', payload);
         else if (type === 9) {
@@ -407,6 +408,20 @@ function setup(opts) {
   ipcMain.handle('ps-forget', (e, id) => { delete cfg.hosts[id]; saveCfg(); return true; });
   ipcMain.handle('ps-wake', (e, id) => wake(id));
   ipcMain.handle('ps-connect', (e, id, o) => connect(id, o));
+  /* how long the app itself (not the page) kept the picture waiting, since the last question: one figure in the error report */
+  let lag = null;
+  ipcMain.handle('ps-lag', () => { if (!lag) { lag = monitorEventLoopDelay({ resolution: 10 }); lag.enable(); return 0; } const m = lag.max / 1e6; lag.reset(); return Math.max(0, Math.round(m - 10)); });
+  /* 29/12/2026: the picture straight to the page's picture worker, past the page's own thread (see VW in web.html). It
+     begins when the worker says "on" and ends when the page asks for the old way, closes or is opened again */
+  ipcMain.on('ps-vport', (e, tok) => {
+    const w = getWin(); if (!w || w.isDestroyed() || e.sender !== w.webContents) return;
+    if (vp) { const o = vp; vp = null; try { o.close(); } catch (x) { /* ignore */ } }
+    if (!tok) return;
+    const ch = new MessageChannelMain(), p = ch.port1;
+    p.on('message', (m) => { if (m.data === 'on') vp = p; else if (m.data === 'i' && sp) { try { sp.stdin.write('i\n'); } catch (x) { /* ignore */ } } });
+    p.on('close', () => { if (vp === p) vp = null; });
+    p.start(); w.webContents.postMessage('ps-vport', String(tok), [ch.port2]);
+  });
   ipcMain.on('ps-input', (e, line) => { if (sp) { try { sp.stdin.write(line + '\n'); } catch (x) { /* ignore */ } } });
   ipcMain.on('ps-stop', (e, sleep) => stop(!!sleep));
 
