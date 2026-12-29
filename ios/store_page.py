@@ -623,6 +623,9 @@ if '--show' in sys.argv:
 dead_code()
 
 
+# ---------------------------------------------------------------- 6c. the old pages (29/12/2026)
+exec(compile((ROOT / 'ios' / 'oldui.py').read_text(encoding='utf-8'), 'ios/oldui.py', 'exec'), globals())
+
 # ---------------------------------------------------------------- 7. the check: stop if any of it is left
 problems = []
 # a) words about paying, a bank transfer, a top-up. Game vocabulary ("Bank": "Ngân hàng", a bank robbery in a game's

@@ -155,6 +155,9 @@
     else { N.pairFail(h,r); FM.err=(psTxt()||{}).t||'Chưa nối được.'; draw('noimay'); } };
   DRAW.tv=function(o){ if(o._ok) return; o._ok=1; PG.tv.classList.add('n1-tv'); o.innerHTML=top('','')+'<div class="n1-ask">Xem màn nhỏ hay màn lớn?</div>'+ans('','Lên TV luôn!','Phụ đề Việt nằm ngay trên hình game')+'<div id="nTvH"></div><div class="n1-sp"></div><button class="n1-bt y" type="button" data-k="tvok">Xong</button><button class="n1-ln" type="button" data-k="tvno">Để sau, xem phụ đề trên iPhone</button>';
     var t=$('hsTvSec'); if(t){ $('nTvH').appendChild(t); [['android','Android','Sony, TCL...'],['lg','LG','webOS'],['samsung','Samsung','Tizen']].forEach(function(x){ var b=t.querySelector('#hsTvType [data-k='+x[0]+']'); if(b){ b.querySelector('b').textContent=x[1]; b.querySelector('small').textContent=x[2]; } }); } };
+  /* "Cách tải app lên TV": its box belonged to the old pages and never showed here */
+  document.addEventListener('click',function(e){ var b=e.target.closest&&e.target.closest('[data-tvguide]'); if(!b) return; e.stopPropagation(); e.preventDefault();
+    sheet('Tải app lên TV','<p class="n1-nt" style="margin-top:0">Dành cho TV, box chạy Android TV hoặc Google TV.</p><ol class="n1-ol"><li>Trên TV mở <b>CH Play</b>, tìm và cài app <b>Downloader</b> của AFTVnews.</li><li>Mở Downloader, gõ <b>honggame.store/tv</b> rồi bấm <b>Go</b>.</li><li>Tải xong bấm <b>Cài đặt</b>. TV hỏi thì bật <b>Cho phép cài app từ Downloader</b> rồi bấm lại.</li><li>Mở app <b>Hóng Sub TV</b>, bấm <b>Cho phép hiện trên app khác</b>, rồi <b>Bật phụ đề</b>.</li><li>Quay lại đây bấm <b>Tìm TV</b>.</li></ol>'); },true);
   function tvIn(){ A.save('n1TvAsked',1); }
   KEY.tvok=function(){ if(hasTv()){ WH=''; setWhere('tv'); stack=[]; go('home'); } else toast('Chưa nối TV nào. Làm xong các bước ở trên rồi bấm Xong.',true); };
   KEY.tvno=function(){ setWhere('ip'); stack=[]; go('home'); };

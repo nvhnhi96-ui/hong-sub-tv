@@ -447,3 +447,14 @@ if t.count(sub_once) < 1: die('ban1: glossExact not found')
 t = t.replace(sub_once, "window.hsEnW=function(w){ try{ return !DICT.common||LG()!=='en'?0:enWordish(String(w).toLowerCase())?1:-1; }catch(e){ return 0; } };\nwindow.hsLblKnown=function(x){ try{ return !!glossExact(x); }catch(e){ return false; } };\n" + sub_once, 1)
 # a label known whole has no letter missing: its box is not stretched over the icon beside it
 rep("if(k5.lx!=null&&(e5=r.x-k5.lx)>", "if(k5.lx!=null&&!(E.length===1&&window.hsLblKnown(it.en))&&(e5=r.x-k5.lx)>")
+
+# ---------------------------------------------------------------- the old pages (29/12/2026): the code that only wrote their texts
+# (ios/oldui.py takes their markup). The engine goes on calling these by name
+cut_range("/* ---------- how to put the TV app on each kind of TV ---------- */", "  window.hsTvGuide=open;\n})();")
+rep("  window.hsTvGuide=open;\n})();", "")
+for fn in ('readyUi', 'quickUi', 'aiSum', 'fullGamesUi', 'psSteps', 'tmUi', 'tmPlayedUi', 'mainWhoUi', 'hocShow', 'mpVerInit', 'rail'):
+    set_fn(fn, 'function %s(){}' % fn)
+set_fn('gfBarUi', 'function gfBarUi(){}')
+set_fn('fullGamesDraw', 'function fullGamesDraw(){}')
+t, _n = re.subn(r"c\.innerHTML='<h2>Dùng Hóng Sub trên điện thoại</h2>'(?:[^;']|'(?:[^'\\]|\\.)*')*;", "c.innerHTML='';", t)
+if _n < 1: die('ban1: the phone card was not found')
