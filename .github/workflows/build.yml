@@ -184,7 +184,7 @@ jobs:
           path: out
 
   windows:
-    needs: [ rp-helper ]
+    needs: [ rp-helper, android, webos ]   # android, webos: a test build (any other branch) carries the TV apps of the same build
     runs-on: windows-latest
     defaults:
       run:
@@ -243,6 +243,21 @@ jobs:
           cp "$RUNNER_TEMP"/noi-out/*.ipk assets/hong-sub-noi.ipk
           ls -la assets/hong-sub-noi.ipk
 
+      # 26/12/2026: a test build carries its own TV apps (assets/thu): TV LG gets that one from "Cài lên TV", an Android TV opens
+      # <this computer>:8767/tv in Downloader. Nothing of it is in a build from main
+      - uses: actions/download-artifact@v4
+        if: github.ref != 'refs/heads/main'
+        with: { name: android, path: thu-app }
+      - uses: actions/download-artifact@v4
+        if: github.ref != 'refs/heads/main'
+        with: { name: webos, path: thu-app }
+      - name: TV apps for a test build
+        if: github.ref != 'refs/heads/main'
+        shell: bash
+        run: |
+          mkdir -p assets/thu && cp ../thu-app/hong-sub-tv.apk assets/thu/tv.apk && cp ../thu-app/hong-sub-lg.ipk assets/thu/lg.ipk && cp ../thu-app/hong-sub-samsung.wgt assets/thu/samsung.wgt
+          ls -la assets/thu
+
       # 25/12/2026 (shop: "tại sao k phân biệt dc nhánh thử và nhánh chính"): a build from any branch but main says so,
       # in the app (red "BẢN THỬ") and in the file's name
       - name: Mark a test build
@@ -251,6 +266,8 @@ jobs:
         run: |
           grep -q "var HS_THU='';" app/index.html
           sed -i "s/var HS_THU='';/var HS_THU='1.0.${{ github.run_number }}';/" app/index.html
+          grep -q "var LITE_SRC='https://raw.githubusercontent.com/nvhnhi96-ui/hong-sub-tv/main/webos/';" app/index.html
+          sed -i "s#hong-sub-tv/main/webos/';#hong-sub-tv/${{ github.ref_name }}/webos/';#" app/index.html
           npm pkg set build.win.artifactName="hong-sub-THU-1.0.${{ github.run_number }}.exe"
 
       - name: Build installer
@@ -273,6 +290,8 @@ jobs:
           if (-not $pic) { Write-Host 'PS picture test missing'; exit 1 }
           $j = $pic.Matches[0].Groups[1].Value | ConvertFrom-Json
           if ($j.decodedFrames -lt 5 -or $j.split -lt 1) { Write-Host "PS picture test failed: $($pic.Line)"; exit 1 }
+          # 29/12/2026: the same pictures through the picture's own thread (the way used while playing)
+          if (-not $j.vwOk -or $j.vwFrames -lt 5) { Write-Host "PS picture thread test failed: $($pic.Line)"; exit 1 }
           # 25/12/2026: the reader outside the page must be the one used, read right, find lines cut at the edge, and hand over to the page's own
           $rd = Select-String -Path "$env:HS_SELFTEST_OUT\log.txt" -Pattern '^read test (.*)$' | Select-Object -Last 1
           if (-not $rd) { Write-Host 'reader test missing'; exit 1 }

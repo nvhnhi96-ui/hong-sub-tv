@@ -1,4 +1,5 @@
 import UIKit
+import AVFoundation
 import WebKit
 import os
 import CryptoKit
@@ -138,7 +139,19 @@ final class MainViewController: UIViewController, WKScriptMessageHandler, WKNavi
         NSLayoutConstraint.activate(safeCons)
         UIApplication.shared.isIdleTimerDisabled = true   // the phone stays awake while translating
         NotificationCenter.default.addObserver(self, selector: #selector(leftApp), name: UIApplication.didEnterBackgroundNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(soundCut(_:)), name: AVAudioSession.interruptionNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(soundBack), name: UIApplication.didBecomeActiveNotification, object: nil)
         load()
+    }
+
+    /* 28/12/2026: a phone call, Siri or an alarm takes the sound away; iOS does not give it back by itself */
+    @objc private func soundCut(_ n: Notification) {
+        guard let v = n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt, AVAudioSession.InterruptionType(rawValue: v) == .ended else { return }
+        DispatchQueue.main.async { self.soundBack() }
+    }
+    @objc private func soundBack() {
+        try? AVAudioSession.sharedInstance().setActive(true)
+        if web != nil { web.evaluateJavaScript("window.hsSoundBack&&window.hsSoundBack()", completionHandler: nil) }
     }
 
     private func load() {

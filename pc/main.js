@@ -231,6 +231,7 @@ function rectAsk() {
 }
 /* "Đè chữ Việt lên phụ đề gốc": the subtitle bar sits exactly over the game's own subtitle area */
 let subPlace = null;
+let subOldN = 0;   /* how many earlier lines stand above the newest one (26/12/2026): the window over the English grows upwards for them */
 let subSize = 28;   /* "Cỡ chữ" on the computer: bigger letters over the original subtitle need a bigger window */
 function applyPlace() {
   if (!overlay || overlay.isDestroyed() || moveMode) return;
@@ -248,9 +249,12 @@ function applyPlace() {
     let left = cx - bw / 2;
     if (subPlace.spot && subPlace.al === 'l') left = b.x + subPlace.x * b.width;
     if (subPlace.spot && subPlace.al === 'r') left = b.x + (subPlace.x + subPlace.w) * b.width - bw;
-    overlay.setBounds({ x: Math.round(Math.max(b.x, Math.min(b.x + b.width - bw, left))), y: Math.round(cy - bh / 2),
-      width: bw, height: bh });
-    overlay.webContents.send('sub', { cover: true, spot: !!subPlace.spot, al: subPlace.al, fs: subPlace.spot ? Math.max(9, Math.round((subPlace.fz > 0 ? subPlace.fz : subPlace.lh * 0.82) * b.height)) : 0 });   // fz: the letters measured on the picture, in the app's font
+    const fpx = subPlace.spot ? (subPlace.fz > 0 ? subPlace.fz : subPlace.lh * 0.82) * b.height * Math.max(0.4, Math.min(2.5, subSize / 28)) : subSize;
+    let oh = subOldN > 0 ? Math.round(subOldN * fpx * 0.78 * 1.28 + 3) : 0, ow = bw;
+    if (oh) { oh = Math.min(oh, Math.max(0, Math.round(cy - bh / 2 - b.y))); ow = Math.max(bw, Math.round(Math.min(pct, 0.8) * b.width)); if (subPlace.al !== 'l' || !subPlace.spot) left = Math.max(b.x, Math.min(b.x + b.width - ow, cx - ow / 2)); }
+    overlay.setBounds({ x: Math.round(Math.max(b.x, Math.min(b.x + b.width - ow, left))), y: Math.round(cy - bh / 2) - oh,
+      width: ow, height: bh + oh });
+    overlay.webContents.send('sub', { cover: true, bw: ow > bw ? bw : 0, spot: !!subPlace.spot, al: subPlace.al, fs: subPlace.spot ? Math.max(9, Math.round((subPlace.fz > 0 ? subPlace.fz : subPlace.lh * 0.82) * b.height)) : 0 });   // fz: the letters measured on the picture, in the app's font
   } else {
     overlay.setBounds(overlayBounds());
     overlay.webContents.send('sub', { cover: false });
@@ -1055,18 +1059,23 @@ function setupIpc() {
       const t0 = Date.now(), wait = setInterval(() => { if ((next >= ips.length && open === 0) || Date.now() - t0 > 9000) { clearInterval(wait); setTimeout(() => resolve(Object.values(found)), 900); } }, 200);
     }, 1800);
   }));
-  function tvHttp(ip, pathname, body) {
+  /* the colours behind the erased letters go 10 times a second: one connection kept open for them, not a new one each time (27/12/2026) */
+  let tvKeep = null;
+  function tvHttp(ip, pathname, body, again) {
     return new Promise((resolve) => {
       const http = require('http');
+      const keep = !again && !!body && body.kind === 'er';
+      if (keep && !tvKeep) tvKeep = new http.Agent({ keepAlive: true, maxSockets: 2, maxFreeSockets: 1, timeout: 8000 });
       if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(String(ip || ''))) return resolve({ ok: false, err: 'ip' });
       const data = body ? Buffer.from(JSON.stringify(body)) : null;
       const req = http.request({ host: ip, port: 8765, path: pathname, method: data ? 'POST' : 'GET', timeout: 3000,
-        headers: data ? { 'Content-Type': 'application/json', 'Content-Length': data.length } : {} }, (res) => {
+        ...(keep ? { agent: tvKeep } : {}),
+        headers: data ? { 'Content-Type': 'application/json', 'Content-Length': data.length, ...(keep ? { 'X-HS-Keep': '1' } : {}) } : {} }, (res) => {
         let t = ''; res.on('data', (c) => { t += c; });
         res.on('end', () => { try { resolve(Object.assign({ ok: res.statusCode === 200 }, JSON.parse(t || '{}'))); } catch (e) { resolve({ ok: res.statusCode === 200 }); } });
       });
       req.on('timeout', () => { req.destroy(); resolve({ ok: false, err: 'timeout' }); });
-      req.on('error', (e) => resolve({ ok: false, err: e.code || e.message }));
+      req.on('error', (e) => { if (keep && req.reusedSocket) { tvHttp(ip, pathname, body, true).then(resolve); return; } resolve({ ok: false, err: e.code || e.message }); });   /* the TV had just closed the kept connection: once more on a new one */
       if (data) req.write(data);
       req.end();
     });
@@ -1100,6 +1109,7 @@ function setupIpc() {
   ipcMain.handle('zones-panel', (e, on) => { cfg.zonesHidden = !on; saveCfg(); zonesVisible(); return true; });
   ipcMain.on('sub', (e, payload) => {
     if (overlay && !overlay.isDestroyed()) overlay.webContents.send('sub', payload);
+    if (payload && payload.html !== undefined) { const on = payload.old ? +payload.oldN || 0 : 0; if (on !== subOldN) { subOldN = on; if (subPlace) applyPlace(); } }
     if (payload && +payload.size >= 8 && +payload.size !== subSize) { subSize = +payload.size; if (subPlace) applyPlace(); }   /* Cỡ chữ changed: resize the box over the original */
   });
   ipcMain.on('overlay', (e, cmd) => overlayCmd(cmd));
@@ -1281,7 +1291,7 @@ function setupIpc() {
     const all = require('./lg').homeIps(tvIp);
     const a = await pcAddr(tvIp);
     const pre = tvIp.split('.').slice(0, 3).join('.') + '.';
-    return { ip: a ? a.split(':')[0] : (all[0] || ''), port: a ? +a.split(':')[1] : 0, all, sameNet: tvIp ? all.some((x) => x.startsWith(pre)) : null };
+    return { ip: a ? a.split(':')[0] : (all[0] || ''), port: a ? +a.split(':')[1] : 0, thu: fs.existsSync(path.join(ROOT, 'assets', 'thu', 'tv.apk')), all, sameNet: tvIp ? all.some((x) => x.startsWith(pre)) : null };
   });
   ipcMain.handle('update', () => checkUpdate());
   /* what changed: the change notes between this version and the newest one (or the latest changes up to this version) */

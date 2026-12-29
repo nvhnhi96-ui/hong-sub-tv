@@ -54,12 +54,12 @@ final class GameSound {
     void start() {
         if (on) return;
         on = true;
-        Thread t = new Thread(this::loop, "hongsub-sound");
+        /* 26/12/2026: only the door is open: one sleeping thread with a small stack, woken by a packet. The decoder, the speaker, the
+           store and the two other threads come with the first packet and go 5 s after the last one. The door itself stays: Hóng Sub
+           starts sending the sound without asking first (every version in use does), so without it the sound would never start */
+        Thread t = new Thread(null, this::loop, "hongsub-sound", 65536);
         t.setDaemon(true);
         t.start();
-        Thread w = new Thread(this::idle, "hongsub-sound-idle");   // nothing for a while (the PS is off): let go of the speaker
-        w.setDaemon(true);
-        w.start();
     }
 
     void stop() {
@@ -71,8 +71,16 @@ final class GameSound {
     private void idle() {
         while (on) {
             try { Thread.sleep(2000); } catch (InterruptedException e) { return; }
-            if (lastAt != 0 && System.currentTimeMillis() - lastAt > 5000) { synchronized (this) { close(); } lastAt = 0; }
+            if (lastAt != 0 && System.currentTimeMillis() - lastAt > 5000) synchronized (this) { close(); lastAt = 0; watching = false; Diag.log("tiếng game: ngừng, đã trả loa và bộ giải mã"); return; }
         }
+    }
+    private boolean watching = false;
+    private void watch() {   // with the first packet: looks every 2 s whether the sound still comes
+        if (watching) return; watching = true;
+        Diag.log("tiếng game: bắt đầu nhận từ Hóng Sub");
+        Thread w = new Thread(null, this::idle, "hongsub-sound-idle", 65536);
+        w.setDaemon(true);
+        w.start();
     }
 
     private void loop() {
@@ -185,6 +193,7 @@ final class GameSound {
             player = new Thread(() -> play(tr, bps), "hongsub-sound-play");
             player.setDaemon(true);
             player.start();
+            watch();
             return true;
         } catch (Throwable e) {
             close();

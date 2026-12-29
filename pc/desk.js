@@ -31,6 +31,9 @@ function go(p){
   if(!TITLES[p]) p='choi';
   var inSet=inSetP(p); subOpen(inSet);
   document.querySelectorAll('.dk-nav button').forEach(function(b){ b.classList.toggle('on',b.dataset.p===p); if(b.dataset.p===p) b.setAttribute('aria-current','page'); else b.removeAttribute('aria-current'); });
+  /* 27/12/2026 21:03 (shop: the HDR sliders for the TV did nothing): the play page went display:none behind another page, the texts of the screen lost their size and were sent to the TV without
+     their patch, in a box of one colour. It keeps its size, out of sight, while another page is open */
+  var pc=document.getElementById('p-choi'); if(pc){ var r9=pc.getBoundingClientRect(); if(p!=='choi'&&pc.classList.contains('on')&&r9.width>200){ pc.style.setProperty('--lw',r9.width+'px'); pc.style.setProperty('--lh',r9.height+'px'); pc.classList.add('lay'); } else if(p==='choi') pc.classList.remove('lay'); }
   document.querySelectorAll('.dk-page').forEach(function(s){ s.classList.toggle('on',s.id==='p-'+p); });
   $('dkTitle').textContent=TITLES[p]; A.save('dkPage',p); if(inSet&&p!=='khac') A.save('dkSet',p);
   document.querySelector('.dk-body').scrollTop=0;
@@ -660,6 +663,8 @@ $('dkTzFind').onclick=function(){
     [].forEach.call($('dkTzList').querySelectorAll('[data-ip]'),function(el){ el.onclick=function(){ $('dkTzIp').value=el.getAttribute('data-ip'); tvCheck(); }; });
   });
 };
+/* its own (28/12/2026): the one of the LG part is not seen here, a failed install stopped with "tvRep is not defined" before its message was shown */
+function tvRep(k,err){ try{ if(window.hsRep&&window.hsRep.tv) window.hsRep.tv(k,err); }catch(e){} }
 $('dkTzGo').onclick=function(){
   if(busy) return;
   var ip=$('dkTzIp').value.trim();
@@ -710,6 +715,7 @@ refresh();
     document.querySelectorAll('[data-pcinfo]').forEach(function(el){ el.innerHTML=html; el.hidden=false; });
     ['hsTvGuidePcIp','dkTzPcIp'].forEach(function(id){ var el=document.getElementById(id); if(el) el.textContent=n.ip; });
     window.hsPcIp=n.ip;
+    var th=document.getElementById('knAndThu'); if(th){ th.hidden=!(n.thu&&n.port); document.getElementById('knAndThuUrl').textContent=n.ip+':'+n.port+'/tv'; }   /* 27/12/2026: a test build hands out its own TV app from this computer */
   }
   function look(){ var t=document.getElementById('hsTvIp'), z=document.getElementById('dkTzIp'), A=window.hsApi, sam=A&&A.tvType&&A.tvType()==='samsung';
     var tv=sam?((z&&z.value.trim())||(t&&t.value.trim())):((t&&t.value.trim())||(z&&z.value.trim()));   /* the TV being set up decides which of this computer's addresses to show */
@@ -742,7 +748,7 @@ refresh();
 
 /* ---------- Mac ---------- */
 (function(){
-  var D=window.hsDeskApi; if(!D||D.platform!=='darwin') return;
+  var D=window.hsDeskApi, A=window.hsApi; if(!D||D.platform!=='darwin') return;   /* A: 28/12/2026, the messages of the screen permission stopped with "A is not defined" */
   document.documentElement.classList.add('hs-mac');
   var $=function(id){return document.getElementById(id);};
   /* PS5 on a Mac: Sony's PS Remote Play for Mac, Hóng Sub reads its window */
