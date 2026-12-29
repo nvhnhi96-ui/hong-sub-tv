@@ -423,14 +423,6 @@ window.hsKept={ add:tmAdd,
   count:function(){ if(AIK.t){ clearTimeout(AIK.t); aikSave(); } var n=0, b=0; return this.all(function(c){ var v=String(c.value||''); b+=v.length*2; try{ n+=Object.keys(JSON.parse(v)).length; }catch(e){} }).then(function(){ return {n:n,mb:b/1048576}; }); },
   clear:function(){ if(AIK.t) clearTimeout(AIK.t); AIK={sig:'',m:{},t:0}; return this.all(function(c){ c.delete(); }); }};
 function aikSave(){""")
-# 29/12/2026 (shop, GTA VI's main menu on the iPhone: "7 Cửa hàng", "3 Giúp một", the icons wiped): Apple's reader gives the
-# icon before a menu label as a letter or a digit. With no library for the game nothing put it right (the store's labels
-# did). When what follows is a label known here ("Shop", "Settings") and the whole is not, the text starts at the label:
-# the icon, or a real number, stays as it is in the picture
-rep("          wx0=Math.max(b.x,ws[i][2]*W-b.h*0.22); break; } }", """          wx0=Math.max(b.x,ws[i][2]*W-b.h*0.22); break; } }
-      if(!cut&&ws.length>1&&ws.length<6&&window.hsLblKnown){ for(var i2=1;i2<Math.min(3,ws.length);i2++){ var jk=s.slice(0,ws[i2][0]).trim(), lb=s.slice(ws[i2][0]).trim();
-        if(jk.length>5||!/^[A-Z][A-Za-z]/.test(lb)||jk.split(/\\s+/).some(function(q){ return q.length>3||/^[A-Z][a-z]+$/.test(q)||/^(a|an|my|to|in|on|no|the|new|all|off|out|up)$/i.test(q); })) continue;
-        if(window.hsLblKnown(lb)&&!window.hsLblKnown(s.trim())){ cut=ws[i2][0]; var nx=Math.max(b.x,ws[i2][2]*W-b.h*0.12); b.w-=nx-b.x; b.x=nx; wx0=nx; break; } } }""")
 # 29/12/2026 (seen by running Apple's reader itself on drawn screens, ios/test/vision): it gives some English labels in
 # Russian letters that look the same ("Мар", "MAР"), which no list and no translation knows; and an icon beside a label it
 # does not know as a digit or a letter ("8 PAUSE", "RADIO MENU •9"). The letters are put back; a lone sign before a label
@@ -438,14 +430,26 @@ rep("          wx0=Math.max(b.x,ws[i][2]*W-b.h*0.22); break; } }", """          
 # a label, a dot or an open bracket with one letter or digit
 rep("    var s=String(l.t||''), cut=0, wx0=null, wx1=null, ws=l.w||[];", """    var s=natLatin(String(l.t||'')), cut=0, cutE=0, wx0=null, wx1=null, ws=l.w||[];
     if(!b.rot&&ws.length>1){ var tl0=/\\s*[•·●○◦◉(\\[{]\\s*[A-Za-z0-9]?\\s*$/.exec(s), ke=ws.length-1; if(tl0&&/[A-Za-z]{2}\\s*$/.test(s.slice(0,tl0.index))){ while(ke>0&&ws[ke][0]>=tl0.index) ke--; if(ke<ws.length-1&&ws[ke][1]<=tl0.index){ ws=ws.slice(0,ke+1); s=s.slice(0,tl0.index); cutE=1; b.w=Math.max(b.h,Math.min(b.x+b.w,ws[ke][3]*W+b.h*0.12)-b.x); } } }""")
-rep("      for(var k=ws.length-1;k>=0;k--){ var w2=s.slice(ws[k][0],ws[k][1]);", """      if(!cut&&ws.length>1&&ws.length<7){ var j0=s.slice(0,ws[1][0]).trim(), lb0=s.slice(ws[1][0]).trim(), lc=lb0.replace(/\\s+/g,' ').length, cw=(ws[ws.length-1][3]-ws[1][2])/Math.max(1,lc);
-        if(/^[A-Za-z0-9]$/.test(j0)&&!/^[AI]$/.test(j0)&&/^[A-Z][A-Za-z]/.test(lb0)&&ws[0][3]-ws[0][2]>cw*1.75){ cut=ws[1][0]; var nx0=Math.max(b.x,ws[1][2]*W-b.h*0.12); b.w-=nx0-b.x; b.x=nx0; wx0=nx0; } }
-      for(var k=ws.length-1;k>=0;k--){ var w2=s.slice(ws[k][0],ws[k][1]);""")
+rep("      for(var k=ws.length-1;k>=0;k--){ var w2=s.slice(ws[k][0],ws[k][1]);", """      for(var k=ws.length-1;k>=0;k--){ var w2=s.slice(ws[k][0],ws[k][1]);""")
 rep("async function natItems(src,W,H,fast,ico){", """var LATK={'А':'A','В':'B','Е':'E','К':'K','М':'M','Н':'H','О':'O','Р':'P','С':'C','Т':'T','У':'Y','Х':'X','І':'I','Ј':'J','Ѕ':'S','а':'a','е':'e','о':'o','р':'p','с':'c','у':'y','х':'x','і':'i','ј':'j','ѕ':'s'};
 function natLatin(s){ if(vLang==='ru'||!/[\\u0400-\\u04FF]/.test(s)) return s; return s.replace(/\\S+/g,function(w){ var o=''; for(var i=0;i<w.length;i++){ var c=w[i]; if(/[\\u0400-\\u04FF]/.test(c)){ if(!LATK[c]) return w; c=LATK[c]; } o+=c; } return o; }); }
+""" + (ROOT / 'ios' / 'icocut.js').read_text(encoding='utf-8') + """
+if(/[?&]hstest\\b/.test(location.search)) window.__natItems=natItems;
 async function natItems(src,W,H,fast,ico){""")
+rep("    var tl=[l.tl[0]*W,l.tl[1]*H], tr=[l.tr[0]*W,l.tr[1]*H], bl=[l.bl[0]*W,l.bl[1]*H], br=[l.br[0]*W,l.br[1]*H];", """    l.t=natLatin(String(l.t||'')); var IC=null; try{ if(Math.abs(l.tr[1]-l.tl[1])*H<(l.bl[1]-l.tl[1])*H*0.3) IC=natIco(src,W,H,l); }catch(e){} if(IC){ var iq=IC.w[0][2], iz=IC.w[IC.w.length-1][3]; l=Object.assign({},l,{t:IC.t,w:IC.w,tl:[IC.xl!=null?iq:l.tl[0],l.tl[1]],bl:[IC.xl!=null?iq:l.bl[0],l.bl[1]],tr:[IC.xr!=null?iz:l.tr[0],l.tr[1]],br:[IC.xr!=null?iz:l.br[0],l.br[1]]}); }
+    var TR=null; try{ TR=natTrim(l); }catch(e){} if(TR){ var tq=TR.w[0][2], tz=TR.w[TR.w.length-1][3]; l=Object.assign({},l,{t:TR.t,w:TR.w}); if(TR.a){ l.tl=[Math.max(tq,l.tl[0]),l.tl[1]]; l.bl=[Math.max(tq,l.bl[0]),l.bl[1]]; } if(TR.b){ l.tr=[Math.min(tz,l.tr[0]),l.tr[1]]; l.br=[Math.min(tz,l.br[0]),l.br[1]]; } }
+    var tl=[l.tl[0]*W,l.tl[1]*H], tr=[l.tr[0]*W,l.tr[1]*H], bl=[l.bl[0]*W,l.bl[1]*H], br=[l.br[0]*W,l.br[1]*H];""")
+rep("    if(b.w<4||b.h<4) return;\n    var s=natLatin(", "    if(IC){ if(IC.xl!=null&&b.x<IC.xl){ b.w-=IC.xl-b.x; b.x=IC.xl; } if(IC.xr!=null&&b.x+b.w>IC.xr) b.w=IC.xr-b.x; }\n    if(b.w<4||b.h<4) return;\n    var s=natLatin(")
+# 29/12/2026 (shop, GTA VI's main menu on the iPhone: "7 Cửa hàng", "3 Giúp một", the icons wiped): Apple's reader gives the
+# icon before a menu label as a letter or a digit. With no library for the game nothing put it right (the store's labels
+# did). When what follows is a label known here ("Shop", "Settings") and the whole is not, the text starts at the label:
+# the icon, or a real number, stays as it is in the picture
+rep("          wx0=Math.max(b.x,ws[i][2]*W-b.h*0.22); break; } }", """          wx0=Math.max(b.x,ws[i][2]*W-b.h*0.22); break; } }
+      if(!cut&&ws.length>1&&ws.length<6&&window.hsLblKnown){ for(var i2=1;i2<Math.min(3,ws.length);i2++){ var jk=s.slice(0,ws[i2][0]).trim(), lb=s.slice(ws[i2][0]).trim();
+        if(jk.length>5||!/^[A-Z][A-Za-z]/.test(lb)||jk.split(/\\s+/).some(function(q){ return q.length>3||q.length>1&&window.hsEnW&&window.hsEnW(q)>0||/^[A-Z][a-z]+$/.test(q)||/^(a|an|my|to|in|on|no|the|new|all|off|out|up)$/i.test(q); })) continue;
+        if(window.hsLblKnown(lb)&&!window.hsLblKnown(s.trim())){ cut=ws[i2][0]; var nx=Math.max(b.x,ws[i2][2]*W-b.h*0.12); b.w-=nx-b.x; b.x=nx; wx0=nx; break; } } }""")
 sub_once = "function glossExact("
 if t.count(sub_once) < 1: die('ban1: glossExact not found')
-t = t.replace(sub_once, "window.hsLblKnown=function(x){ try{ return !!glossExact(x); }catch(e){ return false; } };\n" + sub_once, 1)
+t = t.replace(sub_once, "window.hsEnW=function(w){ try{ return !DICT.common||LG()!=='en'?0:enWordish(String(w).toLowerCase())?1:-1; }catch(e){ return 0; } };\nwindow.hsLblKnown=function(x){ try{ return !!glossExact(x); }catch(e){ return false; } };\n" + sub_once, 1)
 # a label known whole has no letter missing: its box is not stretched over the icon beside it
 rep("if(k5.lx!=null&&(e5=r.x-k5.lx)>", "if(k5.lx!=null&&!(E.length===1&&window.hsLblKnown(it.en))&&(e5=r.x-k5.lx)>")
