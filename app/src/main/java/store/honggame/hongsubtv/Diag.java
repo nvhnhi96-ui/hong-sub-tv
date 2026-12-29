@@ -270,12 +270,24 @@ final class Diag {
         }, "hongsub-report").start();
     }
 
-    /** 29/12/2026: "Không gửi" on the iPhone: this TV sends no report by itself either; the button pressed by hand still does */
-    private static volatile int quiet = -1;
-    static void quiet(Context c, boolean on) {
-        if (quiet == (on ? 1 : 0)) return;
-        quiet = on ? 1 : 0;
-        try { sp(c.getApplicationContext()).edit().putBoolean("noRep", on).apply(); } catch (Throwable ignored) { }
+    /** 29/12/2026: "Không gửi" in Hóng Sub for iPhone and iPad (messages with nrp): while this TV works with that iPhone it sends no
+     *  report by itself; the button pressed by hand still does. Another Hóng Sub (Windows, Mac, Android, web: no nrp) puts it back */
+    private static int quiet = -1;
+    private static String quietBy = "";
+    static synchronized void quiet(Context c, JSONObject j) {
+        try {
+            SharedPreferences p = sp(c.getApplicationContext());
+            if (quiet < 0) { quiet = p.getBoolean("noRep", false) ? 1 : 0; quietBy = p.getString("noRepBy", ""); }
+            String sd = j.optString("snd", "");
+            int v = quiet;
+            if (j.has("nrp")) v = j.optInt("nrp", 0) == 1 ? 1 : 0;
+            else if (quiet == 1 && !sd.isEmpty() && !sd.equals(quietBy) && j.optString("kind", "").matches("(sub|hb|ctl)?")) v = 0;
+            else return;
+            if (v == quiet && (v == 0 || sd.equals(quietBy))) return;
+            quiet = v;
+            if (v == 1) quietBy = sd;
+            p.edit().putBoolean("noRep", v == 1).putString("noRepBy", quietBy).apply();
+        } catch (Throwable ignored) { }
     }
 
     private static boolean send(Context ac, String kind, String head, String text) {

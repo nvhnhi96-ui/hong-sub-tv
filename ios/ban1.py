@@ -480,3 +480,5 @@ rep("Đang đọc trên máy tính: chọn \"Đọc ở\" là TV hoặc cả hai
 rep("Nên cắm dây mạng cho PS5 (hoặc cho máy tính), để ", "Nên cắm dây mạng cho PS5, để ")
 rep(" mà màn hình chính có chữ <b>Android TV</b> hoặc <b>Google TV</b>, hoặc có cửa hàng <b>Google Play (CH Play)</b>, là Android TV.", " mà màn hình chính có chữ <b>Android TV</b> hoặc <b>Google TV</b> thì chọn Android TV.")
 rep("Úp điện thoại xuống bàn: màn hình tắt hẳn.<br>Chạm 2 lần để mở lại.<br><br>Đừng bấm nút nguồn: khoá máy là ngừng dịch.</div>';", "'+(window.HSIOS&&HSIOS.pad?'':'Úp iPhone xuống bàn: màn hình tắt hẳn.<br>')+'Chạm 2 lần để mở lại.<br><br>Đừng bấm nút nguồn: khoá máy là ngừng dịch.</div>';")
+# the light TV app (webos/lite.html) gets only the drawings: the choice goes with them too
+rep("  o.snd=TV_SND; if(S.lanPc) o.pc=S.lanPc; o.mid=", "  o.snd=TV_SND; o.nrp=(function(g){ return g&&g.srv()?0:1; })(window.hsGate); if(S.lanPc) o.pc=S.lanPc; o.mid=")
