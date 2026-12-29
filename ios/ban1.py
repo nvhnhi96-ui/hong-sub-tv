@@ -473,3 +473,10 @@ rep("""  {en:'Grab the map. We head north at dawn.',vi:'Cầm lấy bản đồ.
   {en:'The old lighthouse is just over that hill.',vi:'Ngọn hải đăng cũ ở ngay sau ngọn đồi kia.'},
   {en:'When this is over, dinner is on me.',vi:'Xong vụ này tôi mời cơm tối.'}
 ];""")
+
+# words of the computer's app left in the iPhone's (29/12/2026, found by pressing every button)
+rep("'Giống phụ đề trên '+(PH?'điện thoại':'máy tính')+", "'Giống phụ đề trên iPhone này'+")
+rep("Đang đọc trên máy tính: chọn \"Đọc ở\" là TV hoặc cả hai để nghe trên TV.", "Đang đọc trên iPhone: chọn Trên TV hoặc cả hai để nghe trên TV.")
+rep("Nên cắm dây mạng cho PS5 (hoặc cho máy tính), để ", "Nên cắm dây mạng cho PS5, để ")
+rep(" mà màn hình chính có chữ <b>Android TV</b> hoặc <b>Google TV</b>, hoặc có cửa hàng <b>Google Play (CH Play)</b>, là Android TV.", " mà màn hình chính có chữ <b>Android TV</b> hoặc <b>Google TV</b> thì chọn Android TV.")
+rep("Úp điện thoại xuống bàn: màn hình tắt hẳn.<br>Chạm 2 lần để mở lại.<br><br>Đừng bấm nút nguồn: khoá máy là ngừng dịch.</div>';", "'+(window.HSIOS&&HSIOS.pad?'':'Úp iPhone xuống bàn: màn hình tắt hẳn.<br>')+'Chạm 2 lần để mở lại.<br><br>Đừng bấm nút nguồn: khoá máy là ngừng dịch.</div>';")
