@@ -338,6 +338,21 @@ def do_ban_thu():
         print('   group', g['attributes']['name'], sorted((x['attributes']['version'] for x in l), reverse=True)[:4])
 
 
+def do_gan_ban():
+    """the build the shop has tried (banThu.build in metadata.json, and no other) on the App Store version. Submits nothing"""
+    want = M['banThu']['build']
+    v = version()
+    bs = call('GET', '/v1/builds', params={'filter[app]': APP, 'filter[version]': want, 'limit': 5})['data']
+    if len(bs) != 1 or bs[0]['attributes']['version'] != want or bs[0]['attributes']['processingState'] != 'VALID':
+        raise RuntimeError('build %s not ready' % want)
+    call('PATCH', '/v1/appStoreVersions/%s/relationships/build' % v['id'], {'data': {'type': 'builds', 'id': bs[0]['id']}})
+    now = call('GET', '/v1/appStoreVersions/%s/build' % v['id'])['data']
+    a = call('GET', '/v1/appStoreVersions/' + v['id'])['data']['attributes']
+    print('   ATTACHED', now['attributes']['version'], '| encryption', now['attributes'].get('usesNonExemptEncryption'), '| version', a.get('versionString'), a.get('appStoreState'), a.get('releaseType'))
+    d = call('GET', '/v1/appStoreVersions/%s/appStoreReviewDetail' % v['id'])['data']['attributes']
+    print('   NOTES', len(d.get('notes') or ''), 'same as metadata.json:', (d.get('notes') or '').strip() == M['review']['notes'].strip())
+
+
 def do_build():
     v = version()
     for i in range(40):
