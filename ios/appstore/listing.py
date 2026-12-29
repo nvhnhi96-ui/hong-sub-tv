@@ -320,14 +320,21 @@ def do_build():
 def do_ban_rieng():
     """30/12/2026 (Nhi: "1278 đưa tôi thử", "k thấy 1278"): one named build into the shop's own private group. His iPhone is in it; the group
     of the customers is never touched: the group must be the small one, without a public link"""
-    want = (HERE / 'ban-rieng.txt').read_text().strip()
+    want = os.environ.get('WANT_BUILD') or (HERE / 'ban-rieng.txt').read_text().strip()
     g = [g for g in call('GET', '/v1/apps/%s/betaGroups' % APP, params={'limit': 50})['data'] if g['attributes']['name'] == 'Ban thu rieng']
     if len(g) != 1 or g[0]['attributes'].get('publicLinkEnabled'):
         raise RuntimeError('khong dung nhom rieng')
     if len(call('GET', '/v1/betaGroups/%s/relationships/betaTesters' % g[0]['id'], params={'limit': 50})['data']) > 5:
         raise RuntimeError('nhom dong hon mong doi, dung lai')
-    b = call('GET', '/v1/builds', params={'filter[app]': APP, 'filter[version]': want, 'sort': '-uploadedDate', 'limit': 1})['data'][0]
-    if b['attributes']['version'] != want or b['attributes']['processingState'] != 'VALID':
+    b = None
+    for i in range(80):   # Apple lists a new upload after some minutes and then works on it
+        bs = call('GET', '/v1/builds', params={'filter[app]': APP, 'filter[version]': want, 'sort': '-uploadedDate', 'limit': 1})['data']
+        b = bs[0] if bs else None
+        if b and b['attributes']['processingState'] != 'PROCESSING':
+            break
+        print('   cho Apple xu ly ban', want)
+        time.sleep(30)
+    if not b or b['attributes']['version'] != want or b['attributes']['processingState'] != 'VALID':
         raise RuntimeError('ban chua san sang')
     for loc in ('vi', 'en-US'):
         try:
