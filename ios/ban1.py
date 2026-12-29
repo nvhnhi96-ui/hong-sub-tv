@@ -385,3 +385,16 @@ rep("(d.r||[]).forEach(function(l){ tmPutLocal(", "d.r=(d.r||[]).filter(function
 rep("if(!row) return null;\n      var g=typeof row[8]==='string'?row[8]:'';", "if(!row||!khoOk(row[8])) return null;\n      var g=typeof row[8]==='string'?row[8]:'';")
 first_line('khoWarm', "if(S.tm&&S.tm.g&&!khoOk(S.tm.name||S.tm.g)) return;")
 first_line('tmAdd', "if(!khoOk(S.tm.name||S.tm.g)){ if(S.tm.g&&en&&vi&&!creditPair(en,vi)) tmPutLocal(kind,en,String(vi),who,gd,0); return; }")
+# 29/12/2026 (shop, GTA VI's main menu on the iPhone: "7 Cửa hàng", "3 Giúp một", the icons wiped): Apple's reader gives the
+# icon before a menu label as a letter or a digit. With no library for the game nothing put it right (the store's labels
+# did). When what follows is a label known here ("Shop", "Settings") and the whole is not, the text starts at the label:
+# the icon, or a real number, stays as it is in the picture
+rep("          wx0=Math.max(b.x,ws[i][2]*W-b.h*0.22); break; } }", """          wx0=Math.max(b.x,ws[i][2]*W-b.h*0.22); break; } }
+      if(!cut&&ws.length>1&&ws.length<6&&window.hsLblKnown){ for(var i2=1;i2<Math.min(3,ws.length);i2++){ var jk=s.slice(0,ws[i2][0]).trim(), lb=s.slice(ws[i2][0]).trim();
+        if(jk.length>5||!/^[A-Z][A-Za-z]/.test(lb)||jk.split(/\\s+/).some(function(q){ return q.length>3||/^[A-Z][a-z]+$/.test(q)||/^(a|an|my|to|in|on|no|the|new|all|off|out|up)$/i.test(q); })) continue;
+        if(window.hsLblKnown(lb)&&!window.hsLblKnown(s.trim())){ cut=ws[i2][0]; var nx=Math.max(b.x,ws[i2][2]*W-b.h*0.12); b.w-=nx-b.x; b.x=nx; wx0=nx; break; } } }""")
+sub_once = "function glossExact("
+if t.count(sub_once) < 1: die('ban1: glossExact not found')
+t = t.replace(sub_once, "window.hsLblKnown=function(x){ try{ return !!glossExact(x); }catch(e){ return false; } };\n" + sub_once, 1)
+# a label known whole has no letter missing: its box is not stretched over the icon beside it
+rep("if(k5.lx!=null&&(e5=r.x-k5.lx)>", "if(k5.lx!=null&&!(E.length===1&&window.hsLblKnown(it.en))&&(e5=r.x-k5.lx)>")
