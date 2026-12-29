@@ -1242,6 +1242,11 @@ function newItem(b,last,l,gap){
   if(!/[.!?\u2026]["\u201d\u2019)]?$/.test(p)||!/^["\u201c(\[]?[A-Z0-9\u00c0-\u00dd\u0110]/.test(t)) return false;
   var h=Math.min(l.h,last.h), n=b.lines.length, g0=n>1?last.y-(b.lines[n-2].y+b.lines[n-2].h):null;
   return lineX0(l)-lineX0(b.lines[0])>h*0.9||g0!=null&&gap-g0>h*0.28&&gap>h*0.12; }
+/* 29/12/2026 (shop, thirteen pictures of GTA VI's map cards: the first line of a description drawn with the whole sentence, small, and under it "và phụ kiện giá rẻ." once more; "alike." answered with a stranger's line): the
+   second line of a paragraph starts in small letters under a line that has not ended, on the same left edge. Whatever stands beside it (a piece of the map read as a sign, which cut it off like a tab) or however the box round it was
+   measured (40 and 30 high for one size), it belongs to the line above */
+function runsOn(last,l){ var a=String(last.text||'').replace(/\uE000/g,'').trim(), b=String(l.text||'').replace(/\uE000/g,'').trim(), h=Math.min(last.h,l.h);
+  return !last.rot&&(!l.rot||Math.abs(l.rot.a)<0.08&&b.split(/\s+/).length<3)&&/^[a-z]/.test(b)&&!/[.!?:\u2026]["\u201d\u2019)]?$/.test(a)&&a.split(/\s+/).length>=3&&/[a-z]{2}/.test(a)&&Math.abs(lineX0(l)-lineX0(last))<h*0.7&&l.y>last.y+h*0.5; }
 function blockUp(items,wide,src){
   items.sort(function(a,b){return (a.y+a.h/2)-(b.y+b.h/2)||a.x-b.x;});
   /* the boxes of one row left to right (a box a little higher but further left, "PROGRESS" beside "/ WEAPONS",
@@ -1293,7 +1298,7 @@ function blockUp(items,wide,src){
       var overlap=Math.min(l.x+l.w,b.x+b.w)-Math.max(l.x,b.x);
       var aligned=Math.abs(l.x-b.x)<last.h*1.5||Math.abs((l.x+l.w/2)-(b.x+b.w/2))<last.h*1.5||Math.abs((l.x+l.w)-(b.x+b.w))<last.h*0.8;   /* left, centred, or right-aligned (a list of button hints on the right) */
       if(newItem(b,last,l,gap)) return;
-      if(gap>-last.h*0.3&&gap<last.h*0.55&&hr<1.3&&overlap>0&&aligned&&l.cl==null&&l.cr==null&&last.cl==null&&last.cr==null) best=b;   /* a tab of a tab bar is a text of its own */
+      if(gap>-last.h*0.3&&gap<last.h*0.55&&overlap>0&&(hr<1.6&&runsOn(last,l)||hr<1.3&&aligned&&l.cl==null&&l.cr==null&&last.cl==null&&last.cr==null)) best=b;   /* a tab of a tab bar is a text of its own */
     });
     if(best){ best.lines.push(l); var x2=Math.max(best.x+best.w,l.x+l.w), y2=l.y+l.h; best.x=Math.min(best.x,l.x); best.w=x2-best.x; best.h=y2-best.y; }
     else blocks.push({x:l.x,y:l.y,w:l.w,h:l.h,lines:[l]});
@@ -3189,7 +3194,10 @@ function zPrep(raw,icons){
 /* the PlayStation buttons, drawn by Hóng Sub the same way everywhere (white, like the game's own icons): the AI that
    looks at the picture names each button ([L3], [TOUCHPAD], [RIGHT]...) and the name becomes this picture */
 var BTN_NAMES='CROSS|CIRCLE|SQUARE|TRIANGLE|L1|R1|L2|R2|L3|R3|LSTICK|RSTICK|UP|DOWN|LEFT|RIGHT|DPAD|TOUCHPAD|OPTIONS|CREATE|SHARE|PS';
-function hasTok(v){ return new RegExp('\\[(?:'+BTN_NAMES+')\\]','i').test(String(v||'')); }
+/* 29/12/2026 (shop, picture 8: "Giữ [←] để mở radio" with the brackets drawn): a store's line may name the pad's arrows by their signs */
+var ARW={'←':'LEFT','⬅':'LEFT','◀':'LEFT','◄':'LEFT','→':'RIGHT','➡':'RIGHT','▶':'RIGHT','►':'RIGHT','↑':'UP','⬆':'UP','▲':'UP','↓':'DOWN','⬇':'DOWN','▼':'DOWN'};
+function btnArw(s){ s=String(s||''); return /[\u2190-\u2193\u2b05-\u2b07\u27a1\u25b2\u25b6\u25ba\u25bc\u25c0\u25c4]/.test(s)?s.replace(/[\[(【]\s*([\u2190-\u2193\u2b05-\u2b07\u27a1\u25b2\u25b6\u25ba\u25bc\u25c0\u25c4])\ufe0f?\s*[\])】]/g,function(m,a){ return '['+ARW[a]+']'; }):s; }
+function hasTok(v){ v=btnArw(v); return new RegExp('\\[(?:'+BTN_NAMES+')\\]','i').test(String(v||'')); }
 var BTNPIC={};
 function btnPic(t){
   if(BTNPIC[t]) return BTNPIC[t];
@@ -3223,7 +3231,7 @@ function btnPic(t){
 }
 /* [L3] [TOUCHPAD]... in a translation: {{1}}, {{2}}... with Hóng Sub's own button pictures */
 function zTok(vi){
-  var ic=[], v=String(vi||'').replace(new RegExp('\\[('+BTN_NAMES+'|X|O)\\]','gi'),function(m,t){ t=t.toUpperCase(); t={X:'CROSS',O:'CIRCLE',SHARE:'CREATE'}[t]||t; ic.push(btnPic(t)); return '{{'+ic.length+'}}'; });
+  var ic=[], v=btnArw(vi).replace(new RegExp('\\[('+BTN_NAMES+'|X|O)\\]','gi'),function(m,t){ t=t.toUpperCase(); t={X:'CROSS',O:'CIRCLE',SHARE:'CREATE'}[t]||t; ic.push(btnPic(t)); return '{{'+ic.length+'}}'; });
   return {vi:v,ic:ic};
 }
 window.hsBtn={tok:function(v){ return zTok(v); },html:function(t,ic){ return zIcHtml(t,ic); }};
@@ -3268,7 +3276,7 @@ function zIcFix(en,vi,ic){
 var TOKBTN={'✕':'CROSS','×':'CROSS','⨯':'CROSS','○':'CIRCLE','◯':'CIRCLE','⭘':'CIRCLE','□':'SQUARE','△':'TRIANGLE',L1:'L1',R1:'R1',L2:'L2',R2:'R2',L3:'L3',R3:'R3',LS:'L3',RS:'R3'};
 /* 7/12/2026 23:38 (shop, GTA VI: "STUDIO CHỤP ẢNH [SQUARE] CHỌN [CROSS] QUAY LẠI [CIRCLE]" on the hint bar): a translation
    that kept the button names in brackets shows the button's picture there, not the word */
-function escB(s){ return esc(String(s||'')).replace(new RegExp('\\[('+BTN_NAMES+')\\]','gi'),function(m,k){ return '<img class="hs-key" src="'+btnPic(k.toUpperCase())+'" alt="'+k+'">'; }); }
+function escB(s){ return esc(btnArw(s)).replace(new RegExp('\\[('+BTN_NAMES+')\\]','gi'),function(m,k){ return '<img class="hs-key" src="'+btnPic(k.toUpperCase())+'" alt="'+k+'">'; }); }
 function zIcHtml(t,ic){ return escB(String(t||'')).replace(/\{\{(\d+)\}\}/g,function(m,k){ var v=ic&&ic[+k-1]; if(!v) return ''; if(v.indexOf('t:')===0){ var bt=TOKBTN[v.slice(2).toUpperCase()]||TOKBTN[v.slice(2)]; return bt?'<img class="hs-key" src="'+btnPic(bt)+'" alt="'+esc(v.slice(2))+'">':'<span class="hs-key">'+esc(v.slice(2))+'</span>'; } return '<img class="hs-key" src="'+v+'" alt="">'; }); }
 function zIcText(t,ic,pic){ return String(t||'').replace(/\{\{(\d+)\}\}/g,function(m,k){ var v=ic&&ic[+k-1]; return !v?'':v.indexOf('t:')===0?v.slice(2):(pic||''); }).replace(/[ \t]{2,}/g,' ').replace(/ +\n|\n +/g,'\n').trim(); }
 /* how the original lines sit: lined up on the left, centred or on the right */
@@ -11342,7 +11350,11 @@ function fsStore(en){ var k=String(en||''), m=FSK.get(k), now=Date.now(); if(m&&
   if(!v){ v=fsGlossOrd(en)||''; if(v&&!hasTok(v)) v=caseFix(en,v); }   /* 26/12/2026: capitals as in the game here too ("Tốc độ bám dọc" stood among "Tốc Độ Bám Ngang") */
   if(!v) v=tmZone(en)||'';
   if(v&&fsSameEn(en,v)&&!(S.tm&&S.tm.zlk&&S.tm.zlk[trKey(en)])) v=''; if(FSK.size>3000) FSK.clear(); FSK.set(k,{v:v,t:now}); return v; }
-function fsKnown(b){ var ic=b.ic&&b.ic.length;
+/* 29/12/2026 (shop, picture 9: under a bar's description "Jason Có ai trong đấy không? Thả cái si."): a word or two of English answered with a whole sentence or more is another line's Vietnamese */
+var VFAR={};
+function viFar(en,vi){ var a=wordsOf(String(en||'').replace(/\uE000/g,'')), b=wordsOf(vi); if(!(a<=2&&b>=7&&b>a*4)) return false; var k=norm(en); if(!VFAR[k]){ VFAR[k]=1; log('chữ trên màn hình: "'+String(en).slice(0,24)+'" có câu dịch "'+String(vi).replace(/\s+/g,' ').slice(0,50)+'" không khớp, bỏ'); } return true; }
+function fsKnown(b){ var v=fsKnown0(b); return v!=null&&viFar(b.en,v)?null:v; }
+function fsKnown0(b){ var ic=b.ic&&b.ic.length;
   if(!ic){ var sh=fsStore(b.en); if(sh) return fsLinesLike(b.en,sh);
     var nm9=/^([^\n]*[A-Za-z]{2}[^\n]*?)(\s+\d{1,2}(?:\s?\/\s?|\s)\d{1,2})$/.exec(String(b.en||'').trim()), s9=nm9&&fsStore(nm9[1]); if(s9) return fsLinesLike(nm9[1],s9)+nm9[2]; }   /* 28/12/2026: a value and its number read as one ("Walk 1 / 4"): the store knows "Walk" */
   /* 26/12/2026: a whole sentence with pictures of buttons in it ("Press ↓ to view your current health ♥, stamina ...") the
@@ -12753,7 +12765,11 @@ function fsSigns(it,r,first){
   var want=nt*C*0.8, G=null, S9=null; P.forEach(function(o){ if(!o.big) return; if(o.a>bx0+Math.min(want*0.55,(bx1-bx0)*0.5)&&o.a<bx1+C*2.4&&(!G||o.a<G.a)) G=o; if(o.b<bx1-Math.min(want*0.55,(bx1-bx0)*0.5)&&o.b>bx0-C*2.4&&(!S9||o.b>S9.b)) S9=o; }); if(G&&S9&&S9.b>=G.a){ if(Math.abs(S9.a-bx0)<Math.abs(G.b-bx1)) G=null; else S9=null; }
   /* its loose parts (the keys of the cross, the arrows of the stick): low pieces right beside it */
   var loose=function(p,a,b,dr){ if(p.W<CP*0.45||p.H>CP*1.3) return false; var g1=dr>0?a-p.b:p.a-b, g2=99; P.forEach(function(q){ if(q===p||q.line||q.big||q.done) return; var v=dr>0?p.a-q.b:q.a-p.b; if(v>-CP*0.2&&v<g2) g2=v; }); return g1<CP*0.24&&g2>Math.max(CP*0.12,g1*1.4+1); }, grow=function(o,dr){ var a=o.a, b=o.b, ch=true, g=0; while(ch&&g++<8){ ch=false; P.forEach(function(p){ if(p===o||p.line||p.done) return; if(p.b>=a-CP*0.2&&p.a<=b+CP*0.2&&(p.big||p.H<CP*0.8||p.b<=b+1&&p.a>=a-1||loose(p,a,b,dr))){ if(p.a<a||p.b>b){ a=Math.min(a,p.a); b=Math.max(b,p.b); ch=true; } p.done=1; } }); } return [a,b,(o.t+o.u)/2,o.H/2]; };
-  var gR=G&&grow(G,1), gL=S9&&grow(S9,-1); if(gR&&gR[0]<bx0+C) gR=null; if(gL&&gL[1]>bx1-C) gL=null; if(!gR&&!gL) return null;
+  var gR=G&&grow(G,1), gL=S9&&grow(S9,-1);
+  /* 29/12/2026 (shop, GTA VI's map cards: "PHONG CÁCH", "TÍNH NĂNG" half out of the card at its left): the card ends a little before its words, and the light map beyond it was taken for a button: it fills the strip from top to
+     bottom and goes on past its end. A button has its own ground all round */
+  var land=function(g,e){ return P.some(function(o){ return !o.line&&o.t<=0&&o.u>=h-1&&(e<0?o.a<=1&&o.b>=g[1]-CP*0.3:o.b>=w-2&&o.a<=g[0]+CP*0.3); }); }; if(gR&&land(gR,1)) gR=null; if(gL&&land(gL,-1)) gL=null;
+  if(gR&&gR[0]<bx0+C) gR=null; if(gL&&gL[1]>bx1-C) gL=null; if(!gR&&!gL) return null;
   /* letters on its other side too, still in the reader's box: "SELECT (x) BACK" read as one: two labels, taken apart by their own splitter (fsHintSplit) */
   var bey=function(a,b){ var v=0; P.forEach(function(o){ if(!o.line&&!o.done&&!o.big&&o.a>a&&o.b<b&&o.H>CP*0.5) v+=o.W; }); return v>CP*0.9; }; if(gR&&bey(gR[1]+CP*0.1,bx1+C*0.3)||gL&&bey(bx0-C*0.3,gL[0]-CP*0.1)) return null;
   /* the words' own ends, up to it */
@@ -12821,7 +12837,7 @@ function fsLineGeom(it,vw2h){
      line box of 27, drawn as "CHẠY ĐI!" in tiny letters with the English showing round them): a band of ink shorter
      than the letters' own body measured when the text was read (it.xb, letterBody) cannot be the letters (a noisy
      picture, a piece of them): not used, the line is drawn like an unmeasured one */
-  o.lr=o.lr.map(function(r){ return r&&r.ink&&it.xb>0&&(r.ink.b-r.ink.t)<it.xb*(it.btn?0.94:0.8)?Object.assign({},r,{ink:Object.assign({},r.ink,{badV:1,t:r.y+r.h*0.15,b:r.y+r.h*0.85,kt:null,kb:null,xt:null,bl:null,il:null,ir:null,hm:0,ics:null,oil:it.btn?r.ink.oil:null,oir:it.btn?r.ink.oir:null,lx:r.ink.oil&&!it.btn?r.ink.oil[0]:r.ink.lx,rx:r.ink.oir&&!it.btn?r.ink.oir[1]:r.ink.rx})}):r; });   /* where the letters start and end is kept; a "button" found beside them with that measure (a letter taller than the band) is letters too */
+  o.lr=o.lr.map(function(r){ return r&&r.ink&&it.xb>0&&(r.ink.b-r.ink.t)<it.xb*(it.btn?0.94:0.8)?Object.assign({},r,{ink:Object.assign({},r.ink,{badV:1,t:r.y+r.h*0.15,b:r.y+r.h*0.85,kt:null,kb:null,xt:null,bl:null,il:null,ir:null,hm:0,ics:null,oil:it.btn||it.rg&&it.rg[0]!=null?r.ink.oil:null,oir:it.btn||it.rg&&it.rg[1]!=null?r.ink.oir:null,lx:r.ink.oil&&!it.btn&&!(it.rg&&it.rg[0]!=null)?r.ink.oil[0]:r.ink.lx,rx:r.ink.oir&&!it.btn&&!(it.rg&&it.rg[1]!=null)?r.ink.oir[1]:r.ink.rx})}):r; });   /* where the letters start and end is kept; a "button" found beside them with that measure (a letter taller than the band) is letters too */
   var E=String(it.en||'').split('\n'), font=subFont();
   fsMeasG.font='600 100px '+font; var vm=fsMeasG.measureText('ÀgÝy'), fa=(vm.fontBoundingBoxAscent||92)/100, fd=(vm.fontBoundingBoxDescent||24)/100;
   var Fs=[], base=[];
@@ -13017,9 +13033,17 @@ function fsTabFrame(it){ try{ var key=Math.round(it.x*800)+','+Math.round(it.y*8
   it._tf={k:key,v:v,at:now,n:(it._tf&&it._tf.k===key?it._tf.n:0)+1}; return v; }catch(e){ return null; } }
 /* another tab on the same row: a tab bar. The page's heading over it ("SETTINGS") carries the tab mark too, but it stands at the left edge like the list below */
 function fsTabMate(it,list){ return (list||S.fl.items).some(function(o){ return o!==it&&o!==it._o&&o.tab&&!o.hint&&!o.hbar&&Math.abs(o.y+o.h/2-it.y-it.h/2)<it.h*0.5; }); }
+/* where the first letter of a line begins, as the picture shows it */
+function fsInkL(r,b){ var k=r.ink, L=k&&(k.rn||[]).filter(function(q){ return !q.ic&&!q.sl; }); if(!k||k.il!=null) return r.x; return k.lx!=null?k.lx:L.length&&L[0].a>r.x&&L[0].a<r.x+r.h*1.2*b.h/b.w?L[0].a:r.x; }
 function fsLinesHtml(it,b,font,list){
   var G=fsLineGeom(it,b.w/b.h); if(!G) return '';
   var tbF=it.tab&&!it.hint&&!it.hbar&&!it.inPh&&G.length===1?fsTabFrame(it):null;
+  /* 29/12/2026 (shop, GTA VI's tab bar: "TIẾN TRÌNH" bigger than "BẢN ĐỒ", "TÓM TẮT" and running into R1): a bar whose tabs have no frame of their own: a tab reaches half way to its neighbours, and to the button at the end of
+     the bar; the same way on both sides of its word */
+  if(!tbF&&it.tab&&!it.tabRow&&!it.hint&&!it.hbar&&!it.inPh&&G.length===1&&(it.cl!=null||it.cr!=null)&&fsTabMate(it,list)){ var g1=G[0], u1=g1.f*b.h/b.w, ll=it.cl!=null?g1.rx-it.cl:it.rg&&it.rg[0]!=null?g1.rx-it.rg[0]-u1*0.4:null, rr=it.cr!=null?it.cr-g1.rx-g1.rw:it.rg&&it.rg[1]!=null?it.rg[1]-g1.rx-g1.rw-u1*0.4:null, mm=Math.min(ll==null?rr:ll,rr==null?ll:rr)-u1*0.22; if(mm>u1*0.1){ mm=Math.min(mm,Math.max(u1*1.6,g1.rw*0.4)); tbF={l:mm,r:mm}; } }
+  /* the texts of one card begin on one line: a first letter measured a few points off ("B" of "BILLIE'S") is put on it */
+  if(!tbF&&!it.inPh&&!it.tab&&!it.hint&&!it.hbar&&!it.mnT&&it.al!=='r'&&it.al!=='c'&&!(it.rg&&it.rg[0]!=null)&&!fsTurn(it)&&list){ var u2=(it.lh||it.h)*b.h/b.w, X2=[]; list.forEach(function(o){ if(o===it||o.inPh||o.tab||o.hbar||o.al==='r'||o.al==='c'||!o.lr||!o.lr[0]||fsTurn(o)||o.rg&&o.rg[0]!=null||Math.abs(o.x-it.x)>u2*0.5||Math.abs(o.y-it.y)>(it.lh||it.h)*9) return; X2.push(fsInkL(o.lr[0],b)); });
+    if(X2.length>=2){ X2.sort(function(p,q){ return p-q; }); var xm=X2[X2.length>>1]; if(X2.filter(function(v){ return Math.abs(v-xm)<u2*0.12; }).length>=2&&Math.abs(xm-G[0].rx)<u2*0.25) G.forEach(function(g,i){ if(Math.abs(g.rx-xm)<u2*0.25){ var e2=g.rx+g.rw; G[i]=Object.assign({},g,{rx:xm,rw:Math.max(0.002,e2-xm)}); if(xm<g.x) G[i]=Object.assign(G[i],{x:xm,w:g.w+g.x-xm}); } }); } }
   if(tbF){ var g0=G[0], tx0=g0.rx-tbF.l, tx1=g0.rx+g0.rw+tbF.r; G[0]=Object.assign({},g0,{x:tx0,w:tx1-tx0,rx:tx0,rw:tx1-tx0,enw:g0.rw}); }
   var x0=Math.min.apply(null,G.map(function(g){ return g.x; })), y0=Math.min.apply(null,G.map(function(g){ return g.y; }));
   var x1=Math.max.apply(null,G.map(function(g){ return g.x+g.w; })), y1=Math.max.apply(null,G.map(function(g){ return g.y+g.h; }));
@@ -13101,7 +13125,7 @@ function fsLinesHtml(it,b,font,list){
     /* the room beside a paragraph: up to a third of its width, over the plain panel only */
     var gw=it.inPh?0:Math.min((al==='right'?it.gl:al==='center'?0:it.gr)||0,(x1-x0)*0.35)*b.w;
     var rmP=it.inPh?fsBubRoom(it,b,bxW):null; if(rmP&&wmax) wmax=Math.max(bxW,rmP.w);
-    return '<div class="hs-fsb hs-flb hs-fll" data-lines="1" data-para="1"'+fsBubData(rmP)+(rmP&&G.length===1&&/(\.{2,}|…)\s*$/.test(it.en)?' data-pv="1"':'')+' data-nl="'+G.length+'" data-gw="'+gw.toFixed(1)+'"'+(it.inPh?' data-ph="1"':'')+(it.inPh&&G.length===1&&!fsBubFull(it)?' data-ph1="1"':'')+(wmax?' data-wmax="'+wmax.toFixed(1)+'" data-phr="'+(phR&&!rmP?1:'')+'"':'')+(tl?' data-tilt="1"':'')+' data-maxh="'+mxh.toFixed(1)+'" style="left:'+(b.l+bxL)+'px;top:'+(b.t+bxT)+'px;width:'+bxW+'px;font-family:'+font+rotS+'">'+pi+'</div>';
+    return '<div class="hs-fsb hs-flb hs-fll" data-lines="1" data-para="1"'+fsBubData(rmP)+(rmP&&G.length===1&&/(\.{2,}|…)\s*$/.test(it.en)?' data-pv="1"':'')+' data-nl="'+G.length+'"'+(!it.inPh&&!tl&&G.length>1?' data-lp="'+(((G[G.length-1].ry+G[G.length-1].rh/2)-(G[0].ry+G[0].rh/2))*b.h/(G.length-1)).toFixed(2)+'"':'')+' data-pt="'+pt0.toFixed(2)+'" data-gw="'+gw.toFixed(1)+'"'+(it.inPh?' data-ph="1"':'')+(it.inPh&&G.length===1&&!fsBubFull(it)?' data-ph1="1"':'')+(wmax?' data-wmax="'+wmax.toFixed(1)+'" data-phr="'+(phR&&!rmP?1:'')+'"':'')+(tl?' data-tilt="1"':'')+' data-maxh="'+mxh.toFixed(1)+'" style="left:'+(b.l+bxL)+'px;top:'+(b.t+bxT)+'px;width:'+bxW+'px;font-family:'+font+rotS+'">'+pi+'</div>';
   }
   G.forEach(function(g,gi){
     var t=g.vi; if(!String(t).trim()) return;
@@ -13155,7 +13179,13 @@ function fsParaN(el){ var d=el.firstChild, n=+el.dataset.nl||0; if(!n||!d||!Stri
   var dy=(parseFloat(d.style.paddingTop)||0)-(parseFloat(pt0)||0), bgc=d.style.backgroundColor; if(dy>0.5&&ph){ d.style.minHeight=((parseFloat(mh0)||0)+dy)+'px'; el.style.top=((parseFloat(el.style.top)||0)-dy)+'px';
     if(bgc&&bgc!=='transparent'){ d.dataset.bg=bgc; d.style.boxShadow='none'; d.style.background='linear-gradient('+bgc+','+bgc+') 0 '+dy.toFixed(1)+'px / 100% calc(100% - '+dy.toFixed(1)+'px) no-repeat'; } }
   if(up9) el.style.top=((parseFloat(el.style.top)||0)-up9)+'px';
+  if(!ph) fsPitch(el,d,+el.dataset.pt||0);
   el.style.height=d.scrollHeight+'px'; el.dataset.nok=1; return true; }
+/* 29/12/2026 (shop, the map cards against the English): the lines of a paragraph stand on the English's own lines. They stood closer together (31 points apart where the game's are 39) and the first one a little low, pushed down by the
+   room kept for the marks over the capitals: that room goes above the English's place now. pt: where the first line starts for its letters to stand on the English's */
+function fsPitch(el,d,pt){ var lh=parseFloat(d.style.lineHeight)||0, f=parseFloat(d.style.fontSize)||0, lp=+el.dataset.lp||0, P=lp>lh*1.03&&lp<lh*1.8?lp:lh; if(!(lh>0&&f>0)) return; var w=pt-(P-lh)/2, pad=Math.max(0,w,Math.ceil(f*0.25)-(P-lh)/2), up=pad-w, bg=d.style.backgroundColor;
+  d.style.lineHeight=P.toFixed(1)+'px'; d.style.paddingTop=pad.toFixed(1)+'px'; if(up>0.4){ d.style.minHeight=((parseFloat(d.style.minHeight)||0)+up)+'px'; el.style.top=((parseFloat(el.style.top)||0)-up)+'px';
+    if(bg&&bg!=='transparent'){ d.dataset.bg=bg; d.style.boxShadow='none'; d.style.background='linear-gradient('+bg+','+bg+') 0 '+up.toFixed(1)+'px / 100% calc(100% - '+up.toFixed(1)+'px) no-repeat'; } } }
 function fsLinesFit(el){
   if(el.dataset.para&&fsParaN(el)) return;
   if(el.dataset.para){   /* a paragraph: smaller letters (all of them) only when it is much taller than the original */
@@ -13185,6 +13215,7 @@ function fsLinesFit(el){
     if(d.scrollWidth>d.clientWidth+1){ var wn=parseFloat(el.style.width)||d.clientWidth, cap=Math.max(wmx||0,wn*1.8), need=Math.min(cap,wn+(d.scrollWidth-d.clientWidth)*q+2), l1=parseFloat(el.style.left)||0;
       if(need>wn){ el.style.width=need+'px'; d.style.width=(need/q)+'px'; if(el.dataset.phr) el.style.left=(l1-(need-wn))+'px'; }
       var fmin=Math.max(7,f*0.5); while(d.scrollWidth>d.clientWidth+1&&f>fmin){ f-=0.5; d.style.fontSize=f+'px'; d.style.lineHeight=(f*r).toFixed(1)+'px'; } }
+    if(!el.dataset.ph){ var mh9=d.style.minHeight; d.style.minHeight='0px'; var n9=Math.round((d.scrollHeight-(parseFloat(d.style.paddingTop)||0))/(parseFloat(d.style.lineHeight)||f*r)); d.style.minHeight=mh9; if(n9<=+el.dataset.nl) fsPitch(el,d,+el.dataset.pt||0); }
     el.style.height=d.scrollHeight+'px';
     return;
   }
@@ -13419,7 +13450,7 @@ function tvMend(it,app){   /* app: for this computer's own picture (apeBare): th
   var st=Math.max(a1.v,a2.v); if(st<16&&!icon) return null; var th=Math.max(10,Math.min(60,st*0.28)), df=Math.max(9,Math.min(26,st*0.16)), any=0, nu=0, nd=0, lu=0;
   for(y=0;y<h;y++){ var c9=0, w9=0; for(x=0,i=y*w;x<w;x++,i++) if(I[i]){ w9++; var g9=gr[(x/bw)|0]; if(a1.T[i]>th&&L[i]>g9+df){ m[i]=1; c9++; nu++; lu+=L[i]; } else if(a2.T[i]>th&&L[i]<g9-df){ m[i]=2; c9++; nd++; } } if(c9>w9*0.86&&w9>lh*3&&!it.hbar&&!it.rg){ var s0=0, s1=0, q0=-1, q1=-1; for(x=0,i=y*w;x<w;x++,i++) if(I[i]){ if(q0<0) q0=x; q1=x; } for(x=2;x<6;x++){ i=y*w+q0-x; if(q0-x>=0&&(a1.T[i]>th||a2.T[i]>th)) s0++; i=y*w+q1+x; if(q1+x<w&&(a1.T[i]>th||a2.T[i]>th)) s1++; } if(s0>1&&s1>1){ for(x=0,i=y*w;x<w;x++,i++) m[i]=0; continue; } } any+=c9; }   /* a straight line right across: the edge of a row, no letter */
   /* white letters with a dark outline right over scenery: no plain ground there, the Vietnamese gets the same look; plain ground: one kind only, the other is a shadow or the gaps between letters */
-  var ol=!dark&&nu>40&&nd>40&&Math.min(nu,nd)>Math.max(nu,nd)*0.15&&lu/nu>210; if(ol) dark=true;
+  var ol=!dark&&nu>40&&nd>40&&Math.min(nu,nd)>Math.max(nu,nd)*0.15&&lu/nu>210; if(ol||it.dimT) dark=true;
   for(i=0;i<n;i++) if(m[i]) m[i]=1;
   if(icon) for(i=0;i<n;i++){ if(I[i]) m[i]=1; } else for(i=0;i<n;i++) if(I[i]===2) m[i]=1;   /* the game's own button icon is drawn again beside the Vietnamese: the old one goes whole */
   Dd.forEach(function(q){ for(y=Math.max(0,Math.floor(q.y-q.r)-Y0);y<Math.min(h,q.y+q.r+1-Y0);y++) for(x=Math.max(0,Math.floor(q.x-q.r)-X0);x<Math.min(w,q.x+q.r+1-X0);x++){ var ddx=x+X0+0.5-q.x, ddy=y+Y0+0.5-q.y; if(ddx*ddx+ddy*ddy<=q.r*q.r){ m[y*w+x]=1; if(!I[y*w+x]) I[y*w+x]=3; } } });   /* the game's own buttons in the sentence: all of them */
@@ -13442,7 +13473,7 @@ function tvMend(it,app){   /* app: for this computer's own picture (apeBare): th
   if(flat&&!hd&&K){ erMM(M,A,w,h,1,true,true); erMM(A,B,w,h,1,false,true); } else B.fill(0);   /* a soft point round it, in the ground's own colour */
   for(i=0;i<n;i++){ var j=i*4; if(M[i]){ var r8=Math.min(255,f[i*3]+0.5|0), g8=Math.min(255,f[i*3+1]+0.5|0), b8=Math.min(255,f[i*3+2]+0.5|0); gs[0]+=r8; gs[1]+=g8; gs[2]+=b8; gn++; if(K){ tvPix(K,r8,g8,b8,o,j); } else { o[j]=r8; o[j+1]=g8; o[j+2]=b8; } o[j+3]=O[i]||hd?255:90; } else if(B[i]){ tvPix(K,o[j],o[j+1],o[j+2],px,0); o[j]=px[0]; o[j+1]=px[1]; o[j+2]=px[2]; o[j+3]=B[i]===1?120:B[i]; } else o[j+3]=0; }
   var cv=document.createElement('canvas'); cv.width=w; cv.height=h; cv.getContext('2d',{willReadFrequently:!app}).putImageData(im,0,0);
-  return {cv:cv,x:X0/W,y:Y0/H,w:w/W,h:h/H,dark:dark,ol:ol,hd:hd,np:np,fl:flat?1:0,bars:bars,lh:lh/H,c:[gs[0]/gn,gs[1]/gn,gs[2]/gn],M:app?M:null,O:app?O:null,X0:X0,Y0:Y0,n:gn}; }
+  return {cv:cv,x:X0/W,y:Y0/H,w:w/W,h:h/H,dark:dark,ol:ol||!!it.dimT,dim:it.dimT?1:0,hd:hd,np:np,fl:flat?1:0,bars:bars,lh:lh/H,c:[gs[0]/gn,gs[1]/gn,gs[2]/gn],M:app?M:null,O:app?O:null,X0:X0,Y0:Y0,n:gn}; }
 /* ---------- the same in the app itself (27/12/2026, shop, 3 pictures of missions and tips: "chưa có xóa chữ gốc vẫn còn làm cách cũ") ----------
    The texts of a menu that stands still were mended already (mnPaint). Everything else, a mission's card on the map, a tip over the scenery, a
    task at the bottom, still had a box in one colour with round corners laid over the card. Now only the strokes of the English are
@@ -13452,7 +13483,8 @@ var APE={cv:null,g:null,L:[],job:0,pk:'',ms:0,n:0};
 function apeCan(it){ return !!(it&&it.vi&&!it.inPh&&!mnPh(it)&&!it._mnUp&&!fsTurn(it)&&!it.lblSkip&&!S.cam&&fsGameCol()); }
 function apeKey(it){ return [it._k,Math.round(it.x*4000),Math.round(it.y*4000),Math.round(it.w*4000),Math.round(it.h*4000),S.fl.W||''].join(); }
 function apeLook(o){ var L=MN.L, W=MN.W, H=MN.H, v=[], x0=o.x*W, y0=o.y*H; if(!L) return null; for(var j=0;j<6;j++) for(var i=0;i<14;i++) v.push(L[Math.min(H-1,Math.round(y0+o.h*H*(j+0.5)/6))*W+Math.min(W-1,Math.round(x0+o.w*W*(i+0.5)/14))]); return v; }
-function apeDress(el,o,on){ [el].concat([].slice.call(el.querySelectorAll('.hs-fll1,.hs-fllp'))).forEach(function(d){ var c=d.style.backgroundColor; if(c&&c!=='transparent') d.dataset.bg=c; d.style.background='transparent'; d.style.boxShadow='none'; if(o.dark){ if(d.dataset.fg0===undefined) d.dataset.fg0=d.style.color||''; d.style.color='#fff'; d.style.textShadow='0 0 .09em rgba(0,0,0,.95),0 0 .16em rgba(0,0,0,.8),0 .04em .1em rgba(0,0,0,.8)'; } }); el.dataset.mn='1'; }
+var FG_DIM='#b2b2b8';   /* a greyed label (fsFgTone): grey with the same dark edge as the others, not black on the water */
+function apeDress(el,o,on){ [el].concat([].slice.call(el.querySelectorAll('.hs-fll1,.hs-fllp'))).forEach(function(d){ var c=d.style.backgroundColor; if(c&&c!=='transparent') d.dataset.bg=c; d.style.background='transparent'; d.style.boxShadow='none'; if(o.dark){ if(d.dataset.fg0===undefined) d.dataset.fg0=d.style.color||''; d.style.color=o.dim?FG_DIM:'#fff'; d.style.textShadow='0 0 .09em rgba(0,0,0,.95),0 0 .16em rgba(0,0,0,.8),0 .04em .1em rgba(0,0,0,.8)'; } }); el.dataset.mn='1'; }
 function apeMake(it){ var t=performance.now(), o=null; try{ o=tvMend(it,true); }catch(e){} APE.ms=APE.ms*0.8+(performance.now()-t)*0.2; it._apK=apeKey(it); it._ap=o; if(o){ o.at=Date.now(); o.t0=o.t0||o.at; o.look=apeLook(o); APE.n++; } return o; }
 function apeEls(){ var K={}; [].forEach.call(flLayer.children,function(el){ if(el.dataset.k&&!el.dataset.gone) K[el.dataset.k]=el; }); return K; }
 function apeBare(){
@@ -13667,7 +13699,7 @@ function fsSnap1(el,it,raw,M){   /* M: no box, only the letters (with a dark out
     }
   }
   flush();
-  var OL=ertLook(), draw=function(t,x,y,f){ if(M&&M.dark&&!M.np){ g.save(); g.lineJoin='round'; g.strokeStyle='rgba(0,0,0,.88)'; g.shadowColor='rgba(0,0,0,.88)'; g.shadowBlur=f*OL.g*1.3; g.lineWidth=f*OL.o*2; g.strokeText(t,x,y); g.shadowBlur=0; g.shadowColor='transparent'; g.restore(); } g.fillText(t,x,y); }, tvc9=function(c){ if(M&&M.ol) return M.np?tvHex('#ffffff'):'#ffffff'; if(!M||M.dark&&!M.np) return c; var q=/^rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)\s*\)$/.exec(String(c)); return tvHex(q?'#'+[q[1],q[2],q[3]].map(function(v){ return ('0'+(+v).toString(16)).slice(-2); }).join(''):c); }; if(M) g.fillStyle=tvc9(g.fillStyle);
+  var OL=ertLook(), draw=function(t,x,y,f){ if(M&&M.dark&&!M.np){ g.save(); g.lineJoin='round'; g.strokeStyle='rgba(0,0,0,.88)'; g.shadowColor='rgba(0,0,0,.88)'; g.shadowBlur=f*OL.g*1.3; g.lineWidth=f*OL.o*2; g.strokeText(t,x,y); g.shadowBlur=0; g.shadowColor='transparent'; g.restore(); } g.fillText(t,x,y); }, tvc9=function(c){ if(M&&M.ol){ var w8=M.dim?FG_DIM:'#ffffff'; return M.np?tvHex(w8):w8; } if(!M||M.dark&&!M.np) return c; var q=/^rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)\s*\)$/.exec(String(c)); return tvHex(q?'#'+[q[1],q[2],q[3]].map(function(v){ return ('0'+(+v).toString(16)).slice(-2); }).join(''):c); }; if(M) g.fillStyle=tvc9(g.fillStyle);
   runs.forEach(function(u){
     var a=asc, d=dsc, t=u.t.replace(/\s+$/,'');
     if(u.el&&u.el!==el){ var ce=getComputedStyle(u.el), f2=parseFloat(ce.fontSize)*k; g.font=(ce.fontStyle==='italic'?'italic ':'')+ce.fontWeight+' '+f2+'px '+ce.fontFamily; if(ce.color) g.fillStyle=tvc9(it.fg||ce.color); var m2=g.measureText('ÀgÝy'); a=m2.fontBoundingBoxAscent||f2*0.9; d=m2.fontBoundingBoxDescent||f2*0.25; }
@@ -13761,10 +13793,13 @@ function fsPlainSide(it,dir,max){
     var key=dir+'|'+fsRmAt+'|'+hex; if(it._pr&&it._pr.k===key) return Math.min(max,it._pr.v);
     var l0=it.lr&&it.lr[0]||it, W=cv.width, H=cv.height, bg=hexRgb(hex), lh=it.lh||it.h;
     var y0=Math.max(0,Math.round((l0.y+lh*0.12)*H)), y1=Math.min(H,Math.round((l0.y+lh*0.88)*H)); if(y1-y0<2) return null;
-    var lm=bg, stepPx=Math.max(2,Math.round(lh*H*0.15)), got=0, x=dir>0?Math.round((it.x+it.w)*W):Math.round(it.x*W)-stepPx;
+    var lm=bg, stepPx=Math.max(2,Math.round(lh*H*0.15)), sk=0, got=0, x=dir>0?Math.round((it.x+it.w)*W):Math.round(it.x*W)-stepPx;
     while(got/W<max&&x>=0&&x+stepPx<=W){
       var d=fsRmG.getImageData(x,y0,stepPx,y1-y0).data, bad=0, n=d.length/4;
       for(var i=0;i<d.length;i+=4) if(Math.abs(d[i]-bg[0])+Math.abs(d[i+1]-bg[1])+Math.abs(d[i+2]-bg[2])>80) bad++;
+      if(!got&&!sk&&bad>n*0.04&&bad<n*0.45){   /* 29/12/2026 ("BILLIE'S KEY LENTO GIFT SHOP" drawn small in a card half empty): the last letter reaches a point or two past the reader's box: its edge right beside the box is no thing in the way; a line from top to bottom is */
+        var hy=y1-y0, rw9=0, fr9=0; for(var y9=0;y9<hy;y9++){ var o1=(y9*stepPx+(dir>0?0:stepPx-1))*4, o2=(y9*stepPx+(dir>0?stepPx-1:0))*4; if(Math.abs(d[o1]-bg[0])+Math.abs(d[o1+1]-bg[1])+Math.abs(d[o1+2]-bg[2])>80) rw9++; if(Math.abs(d[o2]-bg[0])+Math.abs(d[o2+1]-bg[1])+Math.abs(d[o2+2]-bg[2])>80) fr9++; }
+        if(rw9&&rw9<hy*0.75&&!fr9){ sk=1; got+=stepPx; x+=dir*stepPx; continue; } }
       if(bad>n*0.04){   /* the bar of the chosen row that fades out to the right is still plain ground: the colour goes over step by step, nothing stands in it */
         var m0=0,m1=0,m2=0,far=0; for(i=0;i<d.length;i+=4){ m0+=d[i]; m1+=d[i+1]; m2+=d[i+2]; } m0/=n; m1/=n; m2/=n;
         for(i=0;i<d.length;i+=4) if(Math.abs(d[i]-m0)+Math.abs(d[i+1]-m1)+Math.abs(d[i+2]-m2)>48) far++;
@@ -13952,10 +13987,10 @@ function fsWords(l,raw){
   return {x:x,w:Math.max(l.h,x2-x),al:trail&&!lead?'r':lead&&!trail?'l':''};   /* the icon's side: the longer Vietnamese grows away from it */
 }
 /* how the lines of a list line up: right edges together ("RECENTER", "EXIT" over one another on the right) */
-function fsAlign(ls){
+function fsAlign(ls,raw){
   var L=ls.map(function(l){ return l.x; }), R=ls.map(function(l){ return l.x+l.w; }), h=ls[0].h||10;
   var sp=function(a){ return Math.max.apply(null,a)-Math.min.apply(null,a); };
-  return sp(R)<h*0.6&&sp(L)>h*1.2?'r':sp(L)<h*0.6&&sp(R)>h*1.2?'l':'c';
+  return sp(R)<h*0.6&&sp(L)>h*1.2?'r':sp(L)<h*0.6&&sp(R)>h*1.2?'l':sp(ls.map(function(l){ return l.x+l.w/2; }))<h*0.5&&!(raw&&raw.length===2&&capsText(raw[0])!==capsText(raw[1]))?'c':'';   /* 29/12/2026: in the middle only when their middles are one ("HỘP THƯ CỦA JASON" over a row that is set in stood left of its place) */
 }
 /* the controller buttons inside a piece of screen text ("Hold ◉ to sprint", "✕ Select  ○ Back"): each one becomes
    {{1}}, {{2}}... in the text that is translated, and the Vietnamese shows the same button again (the picture cut from
@@ -14186,7 +14221,7 @@ function fsConv(o,sx,sy,sw,sh,g,cE){
     var lines=raw.map(function(l){ return fsOk(l,b.conf); }).filter(Boolean);
     if(!lines.length) return;
     if(b.ls&&b.ls.length===raw.length&&fsList(lines)){
-      var al=fsAlign(b.ls);
+      var al=fsAlign(b.ls,raw);
       b.ls.forEach(function(l,i){ var t=fsOk(raw[i],b.conf); if(!t) return; var wb=fsWords(l,raw[i]);
         put(cell({x:px(wb.x),y:py(l.y),w:pw(wb.w),h:ph(l.h),lh:ph(l.h),en:t,conf:b.conf,al:al!=='c'?al:(wb.al||al),row:1},l),[i],true); });
       return;
@@ -14516,10 +14551,17 @@ function fsAlignGuess(list){
     var skip=function(it){ return !it||it.inPh||it.tab||it.hint||it.row||it.hbar||fsTurn(it)||it.ic&&it.ic.length||(typeof fsCell==='function'&&fsCell(it)); };
     var sp=function(a){ return Math.max.apply(null,a)-Math.min.apply(null,a); };
     var ones=list.filter(function(it){ return !skip(it)&&String(it.en||'').indexOf('\n')<0; });
+    /* 29/12/2026 (shop, the map cards: "ĐỒ SECOND HAND", "ĐỒ LƯU NIỆM" past the right margin of the card): "STYLE ... THRIFT", a word at the card's left margin and one at its right margin on one row: the second one ends where
+       the card's text ends and grows to the left. The left word stands on the left line of the card's other texts, the right one reaches as far as their longest line and begins in line with nothing */
+    var ONE=list.filter(function(it){ return it&&!it.inPh&&!it.tab&&!it.hint&&!it.hbar&&!fsTurn(it)&&String(it.en||'').trim(); }), RS=ONE.filter(function(it){ if(String(it.en).indexOf('\n')>=0||wordsOf(it.en)>4) return false; var h=(it.lh||it.h)*asp, cy=it.y+it.h/2, e=it.x+it.w;
+      if(ONE.some(function(o){ return o!==it&&Math.abs(o.y+o.h/2-cy)<it.h*0.5&&o.x>e; })) return false;
+      return ONE.some(function(l){ if(l===it||String(l.en).indexOf('\n')>=0||Math.abs(l.y+l.h/2-cy)>it.h*0.4||it.x-l.x-l.w<h*4||it.x-l.x>h*22) return false; var up=ONE.filter(function(o){ return o!==l&&o!==it&&Math.abs(o.x-l.x)<h*0.6&&o.y<l.y&&l.y-o.y-o.h<h/asp*5; }); if(!up.length||e<Math.max.apply(null,up.map(function(o){ return o.x+o.w; }))-h*1.2) return false;
+        return !ONE.some(function(o){ return o!==it&&Math.abs(o.x-it.x)<h*0.4&&Math.abs(o.y-it.y)<h/asp*6; }); }); });
     list.forEach(function(it){
       /* 11/12/2026: an alignment guessed here is guessed again on each drawing (it was decided once, on the first
          drawing: a menu read word by word had a line alone at first, no neighbour to line up with, and stayed left) */
       if(it.alA){ delete it.al; delete it.alA; }
+      if(!it.al&&RS.indexOf(it)>=0){ it.al='r'; it.alA=1; return; }
       /* alone in the middle of an empty screen: centred, whatever side a letter of it was measured from ("PRESS ANY BUTTON" stood 22 and 110 points off) */
       if(ones.length<=2&&list.length<=3&&!skip(it)&&String(it.en||'').indexOf('\n')<0&&!(it.rg&&(it.rg[0]!=null||it.rg[1]!=null))&&Math.abs(it.x+it.w/2-0.5)<0.012){ it.al='c'; it.alA=1; return; }
       if(skip(it)||it.al) return;
@@ -14538,7 +14580,8 @@ function fsAlignGuess(list){
         return; }
       var r0=it.lr&&it.lr[0]&&it.lr[0].ink; if(r0&&(r0.il!=null||r0.ir!=null)) return;   /* a button at its end */
       var h=(it.lh||it.h)*asp, cx=it.x+it.w/2, near=ones.filter(function(o){ return o!==it&&Math.abs((o.y+o.h/2)-(it.y+it.h/2))<0.35&&Math.abs(o.y-it.y)>it.h*0.5; });
-      var colL=near.filter(function(o){ return Math.abs(o.x-it.x)<h*0.6; }).length, colC=near.filter(function(o){ return Math.abs(o.x+o.w/2-cx)<h*0.6&&Math.abs(o.x-it.x)>h; }).length, colR=near.filter(function(o){ return Math.abs(o.x+o.w-(it.x+it.w))<h*0.6&&Math.abs(o.x-it.x)>h; }).length;
+      var colL=near.filter(function(o){ return Math.abs(o.x-it.x)<h*0.6; }).length, CC=near.filter(function(o){ return Math.abs(o.x+o.w/2-cx)<h*0.6&&Math.abs(o.x-it.x)>h; }), colC=CC.length>1||CC.length&&Math.abs(CC[0].x+CC[0].w/2-cx)<h*0.25?CC.length:0,   /* one other text only: its middle right under this one's ("HỘP THƯ CỦA JASON" over a row set in was put in the middle) */
+           colR=near.filter(function(o){ return Math.abs(o.x+o.w-(it.x+it.w))<h*0.6&&Math.abs(o.x-it.x)>h; }).length;
       if(colL&&colL>=colC&&colL>=colR) return;
       if(colC){ it.al='c'; it.alA=1; return; }
       if(colR){ it.al='r'; it.alA=1; return; }
@@ -14588,7 +14631,11 @@ function fsCapW(x0,x1,cy,c){ try{ var vw=video.videoWidth, vh=video.videoHeight,
 function fsRowHere(it){ var q=it._rw; if(!q||!q.side||!q.T) return false; var T=fsRowTpl(q), a=0, o=0, i; if(!T) return false; for(i=0;i<T.length;i++){ if(T[i]&&q.T[i]) a++; if(T[i]||q.T[i]) o++; } return a>o*0.62; }
 function fsRowPut(list){ try{
   var vw=video.videoWidth, vh=video.videoHeight; if(!vw||!vh||S.cam) return; var ar=vh/vw, now=Date.now(), md=function(A){ A=A.slice().sort(function(a,b){ return a-b; }); return A[A.length>>1]; }, nat=function(en){ fsMeasG.font='600 100px '+subFont(); var m=fsMeasG.measureText(String(en).replace(/\uE000/g,'').trim()); return m.width/Math.max(30,m.actualBoundingBoxAscent||72); };
-  var C=list.filter(function(it){ return it&&it.vi&&!it.hid&&!it.inPh&&!it.tab&&!it.tabRow&&!it.cho&&!it.crd&&!it.keepEn&&!(it.ic&&it.ic.length)&&!fsTurn(it)&&String(it.en||'').indexOf('\n')<0&&wordsOf(it.en)<=4&&/[A-Za-z]{2}/.test(it.en)&&it.y+it.h/2>0.8&&(it.hbar||it.rg||it.btn||capsText(it.en)||(String(it.en).match(HINT_W)||[]).length>0); });
+  var C=list.filter(function(it){ return it&&it.vi&&!it.hid&&!it.inPh&&!it.tab&&!it.tabRow&&!it.cho&&!it.crd&&!it.keepEn&&!(it.ic&&it.ic.length)&&!fsTurn(it)&&String(it.en||'').indexOf('\n')<0&&wordsOf(it.en)<=4&&/[A-Za-z]{2}/.test(it.en)&&it.y+it.h/2>0.5&&(it.hbar||it.rg||it.btn||capsText(it.en)||(String(it.en).match(HINT_W)||[]).length>0); });
+  /* 29/12/2026 (shop, GTA VI's map: "CĂN GIỮA LẠI" half as big again as the four labels under it): the corner's column of hints is taller than the lowest fifth of the picture: a label with a button beside it that stands right above one of
+     them, their buttons in one line, belongs to it, however high the column goes */
+  var CU=C.filter(function(it){ return it.y+it.h/2<=0.8&&(it.rg||it.hbar||it._rq); }).sort(function(a,b){ return b.y-a.y; }); C=C.filter(function(it){ return it.y+it.h/2>0.8; });
+  CU.forEach(function(it){ var h=it.lh||it.h, sd=it.rg&&it.rg[1]!=null&&it.rg[0]==null?1:it.rg&&it.rg[0]!=null&&it.rg[1]==null?0:it.al==='r'?1:0; if(C.some(function(o){ var d=o.y-it.y, g=o.rg&&o.rg[sd]!=null&&it.rg&&it.rg[sd]!=null?Math.abs(o.rg[sd]-it.rg[sd]):sd?Math.abs(o.x+o.w-it.x-it.w):Math.abs(o.x-it.x); return d>h*0.7&&d<h*2.6&&capsText(o.en)===capsText(it.en)&&g<h*ar*0.6; })) C.push(it); });
   RWP=RWP.filter(function(q){ return now-q.at<60000; }); if(!C.length) return;
   C.forEach(function(it){ var o=it._rx0; if(!o||Math.abs(o.ax-it.x)>1e-5||Math.abs(o.aw-it.w)>1e-5||o.en!==it.en){ var k=it.lr&&it.lr[0]&&it.lr[0].ink, c=k?(k.kb!=null?k.kb-k.kt:k.b-k.t):0; it._rx0={en:it.en,x:it.x,w:it.w,cy:k?(k.kb!=null?(k.kb+k.kt)/2:(k.b+k.t)/2):it.y+it.h/2,h:it.lh||it.h,cap:c>0?c:0,n:nat(it.en),ax:it.x,aw:it.w}; it._rw=null; } });
   var G=[], used=[]; C.forEach(function(a){ if(used.indexOf(a)>=0) return; var A=a._rx0, g=C.filter(function(o){ return used.indexOf(o)<0&&Math.abs(o._rx0.cy-A.cy)<Math.max(A.h,o._rx0.h)*0.45; }); g=g.filter(function(p){ return !g.some(function(q){ return q!==p&&Math.min(p.x+p.w,q.x+q.w)-Math.max(p.x,q.x)>Math.min(p.w,q.w)*0.3&&q._rx0.w>p._rx0.w; }); }); used=used.concat(g); if(g.length) G.push(g); });
@@ -14610,10 +14657,18 @@ function fsRowPut(list){ try{
   C.forEach(function(it){ var o=it._rx0, p=it._rw; if(!p||p.side||o.fx) return; var rf=C.filter(function(z){ var q=z._rw; return z!==it&&q&&q.side&&Math.abs(q.cy-o.cy)<q.c*5&&(q.side==='r'?p.x1>q.x1-q.c*ar*1.8&&p.x1<q.R[1]+q.c*ar*0.9:p.x0<q.x0+q.c*ar*1.8&&p.x0>q.L[0]-q.c*ar*0.9); });   /* its box may take in the button */ if(!rf.length) return; o.fx=1; var q0=rf[0]._rw, c=q0.c, u=c*ar, sd=q0.side, r0=sd==='r'?q0.R:q0.L, mx=(r0[0]+r0[1])/2, bq=null;
     [0,-0.7,0.7,-1.4,1.4].forEach(function(d){ fsRings({x:o.x,w:o.w,y:o.cy+d*c-o.h/2,h:o.h,cy:o.cy+d*c},c).forEach(function(q){ if(Math.abs((q[0]+q[1])/2-mx)>u*0.45||C.some(function(z){ return z!==it&&z._rw&&z._rw.side&&Math.abs(z._rw.cy-q[2])<c*1.2; })) return; if(!bq||Math.abs(q[2]-o.cy)<Math.abs(bq[2]-o.cy)) bq=q; }); }); if(!bq) return;
     var x0=sd==='r'?p.x0:Math.max(p.x0,bq[1]+u*0.12), x1=sd==='r'?Math.min(p.x1,bq[0]-u*0.12):p.x1, cw=capsText(o.en)?fsCapW(x0,x1,bq[2],c*1.1):null; o.cy=bq[2]; it._rw={x0:x0,x1:x1,R:sd==='r'?bq:null,L:sd==='l'?bq:null,side:sd,k:norm(o.en),cy:cw&&Math.abs(cw.c/c-1)<0.2?cw.cy:bq[2],c:c,at:now}; it._rw.T=fsRowTpl(it._rw); RWP.push(it._rw); });
+  /* 29/12/2026 ("RESTORE ALL △ RESTORE DEFAULT □ BACK ○": the end of a "T" still there before the □): on a row where the buttons follow their words, a label that took the button of the one before it for its own has the next one: the
+     one the label after it found at its left */
+  G.forEach(function(g){ var S9=g.filter(function(it){ return it._rw&&it._rw.side; }).sort(function(a,b){ return a._rw.x0-b._rw.x0; }); if(S9.length<3) return; S9.forEach(function(it,i){ var q=it._rw, a=i&&S9[i-1]._rw, b=S9[i+1]&&S9[i+1]._rw; if(q.side!=='l'||q.R||!a||!b||a.side!=='r'||b.side!=='r'||!a.R||!q.L||!b.L||Math.abs(a.R[0]-q.L[0])>q.c*ar*0.3||b.L[0]<q.x1-q.c*ar*0.3||b.L[0]>q.x1+q.c*ar*2.4) return;
+    var u=q.c*ar, P=fsRowInk(b.L[0]-u*2.6,b.L[0]-u*0.05,q.cy,q.c*0.42), z=-1, i9; if(P){ i9=P.w-1; var s9=P.of(b.L[0]-u*0.42); while(i9>s9&&P.C[i9]>0.1) i9--; for(;i9>=0;i9--) if(P.C[i9]>0.14){ z=P.at(i9+1); break; } } q.R=b.L; q.side='r'; q.x1=Math.min(b.L[0]-u*0.12,Math.max(q.x1,z)); q.T=fsRowTpl(q); }); });
   /* the labels of a corner, one under the other, their buttons in one line: one height for them too */
   var gi=0; G.forEach(function(g){ g.id=++gi; }); for(var i=0;i<G.length;i++) for(var j=i+1;j<G.length;j++){ var hit=G[i].some(function(a){ return G[j].some(function(b){ var p=a._rw, q=b._rw, w=p&&q&&(p.side===q.side&&p.side)&&(p.side==='r'?[p.R,q.R]:[p.L,q.L]); return w&&Math.abs(w[0][0]+w[0][1]-w[1][0]-w[1][1])<p.c*ar&&Math.abs(p.cy-q.cy)<Math.max(p.c,q.c)*9; }); }); if(hit){ var a9=G[i].id, b9=G[j].id; G.forEach(function(g){ if(g.id===b9) g.id=a9; }); } }
   var tail=function(en){ fsMeasG.font='600 100px '+subFont(); var a=fsMeasG.measureText('H').actualBoundingBoxAscent||70, m=fsMeasG.measureText(String(en).trim()); return (Math.max(a*0.8,m.actualBoundingBoxAscent||a)+Math.max(0,m.actualBoundingBoxDescent||0))/a; };   /* how tall the whole word is, against its capitals */
   var by={}; G.forEach(function(g){ (by[g.id]||(by[g.id]=[])).push.apply(by[g.id],g); }); Object.keys(by).forEach(function(id){ var g=by[id], T=g.filter(function(it){ return it._rw&&it._rw.side; }); if(!T.length) return; var c9=T.map(function(it){ return it._rw.c; }).sort(function(a,b){ return a-b; }), c=c9[(c9.length-1)>>1], H=md(g.map(function(it){ return it._rx0.h; })); H=Math.max(c*1.5,Math.min(c*2.2,H));
+    /* 29/12/2026 (the same picture: "ADD" of the greyed "ADD MARKER" still there beside "THÊM ĐÁNH DẤU"): the labels of one corner are written in one face: where one of them is measured much shorter than its words are in that
+       face (a faint label half seen), its far end is where the words end */
+    if(T.length>=3){ var RT=T.map(function(it){ return (it._rw.x1-it._rw.x0)/(it._rx0.n*c*ar); }), rm=md(RT); T.forEach(function(it,i){ if(RT[i]>rm*0.85||rm<0.4||rm>1.5||RT.filter(function(v){ return Math.abs(v/rm-1)<0.1; }).length<2) return; var q=it._rw, w9=rm*it._rx0.n*c*ar*1.02; if(q.side==='r') q.x0=Math.max(0,q.x1-w9); else q.x1=Math.min(1,q.x0+w9); });
+      var oy=md(T.map(function(it){ var q=it._rw; return q.cy-(q.R||q.L)[2]; })); T.forEach(function(it){ var q=it._rw, y9=(q.R||q.L)[2]+oy; if(Math.abs(q.cy-y9)>c*0.08&&Math.abs(q.cy-y9)<c*0.5) q.cy=y9; }); }   /* and all of them stand to their buttons in the same way */
     g.forEach(function(it){ var q=it._rw; if(!q) return; var u=c*ar, L=-1, R=2; g.forEach(function(o){ var z=o._rw; if(o===it||!z||Math.abs(z.cy-q.cy)>H*0.45) return; if(z.x0<q.x0) L=Math.max(L,z.R?z.R[1]:z.x1); else R=Math.min(R,z.L?z.L[0]:z.x0); }); if(q.L) L=Math.max(L,q.L[1]); if(q.R) R=Math.min(R,q.R[0]);
       var o=it._rx0, side=q.side||it.al||'l', x0=q.x0, x1=q.x1; it.hbar=1; it.hcl=0; it.lone=it.lone||'w'; it.rwg=+id; it.al=side; it.rg=q.L||q.R?[q.L?q.L[1]:null,q.R?q.R[0]:null]:it.rg;
       it.hint=Object.assign({},it.hint,{L:side==='r'?Math.min(x0,L<0?Math.max(0,x0-u*9):L+u*0.45):x0,R:side==='l'?Math.max(x1,R>1?Math.min(1,x1+u*9):R-u*0.45):x1}); delete it.hint.open; it.x=o.ax=x0; it.w=o.aw=x1-x0; it.y=q.cy-H/2; it.h=H; it.lh=H; if(it.xb>0) it.xb=capsText(it.en)?c:c*0.74;
@@ -14625,6 +14680,9 @@ function fsRowPut(list){ try{
 function fsFgTone(it){ try{ if(!it.bg||!it.fg||it.inPh||fsTurn(it)) return; var key=it.bg+it.fg+Math.round(it.y*300); if(it._ft===key) return; var lb=mnLum(it.bg), lf=mnLum(it.fg); it._ft=key; if(lf>=lb-12||lb>150) return;   /* dark letters on a light page are what they are */
   var vw=video.videoWidth, vh=video.videoHeight, l=it.lr&&it.lr[0]||it, w=Math.max(8,Math.min(320,Math.round(l.w*vw))), h=Math.max(6,Math.min(48,Math.round(l.h*vh))); fsBtCv.width=w; fsBtCv.height=h; fsBtG.drawImage(fsInkSrc(),l.x*vw,l.y*vh,l.w*vw,l.h*vh,0,0,w,h); var d=fsBtG.getImageData(0,0,w,h).data, up=[], dn=0, n=w*h;
   for(var i=0;i<n;i++){ var v=d[i*4]*0.3+d[i*4+1]*0.6+d[i*4+2]*0.1; if(v>lb+22) up.push([v,i]); else if(v<lb-22) dn++; }
+  if(up.length<n*0.05&&lf<60&&lb>70){   /* 29/12/2026: a greyed label with a black line round it ("ADD MARKER" when nothing can be marked): the grey inside is the letters, not the line: neutral points on a coloured ground, darker than it */
+    var bc=hexRgb(it.bg), G9=[]; if(Math.max(bc[0],bc[1],bc[2])-Math.min(bc[0],bc[1],bc[2])>45) for(i=0;i<n;i++){ var a9=d[i*4], b9=d[i*4+1], c9=d[i*4+2], v9=a9*0.3+b9*0.6+c9*0.1; if(v9>lf+50&&Math.max(a9,b9,c9)-Math.min(a9,b9,c9)<22) G9.push(v9); }
+    if(G9.length>n*0.07){ G9.sort(function(a,b){ return a-b; }); var g9=Math.min(200,Math.round(G9[Math.floor(G9.length*0.7)]+14)), hx=('0'+g9.toString(16)).slice(-2); it.fg='#'+hx+hx+hx; it._ft=it.bg+it.fg+Math.round(it.y*300); it.dimT=1; } else it.dimT=0; return; }
   if(up.length<n*0.05||up.length<dn*0.45) return; up.sort(function(a,b){ return b[0]-a[0]; }); up=up.slice(0,Math.max(4,Math.round(up.length*0.4))); var r=0,g=0,b=0; up.forEach(function(q){ r+=d[q[1]*4]; g+=d[q[1]*4+1]; b+=d[q[1]*4+2]; });
   it.fg='#'+[r,g,b].map(function(c){ return ('0'+Math.round(c/up.length).toString(16)).slice(-2); }).join(''); it._ft=it.bg+it.fg+Math.round(it.y*300); }catch(e){} }
 function fsHintRowFix(list){
@@ -14698,13 +14756,20 @@ function fsRotN(el,f0){ var d=el.firstChild, n=+el.dataset.nl||0; if(!n||!d||!St
   if(o.q<0.999){ d.style.transform='scaleX('+o.q.toFixed(3)+')'; d.style.transformOrigin='0 50%'; el.dataset.sq=o.q.toFixed(3); }
   var w1=Math.max(w0,o.vis+6), dw=w1-w0, h1=Math.max(hh,Math.ceil(n*f*lhr)+2), dh=h1-hh, L=parseFloat(el.style.left)||0, T=parseFloat(el.style.top)||0;
   el.style.width=w1+'px'; el.style.height=h1+'px'; el.style.left=(L+sg*dw/2*Math.cos(a)-dw/2)+'px'; el.style.top=(T+sg*dw/2*Math.sin(a)-dh/2-up9)+'px'; el.style.justifyContent='flex-start'; el.dataset.nok=1; return true; }
+/* 29/12/2026 (the row of hints: "BACK" under "TRỞ LẠI"): one label read twice, once with the button before it in its box, once by itself: both were drawn, one over the other. The one that was measured, else the narrower one, stays */
+function flTwins(){ var L=S.fl.items, out=[]; for(var i=0;i<L.length;i++) for(var j=i+1;j<L.length;j++){ var a=L[i], b=L[j]; if(a.inPh||b.inPh||a.tab||b.tab||a.crd!==b.crd||String(a.en).indexOf('\n')>=0||norm(String(a.en).replace(/\uE000/g,' '))!==norm(String(b.en).replace(/\uE000/g,' '))||out.indexOf(a)>=0||out.indexOf(b)>=0) continue; var h=Math.min(a.lh||a.h,b.lh||b.h); if(Math.abs(a.y+a.h/2-b.y-b.h/2)>h*0.45) continue;
+    if(Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x)<Math.min(a.w,b.w)*0.6){   /* the same word twice on one row, one of them on another label's letters ("BACK" on the end of "RESTORE DEFAULT"): that one was put there by mistake */
+      if(!a.hbar||!b.hbar) continue; var on=function(q){ return L.some(function(o){ return o!==a&&o!==b&&o.vi&&!o.inPh&&norm(o.en)!==norm(q.en)&&Math.abs(o.y+o.h/2-q.y-q.h/2)<h*0.45&&Math.min(o.x+o.w,q.x+q.w)-Math.max(o.x,q.x)>Math.min(o.w,q.w)*0.45; }); }, oa=on(a), ob=on(b); if(oa!==ob) out.push(oa?a:b); continue; }
+    var ia=!!(a.lr&&a.lr[0]&&a.lr[0].ink), ib=!!(b.lr&&b.lr[0]&&b.lr[0].ink); var o=ia!==ib?(ia?b:a):a.w>b.w*1.15?a:b.w>a.w*1.15?b:(a.at||0)<(b.at||0)?a:b, k=o===a?b:a; if(!k.vi&&o.vi) k.vi=o.vi; out.push(o); }
+  if(out.length) S.fl.items=L.filter(function(it){ return out.indexOf(it)<0; }); return out.length; }
 function flDraw(){ return fsInkBatch(flDraw0); }   /* one copy of the picture for all that is measured while drawing */
 function flDraw0(){
   if(GUARD.kind==='ps'&&S.running&&!S.fl.mic&&S.fl.items.length) S.fl.items=[];   /* 27/12/2026 (Sifu report, 20:16:53 and 20:18:03): a box kept or found again after the pause stood on the PS5's own screen */
+  if(S.fl.on&&!S.fs.on) flTwins();
   S.fl.items.forEach(fsUnitVi);
   fsShortUse(S.fl.items);
   fsHintRowFix(S.fl.items);
-  if(S.fl.on&&!S.fs.on){ fsHintLone(S.fl.items); fsRowPut(S.fl.items); S.fl.items.forEach(function(it){ if(it.vi&&!it.hid&&!it.keepAt) try{ fsKeepBtn(it); }catch(e){} }); S.fl.items.forEach(fsFgTone); }
+  if(S.fl.on&&!S.fs.on){ fsHintLone(S.fl.items); fsRowPut(S.fl.items); if(flTwins()) fsRowPut(S.fl.items); S.fl.items.forEach(function(it){ if(it.vi&&!it.hid&&!it.keepAt) try{ fsKeepBtn(it); }catch(e){} }); flTwins(); S.fl.items.forEach(fsFgTone); }
   fsAlignGuess(S.fl.items);
   fsLayFit();
   var b=fsVB(), html='', show=S.fl.on&&!S.fs.on, view=show?fsView(S.fl.items):[];
@@ -15365,8 +15430,12 @@ function mnPaint(go){
       var bgc=hexRgb(it.bg), f=null;
       /* 27/12/2026: letters so close together that nothing of the ground is left between them (the tail of a long heading): it was painted in the
          one colour of the row's start, a bar on a panel that changes colour along the row. The points just above and below the row tell the colours */
-      if(kn<w*1.5&&!it.tab&&y0>3&&y1<H-4){   /* a tab: what is over and under it is the page, not the tab */  var rg=3, h2=h+rg*2, a2=new Uint8ClampedArray(w*h2*4), m2=new Uint8Array(w*h2), k2=0; for(k=0;k<w*h2;k++){ y=(k/w)|0; o=(y0-rg+y)*W+x0+k%w; a2[k*4]=MN.d[o*4]; a2[k*4+1]=MN.d[o*4+1]; a2[k*4+2]=MN.d[o*4+2]; var ins=y>=rg&&y<h2-rg?m[k-rg*w]:(E[o]>14?2:0); m2[k]=ins; if(!ins) k2++; } if(k2>=6){ var f2=erFill(a2,m2,w,h2); f=f2.subarray?f2.subarray(rg*w*3,(rg+h)*w*3):f2.slice(rg*w*3,(rg+h)*w*3); } }
-      if(!f&&kn>=6) f=erFill(a,m,w,h);
+      if(kn<w*1.5&&y0>3&&y1<H-4){   /* a tab: what is over and under it is the page, not the tab */  var rg=3, h2=h+rg*2, a2=new Uint8ClampedArray(w*h2*4), m2=new Uint8Array(w*h2), k2=0, l2=0, c2=[0,0,0]; for(k=0;k<w*h2;k++){ y=(k/w)|0; o=(y0-rg+y)*W+x0+k%w; a2[k*4]=MN.d[o*4]; a2[k*4+1]=MN.d[o*4+1]; a2[k*4+2]=MN.d[o*4+2]; var ins=y>=rg&&y<h2-rg?m[k-rg*w]:(E[o]>14?2:0); m2[k]=ins; if(!ins){ k2++; l2+=MN.L[o]; c2[0]+=a2[k*4]; c2[1]+=a2[k*4+1]; c2[2]+=a2[k*4+2]; } }
+        /* 29/12/2026 (the page's heading "CÀI ĐẶT" in front of a pale bar): a heading over the tabs carries the tab mark too: what is over and under it counts when it has the text's own ground */
+        /* and a ground measured half out of the letters themselves (nothing but letters in the box): every colour of it lies the same part of the way from what is round it to the letters' */
+        if(k2>=6&&kn<w*0.2){ var fc=hexRgb(it.fg||'#ffffff'), T=[0,1,2].map(function(q){ var g=c2[q]/k2, d9=fc[q]-g; return Math.abs(d9)<40?null:(bgc[q]-g)/d9; }).filter(function(v){ return v!=null; }), t9=T.length?T.reduce(function(s9,v){ return s9+v; },0)/T.length:0; if(T.length>1&&t9>0.12&&t9<0.8&&T.every(function(v){ return Math.abs(v-t9)<0.08; })){ bgc=c2.map(function(v){ return Math.round(v/k2); }); it.bg='#'+bgc.map(function(v){ return ('0'+v.toString(16)).slice(-2); }).join(''); lb=mnLum(it.bg); } }
+        if(k2>=6&&(!it.tab||Math.abs(l2/k2-lb)<Math.max(5,Math.abs(lf-lb)*0.08))){ var f2=erFill(a2,m2,w,h2); f=f2.subarray?f2.subarray(rg*w*3,(rg+h)*w*3):f2.slice(rg*w*3,(rg+h)*w*3); } }
+      if(!f&&kn>=6){ f=erFill(a,m,w,h); if(f&&it.tab&&kn<w*1.5){ var lm=0, n9=0; for(k=0;k<w*h;k++) if(m[k]===1){ lm+=f[k*3]*0.3+f[k*3+1]*0.6+f[k*3+2]*0.1; n9++; } if(n9&&sg*(lm/n9-lb)>Math.abs(lf-lb)*0.12) f=null; } }   /* only the pale rims of the letters were left to fill from: the text's own ground instead */
       for(k=0;k<w*h;k++) if(m[k]===1){ a[k*4]=f?f[k*3]:bgc[0]; a[k*4+1]=f?f[k*3+1]:bgc[1]; a[k*4+2]=f?f[k*3+2]:bgc[2]; a[k*4+3]=255; }
       MN.cg.putImageData(new ImageData(a,w,h),x0,y0+Math.round((it._pv||0)*H)); }); });
   L.forEach(function(it){ (it.dsc||[]).forEach(function(q){ var R=q[3]*H+1.5, cx=(q[0]+q[1])/2*W, cy=q[2]*H, x0=Math.max(1,Math.floor(cx-R-3)), x1=Math.min(W-1,Math.ceil(cx+R+3)), y0=Math.max(1,Math.floor(cy-R-3)), y1=Math.min(H-1,Math.ceil(cy+R+3)), w=x1-x0, h=y1-y0, i, n=0; if(w<6||h<6) return; var a=new Uint8ClampedArray(w*h*4), m=new Uint8Array(w*h), dy=Math.round((it._pv||0)*H), old=MN.cg.getImageData(x0,y0+dy,w,h).data;
@@ -15813,8 +15882,9 @@ function fsUnits(t){ return String(t||'').replace(/(\d+[.,]\d+)\s?(?:mil|mi[1Iil
    drawn as buttons. In brackets: always. Bare: only right after a word that presses, holds or moves something */
 var BTN_VB='nhấn và giữ|nhấn giữ|bấm giữ|nhấn|bấm|ấn|giữ|chạm|vuốt|dùng|bằng|gạt|đẩy|kéo|xoay|nghiêng|thả|nút|phím|cần|hoặc|và|với|\\+';
 var BTN_R1=/[\[(【]\s*(RS|LS|R|L|right stick|left stick|cần phải|cần trái|cần analog phải|cần analog trái|[✕×╳○◯□△]|x|o|vuông|tam giác|tròn|chéo)\s*[\])】]/gi, BTN_R2=new RegExp('(^|[\\s(])('+BTN_VB+')(\\s+)(L1|L2|L3|R1|R2|R3|R|L|OPTIONS|CREATE|TOUCHPAD|X|O|✕|×|○|◯|□|△)(?=$|[\\s.,;:!?)/+])','g');
+var BTN_R3=new RegExp('(^|[\\s(])(nhấn và giữ|nhấn giữ|bấm giữ|nhấn|bấm|ấn|giữ|dùng|nút|phím)(\\s+)([\\u2190-\\u2193])(?=$|[\\s.,;:!?)/+])','gi');   /* an arrow right after a word that presses */
 function btnTok(v){ var u=String(v).toUpperCase(); return /^(RS|R|RIGHT STICK|CẦN PHẢI|CẦN ANALOG PHẢI)$/.test(u)?'RSTICK':/^(LS|L|LEFT STICK|CẦN TRÁI|CẦN ANALOG TRÁI)$/.test(u)?'LSTICK':/^(✕|×|╳|X|CHÉO)$/.test(u)?'CROSS':/^(○|◯|O|TRÒN)$/.test(u)?'CIRCLE':/^(□|VUÔNG)$/.test(u)?'SQUARE':/^(△|TAM GIÁC)$/.test(u)?'TRIANGLE':u; }
-function fsBtnVi(vi){ var v=String(vi||''); if(!/[LRXO✕×╳○◯□△\[(]/.test(v)) return v; v=v.replace(BTN_R1,function(m,t){ if(/^[xo]$/.test(t)) return m; return '['+btnTok(t)+']'; });
+function fsBtnVi(vi){ var v=btnArw(vi).replace(BTN_R3,function(m,a,b,c,t){ return a+b+c+'['+ARW[t]+']'; }); if(!/[LRXO✕×╳○◯□△\[(]/.test(v)) return v; v=v.replace(BTN_R1,function(m,t){ if(/^[xo]$/.test(t)) return m; return '['+btnTok(t)+']'; });
   for(var i=0;i<2;i++) v=v.replace(BTN_R2,function(m,a,b,c,t){ return a+b+c+'['+btnTok(t)+']'; }); return v; }
 /* the game's own button in the middle or at the end of such a sentence: the Vietnamese has its own, so the game's goes with the English (it is taller than the row, and at the end of a row outside it) */
 function fsIcDisc(it){ var key=Math.round(it.x*600)+','+Math.round(it.y*400)+','+it.vi.length; if(it._dk===key) return; it._dk=key; it.dsc=null; if(it.inPh||it.hbar||it.rg||fsTurn(it)||!hasTok(it.vi)&&!/\{\{\d+\}\}/.test(it.vi)||wordsOf(it.en)<4) return;
@@ -16313,7 +16383,7 @@ function fsJoinRow(L,w2){ var out=L.slice(), ar=(video.videoHeight||1080)/(video
     if(done) break; } return out; }
 /* 28/12/2026 16:25 (shop, picture 5: "n is considered" of the English still showing right of "Chọn có tính hướng camera khi tìm"): a line of a paragraph whose box ended before its words did. The words go on while the gaps
    between them are no wider than a space: covered to their end */
-function flEndLines(it){ var n=0, ar=video.videoHeight/Math.max(1,video.videoWidth); if(!it.lr||it.lr.length<2||it.inPh||it.crd||fsTurn(it)||it.ic&&it.ic.length||!(it.plain>=FS_PLAIN)) return false; it.lr.forEach(function(q,i){ if(!q||!(q.w>0)) return; var k=q.ink, c=k&&!k.badV?(k.kb!=null?k.kb-k.kt:k.b-k.t):0; if(!(c>q.h*0.3&&c<q.h)) c=q.h*0.6; var u=c*ar, e=q.x+q.w, P=fsRowInk(Math.max(0,e-u*0.3),Math.min(1,e+u*26),q.y+q.h/2,c*0.5); if(!P) return; var last=-1, z=P.of(e), g=u*vwOf(P), x; for(x=Math.max(0,P.of(e-u*0.25));x<P.w;x++){ if(P.C[x]>0.09) last=x; else if(last>=0&&x-last>g*0.95||last<0&&x-z>g*0.8) break; }
+function flEndLines(it){ var n=0, ar=video.videoHeight/Math.max(1,video.videoWidth); if(!it.lr||it.lr.length<2||it.inPh||it.crd||fsTurn(it)||it.ic&&it.ic.length||!(it.plain>=FS_PLAIN)) return false; var E9=String(it.en).split('\n'); it.lr.forEach(function(q,i){ if(!q||!(q.w>0)||E9.length===it.lr.length&&/[.!?\u2026]$/.test(E9[i].trim())) return; /* read to its full stop: nothing is missing */ var k=q.ink, c=k&&!k.badV?(k.kb!=null?k.kb-k.kt:k.b-k.t):0; if(!(c>q.h*0.3&&c<q.h)) c=q.h*0.6; var u=c*ar, e=q.x+q.w, P=fsRowInk(Math.max(0,e-u*0.3),Math.min(1,e+u*26),q.y+q.h/2,c*0.5); if(!P) return; var last=-1, z=P.of(e), g=u*vwOf(P), sl9=0, x; for(x=Math.max(0,P.of(e-u*0.25));x<P.w;x++){ sl9=P.C[x]>0.75?sl9+1:0; if(sl9>g*0.8) return;   /* 29/12/2026: no letter is that solid: the card ends here and the map begins (a dark bar was drawn across it) */ if(P.C[x]>0.09) last=x; else if(last>=0&&x-last>g*0.95||last<0&&x-z>g*0.8) break; }
     if(last<0) return; var ne=P.at(last+1); if(ne-e<u*0.6||x>=P.w-1&&ne>0.985) return; q.w=ne-q.x+u*0.08; if(k) k.rx=null; if(it.x+it.w<q.x+q.w) it.w=q.x+q.w-it.x; n++; });
   if(n){ it._apK=''; log('chữ trên màn hình: che thêm phần cuối dòng tiếng Anh còn lộ ra ('+n+' dòng)'); } return n>0; }
 function vwOf(P){ return P.of(1)-P.of(0); }
