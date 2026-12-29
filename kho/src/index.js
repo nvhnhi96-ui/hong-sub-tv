@@ -14,6 +14,12 @@
                 have it (9/12/2026)
                 win: each run of next lines, in the store's order (end 1: the game's store ends there). wn: how many next lines
                 (40 by default; up to 250 when the app asks for the lines after the end of a run the player is going through)
+                28/12/2026 (shop: "Cho app lấy lời dịch từ bảng từng câu thoại"): with tl 1, sp (the speaker's name of each text,
+                or one name), po (the places, tl's ord, where the player may be) and pk (the last lines read, the last
+                first, up to 3), each text found in the game's script
+                (table tl, one row per dialogue line) also gets tl: [[text, key, ord, vi, who, gd, emo, how, [places]]]
+                (ord 0: not sure, the app shows l's line) and tw: [[ord, [[ord, en, vi, who, gd, emo], ...], end]], the
+                script's next rows. src/tl.js says how a row is chosen. l is read as before; nothing of it changes.
    POST /labels {g, dev}                                                     -> {r:[...]}  the game's menu labels the shop locked (kind z), once
                 when the game is chosen; the app keeps them in memory only (9/12/2026, shop proposal D)
    POST /which  {t:[lines]}                                                  -> {games:[{g,hits,lk}]}   (no text)
@@ -36,13 +42,14 @@
                 each player got
    16/12/2026 (shop: "ZeroTTS, chạy 1 ngày"): the kho lồng tiếng (voicekho workflow, branch kho-long-tieng) voices every
    line the shop locked in a game. It used to download the game from honggame.store, closed since 9/12. Now:
-   GET  /gh/lines?game=G&after=ID&n=N  the game's locked subtitle lines, in the store's order
+   GET  /gh/lines?game=G&after=ID&n=N  the game's locked subtitle lines, in the store's order (tl=1: the per-line script, by ord)
                 -> {r:[[id,en,vi,who,gd]], last, more}. Only a GitHub Actions job of this repository on the branch
                 kho-long-tieng (GitHub OIDC token, audience hongsub-kho; no password kept anywhere).
    Bodies are sent as text/plain so the browser sends them without an extra CORS round trip. */
 
 import { ensureM, addLines, ADMIN, gamesList, row19, UPSERT19, nowT, md5 } from './master.js';
 import { fuzzy, fzBuild, fzState, naOf, FZ_MS } from './fuzzy.js';
+import { tlRowsSql, tlNearSql, tlWinSql, tlChoose, tlOut, twOut, TL_WIN, tlMigrate, tlKeys, tlPrevSql, tlAfter } from './tl.js';
 
 const WIN = 40;                 // lines after a line found
 const WIN_MAX = 250;            // lines after a line, when the app asks for more (the player is going through the run: 9/12/2026)
@@ -302,7 +309,12 @@ async function lookup(env, ctx, req, b) {
   const wantWin = b.w !== 0, wn = Math.max(WIN, Math.min(WIN_MAX, Math.floor(+b.wn) || WIN));
   const ip = req.headers.get('cf-connecting-ip') || '';
   const dev = String(b.dev || '').slice(0, 64) || ip, day = today(), kd = day + '|d|' + dev, ki = day + '|i|' + ip;
-  const mk = JSON.stringify([g, texts, keys, hs, wantWin ? wn : 0, G.vip ? 1 : 0]);
+  /* 28/12/2026: tl (tl.js): the app asks with tl 1, the speaker's name of each text (sp) and where the player is (po) */
+  const wantTl = !!b.tl && !!g, spA = Array.isArray(b.sp) ? b.sp.slice(0, 12).map(x => String(x || '').slice(0, 40)) : [], sp1 = typeof b.sp === 'string' ? b.sp.slice(0, 40) : '';
+  const po = (Array.isArray(b.po) ? b.po : []).slice(0, 12).map(x => Math.floor(+x)).filter(x => x > 0);
+  const pk = wantTl ? (Array.isArray(b.pk) ? b.pk : []).slice(0, 3).map(x => trKey(String(x || '').slice(0, 300))).filter(k => k.length >= 2) : [];
+  const spOf = i => { if (i < 0) return sp1; const m = NAME.exec(String(texts[i] || '').trim()); return spA[i] || sp1 || (m ? m[1] : ''); };
+  const mk = JSON.stringify([g, texts, keys, hs, wantWin ? wn : 0, G.vip ? 1 : 0].concat(wantTl ? [spA, sp1, po, pk] : []));
   if (texts.length || keys.length || hs.length) {
     const m = memGet(mk), ud = useOf(kd), ui = useOf(ki);
     if (m && ud && ui && (G.vip || (ud.n <= CAP_DEV && ui.n <= CAP_IP))) {
@@ -331,7 +343,13 @@ async function lookup(env, ctx, req, b) {
   ].filter(Boolean);
   const iX = xKeys.length ? 2 : -1, iH = q1.length;
   if (hs.length) q1.push(env.DB.prepare(`SELECT ${COLS},hk FROM l WHERE g=?1 AND sh IN (SELECT value FROM json_each(?2))`).bind(g, JSON.stringify(hs)));
+  /* tl's rows, beside the batch (not in it: a store whose tl has no index yet answers the rest as before) */
+  const TK = wantTl ? texts.map(tlKeys) : [], tKeys = new Set(keys); TK.forEach(a => a.forEach(k => tKeys.add(k)));
+  const tHk = JSON.stringify([...tKeys].map(k => hk('s', k)));
+  const tlP = wantTl && tKeys.size ? env.DB.prepare(tlRowsSql).bind(g, tHk).all().catch(() => null) : null;
+  const tlN = tlP && po.length ? env.DB.prepare(tlNearSql).bind(g, tHk, JSON.stringify(po)).all().catch(() => null) : null;
   const r1 = await env.DB.batch(q1); T1 = Date.now() - T0;
+  const rT = tlP ? await tlP : null, rN = tlN ? await tlN : null;
   rt('x|q.d1'); rt('x|q.rows-read', rrOf(r1)); rt('x|q.texts', texts.length); if (!texts.length) rt('x|q.notext');
   let rows = r1[0].results || [];
   const used = {}; (r1[1].results || []).forEach(x => { used[x.d] = x.n; });
@@ -377,7 +395,22 @@ async function lookup(env, ctx, req, b) {
     rt('x|q.texts-checked', texts.length); rt('x|q.texts-miss', new Set(tg.map(x => x.ti)).size);
     if (tg.length) { rt('x|q.fz'); const t0 = Date.now(); fzP = Promise.race([fuzzy(env, g, tg).catch(() => []), new Promise(ok => setTimeout(() => ok(null), FZ_MS))]).then(v => { T3 = Date.now() - t0; return v; }); }
   }
-  const win = [];
+  /* tl: one row per text (tl.js); its next rows come with the next lines' question */
+  let tlA = null; const twAt = [];
+  if (rT && !over) {
+    const T = rT.results || []; rt('x|q.tl'); rt('x|q.tl-rows', T.length); rt('x|q.rows-read', rrOf([rT, rN]));
+    tlA = tlChoose(TK, T, spOf, po, keys, rN ? rN.results : null);
+    /* still not sure: just after one of the lines read before (pk) */
+    const un = pk.length ? tlA.filter(x => !x.p && x.n > 1) : [];
+    if (un.length) {
+      const R = await env.DB.prepare(tlPrevSql).bind(g, JSON.stringify([...new Set(un.map(x => hk('s', x.key)))]), JSON.stringify(pk.map(k => hk('s', k)))).all().catch(() => null);
+      if (R) { rt('x|q.tl-prev'); rt('x|q.rows-read', rrOf([R]));
+        tlA = tlA.map(x => { if (x.p || x.n <= 1) return x; const h = hk('s', x.key), y = tlAfter((R.results || []).filter(r => r.hk === h), spOf(x.i)); return y ? { ...x, ...y } : x; }); }
+    }
+    /* the next rows only where the place is sure (one place) */
+    for (const x of tlA) if (x.p && x.c.length === 1 && twAt.length < 2 && !twAt.includes(x.c[0])) twAt.push(x.c[0]);
+  }
+  const win = [], tw = [];
   if (!over) {
     const q2 = [], wins = [];
     /* the line's place in its store: the chosen game's, or another game's for a long line (a short one is too common to
@@ -405,6 +438,8 @@ async function lookup(env, ctx, req, b) {
     });
     const w0 = q2.length;
     wins.forEach(([id, wg]) => q2.push(env.DB.prepare(`SELECT ${COLS},g FROM l WHERE g=?1 AND id>?2 AND kind='s' ORDER BY id LIMIT ?3`).bind(wg, id, wn)));
+    const t0 = q2.length;
+    twAt.forEach(o => q2.push(env.DB.prepare(tlWinSql).bind(g, o, TL_WIN)));
     if (q2.length) {
       const t2 = Date.now(), r2 = await env.DB.batch(q2); T2 = Date.now() - t2;
       rt('x|q.d1b'); rt('x|q.rows-read', rrOf(r2));
@@ -412,14 +447,26 @@ async function lookup(env, ctx, req, b) {
         const c = (r2[n.i].results || []).map(r => ({ r, s: dice(n.k, trKey(r.en)) })).filter(x => x.s >= 0.7).sort((x, y) => y.s - x.s).slice(0, 4);
         c.forEach(x => take(x.r));
       });
-      for (let i = w0; i < r2.length; i++) { const L = r2[i].results || []; L.forEach(take); if (L.length) win.push([L.map(r => r.id), L.length < wn ? 1 : 0]); }
+      for (let i = w0; i < t0; i++) { const L = r2[i].results || []; L.forEach(take); if (L.length) win.push([L.map(r => r.id), L.length < wn ? 1 : 0]); }
+      for (let i = t0; i < r2.length; i++) { const L = r2[i].results || []; if (L.length) tw.push([twAt[i - t0], L.map(twOut), L.length < TL_WIN ? 1 : 0]); }
     }
   }
   /* a line of another game than the one chosen carries that game's name: the app learns which game is being played */
   const fm = [];
   if (fzP) { const fz = await fzP; if (fz) fz.forEach(x => { take(x.row); fm.push([x.ti, x.li, x.row.id, x.how, x.sc]); }); else T3 = -1;
     if (!fz) rt('x|q.fz-late'); else if (fm.length) rt('x|q.texts-fz', new Set(fm.map(x => x[0])).size); }
+  /* a text found the new way (a misread letter, a piece of the line): its line's rows in tl too, one more read */
+  if (tlA && fm.length) {
+    const fk = []; fm.forEach(([ti, li, id]) => { const r = got.get(id); if (r && r.kind === 's' && !tlA.some(x => x.i === ti && x.p)) fk.push([ti, trKey(r.en)]); });
+    if (fk.length) {
+      const fh = JSON.stringify(fk.map(x => hk('s', x[1])));
+      const [R, RN] = await Promise.all([env.DB.prepare(tlRowsSql).bind(g, fh).all().catch(() => null), po.length ? env.DB.prepare(tlNearSql).bind(g, fh, JSON.stringify(po)).all().catch(() => null) : null]);
+      const add = tlChoose(fk.map(x => [x[1]]), (R || {}).results, j => spOf(fk[j][0]), po, [], (RN || {}).results).map(x => ({ ...x, i: fk[x.i][0] }));
+      tlA = tlA.filter(x => !add.some(y => y.i === x.i)).concat(add);
+    }
+  }
   const res = [...got.values()], body = { r: res.map(r => r.g && r.g !== g && r.g !== SHARED ? [...out(r), many.has(r.id) ? '*' : r.g] : out(r)), win };
+  if (tlA) { body.tl = tlA.map(tlOut); if (tw.length) body.tw = tw; }
   if (fm.length) body.fm = fm;
   const na = await naOf(env, g); if (na) body.na = na;
   const lg = []; for (const [h, r] of shut) if (!alt.has(h) && lg.length < 12) lg.push([trKey(r.en), altGs.get(h).size > 1 ? '*' : r.g]);
@@ -626,7 +673,7 @@ export async function fromActions(req, refs) {
    lines (load, fix, speaker, purge, rename, a proposal accepted), the game's version moves (meta gv|<game>, gv|* for all)
    and the app leaves that game's files aside until the next night's files carry the new version. */
 const GOI_REFS = ['refs/heads/main'];
-const GV_BUMP = new Set(['tm/import', 'tm/import2', 'tm/d1/import', 'tm/d1/who', 'tm/d1/purge', 'tm/who', 'tm/who2', 'tm/markall', 'tm/rename', 'tm/admin-delete', 'tm/purge', 'tm/restore', 'tm/purge-old', 'tm/clean', 'tm/clean-undo', 'kho/prop-act', 'kho/hist-restore']);
+const GV_BUMP = new Set(['tm/import', 'tm/import2', 'tm/d1/import', 'tm/d1/who', 'tm/d1/purge', 'tm/who', 'tm/who2', 'tm/markall', 'tm/rename', 'tm/admin-delete', 'tm/purge', 'tm/restore', 'tm/purge-old', 'tm/clean', 'tm/clean-undo', 'kho/prop-act', 'kho/hist-restore', 'tm/lines']);   /* tm/lines: the script (tl), in the ready files since 28/12/2026 */
 async function gvBump(env, games) {
   const gs = [...new Set((games || []).map(x => x === '*' ? '*' : gameOf(x)).filter(x => x === '*' || x.length >= 2))]; if (!gs.length) return;
   try { await env.DB.batch(gs.map(g => env.DB.prepare('INSERT INTO meta(k,v) VALUES(?1,?2) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind('gv|' + g, String(Date.now())))); GOI.at = 0; } catch (e) {}
@@ -653,11 +700,19 @@ async function goiGames(env) {
   for (const x of want) await gkOf(env, x.g);
   const m = await goiMeta(env), out = gs.map(x => ({ g: x.g, n: x.n, k: m.get('gk|' + x.g) })).filter(x => x.k);
   out.forEach(x => { x.v = gvOf(m, x.g); });
+  /* 28/12/2026: a game with a script (tl) gets its files too (goi/build.mjs, t/): one row read per game (index tl_ord) */
+  try { const T = await env.DB.batch(out.map(x => env.DB.prepare('SELECT 1 h FROM tl WHERE g=?1 LIMIT 1').bind(x.g))); T.forEach((r, i) => { if ((r.results || []).length) out[i].tl = 1; }); } catch (e) {}
   return json({ games: out, at: Date.now() });
 }
 async function goiRows(env, u) {
   const g = gameOf(u.searchParams.get('game')), after = Math.max(0, +u.searchParams.get('after') || 0), n = Math.min(20000, Math.max(1, +u.searchParams.get('n') || 10000));
   if (!g) return json({ err: 'bad' }, 400);
+  if (u.searchParams.get('tl')) {   /* the game's script, in its order (after: the last ord had) */
+    const a2 = Math.max(-1, Math.floor(+u.searchParams.get('after') || 0)), ts = (await env.DB.prepare('SELECT ord,v,en,vi,who,gd,emo FROM tl INDEXED BY tl_ord WHERE g=?1 AND ord>?2 ORDER BY ord,v LIMIT ?3').bind(g, a2, n).all()).results || [];
+    /* the last ord may go on in the next page (several v of one ord): the page ends before it, unless it is all one ord */
+    let L = ts; if (ts.length === n) { const lo = ts[ts.length - 1].ord, cut = ts.findIndex(x => x.ord === lo); if (cut > 0) L = ts.slice(0, cut); }
+    return json({ r: L.map(x => [x.ord, x.en || '', x.vi || '', x.who || '', x.gd || '', x.emo || '']), last: L.length ? L[L.length - 1].ord : a2, more: ts.length === n ? 1 : 0 });
+  }
   const rs = (await env.DB.prepare('SELECT id,kind,en,vi,who,gd,std FROM l INDEXED BY l_g WHERE g=?1 AND id>?2 AND lk=1 ORDER BY id LIMIT ?3').bind(g, after, n).all()).results || [];
   return json({ r: rs.map(x => [x.id, x.kind, x.en, x.vi, x.who || '', x.gd || '', x.std ? 1 : 0]), last: rs.length ? rs[rs.length - 1].id : after, more: rs.length === n ? 1 : 0 });
 }
@@ -670,6 +725,12 @@ async function goiKey(env, req, b) {
 async function ghLines(env, u) {
   const g = gameOf(u.searchParams.get('game')), after = Math.max(0, +u.searchParams.get('after') || 0), n = Math.min(20000, Math.max(1, +u.searchParams.get('n') || 10000));
   if (!g) return json({ err: 'bad' }, 400);
+  /* tl=1 (28/12/2026, "lời hiện trên màn hình và giọng đọc phải lấy cùng một dòng"): the per-line script instead, in its
+     order, so the voice job can voice the wordings that are only in tl (after = the last ord it got) */
+  if (u.searchParams.get('tl') === '1') {
+    const ts = (await env.DB.prepare("SELECT ord,en,vi,who,gd FROM tl INDEXED BY tl_ord WHERE g=?1 AND ord>?2 ORDER BY ord LIMIT ?3").bind(g, after, n).all()).results;
+    return json({ r: ts.map(x => [x.ord, x.en, x.vi, x.who || '', x.gd || '']), last: ts.length ? ts[ts.length - 1].ord : after, more: ts.length === n ? 1 : 0 });
+  }
   const rs = (await env.DB.prepare("SELECT id,en,vi,who,gd FROM l WHERE g=?1 AND kind='s' AND lk=1 AND id>?2 ORDER BY id LIMIT ?3").bind(g, after, n).all()).results;
   return json({ r: rs.map(x => [x.id, x.en, x.vi, x.who || '', x.gd || '']), last: rs.length ? rs[rs.length - 1].id : after, more: rs.length === n ? 1 : 0 });
 }
@@ -969,6 +1030,8 @@ export default {
       await sync(env, 45000);
       /* 21/12/2026: the index of the new search, a few thousand lines a minute until every locked line is in */
       try { await fzBuild(env, 20000); } catch (e) { if (globalThis.HS_DEBUG) console.log('fzBuild', String(e)); }
+      /* 28/12/2026: tl's sentence key and its index (tl.js), once */
+      try { await tlMigrate(env); } catch (e) { if (globalThis.HS_DEBUG) console.log('tlMigrate', String(e)); }
       if (new Date().getUTCMinutes() === 7) {
         await env.DB.prepare('DELETE FROM u WHERE d < ?1').bind(new Date(Date.now() - 2 * 86400e3 + 7 * 3600e3).toISOString().slice(0, 10)).run();
         await env.DB.prepare('DELETE FROM us WHERE d < ?1').bind(new Date(Date.now() - 86400e3 + 7 * 3600e3).toISOString().slice(0, 10)).run().catch(() => {});
