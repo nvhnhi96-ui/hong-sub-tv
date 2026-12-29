@@ -5,6 +5,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 const selftest = process.argv.includes('--hs-selftest');
 let audio = null, seq = 0;
 /* the text reader outside the page (ocrnat.js): its line goes straight to the page */
+/* the PS5's picture outside the page's own thread (ps.js, ps-vport): the line goes to the page, and from there to its worker */
+ipcRenderer.on('ps-vport', (e, tok) => { window.postMessage({ hsVidPort: tok }, '*', e.ports); });
 ipcRenderer.on('ocr-nat-port', (e, m) => { window.postMessage({ hsOcrPort: m.i, tok: m.tok }, '*', e.ports); });
 
 /* ---------- a voice played while it is still being made (25/12/2026) ----------
@@ -429,6 +431,8 @@ const api = {
     fwFix: () => ipcRenderer.invoke('ps-fw-fix'),
     input: (line) => ipcRenderer.send('ps-input', line),
     stop: (sleep) => ipcRenderer.send('ps-stop', sleep),
+    lag: () => ipcRenderer.invoke('ps-lag'),
+    videoPort: (tok) => ipcRenderer.send('ps-vport', String(tok || '')),
     onVideo: (cb) => ipcRenderer.on('ps-v', (e, d) => cb(d)),
     onAudioHeader: (cb) => ipcRenderer.on('ps-ah', (e, d) => cb(d)),
     onAudio: (cb) => ipcRenderer.on('ps-a', (e, d) => cb(d)),
