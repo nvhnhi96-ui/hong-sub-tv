@@ -1369,6 +1369,7 @@ public class OverlayService extends Service {
     private void handleOne(JSONObject j) {
         pcAt = android.os.SystemClock.elapsedRealtime();
         if (j.has("hb")) hbOn = true;
+        if (j.has("nrp")) Diag.quiet(this, j.optInt("nrp", 0) == 1);
         String mid = j.optString("mid", "");
         boolean img = !j.optString("zimg", "").isEmpty();   // a box as the computer drew it (home network only)
         if (!mid.isEmpty()) {

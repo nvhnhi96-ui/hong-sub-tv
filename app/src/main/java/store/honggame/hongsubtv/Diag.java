@@ -270,6 +270,14 @@ final class Diag {
         }, "hongsub-report").start();
     }
 
+    /** 29/12/2026: "Không gửi" on the iPhone: this TV sends no report by itself either; the button pressed by hand still does */
+    private static volatile int quiet = -1;
+    static void quiet(Context c, boolean on) {
+        if (quiet == (on ? 1 : 0)) return;
+        quiet = on ? 1 : 0;
+        try { sp(c.getApplicationContext()).edit().putBoolean("noRep", on).apply(); } catch (Throwable ignored) { }
+    }
+
     private static boolean send(Context ac, String kind, String head, String text) {
         return Boolean.TRUE.equals(send(ac, kind, head, text, false));
     }
@@ -279,6 +287,7 @@ final class Diag {
     private static Boolean send(Context ac, String kind, String head, String text, boolean hand) {
         try {
             SharedPreferences p = sp(ac);
+            if (!hand && p.getBoolean("noRep", false)) return null;
             long now = System.currentTimeMillis();
             String day = new java.text.SimpleDateFormat("yyyyMMdd", Locale.US).format(new java.util.Date(now));
             String kD = hand ? "handDay" : "sentDay", kN = hand ? "handN" : "sentN", kA = hand ? "handAt" : "sentAt";

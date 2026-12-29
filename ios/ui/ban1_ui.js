@@ -81,7 +81,7 @@
         ['Đọc to trên TV','Chỉ khi bạn chọn đọc trên TV: TV đọc bằng giọng của TV. TV LG, Samsung không có giọng Việt thì TV gửi câu tiếng Việt tới Google để lấy tiếng đọc.'],['Chuyển phụ đề lên TV','Khi iPhone và TV không nối thẳng được, chữ phụ đề đi qua máy chủ Hóng Sub tới TV của bạn và không được lưu lại.'],
         ['Google Gemini, Groq','Câu phụ đề cần dịch, tên nhân vật và ghi chú của bạn, không kèm hình. Chỉ khi bạn tự nhập mã và bật cho phép. Hai bên này xử lý theo chính sách của họ.'],
         ['Thống kê ẩn danh','Mỗi ngày một lần: loại máy, phiên bản app, mã ngẫu nhiên và đã nối máy tới bước nào. Không kèm tên bạn hay câu thoại.'],
-        ['Báo lỗi tự động','Khi không nối được máy hoặc app TV bị lỗi: đời máy, phiên bản, mã lỗi và hoạt động gần nhất của app, có thể gồm vài câu phụ đề vừa đọc. Không kèm hình.']])
+        ['Báo lỗi tự động','Khi không nối được máy hoặc app TV bị lỗi: đời máy, phiên bản, mã TV, mã lỗi và hoạt động gần nhất của app, có thể gồm vài câu phụ đề vừa đọc. Không kèm hình. App trên TV theo đúng lựa chọn này.']])
       +grp('Chỉ gửi khi bạn bấm',[
         ['Gửi lỗi cho shop','Đời máy, phiên bản, cài đặt, hoạt động gần nhất của app, và một ảnh nhỏ hình game nếu bạn cho kèm. Mã Gemini, Groq được che.'],
         ['Cài app lên TV Samsung','Bạn đăng nhập tài khoản Samsung trên trang của Samsung để xin chứng chỉ cho TV. Hóng Sub không thấy mật khẩu.']])
@@ -96,7 +96,7 @@
   /* ---- open source ---- */
   function sources(){
     page('b1Nm',BACK+'<h1>Nguồn mở và bản quyền</h1><div class="g">Nguồn mở</div><div class="bx"><div class="p"><b>chiaki-ng</b><span>Phần kết nối với máy chơi game. Giấy phép AGPL-3.0.</span></div>'
-      +'<button class="go" type="button" data-do="u" data-url="https://github.com/nvhnhi96-ui/hong-sub-tv">Xem mã nguồn Hóng Sub<small>GitHub</small></button>'
+      +'<button class="go" type="button" data-do="u" data-url="https://github.com/nvhnhi96-ui/hong-sub-tv/blob/iphone-ban1/NGUON-MO.md">Mã nguồn và giấy phép<small>GitHub</small></button>'
       +'<div class="p"><b>Mbed TLS, nanopb, Jerasure, GF-Complete</b><span>Mã hóa và truyền hình, đi cùng chiaki-ng. Giấy phép Apache-2.0, zlib và BSD.</span></div>'
       +'<div class="p"><b>wasm-audio-decoders</b><span>Giải mã tiếng của game. Giấy phép MIT.</span></div>'
       +'<div class="p"><b>Kiểu chữ</b><span>Các kiểu chữ từ Google Fonts, dùng theo giấy phép mở của từng kiểu.</span></div></div>'

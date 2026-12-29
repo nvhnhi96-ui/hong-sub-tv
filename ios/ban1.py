@@ -458,3 +458,6 @@ set_fn('gfBarUi', 'function gfBarUi(){}')
 set_fn('fullGamesDraw', 'function fullGamesDraw(){}')
 t, _n = re.subn(r"c\.innerHTML='<h2>Dùng Hóng Sub trên điện thoại</h2>'(?:[^;']|'(?:[^'\\]|\\.)*')*;", "c.innerHTML='';", t)
 if _n < 1: die('ban1: the phone card was not found')
+
+# "Không gửi" holds for the app on the TV too: every message tells it whether it may send a report by itself
+rep("  o=tvBody(o); var ip=tvIp();", "  o=tvBody(o); o.nrp=(function(g){ return g&&g.srv()?0:1; })(window.hsGate); var ip=tvIp();")

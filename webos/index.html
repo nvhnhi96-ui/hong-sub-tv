@@ -371,7 +371,7 @@ function picShown(){ save('picAt',Date.now()); try{ if(window.dbgPic) window.dbg
     &&!/TV ẩn app/.test(TL.slice(-2).join(' '));   /* 7/12/2026: the TV put the app in the background first (Home key, another input): closed by the TV or the person, not killed by the picture. Counted as a kill, two quick exits sent a healthy Samsung TV to the old stable copy (1.0.400) for 3 days */
   if(window.picDied) tlog('TV đóng app khoảng '+Math.max(0,Math.round((prev.at-pa)/1000))+' giây sau khi hiện hình game');
   if(upd&&prev&&!prev.quit) tlog('app vừa được cập nhật: '+prevVer+' → '+VERSION+' (TV đóng bản cũ để cài bản mới, không phải lỗi)');
-  if((packaged||window.tizen||window.PalmSystem)&&prev&&!prev.quit&&!upd&&!byKey&&prev.at&&now-prev.at<15*60e3&&TL.length&&now-(+load('tlogRep',0))>3*60e3){   /* the installed app only: closing a browser tab is normal (12/2026: every 3 min, was 20: one report an evening hid every later close) */
+  if(!+load('noRep',0)&&(packaged||window.tizen||window.PalmSystem)&&prev&&!prev.quit&&!upd&&!byKey&&prev.at&&now-prev.at<15*60e3&&TL.length&&now-(+load('tlogRep',0))>3*60e3){   /* the installed app only: closing a browser tab is normal (12/2026: every 3 min, was 20: one report an evening hid every later close) */
     save('tlogRep',now);
     var tail=TL.slice(-4).join(' | '), bg=/TV ẩn app/.test(TL.slice(-3).join(' ')), ran=Math.max(0,Math.round(((prev.at||now)-(prev.start||now))/1000));
     var text='Hóng Sub - báo lỗi\nApp TV tự thoát\nBản: App TV '+(window.tizen?'Samsung':'LG')+' '+VERSION+'\nTV: '+navigator.userAgent+'\nLần trước chạy khoảng '+ran+' giây, còn chạy lúc '+new Date(prev.at).toLocaleString()+'\nMã TV: '+load('code','')+'\n\nNhật ký:\n'+TL.join('\n');
@@ -529,7 +529,7 @@ function srcFailShow(n){
 function webDet(n){ var e=video.error, d='HDMI '+n+': '+(e?'lỗi mã '+e.code+(e.message?' ('+String(e.message).slice(0,80)+')':''):'không có lỗi, không có hình')+', networkState '+video.networkState+', readyState '+video.readyState;
   (window.__webDet=window.__webDet||[]).push(d); tlog(d); }
 function webTry(n,ok){
-  if(packaged||cast) return;
+  if(packaged||cast||+load('noRep',0)) return;
   var key='webTry'+(ok?'ok':'no')+VERSION; if(load(key,0)) return; save(key,Date.now());
   var cp=''; try{ cp=video.canPlayType('service/webos-external')||'không'; }catch(e){ cp='lỗi'; }
   var det='Đã thử: '+((window.__webTried||[]).concat(ok?[n]:[]).join(', ')||n)+'\nTrình duyệt nhận loại hình HDMI (canPlayType): '+cp+'\nToàn màn hình: '+(!!(document.fullscreenElement||document.webkitFullscreenElement)?'có':'không')+'\nMàn hình: '+screen.width+'x'+screen.height+'\nwebOS: '+(webos?'có':'không')+', tizen: '+(window.tizen?'có':'không')+'\n'+(window.__webDet||[]).join('\n');
@@ -1090,7 +1090,7 @@ window.tlQuick=function(m){ if(Date.now()-T0>90000&&!/TV ẩn app|trang đóng|T
   if(bbT) return; var w=400-(Date.now()-bbAt); if(w<=0) bbSend(); else bbT=setTimeout(bbSend,w); };
 if(window.picDied) save('dbgTill',Date.now()+2*864e5);
 var dbgOn=(packaged||!!window.tizen||!!window.PalmSystem)&&(Date.now()<+load('dbgTill',0)||/Tizen 6\./.test(navigator.userAgent)), dbgPicAt=0;
-function dbgBeat(what){ if(!dbgOn) return;
+function dbgBeat(what){ if(!dbgOn||+load('noRep',0)) return;
   try{ var day=new Date().toDateString(), c=load('dbgCnt',{}); if(!c||c.d!==day) c={d:day,n:0}; if(c.n>=(window.probeTv?40:12)) return; c.n++; save('dbgCnt',c);
     var tvk=window.tizen?'Samsung':window.PalmSystem?'LG':'web';
     xhr('POST','https://hongsub-api.nvhnhi96.workers.dev/report',{kind:'tv-out',ver:('App TV '+tvk+' '+VERSION).slice(0,60),
@@ -1117,8 +1117,10 @@ function takeAll(j,after,lan){ var rk=lan?'lan':'web';
 }
 var erNow=false;   /* the English is erased by a patch from Hóng Sub (only in Hóng Sub's own copy of this page: a TV showing this page itself keeps the band) */
 var mids=[], midsPic=[], sayAt=-600000;
+/* 29/12/2026: "Không gửi" on the iPhone: this TV sends no report by itself either (the row "Gửi lỗi cho shop", pressed by hand, still does) */
+function noRep(v){ v=v?1:0; if(+load('noRep',0)!==v) save('noRep',v); }
 function handle(j){
-  pcAt=Date.now(); if(j.hasOwnProperty('hb')) hbOn=true;
+  pcAt=Date.now(); if(j.hasOwnProperty('hb')) hbOn=true; if(j.hasOwnProperty('nrp')) noRep(+j.nrp);
   /* came both ways: show it once. A box as the computer drew it (its picture, home network only) still replaces the
      text copy of the same box that came first through the internet; a text copy after the picture is dropped */
   if(j.mid){ var seenM=mids.indexOf(j.mid)>=0, picM=!!j.zimg; if(seenM&&!(picM&&midsPic.indexOf(j.mid)<0)){ RX.dup++; return; }

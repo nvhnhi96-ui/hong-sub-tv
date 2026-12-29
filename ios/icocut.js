@@ -4,6 +4,13 @@
    the top and under the foot of its capitals is no letter and no digit. What was read there goes, and the box ends before it.
    l: a line of the reader (t text, w words [from, to, x0, x1]); gives {t,w,xl,xr} (xl, xr: where the icons end and begin) or null */
 var icCv=document.createElement('canvas'), icG=icCv.getContext('2d',{willReadFrequently:true});
+/* a grey picture w x h out of the points of a canvas: the step sx, sy in points of the canvas; one step above 1: the mean of what it covers */
+function icScale(d,W,H,x0,y0,sx,sy,w,h){
+  var G=new Float32Array(W*H), T=new Float32Array(w*H), L=new Uint8Array(w*h), o, x, y, i; for(o=0;o<W*H;o++) G[o]=(d[o*4]*77+d[o*4+1]*150+d[o*4+2]*29)/256;
+  var tab=function(n,a,s,M){ var R=[]; for(var i=0;i<n;i++){ var q=[], c=a+(i+0.5)*s-0.5, r=Math.max(1,s), sum=0, j; for(j=Math.ceil(c-r);j<c+r;j++){ var v=1-Math.abs(j-c)/r; if(v>0){ q.push(Math.max(0,Math.min(M-1,j)),v); sum+=v; } } for(j=1;j<q.length;j+=2) q[j]/=sum; R.push(q); } return R; };
+  var A=tab(w,x0,sx,W), B=tab(h,y0,sy,H), q, v; for(y=0;y<H;y++) for(x=0;x<w;x++){ q=A[x]; v=0; for(i=0;i<q.length;i+=2) v+=G[y*W+q[i]]*q[i+1]; T[y*w+x]=v; }
+  for(y=0;y<h;y++){ q=B[y]; for(x=0;x<w;x++){ v=0; for(i=0;i<q.length;i+=2) v+=T[q[i]*w+x]*q[i+1]; L[y*w+x]=v; } } return L;
+}
 /* a short label with a dot, a star or a dash of its own before or after it, a space or a dot's width away: signs of an icon, no words */
 function natTrim(l){ var s=l.t, ws=l.w||[], n=ws.length; if(!n||n>6||!/^[^a-zà-ỹ]*[A-Z0-9À-Ỹ]/.test(s)||!/[A-Za-zÀ-ỹ]{2}/.test(s)) return null; var a=/^(?:[•●·°*|$+=~^_<>«»©®™■□▪◆○◉⊙:.,-]+\s+|[•●·°*|©®■□▪◆○◉⊙]+)(?=[A-Z0-9"À-Ỹ])/.exec(s), b=/(?:\s+[•●·°*|$+=~^_<>«»©®™■□▪◆○◉⊙:.,–—-]+|\s*[•●·°*|©®■□▪◆○◉⊙]+)$/.exec(s); if(b&&/\.\.\.$|…$/.test(s)&&!/[•●*]/.test(b[0])) b=null; if(!a&&!b) return null;
   var from=a?a[0].length:0, to=b?b.index:s.length; ws=ws.filter(function(q){ return q[0]>=from&&q[1]<=to; }); if(!ws.length||to-from<2) return null; return {t:s.slice(from,to),w:ws.map(function(q){ return [q[0]-from,q[1]-from,q[2],q[3]]; }),a:!!a,b:!!b}; }
@@ -15,7 +22,9 @@ function natIco(src,W,H,l){
   var sure=function(q){ return /[A-Za-zÀ-ỹ]{3}/.test(s.slice(q[0],q[1])); }, S=ws.filter(sure), wl=S.length?S[0]:ws[R], wr=S.length?S[S.length-1]:ws[R];
   var y0=Math.min(l.tl[1],l.tr[1])*H, y1=Math.max(l.bl[1],l.br[1])*H, th=y1-y0, cy=(y0+y1)/2, x0=Math.min(l.tl[0],ws[0][2])*W, x1=Math.max(l.tr[0],ws[ws.length-1][3])*W; if(!(th>5)) return null;
   var k=Math.min(2,26/th), X=Math.max(0,x0-th*1.9), X1=Math.min(W,x1+th*1.9), Y=Math.max(0,cy-th*1.05), Y1=Math.min(H,cy+th*1.05), w=Math.round((X1-X)*k), h=Math.round((Y1-Y)*k); if(w<16||h<12||w>2200) return null;
-  icCv.width=w; icCv.height=h; icG.drawImage(src,X*sw/W,Y*sh/H,(X1-X)*sw/W,(Y1-Y)*sh/H,0,0,w,h); var d=icG.getImageData(0,0,w,h).data, L=new Uint8Array(w*h), x, y, o; for(o=0;o<w*h;o++) L[o]=(d[o*4]*77+d[o*4+1]*150+d[o*4+2]*29)>>8;
+  /* taken one to one and scaled here: the canvas of Safari and that of Chrome each scale in their own way, and a round letter came out a point taller in one of them */
+  var fx=sw/W, fy=sh/H, sx=Math.floor(X*fx), sy=Math.floor(Y*fy), cw0=Math.min(sw,Math.ceil(X1*fx)+1)-sx, ch0=Math.min(sh,Math.ceil(Y1*fy)+1)-sy; if(cw0<4||ch0<4) return null;
+  icCv.width=cw0; icCv.height=ch0; icG.drawImage(src,sx,sy,cw0,ch0,0,0,cw0,ch0); var L=icScale(icG.getImageData(0,0,cw0,ch0).data,cw0,ch0,X*fx-sx,Y*fy-sy,(X1-X)*fx/w,(Y1-Y)*fy/h,w,h), x, y;
   var px=function(v){ return (v*W-X)*k; }, un=function(v){ return X+v/k; };
   /* the ground of each column: what is over and under the row, about it (a selected row fades from white to violet) */
   var e=Math.max(1,Math.round(h*0.05)), E=new Float32Array(w), bg=new Float32Array(w), r=Math.round(h*0.45), a, b, v; for(x=0;x<w;x++){ v=0; for(y=0;y<e;y++) v+=L[y*w+x]+L[(h-1-y)*w+x]; E[x]=v/(2*e); }
