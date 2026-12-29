@@ -307,6 +307,37 @@ def do_testflight():
     print('   BETA STATE', json.dumps(sub))
 
 
+def do_ban_thu():
+    """the shop's own test group only: exactly the build named in metadata.json. Never the customers' group, never makes a
+    group, touches no public link and nothing of the App Store version"""
+    T = M['banThu']
+    if T['group'] == M['testflight']['group']:
+        raise RuntimeError("this is the customers' group")
+    gs = [g for g in call('GET', '/v1/apps/%s/betaGroups' % APP)['data'] if g['attributes']['name'] == T['group']]
+    if len(gs) != 1:
+        raise RuntimeError('group not found: ' + T['group'])
+    bs = call('GET', '/v1/builds', params={'filter[app]': APP, 'filter[version]': T['build'], 'limit': 5})['data']
+    if len(bs) != 1 or bs[0]['attributes']['version'] != T['build'] or bs[0]['attributes']['processingState'] != 'VALID':
+        raise RuntimeError('build %s not ready: %s' % (T['build'], [(b['attributes']['version'], b['attributes']['processingState']) for b in bs]))
+    b = bs[0]
+    for loc in ('vi', 'en-US'):
+        try:
+            upsert('/v1/builds/%s/betaBuildLocalizations' % b['id'], 'betaBuildLocalizations', 'build', 'builds', b['id'],
+                   {'locale': loc, 'whatsNew': T['whatsNew']}, match={'locale': loc})
+        except Exception as e:
+            print('   what to test', loc, 'skipped', e)
+    call('POST', '/v1/betaGroups/%s/relationships/builds' % gs[0]['id'], {'data': [{'type': 'builds', 'id': b['id']}]})
+    try:
+        call('POST', '/v1/betaAppReviewSubmissions', {'data': {'type': 'betaAppReviewSubmissions',
+             'relationships': {'build': {'data': {'type': 'builds', 'id': b['id']}}}}})
+    except Exception as e:
+        print('   beta review: already sent or not needed', e)
+    print('   BUILD', b['attributes']['version'], '->', T['group'], json.dumps(call('GET', '/v1/builds/%s/buildBetaDetail' % b['id'])['data']['attributes']))
+    for g in call('GET', '/v1/apps/%s/betaGroups' % APP)['data']:
+        l = call('GET', '/v1/betaGroups/%s/builds' % g['id'], params={'limit': 50})['data']
+        print('   group', g['attributes']['name'], sorted((x['attributes']['version'] for x in l), reverse=True)[:4])
+
+
 def do_build():
     v = version()
     for i in range(40):
