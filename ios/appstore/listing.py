@@ -317,6 +317,38 @@ def do_build():
     raise RuntimeError('no processed build yet')
 
 
+def do_ban_rieng():
+    """30/12/2026 (Nhi: "1278 đưa tôi thử", "k thấy 1278"): one named build into the shop's own private group. His iPhone is in it; the group
+    of the customers is never touched: the group must be the small one, without a public link"""
+    want = (HERE / 'ban-rieng.txt').read_text().strip()
+    g = [g for g in call('GET', '/v1/apps/%s/betaGroups' % APP, params={'limit': 50})['data'] if g['attributes']['name'] == 'Ban thu rieng']
+    if len(g) != 1 or g[0]['attributes'].get('publicLinkEnabled'):
+        raise RuntimeError('khong dung nhom rieng')
+    if len(call('GET', '/v1/betaGroups/%s/relationships/betaTesters' % g[0]['id'], params={'limit': 50})['data']) > 5:
+        raise RuntimeError('nhom dong hon mong doi, dung lai')
+    b = call('GET', '/v1/builds', params={'filter[app]': APP, 'filter[version]': want, 'sort': '-uploadedDate', 'limit': 1})['data'][0]
+    if b['attributes']['version'] != want or b['attributes']['processingState'] != 'VALID':
+        raise RuntimeError('ban chua san sang')
+    for loc in ('vi', 'en-US'):
+        try:
+            upsert('/v1/builds/%s/betaBuildLocalizations' % b['id'], 'betaBuildLocalizations', 'build', 'builds', b['id'],
+                   {'locale': loc, 'whatsNew': 'Bản thử: miếng che vừa khớp chữ tiếng Anh ở câu thoại, menu, bản đồ.' if loc == 'vi' else 'Test build: the English letters are covered more exactly in dialogue, menus and the map.'}, match={'locale': loc})
+        except Exception as e:
+            print('   ghi chu', loc, 'bo qua', e)
+    call('POST', '/v1/betaGroups/%s/relationships/builds' % g[0]['id'], {'data': [{'type': 'builds', 'id': b['id']}]})
+    try:
+        call('POST', '/v1/betaAppReviewSubmissions', {'data': {'type': 'betaAppReviewSubmissions', 'relationships': {'build': {'data': {'type': 'builds', 'id': b['id']}}}}})
+        print('   da gui Apple xem ban thu')
+    except Exception as e:
+        print('   da gui roi hoac khong can', e)
+    for i in range(20):
+        s = call('GET', '/v1/builds/%s/buildBetaDetail' % b['id'])['data']['attributes']
+        print('   BAN', want, json.dumps(s))
+        if s.get('externalBuildState') in ('IN_BETA_TESTING', 'BETA_REJECTED'):
+            break
+        time.sleep(20)
+
+
 def do_xem_nhom():
     """reads, changes nothing, prints no names or addresses: how far the shop's own testers are, and which late builds their groups hold"""
     gs = [g for g in call('GET', '/v1/apps/%s/betaGroups' % APP, params={'limit': 50})['data'] if g['attributes']['name'] in ('Nhi thử trước', 'Ban thu rieng')]
