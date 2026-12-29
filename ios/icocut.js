@@ -29,7 +29,7 @@ function natIco(src,W,H,l){
   var up=Math.round(mid), dn=up, tol=Math.round(th*k*0.2), z8; for(y=up-1,z8=0;y>=0&&z8<=tol;y--) if(row[y]>0&&row[y]>=mx*0.06){ up=y; z8=0; } else z8++; for(y=dn+1,z8=0;y<h&&z8<=tol;y++) if(row[y]>=mx*0.3){ dn=y; z8=0; } else z8++; var cap=dn-up+1; if(cap<6||cap>h*0.8) return null;
   /* pieces along the row, in the band of the letters and a little round it: apart when a blank strip is between them */
   var col=new Uint8Array(w), g=Math.max(2,Math.round(cap*0.17)), P=[], st=-1, last=-9, yA=Math.max(0,up-Math.round(cap*0.35)), yB=Math.min(h-1,dn+Math.round(cap*0.35)); for(x=0;x<w;x++){ v=0; for(y=yA;y<=yB;y++) if(inn(y,x,ti)) v++; col[x]=v>=Math.max(1,cap*0.09)?1:0; }
-  for(x=0;x<w;x++) if(col[x]){ if(x-last>g){ if(st>=0) P.push([st,last]); st=x; } last=x; } if(st>=0) P.push([st,last]);
+  var xl=null, xr=null;
   /* what the reader made of a piece: its characters */
   var on=function(p){ var o=''; ws.forEach(function(q){ var a=px(q[2]), n=q[1]-q[0], cw=(px(q[3])-a)/Math.max(1,n); for(var j=0;j<n;j++){ var c=a+cw*(j+0.5); if(c>=p[0]-1&&c<=p[1]+1) o+=s[q[0]+j]; } }); return o; };
   var m=Math.max(2,cap*0.12), ext=function(p){ var u=up, f=dn, z, hole=Math.max(1,Math.round(cap*0.14)), c=function(y){ var n=0; for(var x=p[0];x<=p[1];x++) if(inn(y,x,ti)) n++; return n; }; for(y=up-1,z=0;y>=0&&z<=hole;y--) if(c(y)>=2){ u=y; z=0; } else z++; for(y=dn+1,z=0;y<h&&z<=hole;y++) if(c(y)>=2){ f=y; z=0; } else z++; return [u,f]; }, cwR=(px(ws[R][3])-px(ws[R][2]))/rt.length, isIc=function(p){ var pw=p[1]-p[0]+1; if(pw<cap*0.42||pw>cap*2.9) return false; var e9=ext(p), u=e9[0], f=e9[1]; if(/^[A-Za-zÀ-ỹ]{3,}$/.test(on(p))&&!(up-u>=m*1.8&&f-dn>=m*1.8)) return false;   /* round letters stand a point over and under the others ("USE") */
@@ -37,8 +37,11 @@ function natIco(src,W,H,l){
     /* out at one side only: enough where it was read as capitals or digits, none of which does that; or far wider than what was read there */
     var c9=on(p); if(c9.length>2) return false; if((up-u>=m*1.5||f-dn>=m*1.5)&&/^[A-Z0-9]*$/.test(c9)&&!/[QJ]/.test(c9)&&(c9||pw>cap*0.8)) return true;
     return c9.length>0&&/^[^a-z]*$/.test(c9)&&pw>cap*1.3&&pw>c9.length*cwR*1.7&&(A9||B9||pw>cap*1.6); };
-  var xl=null, xr=null, wa=px(wl[2]), wb=px(wr[3]), ca=(px(wl[3])-wa)/(wl[1]-wl[0]), cb=(wb-px(wr[2]))/(wr[1]-wr[0]);
-  P.forEach(function(p){ var c=(p[0]+p[1])/2; if(c>wa+Math.max(ca*2.2,cap*0.6)&&c<wb-Math.max(cb*2.2,cap*0.6)) return; if(!isIc(p)) return; if(c<=(wa+wb)/2){ if(xl==null||p[1]>xl) xl=p[1]+1; } else if(xr==null||p[0]<xr) xr=p[0]; });
+  var wa=px(wl[2]), wb=px(wr[3]), ca=(px(wl[3])-wa)/(wl[1]-wl[0]), cb=(wb-px(wr[2]))/(wr[1]-wr[0]);
+  /* over a scene (leaves behind the row) faint shapes join the icon with what is round it: looked at again with the clear ones only */
+  for(var ps=0;ps<2;ps++){ if(ps){ if(xl!=null||xr!=null) break; ti=Math.max(ti,C*0.36); P=[]; st=-1; last=-9; for(x=0;x<w;x++){ v=0; for(y=yA;y<=yB;y++) if(inn(y,x,ti)) v++; col[x]=v>=Math.max(1,cap*0.09)?1:0; } }
+  for(x=0;x<w;x++) if(col[x]){ if(x-last>g){ if(st>=0) P.push([st,last]); st=x; } last=x; } if(st>=0) P.push([st,last]);
+  P.forEach(function(p){ var c=(p[0]+p[1])/2; if(c>wa+Math.max(ca*2.2,cap*0.6)&&c<wb-Math.max(cb*2.2,cap*0.6)) return; if(!isIc(p)) return; if(c<=(wa+wb)/2){ if(xl==null||p[1]>xl) xl=p[1]+1; } else if(xr==null||p[0]<xr) xr=p[0]; }); }
   /* one word of the reader with a blank in it far wider than between its letters: its box took the icon in, with a letter for it or
      without. Not when what is past the blank is of a letter's size ("GRADEA": a space the reader missed) */
   var en=window.hsEnW||function(){ return 0; }, G9=[], a9, gp=function(q,dir){ var a=px(q[2])-1, b=px(q[3])+1, t=s.slice(q[0],q[1]), I=P.filter(function(p){ var c=(p[0]+p[1])/2; return c>a&&c<b; }), j, x; if(I.length<2||t.length<2) return null;
