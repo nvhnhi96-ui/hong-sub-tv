@@ -317,6 +317,22 @@ def do_build():
     raise RuntimeError('no processed build yet')
 
 
+def do_xem_nhom():
+    """reads, changes nothing, prints no names or addresses: how far the shop's own testers are, and which late builds their groups hold"""
+    gs = [g for g in call('GET', '/v1/apps/%s/betaGroups' % APP, params={'limit': 50})['data'] if g['attributes']['name'] in ('Nhi thử trước', 'Ban thu rieng')]
+    bs = {b['id']: b['attributes']['version'] for b in call('GET', '/v1/builds', params={'filter[app]': APP, 'sort': '-uploadedDate', 'limit': 40})['data']}
+    who = {}
+    for g in gs:
+        a = g['attributes']
+        ts = call('GET', '/v1/betaGroups/%s/betaTesters' % g['id'], params={'limit': 20})['data']
+        for t in ts:
+            who.setdefault((t['attributes'].get('email') or t['id']).lower(), len(who) + 1)
+        print('   NHOM', a['name'], 'link cong khai:', a.get('publicLinkEnabled'), 'lap luc', a.get('createdDate'),
+              'nguoi:', [('so %d' % who[(t['attributes'].get('email') or t['id']).lower()], t['attributes'].get('state'), t['attributes'].get('inviteType')) for t in ts])
+        ids = [b['id'] for b in call('GET', '/v1/betaGroups/%s/relationships/builds' % g['id'], params={'limit': 200})['data']]
+        print('   CAC BAN', [bs[i] for i in bs if i in ids])
+
+
 def do_xem_ban():
     """29/12/2026, this test branch only: reads, changes nothing. Which builds Apple has, their state, and which TestFlight groups see them"""
     gs = call('GET', '/v1/apps/%s/betaGroups' % APP, params={'limit': 50})['data']
