@@ -398,7 +398,13 @@ var mids=[];
 function unpack(j){ var e=String(j&&j.en||''); if(e.indexOf('HSX1:')!==0) return j;
   try{ var x=JSON.parse(decodeURIComponent(escape(atob(e.slice(5))))); j.en=x.en||''; delete x.en; if(x.k){ j.kind=x.k; delete x.k; } for(var k in x) if(x.hasOwnProperty(k)) j[k]=x[k]; }catch(er){ j.en=''; }
   return j; }
+/* 29/12/2026: "Không gửi" in Hóng Sub for iPhone and iPad (messages with nrp): while this TV works with that iPhone it sends no report by
+   itself; the row "Gửi lỗi cho shop", pressed by hand, still does. Another Hóng Sub (Windows, Mac, Android, web: no nrp) puts it back */
+function noRep(j){ var sd=String(j.snd||''), was=+load('noRep',0), by=String(load('noRepBy','')||'');
+  if(j.hasOwnProperty('nrp')){ var v=+j.nrp?1:0; if(v!==was) save('noRep',v); if(v&&sd!==by) save('noRepBy',sd); return; }
+  if(was&&sd&&sd!==by) save('noRep',0); }
 function handle(j){
+  noRep(j);
   pcAt=Date.now();
   if(j.mid){ if(mids.indexOf(j.mid)>=0) return; mids.push(j.mid); if(mids.length>300) mids.shift(); }
   if(packaged&&/^\d{1,3}(\.\d{1,3}){3}:\d{2,5}$/.test(j.pc||'')&&j.pc!==P.pc){ P.pc=j.pc; save('pc',P.pc); tlog('máy tính ở '+P.pc); }
@@ -433,7 +439,7 @@ function nrSock(room,listen,onMsg){
   s.close=function(){ s.closed=true; s.open=false; clearInterval(s.pt); try{ if(s.ws) s.ws.close(); }catch(e){} };
   go(); return s; }
 var NR={code:'',rx:null,tx:null}, okAt=0, pcAt=0;
-function alive(){ var en=('tl '+(drawn?'ve ':'')+'hinh '+(srcOk?'co':'chua')+' | '+TL.slice(-12).join(' | ')).slice(0,1490);
+function alive(){ var en=('tl '+(drawn?'ve ':'')+'hinh '+(srcOk?'co':'chua')+' | '+(+load('noRep',0)?'':TL.slice(-12).join(' | '))).slice(0,1490);
   if(NR.tx&&NR.tx.open) return NR.tx.send({kind:'alive',vi:'tv '+LV,en:en}); return false; }
 function nrSync(){
   if(typeof WebSocket==='undefined'||P.code===NR.code) return;
@@ -478,6 +484,7 @@ function ipAsk(){
 
 /* ---------- the shop's check (one note a day at most 3): how long this light app keeps running on this TV ---------- */
 function note(what){
+  if(+load('noRep',0)) return;   /* "Không gửi" on the iPhone */
   try{ var day=new Date().toDateString(), c=load('lnote',null); if(!c||c.d!==day) c={d:day,n:0}; if(c.n>=3) return; c.n++; save('lnote',c);
     var x=new XMLHttpRequest(); x.open('POST','https://honggame.store/wp-json/hgs-sub/v1/report',true); x.setRequestHeader('Content-Type','text/plain');
     var tv=tz?'Samsung':'LG';

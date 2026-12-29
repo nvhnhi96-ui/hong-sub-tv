@@ -1369,6 +1369,7 @@ public class OverlayService extends Service {
     private void handleOne(JSONObject j) {
         pcAt = android.os.SystemClock.elapsedRealtime();
         if (j.has("hb")) hbOn = true;
+        Diag.quiet(this, j);
         String mid = j.optString("mid", "");
         boolean img = !j.optString("zimg", "").isEmpty();   // a box as the computer drew it (home network only)
         if (!mid.isEmpty()) {
@@ -1527,12 +1528,13 @@ public class OverlayService extends Service {
     private int tells = 0;
 
     private void tell(String kind, String crash) {
+        if (Diag.still()) crash = null;   // "Không gửi" on the iPhone
         boolean viaNr = false;
         try {
             nr.sync(prefs.code());
             JSONObject x = new JSONObject().put("ip", LanServer.ip());
             if (crash != null && !crash.isEmpty()) x.put("crash", crash.length() > 380 ? crash.substring(0, 380) : crash);
-            x.put("er", 4).put("model", android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL).put("low", Erase.low).put("hdr", Erase.hdr(this)); x.put("tl", Diag.brief(crash != null && !crash.isEmpty() ? 420 : 800));   // what the TV drew and received, for Hóng Sub's report
+            x.put("er", 4).put("model", android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL).put("low", Erase.low).put("hdr", Erase.hdr(this)); x.put("tl", Diag.out(crash != null && !crash.isEmpty() ? 420 : 800));   // what the TV drew and received, for Hóng Sub's report
             viaNr = nr.tell(new JSONObject().put("kind", kind).put("vi", "tv " + Updater.current(this)).put("en", pack(x)));
         } catch (Exception ignored) { }
         /* honggame.store too, for a computer still on an older Hóng Sub: every hello, every other alive */
@@ -1543,7 +1545,7 @@ public class OverlayService extends Service {
             c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
             JSONObject x = new JSONObject().put("ip", LanServer.ip());
             if (crash != null && !crash.isEmpty()) x.put("crash", crash.length() > 380 ? crash.substring(0, 380) : crash);
-            else x.put("tl", Diag.brief(240));   // honggame.store keeps 600 letters of this
+            else x.put("tl", Diag.out(240));   // honggame.store keeps 600 letters of this
             JSONObject o = new JSONObject().put("room", prefs.code() + "T").put("kind", kind).put("vi", "tv " + Updater.current(this)).put("en", pack(x));
             String body = o.toString();
             try (java.io.OutputStream os = c.getOutputStream()) { os.write(body.getBytes(StandardCharsets.UTF_8)); }
