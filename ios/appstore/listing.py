@@ -342,7 +342,13 @@ def do_ban_rieng():
                    {'locale': loc, 'whatsNew': 'Bản thử: miếng che vừa khớp chữ tiếng Anh ở câu thoại, menu, bản đồ.' if loc == 'vi' else 'Test build: the English letters are covered more exactly in dialogue, menus and the map.'}, match={'locale': loc})
         except Exception as e:
             print('   ghi chu', loc, 'bo qua', e)
-    call('POST', '/v1/betaGroups/%s/relationships/builds' % g[0]['id'], {'data': [{'type': 'builds', 'id': b['id']}]})
+    for i in range(12):   # right after Apple is done with a build its test part is not there yet (404)
+        try:
+            call('POST', '/v1/betaGroups/%s/relationships/builds' % g[0]['id'], {'data': [{'type': 'builds', 'id': b['id']}]})
+            break
+        except Exception:
+            if i == 11: raise
+            time.sleep(30)
     try:
         call('POST', '/v1/betaAppReviewSubmissions', {'data': {'type': 'betaAppReviewSubmissions', 'relationships': {'build': {'data': {'type': 'builds', 'id': b['id']}}}}})
         print('   da gui Apple xem ban thu')
