@@ -18,6 +18,12 @@
 
   /* ---- the frame of the app ---- */
   var old=document.querySelector('.hs'); H.classList.add('n1');
+  /* on an iPad the app says "iPad": its own words only, never a line of the game nor what the person types */
+  var PAD=!!(window.HSIOS&&HSIOS.pad)||/iPad/.test(navigator.userAgent)||/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1;
+  if(PAD){ H.classList.add('n1-pad'); var OWN='#hsStage,#hsSubBox,#nVi,#nEn,#nPre,#nTvS,script,style,textarea', sayPad=function(r){
+      if(r.nodeType===3) r={t:[r]}; else if(r.nodeType!==1) return; else { var w=document.createTreeWalker(r,4), l=[], q; while(q=w.nextNode()) l.push(q); r={t:l}; }
+      r.t.forEach(function(q){ if(/iPhone/.test(q.nodeValue)&&q.parentElement&&!q.parentElement.closest(OWN)) q.nodeValue=q.nodeValue.replace(/iPhone chạy iOS/g,'iPad chạy iPadOS').replace(/iPhone/g,'iPad'); }); };
+    new MutationObserver(function(m){ m.forEach(function(x){ if(x.type==='characterData') sayPad(x.target); else [].forEach.call(x.addedNodes,sayPad); }); }).observe(document.body,{childList:true,subtree:true,characterData:true}); sayPad(document.body); }
   [].forEach.call(document.body.children,function(c){ if(c.contains(old)) c.classList.add('n1-old'); });
   var R=document.createElement('div'); R.id='n1'; R.className='n1'; document.body.appendChild(R);
   var play=document.createElement('section'); play.id='nPlay'; play.className='hs'; R.appendChild(play);
@@ -57,7 +63,7 @@
   function tog(id,a,b,on){ return '<div class="n1-r">'+lab(a,b)+'<button class="n1-tg" type="button" role="switch" aria-label="'+esc(a)+'" aria-checked="'+!!(on==null?$(id)&&$(id).checked:on)+'" data-ck="'+id+'"></button></div>'; }
   function stp(id,a,b,v,u,o){ return '<div class="n1-r">'+lab(a,b)+'<span class="n1-st"><button type="button" aria-label="Giảm '+esc(a.toLowerCase())+'" data-st="'+id+'" data-d="-1">−</button><span data-v="'+id+'">'+v+(u||'')+'</span><button type="button" aria-label="Tăng '+esc(a.toLowerCase())+'" data-st="'+id+'" data-d="1">+</button></span></div>'; }
   function nv(k,a,v){ return '<button class="n1-r" type="button" data-go="'+k+'">'+lab(a)+'<span class="v">'+esc(v||'')+'</span></button>'; }
-  function grp(t,h){ return (t?'<div class="n1-gt">'+t+'</div>':'')+'<div class="n1-bx">'+h+'</div>'; }
+  function grp(t,h){ var b='<div class="n1-bx">'+h+'</div>'; return t?'<div class="n1-g"><div class="n1-gt">'+t+'</div>'+b+'</div>':b; }   /* .n1-g: one piece, kept together in the two columns of the iPad */
   function ans(art,b,s,o){ o=o||{}; return '<'+(o.k?'button type="button" data-k="'+o.k+'"':'div')+' class="n1-ans'+(o.wide?' wide':'')+'"'+(o.busy?' aria-busy="true"':'')+'>'+(art||'')+'<span class="tx"><b>'+b+'</b><small>'+s+'</small></span></'+(o.k?'button':'div')+'>'; }
   function stepRow(n,a,b){ return '<div class="n1-r"><span class="num">'+n+'</span>'+lab(a,b)+'</div>'; }
   var KEY={};   /* what the buttons do: data-k */
