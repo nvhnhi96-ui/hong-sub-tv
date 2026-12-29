@@ -10,7 +10,7 @@ const os = require('os');
 const path = require('path');
 const http = require('http');
 const dgram = require('dgram');
-const { routeIp, normIp } = require('./lg');
+const { routeIp, normIp, thuFile } = require('./lg');
 
 const PKG_ID = 'HongSubTv1.HongSub';
 const WGT_URL = 'https://github.com/nvhnhi96-ui/hong-sub-tv/releases/latest/download/hong-sub-samsung.wgt';
@@ -190,9 +190,13 @@ function setup({ ipcMain, net, getWin, cfgDir, lanAddr }) {
     say('Đang tải app Hóng Sub cho TV Samsung...');
     const wgt = path.join(work, 'hong-sub-samsung.wgt');
     try {
-      const r = await net.fetch(WGT_URL, { headers: { 'User-Agent': 'HongSub' } });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      fs.writeFileSync(wgt, Buffer.from(await r.arrayBuffer()));
+      let b = thuFile('samsung.wgt');   /* a test build carries its own */
+      if (!b) {
+        const r = await net.fetch(WGT_URL, { headers: { 'User-Agent': 'HongSub' } });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        b = Buffer.from(await r.arrayBuffer());
+      }
+      fs.writeFileSync(wgt, b);
     } catch (e) { return { ok: false, err: 'Chưa tải được app (' + e.message + '). Kiểm tra mạng rồi thử lại.' }; }
     const ex = process.platform !== 'win32' ? await run('/usr/bin/unzip', ['-q', '-o', wgt, '-d', src], 60000) : await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "Add-Type -A System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory('" + wgt.replace(/'/g, "''") + "','" + src.replace(/'/g, "''") + "')"], 60000);
     if (!fs.existsSync(path.join(src, 'config.xml'))) return { ok: false, err: 'Không mở được gói app: ' + ex.out.slice(-200) };

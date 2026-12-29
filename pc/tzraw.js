@@ -10,6 +10,8 @@
 const net = require('net');
 const http = require('http');
 
+/* a test build carries the Samsung TV app of the same build (assets/thu, .github/workflows/build.yml): that one goes on the TV, not the customers' */
+const { thuFile } = require('./lg');
 const HOSTS = /^(svdca\.samsungqbe\.com|github\.com|[\w.-]+\.githubusercontent\.com|honggame\.store)$/i;
 /* the TV is on the home network: private addresses only, and only its developer port */
 function lanIp(ip) {
@@ -122,6 +124,7 @@ function setup({ ipcMain, BrowserWindow, getWin, lanAddr }) {
     let u;
     try { u = new URL(String(a.url || '')); } catch (e) { return { ok: false, err: 'url' }; }
     if (u.protocol !== 'https:' || !HOSTS.test(u.hostname)) return { ok: false, err: 'host' };
+    if (/\/hong-sub-samsung\.wgt$/.test(u.pathname)) { const b = thuFile('samsung.wgt'); if (b) return { ok: true, status: 200, b64: b.toString('base64') }; }
     const method = a.method === 'POST' ? 'POST' : 'GET';
     let body;
     if (method === 'POST' && (a.fields || a.files)) {
