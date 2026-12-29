@@ -302,7 +302,7 @@ def first_line(fn, line):
 
 
 for fn, ans in (('usePing', ''), ('autoReport', ' false'), ('tmAsk', ' Promise.resolve(false)'), ('tmMiss', ''), ('khoWait', ' 0'), ('khoWarm', ''),
-                ('tmAskOther', ' Promise.resolve(null)'), ('goiKey', ' Promise.resolve(null)'), ('tmAdd', ''), ('seeSend2', ''),
+                ('tmAskOther', ' Promise.resolve(null)'), ('goiKey', ' Promise.resolve(null)'), ('seeSend2', ''),
                 ('tvRelayNow', " Promise.reject(new Error('đang để Không gửi: TV chỉ nối được khi chung Wi-Fi nhà'))")):
     first_line(fn, 'if(!window.hsGate.srv()) return%s;' % ans)
 first_line('nrSync', "if(!window.hsGate.srv()) return;")
@@ -384,7 +384,45 @@ first_line('tmcLoad', "S.tmc={}; return;")
 rep("(d.r||[]).forEach(function(l){ tmPutLocal(", "d.r=(d.r||[]).filter(function(l){ return l[8]?khoOk(l[8]):!!g; }); (d.r||[]).forEach(function(l){ tmPutLocal(")
 rep("if(!row) return null;\n      var g=typeof row[8]==='string'?row[8]:'';", "if(!row||!khoOk(row[8])) return null;\n      var g=typeof row[8]==='string'?row[8]:'';")
 first_line('khoWarm', "if(S.tm&&S.tm.g&&!khoOk(S.tm.name||S.tm.g)) return;")
-first_line('tmAdd', "if(!khoOk(S.tm.name||S.tm.g)){ if(S.tm.g&&en&&vi&&!creditPair(en,vi)) tmPutLocal(kind,en,String(vi),who,gd,0); return; }")
+# 29/12/2026 12:14 (shop, GTA VI's settings on the iPhone: "vẫn còn đè"): the Vietnamese of a tab ran over the next tab. The
+# first tab, with the L1 button beside it, was taken for a button hint and grew by that rule; a tab whose own frame is not
+# seen had no limit. In a bar of tabs each one now keeps to its own part: up to half way to the words of the tabs beside it
+rep("  var tbF=it.tab&&!it.hint&&!it.hbar&&!it.inPh&&G.length===1?fsTabFrame(it):null;", """  var tbS=it.tab&&!it.inPh&&G.length===1?fsTabSlot(it,list):null; if(tbS&&(it.hint||it.hbar)){ delete it.hint; delete it.hbar; delete it.hcl; it.al='c'; }
+  var tbF=it.tab&&!it.hint&&!it.hbar&&!it.inPh&&G.length===1?fsTabFrame(it):null; if(tbS){ var gS=G[0], eL=tbS.x, eR=tbS.x+tbS.w; G[0]=gS=Object.assign({},gS,{x:eL,w:tbS.w,rx:eL,rw:tbS.w,enw:tbS.w}); tbF=tbF?{l:Math.min(tbF.l,tbS.l),r:Math.min(tbF.r,tbS.r)}:{l:tbS.l,r:tbS.r}; }""")
+rep("function fsLinesHtml(it,b,font,list){", """function fsTabSlot(it,list){ var r=it.lr&&it.lr[0]||it, h=it.lh||it.h, ar=video.videoHeight/Math.max(1,video.videoWidth), cap=h*ar*0.45, l=cap, e=cap, n=0, x0=r.x, x1=r.x+r.w;
+  (S.fl.items.concat(list||[])).forEach(function(o){ if(!o||o===it||o===it._o||o._o===it||!o.tab||o.inPh||o.hid||Math.abs(o.y+o.h/2-it.y-it.h/2)>h*0.5) return; var q=o.lr&&o.lr[0]||o, m=q.x+q.w/2; if(Math.abs(m-(x0+x1)/2)<r.w*0.3) return; n++; if(m<x0) l=Math.min(l,(x0-q.x-q.w)/2); else if(m>x1) e=Math.min(e,(q.x-x1)/2); });
+  return n?{x:x0,w:r.w,l:Math.max(0,l),r:Math.max(0,e)}:null; }
+/* rows whose English starts on one line are a list: the Vietnamese starts there too, whatever the guess said ("Độ Nhạy
+   Quan Sát Dọc", "Gia Tốc Quan Sát" each in the middle of its English, the list uneven) */
+function fsListLeft(it,list){ if(it.tab||it.hint||it.hbar||it.inPh) return false; var r=it.lr&&it.lr[0]||it, h=(it.lh||it.h)*video.videoHeight/Math.max(1,video.videoWidth), n=0;
+  (list||S.fl.items).forEach(function(o){ if(!o||o===it||o===it._o||o.tab||o.hbar||o.inPh||String(o.en||'').indexOf('\\n')>=0) return; var q=o.lr&&o.lr[0]||o; if(Math.abs(o.y-it.y)>it.h*0.5&&Math.abs(o.y-it.y)<0.35&&Math.abs(q.x-r.x)<h*0.5&&Math.abs(q.x+q.w-r.x-r.w)>h*0.6) n++; }); return n>=2; }
+function fsLinesHtml(it,b,font,list){""")
+rep("it.al==='r'?'right':it.al==='c'?'center':'left', h='';", "it.al==='r'?'right':it.al==='c'&&!(G.length===1&&fsListLeft(it,list))?'center':'left', h='';")
+# "Standard  1 / 4": a counter after a label is the game's, however near it stands: it was covered or written twice
+rep("(g>th*0.55&&g>md*1.6||g>th*0.9)", "(/^\\d{1,3}\\s*\\/\\s*\\d{1,3}\\W*$/.test(rest.trim())||g>th*0.55&&g>md*1.6||g>th*0.9)")
+# "using (R) ® to look around": the button's place is marked, the sign it was read as goes
+rep("s=s.slice(0,ins[q].i)+' \\uE000'+s.slice(ins[q].i);", "s=s.slice(0,ins[q].i)+' \\uE000'+s.slice(ins[q].i).replace(/^\\s*[©®@™●○◉⊙⦿•°]+(?=\\s|$)/,'');")
+# 29/12/2026 (shop: "nên làm cái lưu gửi kho chung và khai như thế"): every line translated while playing is kept on this
+# iPhone (20,000 for a game, two years), also with "Không gửi" and with no game chosen. With "Đồng ý gửi" the lines an AI
+# made (Gemini, Groq) go to the shared library too, for any game, as the consent page, the policy and the review notes say.
+# What the library gives back is still only the games of kho1.json. Apple's own translations are kept here only, and stand
+# aside when the player has a key switched on
+rep("if(!tmShare()||!tmGood(en,vi,via)) return;", "if(!window.hsGate.srv()||!tmShare()||!tmGood(en,vi,via)) return;")
+rep("if(!/^(gemini|groq|smart|local)$/.test(via||'')||!S.tm.g||S.tm.g.length<2||viShort(en,vi)", "if(!/^(gemini|groq|smart|local|free)$/.test(via||'')||viShort(en,vi)")
+rep("var k=trKey(en); if(k.length<4) return; aikMap()[k]=[String(vi),String(who||''),String(gd||''),Date.now()];\n  if(!AIK.t) AIK.t=setTimeout(aikSave,5000);",
+    "var k=trKey(en), M=aikMap(); if(k.length<4||via==='free'&&M[k]&&!M[k][4]) return; M[k]=[String(vi),String(who||''),String(gd||''),Date.now()]; if(via==='free') M[k][4]=1;\n  AIK.n=(AIK.n||0)+1; if(!AIK.t) AIK.t=setTimeout(aikSave,AIK.big?30000:5000);")
+rep("function aikFind(t){ if(!S.tm.g||S.tm.g.length<2) return null; var e=aikMap()[trKey(t)]; if(!e) return null; e[3]=Date.now();",
+    "function aikFind(t){ var e=aikMap()[trKey(t)]; if(!e||e[4]&&window.hsGate.ai()&&(groqKeys().length||keys().length)) return null; e[3]=Date.now();")
+rep("if(ks.length>3000) ks.sort(function(a,b){ return A.m[b][3]-A.m[a][3]; }).slice(3000).forEach(", "A.big=ks.length>3000; if(ks.length>20000) ks.sort(function(a,b){ return A.m[b][3]-A.m[a][3]; }).slice(20000).forEach(")
+rep("var old=Date.now()-60*86400e3, n=0;", "var old=Date.now()-730*86400e3, n=0;")
+rep("if(n) log('câu AI đã dịch lần trước có sẵn trên máy: '+n+' câu');", "if(n) log('câu đã dịch lần trước có sẵn trên máy: '+n+' câu');")
+rep("log('AI đã dịch câu này lần trước, lấy từ máy, không gửi AI (0ms)');", "log('câu này đã dịch lần trước, lấy từ máy (0ms)');")
+rep("function aikSave(){", """setInterval(function(){ try{ aikMap(); }catch(e){} },1000);   /* the kept lines of the game chosen are in memory before its first line comes */
+window.hsKept={ add:tmAdd,
+  all:function(f){ return kvDb().then(function(db){ return new Promise(function(ok){ if(!db) return ok(); try{ var tx=db.transaction('kv','readwrite'), q=tx.objectStore('kv').openCursor(window.IDBKeyRange.bound('aik|','aik|\\uffff')); q.onsuccess=function(){ var c=q.result; if(c){ f(c); c.continue(); } }; tx.oncomplete=tx.onerror=tx.onabort=function(){ ok(); }; }catch(e){ ok(); } }); }); },
+  count:function(){ if(AIK.t){ clearTimeout(AIK.t); aikSave(); } var n=0, b=0; return this.all(function(c){ var v=String(c.value||''); b+=v.length*2; try{ n+=Object.keys(JSON.parse(v)).length; }catch(e){} }).then(function(){ return {n:n,mb:b/1048576}; }); },
+  clear:function(){ if(AIK.t) clearTimeout(AIK.t); AIK={sig:'',m:{},t:0}; return this.all(function(c){ c.delete(); }); }};
+function aikSave(){""")
 # 29/12/2026 (shop, GTA VI's main menu on the iPhone: "7 Cửa hàng", "3 Giúp một", the icons wiped): Apple's reader gives the
 # icon before a menu label as a letter or a digit. With no library for the game nothing put it right (the store's labels
 # did). When what follows is a label known here ("Shop", "Settings") and the whole is not, the text starts at the label:

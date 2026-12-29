@@ -263,7 +263,7 @@
       if(!q&&c) t+='<div class="n1-ans" style="margin-top:12px"><span class="tx"><small style="margin:0">Đang chơi</small><b style="font-size:38px;margin-top:26px">'+esc(c)+'</b><small>'+(has?'Có sẵn bản dịch, chữ Việt hiện ngay':'App dịch ngay khi phụ đề hiện')+'</small></span></div><button class="n1-ln" type="button" data-k="nogame" style="margin-top:28px;width:100%">Bỏ chọn, để app tự nhận game</button>';
       t+='<div class="n1-gt">'+(q?(l.length?'Tìm thấy '+l.length+' game':'Chưa có trong kho'):'Có sẵn bản dịch')+'</div>'+(G.srv()?'':'<div class="n1-bx" style="margin-bottom:10px"><button class="n1-r" type="button" data-k="consent">'+lab('Đang để Không gửi','Muốn dùng bản dịch có sẵn thì app phải hỏi máy chủ Hóng Sub. Chạm để đổi')+'</button></div>')
         +l.slice(0,60).map(gcard).join('')+(q&&!l.length?'<button class="n1-gm" type="button" data-k="game" data-n="'+esc(kq.trim())+'"><i style="background:#30343D">+</i><span><b>Chơi '+esc(kq.trim())+'</b><small>App dịch ngay khi phụ đề hiện</small></span></button>':'')
-        +'<div class="n1-bx"><div class="n1-r">'+lab('<span style="font-weight:400;font-size:15px">Game không có trong kho vẫn chơi được, app dịch ngay khi phụ đề hiện.</span>')+'</div></div>';
+        +'<div class="n1-bx"><div class="n1-r">'+lab('<span style="font-weight:400;font-size:15px">Game không có trong kho vẫn chơi được, app dịch ngay khi phụ đề hiện và lưu lại trên iPhone, lần sau hiện nhanh hơn.</span>')+'</div></div>';
       $('nKh').innerHTML=t; } };
   KEY.game=function(b){ N.pick(b.dataset.n); kq=''; if($('nQ')) $('nQ').value=''; toast('Đã chọn '+b.dataset.n,false,1800); go('home'); };
   KEY.nogame=function(){ setVal('hsGame',''); draw('kho'); };
@@ -309,8 +309,12 @@
     o.innerHTML=top('Cài đặt nâng cao')+'<p class="n1-nt">Để nguyên là dùng tốt. Chỉ chỉnh khi bạn cần.</p>'
       +grp('Cách dịch',pick('hsLang','Chữ trong game','Ngôn ngữ của phụ đề gốc')+pick('hsStyle','Phong cách dịch','Dùng khi có mã Gemini hoặc Groq')+tog('dkFree','Hết mã thì dùng gói của Apple','Phụ đề không bị ngắt giữa chừng'))
       +grp('Phụ đề',(k==='above'?pick('hsAbvN','Chỗ đứng câu Việt'):'')+tog('hsShowEn','Hiện câu tiếng Anh','Ở màn chơi cầm dọc')+tog('hsSubSpot','Khung ôm sát chữ gốc')+stR('wid','Độ rộng khung')+stR('hgt','Độ cao khung nền'))
-      +grp('Bản dịch có sẵn',tog('hsTmFit','Chỉnh câu theo cài đặt của tôi','Phong cách, xưng hô, từ điển riêng')+tog('hsTmShare','Góp câu tôi dịch','Chỉ khi bạn đã chọn Đồng ý gửi'))
-      +grp('Âm thanh',tog('hsBtKeep','Giữ loa Bluetooth luôn thức','Không mất đầu câu khi đọc to')); bind(o); };
+      +grp('Bản dịch có sẵn',tog('hsTmFit','Chỉnh câu theo cài đặt của tôi','Phong cách, xưng hô, từ điển riêng')+tog('hsTmShare','Góp câu dịch vào kho chung','Người chơi khác dùng lại được. Chỉ góp khi bạn đã chọn Đồng ý gửi'))
+      +grp('Câu đã lưu trên iPhone','<div class="n1-r">'+lab('<span id="nKept">Đang đếm</span>','App lưu câu đã dịch khi bạn chơi, lần sau hiện nhanh hơn')+'</div><button class="n1-r" type="button" data-k="keptdel">'+lab('Xóa câu đã lưu')+'</button>')
+      +grp('Âm thanh',tog('hsBtKeep','Giữ loa Bluetooth luôn thức','Không mất đầu câu khi đọc to')); bind(o); keptN(); };
+  function keptN(){ window.hsKept.count().then(function(x){ var e=$('nKept'); if(e) e.textContent=x.n?x.n.toLocaleString('vi-VN')+' câu, '+(x.mb<0.1?'dưới 0,1':x.mb.toFixed(1).replace('.',','))+' MB':'Chưa có câu nào'; }); }
+  KEY.keptdel=function(b){ var l=b.querySelector('.l')||b; if(!b._ask){ b._ask=1; l.textContent='Chạm lần nữa để xóa hết'; setTimeout(function(){ if(b._ask){ b._ask=0; l.textContent='Xóa câu đã lưu'; } },4000); return; }
+    b._ask=0; window.hsKept.clear().then(function(){ l.textContent='Xóa câu đã lưu'; toast('Đã xóa câu đã lưu',false,1800); keptN(); }); };
   DRAW.gamenay=function(o){ var g=game(); o.innerHTML=top(g?esc(g):'Game đang chơi')+(g?'<p class="n1-nt">Chỉ dẫn riêng cho game này. Dùng khi dịch bằng mã Gemini hoặc Groq.</p>'+area('hsNotes','Nhân vật và cách xưng hô','Ví dụ: Bond gọi M là bà, xưng tôi')+area('hsGloss','Từ điển riêng','Ví dụ: safe = két sắt')+area('hsRules','Luật dịch riêng','Ví dụ: giữ nguyên tên vũ khí'):'<p class="n1-nt">Chọn game trong Kho game trước, rồi quay lại đây.</p><button class="n1-bt y" type="button" data-go="kho">Mở Kho game</button>'); bind(o); };
   KEY.menunow=function(){ if(!live()){ toast('Bấm Chơi luôn trước, mở menu trong game rồi bấm lại.',false,4000); return; } stack=[]; go('home'); setTimeout(function(){ $('hsMenuBtn').click(); },150); };
   DRAW.giong=function(o){ var c=N.cast(), ks=Object.keys(c);

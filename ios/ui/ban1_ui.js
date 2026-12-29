@@ -39,7 +39,7 @@
       +'<div class="ans"><b>Chỉ có chữ thôi</b><span>Không gửi hình, tiếng hay mật khẩu</span></div>'
       +'<div class="bx" style="padding:6px 0">'
       +l('Gửi gì','Câu phụ đề tiếng Anh, câu đã dịch, tên nhân vật, tên game, kèm một mã ngẫu nhiên của app')
-      +l('Gửi cho ai, để làm gì','Máy chủ Hóng Sub (của Hóng Game Store), để tìm và lưu câu dịch dùng chung, và chuyển phụ đề lên TV')
+      +l('Gửi cho ai, để làm gì','Máy chủ Hóng Sub (của Hóng Game Store), để tìm câu có sẵn, lưu câu dịch vào kho chung cho người chơi khác dùng, và chuyển phụ đề lên TV')
       +l('Google Gemini và Groq','Chỉ khi bạn tự nhập mã, app sẽ hỏi riêng')
       +l('Thống kê và báo lỗi tự động','Không kèm tên, để shop sửa app')+'</div>'
       +'<div class="no">Bấm Không gửi thì không mục nào ở trên được gửi, app vẫn dịch ngay trên iPhone. Đổi ý trong Cài đặt.</div>'
@@ -77,7 +77,7 @@
   function privacy(){
     page('b1Rt',BACK+'<h1>Chính sách riêng tư</h1><p class="lead">Không cần tạo tài khoản Hóng Sub. Không quảng cáo, không theo dõi bạn, không bán dữ liệu.</p>'
       +grp('Gửi đi khi bạn đồng ý',[
-        ['Máy chủ Hóng Sub','Câu phụ đề tiếng Anh, câu đã dịch, tên nhân vật và tên game, để tìm và lưu câu dịch dùng chung. Kèm một mã ngẫu nhiên do app tự tạo, không phải số máy hay tài khoản của bạn.'],
+        ['Máy chủ Hóng Sub','Câu phụ đề tiếng Anh, câu đã dịch, tên nhân vật và tên game. Dùng để tìm câu có sẵn, và lưu câu do Gemini hoặc Groq dịch vào kho chung: người chơi khác cùng game có thể thấy câu đó, không thấy bạn là ai. Tắt riêng phần góp trong Cài đặt nâng cao. Kèm một mã ngẫu nhiên do app tự tạo, không phải số máy hay tài khoản của bạn.'],
         ['Đọc to trên TV','Chỉ khi bạn chọn đọc trên TV: TV đọc bằng giọng của TV. TV LG, Samsung không có giọng Việt thì TV gửi câu tiếng Việt tới Google để lấy tiếng đọc.'],['Chuyển phụ đề lên TV','Khi iPhone và TV không nối thẳng được, chữ phụ đề đi qua máy chủ Hóng Sub tới TV của bạn và không được lưu lại.'],
         ['Google Gemini, Groq','Câu phụ đề cần dịch, tên nhân vật và ghi chú của bạn, không kèm hình. Chỉ khi bạn tự nhập mã và bật cho phép. Hai bên này xử lý theo chính sách của họ.'],
         ['Thống kê ẩn danh','Mỗi ngày một lần: loại máy, phiên bản app, mã ngẫu nhiên và đã nối máy tới bước nào. Không kèm tên bạn hay câu thoại.'],
@@ -88,7 +88,7 @@
       +grp('Không rời khỏi iPhone',[
         ['Hình và tiếng của game','App đọc chữ ngay trên iPhone, không lưu.'],
         ['Tài khoản PlayStation Network','Bạn đăng nhập trên trang của Sony. App chỉ giữ mã kết nối trên iPhone, không đọc và không lưu mật khẩu.'],
-        ['Cài đặt và mã bạn nhập','Chỉ lưu trên iPhone này. Xóa app là xóa hết.']])
+        ['Câu đã dịch khi bạn chơi','App lưu trên iPhone để lần sau hiện nhanh hơn. Xóa được trong Cài đặt nâng cao.'],['Cài đặt và mã bạn nhập','Chỉ lưu trên iPhone này. Xóa app là xóa hết.']])
       +grp('App tải về',[['Danh sách game, từ điển, bản cài app TV','App tải các tệp dùng chung từ GitHub, jsDelivr và máy chủ Hóng Sub. Như mọi trang web, các máy chủ này thấy địa chỉ mạng của bạn. App không gửi kèm gì về bạn.']])
       +'<div class="g">Quyền của bạn</div><div class="bx"><button class="go" type="button" data-do="gui">Đổi ý về dữ liệu gửi đi<small>'+(G.srv()?'Đồng ý gửi':'Không gửi')+'</small></button><button class="go" type="button" data-do="u" data-url="https://t.me/honggamesub">Hỏi hoặc nhờ xóa dữ liệu<small>Telegram</small></button></div>'
       +'<p class="lead">Không dành riêng cho trẻ em dưới 13 tuổi và không cố ý thu thập dữ liệu của trẻ em.</p><p class="lead">Cập nhật 29/12/2026. Hóng Game Store, 754 Hùng Vương, P. Ngã Bảy, TP Cần Thơ. Điện thoại 0949.099.992.</p>');
