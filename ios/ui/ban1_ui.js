@@ -36,7 +36,7 @@
   function consent(again,then){
     var l=function(a,b){ return '<div class="r"><small>'+a+'</small><b>'+b+'</b></div>'; };
     page('b1Gui',(again?BACK:'')+'<div class="logo">Hóng <span>Sub</span></div><div class="ask">App gửi đi những gì?</div>'
-      +'<div class="ans"><b>Chỉ có chữ thôi</b><span>Không gửi hình, tiếng hay mật khẩu</span></div>'
+      +'<div class="ans"><b>Chỉ có chữ thôi</b><span>Hình và tiếng game vẫn chạy bình thường, app không tự gửi đi đâu. Mật khẩu cũng vậy.</span></div>'
       +'<div class="bx" style="padding:6px 0">'
       +l('Gửi gì','Câu phụ đề tiếng Anh, câu đã dịch, tên nhân vật, tên game, kèm một mã ngẫu nhiên của app')
       +l('Gửi cho ai, để làm gì','Máy chủ Hóng Sub (của Hóng Game Store), để tìm câu có sẵn, lưu câu dịch vào kho chung cho người chơi khác dùng, và chuyển phụ đề lên TV')
