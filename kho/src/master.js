@@ -17,6 +17,9 @@
    gm: one row per game: its name and how many lines it has (for the game lists of the app), kept up to date by each write. */
 import { trKey, gameOf, hk, dbRow } from './index.js';
 import { naOf } from './fuzzy.js';
+/* 28/12/2026: tl has the column hk once the cron added it (tl.js tlMigrate); asked again each minute until it is there */
+let TLHK = false, TLHK_AT = 0;
+const tlHasHk = async env => { if (!TLHK && Date.now() - TLHK_AT > 60e3) { TLHK_AT = Date.now(); TLHK = await env.DB.prepare('SELECT hk FROM tl LIMIT 0').all().then(() => true, () => false); } return TLHK; };
 
 const SHARED = 'zz nhan chung';
 export const nowT = (ms = Date.now()) => new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
@@ -523,7 +526,11 @@ const H = {
     let del = 0; if (b.purge) { for (;;) { const r = await env.DB.prepare('DELETE FROM tl WHERE g=?1 AND rowid IN (SELECT rowid FROM tl WHERE g=?1 LIMIT 20000)').bind(g).run().catch(() => null); const c = r ? r.meta.changes || 0 : 0; del += c; if (c < 20000) break; } }
     const S = (v, n) => (typeof v === 'string' || typeof v === 'number' ? String(v) : '').replace(/\0/g, '').trim().slice(0, n), now = nowT();
     const rows = items.filter(it => it && typeof it === 'object').map(it => [S(it.lid, 40).replace(/[^0-9A-Za-z_.:-]/g, ''), Math.max(0, +it.v || 0), S(it.sc, 120), Math.max(0, +it.ord || 0), S(it.en, 2000), S(it.vi, 2000), S(it.who, 60), ['nam', 'nu'].includes(S(it.gd, 10)) ? S(it.gd, 10) : '', S(it.emo, 40), Math.max(0, Math.min(3, +it.gs || 0))]).filter(r => r[0] && r[4]);
-    for (let i = 0; i < rows.length; i += 300) await env.DB.prepare("INSERT INTO tl(g,gn,lid,v,sc,ord,en,vi,who,gd,emo,gs,t) SELECT ?1,?2,value->>0,value->>1,value->>2,value->>3,value->>4,value->>5,value->>6,value->>7,value->>8,value->>9,?3 FROM json_each(?4) WHERE true ON CONFLICT(g,lid,v) DO UPDATE SET gn=excluded.gn, sc=excluded.sc, ord=excluded.ord, en=excluded.en, vi=excluded.vi, who=excluded.who, gd=excluded.gd, emo=excluded.emo, gs=excluded.gs, t=excluded.t").bind(g, gn, now, JSON.stringify(rows.slice(i, i + 300))).run();
+    /* 28/12/2026: with the sentence's key (hk, tl.js) once the store has that column */
+    const H = await tlHasHk(env); if (H) rows.forEach(r => r.push(hk('s', trKey(r[4]))));
+    for (let i = 0; i < rows.length; i += 300) await env.DB.prepare(H
+      ? "INSERT INTO tl(g,gn,lid,v,sc,ord,en,vi,who,gd,emo,gs,t,hk) SELECT ?1,?2,value->>0,value->>1,value->>2,value->>3,value->>4,value->>5,value->>6,value->>7,value->>8,value->>9,?3,value->>10 FROM json_each(?4) WHERE true ON CONFLICT(g,lid,v) DO UPDATE SET gn=excluded.gn, sc=excluded.sc, ord=excluded.ord, en=excluded.en, vi=excluded.vi, who=excluded.who, gd=excluded.gd, emo=excluded.emo, gs=excluded.gs, t=excluded.t, hk=excluded.hk"
+      : "INSERT INTO tl(g,gn,lid,v,sc,ord,en,vi,who,gd,emo,gs,t) SELECT ?1,?2,value->>0,value->>1,value->>2,value->>3,value->>4,value->>5,value->>6,value->>7,value->>8,value->>9,?3 FROM json_each(?4) WHERE true ON CONFLICT(g,lid,v) DO UPDATE SET gn=excluded.gn, sc=excluded.sc, ord=excluded.ord, en=excluded.en, vi=excluded.vi, who=excluded.who, gd=excluded.gd, emo=excluded.emo, gs=excluded.gs, t=excluded.t").bind(g, gn, now, JSON.stringify(rows.slice(i, i + 300))).run();
     return [200, { ok: true, game: g, saved: rows.length, fail: 0, deleted: del, err: '' }];
   },
   'tm/lines-count': async (env, b) => {
