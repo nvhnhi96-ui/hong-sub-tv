@@ -425,4 +425,4 @@ function selfTest() {
   const ok = sshLib().utils.parseKey(privateKey, 'ABC123'), bad = sshLib().utils.parseKey(privateKey, 'WRONG1');
   return { encrypted: /ENCRYPTED/.test(privateKey), opens: !(ok instanceof Error) && !!ok && ok.type === 'ssh-rsa', wrongRejected: bad instanceof Error };
 }
-module.exports = { setup, APP_ID, selfTest, homeIps, routeIp, normIp };
+module.exports = { setup, APP_ID, selfTest, homeIps, routeIp, normIp, thuFile: THU };

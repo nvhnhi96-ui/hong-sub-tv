@@ -14,6 +14,13 @@ def tv(p, a, v, law=2):
     H, W = a.shape; up = lambda z: cv2.resize(z.astype(np.float32), (W*2, H*2), interpolation=cv2.INTER_LINEAR)
     P, A, V = up(p)/255, up(a)[..., None], lin(up(v)/255); c = np.maximum(lin(P) @ MI.T.astype(np.float32), 0); y = c @ LUM; k = np.where(y > 1e-6, (np.maximum(y, 1e-6)/.64)**(1/1.026)/np.maximum(y, 1e-6), 0); c = c*k[..., None]
     return enc(ipq(pq(c*230)*A**1.16+(1-A)*pq(V*230))/230)*255
+def tv3(p, a, v):
+    """28/12/2026 16:25, from the pictures of the TV app 1.0.812 with three kinds of edges (soft 26/12.., hard 1.0.820, soft in stronger colours 1.0.824): a point counts as covered from half clear on, else the
+    game shows; just outside a covered point one of the TV's fine rows is nearly black. (tv above said a soft edge comes out right: it does not)"""
+    H, W = a.shape; D = np.repeat(np.repeat((a >= .5).astype(np.uint8), 2, 0), 2, 1); up = lambda z: cv2.resize(z.astype(np.float32), (W*2, H*2), interpolation=cv2.INTER_LINEAR)
+    c = np.repeat(np.repeat(p.astype(np.float32), 2, 0), 2, 1)/255; V = lin(up(v)/255); c = np.maximum(lin(c) @ MI.T.astype(np.float32), 0); y = c @ LUM; k = np.where(y > 1e-6, (np.maximum(y, 1e-6)/.64)**(1/1.026)/np.maximum(y, 1e-6), 0); c = c*k[..., None]
+    rim = cv2.dilate(D, np.array([[0, 1, 0], [1, 1, 1], [0, 1, 0]], np.uint8)) - D
+    return enc(np.where(D[..., None] > 0, c, np.where(rim[..., None] > 0, V*.1, V)))*255
 def plain(c, a, np_=1):
     """as Erase.plain: c not multiplied (0..255), a 0..1 -> what the TV app hands over"""
     c = c.astype(np.float32)

@@ -868,7 +868,14 @@ function drLay(l){
   if(bd) c.push({r:[r(bd[0]-x0),r(bd[1]-y0),r(+bd[2]),r(+bd[3])],s:'bi:'+l.bi+';mk:'+l.mk,h:''});
   for(i=0;i<K.length;i++) c.push(mk(K[i],true)); for(i=0;i<K.length;i++) c.push(mk(K[i],false));
   return {r:[r(x0),r(y0),r(x1-x0),r(y1-y0)],s:'',c:c}; }
-function drOff(id){ if(id==='m'){ mkOff(); return; } var b=DR.BX[id]; if(b&&b.el&&b.el.parentNode) b.el.parentNode.removeChild(b.el); if(b) b.el=null; }
+/* 29/12/2026: a screen text's picture on a canvas of its own, given back the moment the box goes. As <img src="data:..."> every picture ever shown
+   stayed decoded in the browser: 250 MB more after half an hour of menus and phone messages in the browser of a 2022 Samsung; the TV closes an app for that */
+function drPic(h){ if(!window.createImageBitmap||!window.Blob||!window.Uint8Array) return null; return /^<img [^<>]*src="data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+\/=]+)"[^<>]*>$/.exec(h||''); }
+function drPut(el,m,h,cb){ var c=document.createElement('canvas'), no=function(){ el.innerHTML=drClean(h); cb(); }; c.width=c.height=1; c.style.cssText='display:block;width:100%;height:100%'; el.appendChild(c);
+  try{ var t=atob(m[2]), n=t.length, a=new Uint8Array(n), i; for(i=0;i<n;i++) a[i]=t.charCodeAt(i);
+    createImageBitmap(new Blob([a],{type:m[1]})).then(function(b){ if(el.parentNode){ c.width=b.width; c.height=b.height; c.getContext('2d').drawImage(b,0,0); } if(b.close) b.close(); cb(); },no); }catch(e){ no(); } }
+function drGone(el){ if(!el) return; if(el.parentNode) el.parentNode.removeChild(el); var L=el.getElementsByTagName('canvas'); for(var i=0;i<L.length;i++) L[i].width=L[i].height=0; }
+function drOff(id){ if(id==='m'){ mkOff(); return; } var b=DR.BX[id]; if(b){ drGone(b.el); b.el=null; } }
 function drClear(){ for(var id in DR.BX) if(DR.BX.hasOwnProperty(id)) drOff(id); DR.BX={}; }
 function drBox(j){
   if(j.b==='m'){ mkTake(j); return; }
@@ -879,7 +886,8 @@ function drBox(j){
   var pic=id.charAt(0)==='z'&&j.g&&cur&&cur.el&&/<img/.test(j.h||'')?cur.el:null; if(pic) DR.BX[id].el=null; else drOff(id); DR.BX[id]={snd:snd,d:d,el:null};
   if(!j.g){ if(id==='s'&&!mkAh()) mkOff(); return; }   /* the line is gone: so is its patch, unless it is already the next line's */
   if(j.l){ j=drLay(j.l); if(!j) return; }
-  var el=drMk(j,'b'+(j.c?'':' t'),drSx(),drSy()); drLayer().appendChild(el); if(id.charAt(0)==='z') el.className+=' z'; if(pic){ var gone=0, old9=function(){ if(gone) return; gone=1; if(pic.parentNode) pic.parentNode.removeChild(pic); }, im9=el.querySelector('img'); if(im9&&!im9.complete){ im9.onload=im9.onerror=old9; setTimeout(old9,250); } else old9(); } drWide(el); if(id==='s') MK.ah=0; DR.BX[id].el=el; if(id.charAt(0)==='z'){ DR.BX[id].q=++drQ; DR.BX[id].sz=(j.h||'').length; drCap(); } }
+  var pz=id.charAt(0)==='z'&&!j.c?drPic(j.h):null, el=drMk(pz?{r:j.r,s:j.s}:j,'b'+(j.c?'':' t'),drSx(),drSy()), gone=0, old9=function(){ if(gone) return; gone=1; if(pic) drGone(pic); }; drLayer().appendChild(el); if(id.charAt(0)==='z') el.className+=' z';
+  if(pz){ drPut(el,pz,j.h,old9); setTimeout(old9,600); } else if(pic){ var im9=el.querySelector('img'); if(im9&&!im9.complete){ im9.onload=im9.onerror=old9; setTimeout(old9,250); } else old9(); } drWide(el); if(id==='s') MK.ah=0; DR.BX[id].el=el; if(id.charAt(0)==='z'){ DR.BX[id].q=++drQ; DR.BX[id].sz=(j.h||'').length; drCap(); } }
 /* what Hóng Sub has up now (every 2 s): a box no longer listed goes; one drawn there but not here is asked for again */
 function drAll(j){
   var snd=String(j.snd||''), list={}, need=[], p=String(j.ids||'').split(','), id;
