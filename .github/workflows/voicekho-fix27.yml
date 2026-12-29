@@ -1,0 +1,61 @@
+name: voicekho-fix27
+# 29/12/2026, owner "làm đi": voice again the lines of 4+ words heard wrong and the lines that read a language label
+# aloud (build27.py fix). voicekho/fix27.json: {"dry": true|false, "max": 16, "runs": [{spec, tl_only, parts, only?}]}.
+# Repository is public: logs carry counts only; samples are encrypted to branch kiem-tra-giong.
+on:
+  push:
+    branches: [kho-long-tieng]
+    paths: [voicekho/fix27.json]
+permissions: { contents: write, id-token: write }
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    outputs:
+      m: ${{ steps.m.outputs.m }}
+      maxp: ${{ steps.m.outputs.maxp }}
+      dry: ${{ steps.m.outputs.dry }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: m
+        run: |
+          python - >> "$GITHUB_OUTPUT" <<'PY'
+          import json
+          d = json.load(open('voicekho/fix27.json')); m = []
+          for x in d['runs']:
+              for p in (x.get('only') or range(x['parts'])):
+                  m.append({'s': x['spec'], 't': '1' if x.get('tl_only') else '0', 'p': p, 'n': x['parts'], 'tag': x['spec'].split('.')[0] + '_%d' % p})
+          print('m=' + json.dumps(m)); print('maxp=%d' % d.get('max', 16)); print('dry=' + ('1' if d.get('dry') else '0'))
+          PY
+  fix:
+    needs: setup
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(needs.setup.outputs.maxp) }}
+      matrix:
+        j: ${{ fromJson(needs.setup.outputs.m) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: sudo apt-get -qq update && sudo apt-get -qq install -y ffmpeg >/dev/null && pip install -q zerotts vieneu faster-whisper soundfile numpy
+      - env:
+          PYTHONIOENCODING: utf-8
+          PYTHONUNBUFFERED: '1'
+          KHO_GH: '1'
+          KHO_TL: '1'
+          ASR_MODEL: small
+          SPEC: ${{ matrix.j.s }}
+          TL_ONLY: ${{ matrix.j.t }}
+          FIX_DRY: ${{ needs.setup.outputs.dry }}
+        run: python voicekho/build27.py fix ${{ matrix.j.p }} ${{ matrix.j.n }}
+      - if: hashFiles('enc/*') != ''
+        run: |
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for i in 1 2 3 4 5; do
+            git fetch -q origin kiem-tra-giong && git checkout -q -f -B kiem-tra-giong origin/kiem-tra-giong
+            d=voicekho/fix27/${{ matrix.j.tag }}; mkdir -p $d && rm -f $d/* && cp enc/* $d/
+            git add -A $d && git commit -qm "GTA VI: lam lai giong ${{ matrix.j.tag }} (da ma hoa)" && git push -q origin kiem-tra-giong && break
+            sleep $((RANDOM % 20 + 5))
+          done

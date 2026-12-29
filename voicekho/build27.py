@@ -222,10 +222,18 @@ def heard(w):
     p = '/tmp/h.wav'; sf.write(p, w, SR)
     seg, _ = ASR.transcribe(p, language='vi', beam_size=1, vad_filter=False); return ' '.join(s.text for s in seg)
 
+# 29/12/2026 (owner: "làm đi"): a language label the translation keeps ("Tiếng Ý:", "Ngôn ngữ lạ:") is not read aloud
+_LAB = re.compile(r'(^|(?<=[\s\-.!?\u2026"\u201c]))(Ngôn ngữ (?:lạ|không rõ)|Tiếng lạ|Tiếng (\w+(?: \w+){0,2}))\s*:\s*')
+def _lab(m):
+    if m.group(3) is not None and not all(w[0].isupper() for w in m.group(3).split()): return m.group(0)
+    return m.group(1)
+def strip_labels(s): return _LAB.sub(_lab, s)
+
 BAD, WORSE = 0.34, 0.15     # a take that drops a third of the words is made again; emotional take may be 15 points worse
-def make(V, vi, voice, emo):
-    """-> (wav, info) or (None, reason)"""
-    np = V.np; toks = [t for t in re.split(r'(\[[^\]]*\])', vi) if t.strip()]
+def make(V, vi, voice, emo, s0=0):
+    """-> (wav, info) or (None, reason); s0 moves the takes' seeds (a remake is not the same take again)"""
+    np = V.np; toks = [t if t.startswith('[') else strip_labels(t) for t in re.split(r'(\[[^\]]*\])', vi)]
+    toks = [t for t in toks if t.strip()]
     cues = [t[1:-1] for t in toks if t.startswith('[')]
     if any(CUE_WHISPER.search(c.lower()) for c in cues): emo = 'whisper'
     speech = ' '.join(t for t in toks if not t.startswith('[')).strip()
@@ -238,9 +246,9 @@ def make(V, vi, voice, emo):
         return V.sound(k, voice), {'emo': 'sound', 'wa': 0, 'wb': 0, 'redo': 0, 'used': 'B'}
     # plain take, checked
     info = {'emo': emo, 'redo': 0}
-    A = V.say(speech, voice, 1); ha = heard(A); wa = wer(speech, ha)
+    A = V.say(speech, voice, 1 + s0); ha = heard(A); wa = wer(speech, ha)
     if wa > BAD:
-        A2 = V.say(speech, voice, 7); wa2 = wer(speech, heard(A2)); info['redo'] += 1
+        A2 = V.say(speech, voice, 7 + s0); wa2 = wer(speech, heard(A2)); info['redo'] += 1
         if wa2 < wa: A, wa = A2, wa2
     info['wa'] = wa
     f = FX.get(emo)
@@ -249,7 +257,7 @@ def make(V, vi, voice, emo):
     else:
         B = ff(A, f()); wb = wer(speech, heard(B)) if emo in ('whisper', 'sad', 'scared', 'pain', 'angry') else wa
         if wb > wa + WORSE:
-            A3 = V.say(speech, voice, 13); B3 = ff(A3, f()); wb3 = wer(speech, heard(B3)); info['redo'] += 1
+            A3 = V.say(speech, voice, 13 + s0); B3 = ff(A3, f()); wb3 = wer(speech, heard(B3)); info['redo'] += 1
             if wb3 < wb: B, wb = B3, wb3
     info['wb'] = wb
     use_b = wb <= wa + WORSE
@@ -374,6 +382,80 @@ def diag(P, N):
         open('/tmp/' + name + '.txt', 'w').write(''.join(K[h] + '\n' for h in pk)); outs += ['/tmp/' + name + '.mp3', '/tmp/' + name + '.txt']
     encrypt(outs, 'enc', 'key')
 
+def fix(P, N):
+    """29/12/2026, owner "làm đi": voice again the lines of 4 words or more the recogniser hears wrong, and every line
+    that read a language label aloud (the label is left out now; the kho text is not changed).
+    Each clip is read back: lines with a label are always made again; any other line of 4+ words is heard by the
+    small recogniser, and when that hears it wrong, by the medium one; when medium hears it wrong too, up to 3 new takes
+    are made and the one medium hears best replaces the clip, only if it is heard better than the old one.
+    FIX_DRY=1: nothing uploaded; an encrypted before/after sample. Prints counts only."""
+    global SR
+    import numpy as np, soundfile as sf
+    from faster_whisper import WhisperModel
+    signal.signal(signal.SIGALRM, lambda *a: (_ for _ in ()).throw(TimeoutError('piece over 90 s')))
+    DRY = os.environ.get('FIX_DRY') == '1'
+    S, K = spec(), kho()
+    mine = part_of(pick(S, K), P, N)
+    print('FIX part', P, 'of', N, 'lines', len(mine), 'dry' if DRY else 'LIVE')
+    MED = None
+    def med(w):
+        nonlocal MED
+        if MED is None: MED = WhisperModel('medium', device='cpu', compute_type='int8', cpu_threads=4)
+        sf.write('/tmp/m.wav', w, SR); seg, _ = MED.transcribe('/tmp/m.wav', language='vi', beam_size=1, vad_filter=False)
+        return ' '.join(x.text for x in seg)
+    def get(k):
+        b = urllib.request.urlopen(urllib.request.Request(build.STORE + '/a/' + urllib.parse.quote(GAME) + '/' + k + '?v=' + str(int(time.time())), headers=build.UA), timeout=60).read()
+        with tempfile.TemporaryDirectory() as td:
+            open(td + '/a.mp3', 'wb').write(b)
+            subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-i', td + '/a.mp3', '-ar', str(SR), '-ac', '1', td + '/a.wav'], check=True)
+            return sf.read(td + '/a.wav', dtype='float32')[0].reshape(-1)
+    V = Voices()       # sets SR
+    st = Counter(); t0 = time.time(); sample = []; lines = []
+    for i, (h, v, e, n) in enumerate(mine):
+        puts = n if isinstance(n, list) else [h]
+        raw = re.sub(r'\s+', ' ', re.sub(r'\[[^\]]*\]', ' ', K[h])).strip()
+        speech = re.sub(r'\s+', ' ', strip_labels(raw)).strip()
+        lab = speech != raw
+        if not words(speech): st['no words'] += 1; continue
+        if not lab and len(words(speech)) < 4: st['short, left'] += 1; continue
+        st['label' if lab else 'long checked'] += 1
+        try: old = get(puts[0])
+        except Exception: old = None; st['no clip'] += 1
+        wo = 1.0
+        if old is not None and not lab:
+            if wer(speech, heard(old)) <= BAD: st['ok small'] += 1; continue
+            wo = wer(speech, med(old))
+            if wo <= BAD: st['ok medium'] += 1; continue
+            st['suspect'] += 1
+        best = None
+        for k in range(3):
+            try: w, info = make(V, K[h], v, e, s0=100 * (k + 1))
+            except Exception as ex: print('  failed', h, str(ex)[:100]); st['failed'] += 1; continue
+            if w is None: st[info] += 1; break
+            x = wer(speech, med(w))
+            if best is None or x < best[1]: best = (w, x)
+            if x <= 0.1: break
+        if best is None: continue
+        if not lab and best[1] >= wo: st['kept old (new not better)'] += 1; continue
+        st['replaced label' if lab else 'replaced'] += 1
+        if best[1] > BAD: st['replaced, still heard wrong'] += 1
+        if not DRY:
+            with tempfile.TemporaryDirectory() as td:
+                sf.write(td + '/a.wav', best[0], SR, subtype='PCM_16')
+                subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-i', td + '/a.wav', '-ac', '1', '-ar', '24000', '-b:a', '40k', td + '/a.mp3'], check=True)
+                for ph in puts: build.post('/put?game=' + urllib.parse.quote(GAME) + '&h=' + ph, open(td + '/a.mp3', 'rb').read(), 'audio/mpeg', {'x-who': v})
+        if len(lines) < 30:
+            gap = np.zeros(int(SR * 0.6), np.float32)
+            sample += ([old, gap] if old is not None else []) + [best[0], np.zeros(int(SR * 1.2), np.float32)]
+            lines.append('%d. [%s, %s, %s] cũ máy nghe sai %.0f%%, mới %.0f%%: %s' % (len(lines) + 1, v, e, 'có nhãn' if lab else 'nghi đọc sai', 100 * wo, 100 * best[1], K[h]))
+        if i % 100 == 0: print('  at', i, json.dumps(st), round(time.time() - t0), 's')
+    print('FIXDONE', json.dumps(st), round(time.time() - t0), 's')
+    if sample and (DRY or P == 0):
+        sf.write('/tmp/f.wav', np.concatenate(sample), SR)
+        subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-i', '/tmp/f.wav', '-ac', '1', '-b:a', '64k', '/tmp/truoc_sau.mp3'], check=True)
+        open('/tmp/truoc_sau.txt', 'w').write('Mỗi câu: bản cũ, rồi bản mới (bản không nhãn thì chỉ có bản mới nếu cũ bị thiếu)\n' + '\n'.join(lines) + '\n')
+        encrypt(['/tmp/truoc_sau.mp3', '/tmp/truoc_sau.txt'], 'enc', 'key')
+
 def dump():
     """every row the kho worker gives now (id, en, vi, who, gd), gzip, encrypted: for checking against the owner's Excel"""
     rows, after, pages = [], 0, 0
@@ -400,3 +482,4 @@ if __name__ == '__main__':
     elif a == 'verify': verify(int(sys.argv[2]), int(sys.argv[3]))
     elif a == 'dump': dump()
     elif a == 'diag': diag(int(sys.argv[2]), int(sys.argv[3]))
+    elif a == 'fix': fix(int(sys.argv[2]), int(sys.argv[3]))
