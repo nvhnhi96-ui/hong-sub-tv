@@ -393,6 +393,13 @@ const api = {
     launch: () => ipcRenderer.invoke('tz-launch'),
     onProgress: (cb) => ipcRenderer.on('tz-progress', (e, t) => cb(t))
   },
+  /* 30/12/2026: a photograph of the TV from a phone on the same Wi-Fi (pc/mau.js) */
+  mau: {
+    open: () => ipcRenderer.invoke('mau-open'),
+    close: () => ipcRenderer.invoke('mau-close'),
+    say: (id, o) => ipcRenderer.invoke('mau-say', id, o),
+    onPic: (cb) => ipcRenderer.on('mau-pic', (e, id, b) => cb(id, b))
+  },
   lg: {
     find: () => ipcRenderer.invoke('lg-find'),
     state: () => ipcRenderer.invoke('lg-state'),

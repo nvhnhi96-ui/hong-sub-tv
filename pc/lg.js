@@ -154,6 +154,7 @@ function setup({ ipcMain, app, net, getWin, log }) {
   /* everything after what the TV already has: a subtitle and an area translation sent together both arrive */
   /* you: the TV's own address on the home network, so the TV app can show it */
   function answer(res, b, since) { const you = String((res.socket && res.socket.remoteAddress) || '').replace(/^::ffff:/, ''); reply(res, 200, Object.assign({}, b.msg && b.msg.b !== 'm' ? b.msg : {}, { seq: b.seq, you, items: since >= 0 ? b.items.filter((m) => m.seq > since) : [] })); }
+  let mau = null; try { mau = require('./mau').setup({ ipcMain, getWin }); } catch (e) { if (log) log('mau: ' + e.message); }
   const server = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x'), code = String(u.searchParams.get('code') || '').toUpperCase();
     if (req.method === 'OPTIONS') { reply(res, 204, {}); return; }
@@ -163,6 +164,7 @@ function setup({ ipcMain, app, net, getWin, log }) {
       res.writeHead(200, { 'Content-Type': 'application/vnd.android.package-archive', 'Content-Disposition': 'attachment; filename="hong-sub-tv-thu-' + String(app && app.getVersion ? app.getVersion() : '').replace(/[^\d.]/g, '') + '.apk"', 'Content-Length': b.length, 'Cache-Control': 'no-store' }); res.end(b); return;
     }
     if (u.pathname === '/ping') { reply(res, 200, { app: 'hongsub-pc', ok: true }); return; }
+    if (mau && mau.serve(req, res, u)) return;   /* a photograph of the TV from a phone (pc/mau.js) */
     /* ---- "chiếu từ máy tính": a TV that cannot have the Hóng Sub app opens this computer's address in its own web
        browser and gets the PS5 picture from here (JPEG frames) with the Vietnamese subtitles on top. A temporary way:
        the picture comes over Wi-Fi, a little behind and at most 1280x720 ---- */
