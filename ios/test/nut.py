@@ -244,7 +244,9 @@ async def t_demo(b):
     for k, t in (('spk', 'đọc to'), ('aa', 'cỡ chữ')): 
         await pg.evaluate("document.querySelector('.n1-bar').classList.add('on')"); await tap(pg, '.n1-bar [data-p=%s]' % k, 'thanh trên hình: ' + t, w); ok(await pg.locator('.n1-sheet').count() == 1, 'thanh trên hình: %s không mở' % t); await tap(pg, '.n1-sheet [data-s=x]', 'Xong', w)
     await pg.evaluate("document.querySelector('.n1-bar').classList.add('on')"); await tap(pg, '.n1-bar [data-p=out]', 'Trở về', w, wait=700); ok(not await pg.evaluate("document.documentElement.classList.contains('hs-pfs')"), 'Trở về từ toàn màn hình')
-    await tap(pg, '#nStop', 'Dừng dịch', w, wait=800); ok(not await pg.evaluate("!!hsApi.S.stream"), 'Dừng xem thử'); ok(not w.errs, 'xem thử: lỗi mã %s' % w.errs[:4]); await pg.context.close()
+    run0 = await pg.evaluate("[hsApi.S.running, document.getElementById('nStop').textContent]")
+    await tap(pg, '#nStop', 'Dừng dịch', w, wait=800); st = await pg.evaluate("!!hsApi.S.stream"); ok(not st, 'Dừng xem thử')
+    if st: print('   trước khi bấm:', run0, 'nhật ký:', await pg.evaluate("(hsApi.logs?hsApi.logs():[]).slice(0,45).map(x=>typeof x==='string'?x:JSON.stringify(x)).join(' # ').slice(0,4000)"), flush=True); ok(not w.errs, 'xem thử: lỗi mã %s' % w.errs[:4]); await pg.context.close()
 
 
 async def t_settings(b):
