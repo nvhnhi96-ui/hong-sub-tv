@@ -221,7 +221,7 @@ async def t_play(b):
 
 
 async def t_demo(b):
-    w, pg = await start(b, {L + 'regionSet': True}); await tap(pg, '#n-home [data-k=demo]', 'Xem thử', w, wait=2500); ok(await pg.evaluate("!!hsApi.S.stream"), 'Xem thử: không có hình'); await pg.wait_for_timeout(3500)
+    w, pg = await start(b, {L + 'regionSet': True}); await pg.evaluate("()=>{ window.__gap=[]; var l=performance.now(); setInterval(function(){ var n=performance.now(), d=n-l; l=n; if(d>400) __gap.push(Math.round(d)); },50); }"); await tap(pg, '#n-home [data-k=demo]', 'Xem thử', w, wait=2500); ok(await pg.evaluate("!!hsApi.S.stream"), 'Xem thử: không có hình'); await pg.wait_for_timeout(3500)
     for _ in range(30):   # the machines of the build are slow: the first line may take a few seconds more
         if 'sẽ hiện' not in await pg.evaluate("document.getElementById('nVi').textContent"): break
         await pg.wait_for_timeout(400)
@@ -244,9 +244,11 @@ async def t_demo(b):
     for k, t in (('spk', 'đọc to'), ('aa', 'cỡ chữ')): 
         await pg.evaluate("document.querySelector('.n1-bar').classList.add('on')"); await tap(pg, '.n1-bar [data-p=%s]' % k, 'thanh trên hình: ' + t, w); ok(await pg.locator('.n1-sheet').count() == 1, 'thanh trên hình: %s không mở' % t); await tap(pg, '.n1-sheet [data-s=x]', 'Xong', w)
     await pg.evaluate("document.querySelector('.n1-bar').classList.add('on')"); await tap(pg, '.n1-bar [data-p=out]', 'Trở về', w, wait=700); ok(not await pg.evaluate("document.documentElement.classList.contains('hs-pfs')"), 'Trở về từ toàn màn hình')
+    print('   lần trang đứng lâu hơn 0,4 giây (ms):', await pg.evaluate('__gap.slice(0,30)'), flush=True)
     run0 = await pg.evaluate("[hsApi.S.running, document.getElementById('nStop').textContent]")
     await tap(pg, '#nStop', 'Dừng dịch', w, wait=800); st = await pg.evaluate("!!hsApi.S.stream"); ok(not st, 'Dừng xem thử')
-    if st: print('   trước khi bấm:', run0, 'nhật ký:', await pg.evaluate("(hsApi.logs?hsApi.logs():[]).slice(0,45).map(x=>typeof x==='string'?x:JSON.stringify(x)).join(' # ').slice(0,4000)"), flush=True); ok(not w.errs, 'xem thử: lỗi mã %s' % w.errs[:4]); await pg.context.close()
+    if st: print('   trước khi bấm:', run0, 'nhật ký:', await pg.evaluate("(hsApi.logs?hsApi.logs():[]).slice(0,45).map(x=>typeof x==='string'?x:JSON.stringify(x)).join(' # ').slice(0,4000)"), flush=True)
+    ok(not w.errs, 'xem thử: lỗi mã %s' % w.errs[:4]); await pg.context.close()
 
 
 async def t_settings(b):
