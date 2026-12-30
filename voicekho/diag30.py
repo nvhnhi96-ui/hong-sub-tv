@@ -35,82 +35,39 @@ def rname(w):
 def trkey(en): return ''.join(c for c in (en or '').lower() if c.isalnum())
 
 def main():
-    out = {}
-    # 1. clips' voices
-    ns = cf('/accounts/%s/storage/kv/namespaces?per_page=100' % ACC)['result']
-    print('KV namespaces', [n['title'] for n in ns])
-    vn = [n for n in ns if 'voice' in n['title'].lower()]
-    if len(vn) != 1: raise SystemExit('voice namespace not found')
-    NS = vn[0]['id']; who = {}; cur = ''; pre = 'a:' + GAME + ':'
-    while True:
-        j = cf('/accounts/%s/storage/kv/namespaces/%s/keys?limit=1000&prefix=%s%s' % (ACC, NS, urllib.parse.quote(pre), '&cursor=' + cur if cur else ''))
-        for k in j['result']:
-            m = k.get('metadata') or {}; who[k['name'][len(pre):]] = (m.get('who') or '', m.get('by') or '')
-        cur = (j.get('result_info') or {}).get('cursor') or ''
-        if not cur: break
-    print('CLIPS', len(who), json.dumps(Counter(w for w, b in who.values()).most_common(30)))
-    out['clips by who'] = dict(Counter(w for w, b in who.values()))
-    # the roles list the app asks for
-    g = json.loads(build.get(build.STORE + '/g?game=' + urllib.parse.quote(GAME) + '&t=%d' % time.time()))
-    hv = build.lhash('#vai|%s' % g.get('at')); roles_ok = hv in who
-    print('ROLES LIST at', g.get('at'), 'present' if roles_ok else 'MISSING (the app finds no role clip)')
+    """the clips' voices are read in the browser (Cloudflare dashboard): this writes, per row, the hashes the app would ask
+    for, the character (an id; Jason, Lucia by name) and the voice it should have. Public: hashes, voice names, ids."""
     idx = json.load(gzip.open(os.path.join(D, 'vai27idx.json.gz')))['r']
-    out['roles list present'] = roles_ok; out['roles list wordings'] = len(idx)
-    # 2. rows
     f = gzip.open(os.path.join(D, 'tlord27.bin.gz'), 'rb'); hd = json.loads(f.readline()); m = f.read()
     vo = lambda o: hd['v'][m[2 * (o - 1)]]
     T = doan30.lines(True); print('tl rows', len(T))
-    st = defaultdict(Counter); per = defaultdict(Counter); samp = defaultdict(list); rows = []
-    for o, en, vi, w, gd in T:
-        if not (1 <= o <= hd['n']): continue
-        vi = build.norm(vi)
-        if len(vi) < 2: continue
-        v = vo(o); w = (w or '').strip()
-        if v != 'quangminh': want = v; grp = 'Jason' if w == 'Jason Duval' else 'Lucia' if w == 'Lucia Caminos' else 'named side'
-        elif w == 'Jason Duval': want, grp = 'giahuy', 'Jason guessed'
-        elif w == 'Lucia Caminos': want, grp = 'baotrang', 'Lucia guessed'
-        else: want, grp = 'quangminh', 'guessed other'
-        h = build.lhash(vi); rk = []
-        if h in idx:
-            for k in ('w:' + rname(w), 'e:' + trkey(en)):
-                if k.endswith(':'): continue
-                rh = build.lhash(vi + '\u241f' + k)
-                if rh[:8] in idx[h] and rh in who: rk.append(rh)
-        for mode in ('now', 'roles list back'):
-            c = (rk[0] if rk and (mode != 'now' or roles_ok) else None) or (h if h in who else None)
-            pv = who[c][0] if c else 'DEVICE VOICE'
-            s = st[mode + ' | ' + grp]; s['rows'] += 1
-            if pv == 'DEVICE VOICE': s['no clip: device voice'] += 1
-            elif pv == want: s['right voice'] += 1
-            elif gender(pv) == gender(want): s['other voice, same gender'] += 1
-            elif pv in ('', 'M', 'F', 'J', 'L', 'U'): s['old 16-20/12 clip (' + (pv or '?') + ')'] += 1
-            else: s['other gender'] += 1
-            if mode == 'now': per[w][pv] += 1
-        rows.append((o, grp, w, want, h, (rk[0] if rk else ''), en, vi))
-    for k in sorted(st): print('APP', k, json.dumps(dict(st[k]), ensure_ascii=False))
-    out['app'] = {k: dict(v) for k, v in st.items()}
-    # one character, how many voices (now)
-    top = sorted(per.items(), key=lambda x: -sum(x[1].values()))
-    multi = [(w, dict(c.most_common(6)), sum(c.values())) for w, c in top if len([x for x in c if x != 'DEVICE VOICE']) > 1]
-    print('CHARACTERS', len(per), 'with 2+ clip voices', len(multi))
-    for w, c, n in multi[:25]: print('  CHAR', w, n, json.dumps(c, ensure_ascii=False))
-    out['characters'] = len(per); out['characters 2+ voices'] = len(multi); out['top'] = multi[:40]
-    # 3. sample: sha of the store's clip (KV value), to compare with what a device is served
-    random.seed(301); S = []
-    for grp, n in (('Jason', 40), ('Lucia', 40), ('named side', 40)):
-        rs = [r for r in rows if r[1] == grp and r[4] in who]
-        S += random.sample(rs, min(n, len(rs)))
-    sm = []
-    for r in S:
-        b = cf('/accounts/%s/storage/kv/namespaces/%s/values/%s' % (ACC, NS, urllib.parse.quote(pre + r[4], safe='')), raw=True)
-        sm.append({'o': r[0], 'grp': r[1], 'want': r[3], 'h': r[4], 'who': who[r[4]][0], 'sha': hashlib.sha256(b).hexdigest()[:16], 'n': len(b)})
-    out['sample'] = sm
-    print('SAMPLE', json.dumps(Counter((s['grp'], s['who'] == s['want']) for s in sm).most_common(), ensure_ascii=False))
-    os.makedirs('out', exist_ok=True); json.dump(out, open('out/diag30.json', 'w'), ensure_ascii=False)
+    st = Counter(); os.makedirs('out', exist_ok=True); enc = []
+    with gzip.open('out/rows.tsv.gz', 'wt') as fo:
+        for o, en, vi, w, gd in T:
+            if not (1 <= o <= hd['n']): continue
+            vi = build.norm(vi)
+            if len(vi) < 2: continue
+            v = vo(o); w = (w or '').strip()
+            if v != 'quangminh': want = v; grp = 'J' if w == 'Jason Duval' else 'L' if w == 'Lucia Caminos' else 'N'
+            elif w == 'Jason Duval': want, grp = 'giahuy', 'j'
+            elif w == 'Lucia Caminos': want, grp = 'baotrang', 'l'
+            else: want, grp = 'quangminh', 'g'
+            cid = 'Jason' if w == 'Jason Duval' else 'Lucia' if w == 'Lucia Caminos' else hashlib.sha256(w.encode()).hexdigest()[:8]
+            g = 'f' if (gd or '').lower().startswith('n\u1eef') or (gd or '').lower() in ('nu', 'female') else 'm'
+            h = build.lhash(vi); rw = re_ = ''
+            if h in idx:
+                st['rows in roles list'] += 1
+                x = build.lhash(vi + '\u241f' + 'w:' + rname(w)) if rname(w) else ''
+                if x and x[:8] in idx[h]: rw = x
+                y = build.lhash(vi + '\u241f' + 'e:' + trkey(en)) if trkey(en) else ''
+                if y and y[:8] in idx[h]: re_ = y
+                st['  w key matches'] += bool(rw); st['  e key matches'] += bool(re_)
+            st['rows ' + grp] += 1
+            fo.write('\t'.join([str(o), grp, cid, g, want, h, rw, re_]) + '\n')
+            if grp in 'JLN': enc.append((o, grp, w, want, h, en, vi))
+    print('ROWS', json.dumps(st))
     with gzip.open('/tmp/rows30.tsv.gz', 'wt') as fo:
-        for r in rows:
-            if r[1] in ('Jason', 'Lucia', 'named side'): fo.write('\t'.join(map(str, r)) + '\n')
-    json.dump(sm, open('/tmp/sample30.json', 'w'))
-    import build27; build27.encrypt(['/tmp/rows30.tsv.gz', '/tmp/sample30.json'], 'enc', 'key')
+        for r in enc: fo.write('\t'.join(map(str, r)) + '\n')
+    import build27; build27.encrypt(['/tmp/rows30.tsv.gz'], 'enc', 'key')
 
 if __name__ == '__main__': main()
