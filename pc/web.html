@@ -6957,10 +6957,10 @@ function spDup(t,ch){
    lines are fetched while one plays. A line not in the store is read with the voice chosen in the app, as before.
    Every line is read in full, in order; when the voice is late it plays faster (voBoost), like the other voices.
    "Lồng tiếng có sẵn" (on by default) turns it off. */
-var VK={host:'https://hongsub-voice.nvhnhi96.workers.dev',has:{},asked:{},clips:{},q:[],cur:null,busyTo:0,miss:0};
+var VK={host:'https://hongsub-voice.nvhnhi96.workers.dev',has:{},cv:{},asked:{},clips:{},q:[],cur:null,busyTo:0,miss:0};
 function vkOn(){ var c=$('hsVoiceKho'); return c?c.checked:load('vkOn',true)!==false; }
 function vkGame(){ var g=S.tm&&S.tm.g; if(!g) return ''; if(VK.has[g]==null&&!VK.asked[g]){ VK.asked[g]=1;
-    fetch(VK.host+'/g?game='+encodeURIComponent(g)).then(function(r){ return r.json(); }).then(function(j){ VK.has[g]=!!(j&&j.n>0); if(VK.has[g]) vkRolesLoad(g,j.at); if(VK.has[g]) log('game này có kho lồng tiếng sẵn ('+j.n+' câu): đọc bằng giọng có sẵn'); vkUi(); })
+    fetch(VK.host+'/g?game='+encodeURIComponent(g)).then(function(r){ return r.json(); }).then(function(j){ VK.has[g]=!!(j&&j.n>0); VK.cv[g]=j&&j.cv?String(j.cv):''; if(VK.has[g]) vkRolesLoad(g,j.at); if(VK.has[g]) log('game này có kho lồng tiếng sẵn ('+j.n+' câu): đọc bằng giọng có sẵn'); vkUi(); })
       .catch(function(){ delete VK.asked[g]; }); }
   return VK.has[g]?g:''; }
 function vkNorm(t){ return String(t||'').normalize('NFC').replace(/\s+/g,' ').trim(); }
@@ -6970,7 +6970,7 @@ async function vkHash(t){ var d=await crypto.subtle.digest('SHA-256',new TextEnc
 function vkClip(g,t,rk){
   var k=g+'|'+vkNorm(t)+(rk?'\u241f'+rk:''); if(VK.clips[k]) return VK.clips[k];
   var ctl=new AbortController(), to=setTimeout(function(){ ctl.abort(); },6000);   /* the store does not answer: the line is read by the chosen voice, the lines after it do not wait for ever */
-  var p=(rk?Promise.resolve(vkHashSync(vkNorm(t)+'\u241f'+rk)):vkHash(t)).then(function(h){ return fetch(VK.host+'/a/'+encodeURIComponent(g)+'/'+h,{signal:ctl.signal}); })
+  var p=(rk?Promise.resolve(vkHashSync(vkNorm(t)+'\u241f'+rk)):vkHash(t)).then(function(h){ return fetch(VK.host+'/a/'+encodeURIComponent(g)+'/'+h+(VK.cv[g]?'?v='+VK.cv[g]:''),{signal:ctl.signal}); })   /* 31/12/2026: ?v= the store's cache version (/g cv): a clip voiced again is fetched again, not the copy kept 30 days on the device */
     .then(function(r){ return r.ok?r.blob():null; }).then(function(b){ clearTimeout(to); return b; }).then(function(b){ return b&&b.size>200?URL.createObjectURL(b):null; })
     .catch(function(){ delete VK.clips[k]; return null; });
   VK.clips[k]=p; var ks=Object.keys(VK.clips); if(ks.length>400) ks.slice(0,100).forEach(function(x){ Promise.resolve(VK.clips[x]).then(function(u){ if(u) try{ URL.revokeObjectURL(u); }catch(e){} }); delete VK.clips[x]; });
@@ -6995,6 +6995,9 @@ function vkTexts(t,res){
    not in it is fetched as before: no extra request. Without the name on screen, the same English line said by two
    characters cannot be told apart: it keeps the voice of whoever says it most. */
 function vkRoleName(w){ return String(w||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[đĐ]/g,'d').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim().split(' ')[0]||''; }
+/* 31/12/2026 (anh: "1 nhân vật thì 1 giọng"): two characters with one first name and two voices ("Bob Smith", "Bob Jones"):
+   the whole name first ('n:bob_smith'), then the first name */
+function vkRoleFull(w){ return String(w||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[đĐ]/g,'d').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim().split(' ').filter(Boolean).join('_'); }
 VK.roles={};
 function vkRolesLoad(g,at){
   if(!at||VK.roles[g]) return; VK.roles[g]={};
@@ -7005,10 +7008,10 @@ function vkRolesLoad(g,at){
 /* the role keys of this line the store has a clip for, best first (the name on screen, then the English line) */
 function vkRoleKeys(g,t,who,ek){
   var m=VK.roles[g], h=m&&m[vkHashSync(vkNorm(t))]; if(!h) return [];
-  var c=[]; if(who){ var n=vkRoleName(who); if(n) c.push('w:'+n); } if(ek) c.push('e:'+ek);
+  var c=[]; if(who){ var f=vkRoleFull(who), n=vkRoleName(who); if(f&&f!==n) c.push('n:'+f); if(n) c.push('w:'+n); } if(ek) c.push('e:'+ek);
   return c.filter(function(k){ return h.indexOf(vkHashSync(vkNorm(t)+'\u241f'+k).slice(0,8))>=0; });
 }
-function vkWho(res){ return res&&(res.speaker||res._who||(res._tl?res.who:''))||''; }   /* a row of tl: its own speaker */
+function vkWho(res){ return res&&(res.speaker||res._who||(res._tl&&!res._tluk?res.who:''))||''; }   /* a row of tl: its own speaker; 31/12/2026: not when the row was taken with no idea where the player is (the same words said by several characters: the first one's name was used, so a man's line could play in Lucia's voice). Then the line's own clip, in the voice of whoever says it most */
 function vkEk(res){ try{ return res&&(res._k||trKey(res._src||res.en||''))||''; }catch(x){ return ''; } }
 function vkFind(g,texts,who,ek){
   var tries=[]; texts.forEach(function(x){ vkRoleKeys(g,x,who,ek).forEach(function(k){ tries.push([x,k]); }); });
@@ -8536,7 +8539,7 @@ function tlLater(j,res,p){
       if(e&&e._tl&&e.vi){ w.e=e; if(vkNorm(e.vi)!==v0){ var b=JSON.parse(JSON.stringify(res)); tlPut(b,e); w.vi=punctFix(res.en||j.text,e.vi); S.tlSwN=(S.tlSwN||0)+1; log('câu này trong đoạn đang chơi có lời riêng (bảng từng câu thoại), thay câu đang hiện: '+w.vi.replace(/\s+/g,' ').slice(0,80)); tmSwap(j,e.vi,b); } } }catch(x){}
     w.done=1; later(function(){ delete TLW[j.seq]; },20000); });
 }
-function tlPut(r,e){ ['_tl','_tlc','_tlv','_emo'].forEach(function(k){ r[k]=e[k]; }); if(e.gender) r.gender=e.gender; if(!r.speaker&&e.speaker) r.speaker=e.speaker; }
+function tlPut(r,e){ ['_tl','_tlc','_tlv','_emo','_tluk'].forEach(function(k){ r[k]=e[k]; }); if(e.gender) r.gender=e.gender; if(!r.speaker&&e.speaker) r.speaker=e.speaker; }
 /* a row shown: the player is there now. Near the end of the rows kept, the next ones are asked (the line just shown, by
    its place: the server answers with the rows after it) */
 function tlAt(r){
@@ -8552,7 +8555,7 @@ function tlAt(r){
   if(TL.end&&!TL.fin&&!TL.ext&&r._tl>TL.end-20){ var row=TL.o[r._tl]; if(row){ TL.ext=1; tmAsk([],{k:[trKey(row.en)],re:1}).then(function(){ TL.ext=0; },function(){ TL.ext=0; }); } }
 }
 /* the entry tmExact gives for a row of tl: the shop's own line (shown as it is) */
-function tlEntry(r){ return {en:r.en||'',vi:r.vi,who:r.who||'',gd:r.gd||'',lk:1,std:0,_tl:r.ord,_tlc:r.c&&r.c.length!==1?r.c:undefined,emo:r.emo||''}; }
+function tlEntry(r){ return {en:r.en||'',vi:r.vi,who:r.who||'',gd:r.gd||'',lk:1,std:0,_tl:r.ord,_tlc:r.c&&r.c.length!==1?r.c:undefined,_tluk:(r.how===1||r.how===3)&&r.c&&r.c.length!==1?1:undefined,emo:r.emo||''}; }
 function tmAsk(texts,o){
   /* 9/12/2026 ("khỏi chọn game lúc đầu"): with no game chosen the lines read are still asked (the server looks in every
      game's store); each line found says its game, and gdSee chooses that game */
