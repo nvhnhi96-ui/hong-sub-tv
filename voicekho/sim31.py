@@ -6,8 +6,8 @@ One plan for every GTA VI line, and what a player hears after it, line by line, 
   play   each line is read after 0-14 lines before it (30% of those missed by the reader), with the app's and the kho's
          rules (pc/web.html tlRow/tlAt, kho/src/tl.js tlPick/tlAfter): which row it shows, which name the voice is keyed
          by, which clip plays, in which voice, against the voice the line should have (tlord27; guessed lines: one voice).
-  scenarios: names on screen (named lines) or not; app 1.0.846 or the fixed app (full-name key, no name when the row's
-         place is not known and its rows have several speakers).
+  scenarios: names on screen (named lines) or not; app 1.0.846 or the fixed app (full-name key 'n:'; when the row's place
+         is not known, no name: the wording's own clip, in the voice of whoever says it most).
 Public output: counts, hashes, voice names (out31/). No text leaves the job."""
 import os, sys, re, json, gzip, random, bisect, unicodedata, time
 from collections import Counter, defaultdict
@@ -185,8 +185,7 @@ def one(args):
         if sp: who = sp
         elif not fixed: who = r['who']
         else:
-            C = G['byk'][t['k']]; vs = {c['want'] for c in C if c['vi'] == r['vi']}
-            who = r['who'] if (how in ('near', 'after', 'name') or len(vs) == 1) else ''
+            who = r['who'] if (how in ('near', 'after') or len(c) == 1) else ''   # place not known: no name, the wording's own clip
         rowok = r['o'] == o or (r['vi'] == t['vi'] and r['want'] == t['want'])
     else:
         l = G['lmap'].get(t['k'])
