@@ -409,6 +409,16 @@ def do_khach_1280():
     do_xem_khach()
 
 
+def do_xem_nop():
+    """reads, changes nothing: the state of the App Store version and the build it holds"""
+    for v in call('GET', '/v1/apps/%s/appStoreVersions' % APP, params={'limit': 3})['data']:
+        try: b = (call('GET', '/v1/appStoreVersions/%s/build' % v['id']).get('data') or {}).get('attributes', {}).get('version')
+        except Exception: b = '?'
+        print('   PHIEN BAN', v['attributes']['versionString'], v['attributes'].get('appStoreState'), v['attributes'].get('appVersionState'), 'ban', b)
+    for s in call('GET', '/v1/reviewSubmissions', params={'filter[app]': APP, 'limit': 5})['data']:
+        print('   NOP', s['attributes'].get('state'), s['attributes'].get('submittedDate'))
+
+
 def do_xem_nhom():
     """reads, changes nothing, prints no names or addresses: how far the shop's own testers are, and which late builds their groups hold"""
     gs = [g for g in call('GET', '/v1/apps/%s/betaGroups' % APP, params={'limit': 50})['data'] if g['attributes']['name'] in ('Nhi thử trước', 'Ban thu rieng')]
