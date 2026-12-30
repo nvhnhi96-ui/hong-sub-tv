@@ -409,6 +409,32 @@ def do_khach_1280():
     do_xem_khach()
 
 
+def do_khach_1281():
+    """30/12/2026 09:11 (Nhi: "đồng ý" to releasing on Windows, Mac, web, CH Play and iPhone TestFlight): build 1281 (the page
+    of release 1.0.846: words and voice by each dialogue line) to the customers' TestFlight group. Only this build and this
+    group; the App Store version and the texts for Apple's reviewers stay as they are"""
+    want = '1281'
+    g = [g for g in call('GET', '/v1/apps/%s/betaGroups' % APP, params={'limit': 50})['data'] if g['attributes']['name'] == M['testflight']['group']]
+    b = call('GET', '/v1/builds', params={'filter[app]': APP, 'filter[version]': want, 'limit': 1})['data'][0]
+    if len(g) != 1 or b['attributes']['version'] != want or b['attributes']['processingState'] != 'VALID':
+        raise RuntimeError('khong dung nhom hoac ban')
+    vi = 'Bản mới: đọc to phụ đề theo đúng người nói. Câu nhiều nhân vật cùng nói ra đúng lời và đúng giọng từng người. Chữ Việt che vừa khớp chữ tiếng Anh ở câu thoại, menu, bản đồ, nhiệm vụ. Gặp lỗi thì chụp màn hình để gửi phản hồi, hoặc nhắn nhóm Telegram Hóng Sub (t.me/honggamesub).'
+    en = 'Subtitles are read aloud by the right speaker: a line said by several characters now has each one\'s own words and voice. The English text is covered exactly in dialogue, menus, the map and missions.'
+    for loc, t in (('vi', vi), ('en-US', en)):
+        try:
+            upsert('/v1/builds/%s/betaBuildLocalizations' % b['id'], 'betaBuildLocalizations', 'build', 'builds', b['id'], {'locale': loc, 'whatsNew': t}, match={'locale': loc})
+        except Exception as e:
+            print('   ghi chu', loc, 'bo qua', e)
+    call('POST', '/v1/betaGroups/%s/relationships/builds' % g[0]['id'], {'data': [{'type': 'builds', 'id': b['id']}]})
+    try:
+        call('POST', '/v1/betaAppReviewSubmissions', {'data': {'type': 'betaAppReviewSubmissions', 'relationships': {'build': {'data': {'type': 'builds', 'id': b['id']}}}}})
+    except Exception as e:
+        print('   Apple da xem roi, khong can gui lai', e)
+    s = call('GET', '/v1/builds/%s/buildBetaDetail' % b['id'])['data']['attributes']
+    print('   BAN', want, json.dumps(s))
+    do_xem_khach()
+
+
 def do_xem_nop():
     """reads, changes nothing: the state of the App Store version and the build it holds"""
     for v in call('GET', '/v1/apps/%s/appStoreVersions' % APP, params={'limit': 3})['data']:
