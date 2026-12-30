@@ -366,6 +366,10 @@ re_cut(r"\$\('hsPsAutoWake'\)\.checked=load\('psWake',true\);[^\n]*?save\('psAut
 re_cut(r"  if\(!\$\('hsPsAutoWake'\)\|\|\$\('hsPsAutoWake'\)\.checked\)\{\n.*?\n.*?\n  \}\n")
 t = re.sub(r'(?:html\.hs-mps )?#hsPsVpad[^{},]*\{[^}]*\}', '', t)
 rep("máy thiếu bộ nhớ, đang tự nối lại máy PS...'", "máy thiếu bộ nhớ. Bấm Chơi để nối lại máy.'")
+# 30/12/2026: the line's own row (tlLater) compares two texts with a helper of the AI voices, which are cut out here
+rep("function tlLater(j,res,p){", "function tlTxt(t){ return String(t||'').normalize('NFC').replace(/\\s+/g,' ').trim(); }\nfunction tlLater(j,res,p){")
+rep("v0=vkNorm(res.vi);", "v0=tlTxt(res.vi);")
+rep("if(vkNorm(e.vi)!==v0)", "if(tlTxt(e.vi)!==v0)")
 # 29/12/2026 21:54 (shop: "gỡ luôn"): the app sends the console no button at all, not from a controller paired with the
 # iPhone either, and never wakes it: the player turns the console on and plays with the console's own controller.
 # The commands are out of the core as well (HSRP_VIEW_ONLY, rp/mobile/hsrp.c)
