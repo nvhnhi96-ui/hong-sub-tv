@@ -206,13 +206,17 @@ def run(R, names, fixed):
         elif gen(v) == gen(want): res_ = 'same gender, other voice'
         else: res_ = 'OTHER GENDER'
         st[g + ' ' + res_] += 1; st[g + ' rows'] += 1; st[g + ' how ' + how] += 1; st[g + ' row right'] += rowok
+        if res_ != 'right': st['WRONG ' + g + ' by ' + how + (' (row right)' if rowok else ' (other row)')] += 1
         if g in 'JLN': per[t['who']][v] += 1
-    ch = Counter()
+    ch = Counter(); worst = []
     for w, c in per.items():
+        vs0 = [v for v in c if v not in ('old', 'device', 'noline')]
+        if len(vs0) > 1: worst.append((sum(c.values()) - c.most_common(1)[0][1], w, dict(c.most_common(4))))
         vs = {v for v in c if v not in ('old', 'device', 'noline')}
         ch['characters'] += 1; ch['  hear 2+ voices'] += len(vs) > 1
         ch['  hear both genders'] += len({gen(v) for v in vs}) > 1
         top = c.most_common(1)[0][1]; ch['  lines off their main voice'] += sum(c.values()) - top
+    worst.sort(reverse=True); print('WORST', json.dumps(worst[:15], ensure_ascii=False))
     return st, ch
 
 def static(R):
@@ -229,6 +233,7 @@ def static(R):
         c['characters'] += 1
         if len(vs) > 1:
             c['  cast with 2+ voices (casting table itself)'] += 1; c['    rows off main'] += sum(vs.values()) - vs.most_common(1)[0][1]
+            print('CAST2', w, dict(vs))
             if len({gen(v) for v in vs}) > 1: c['    both genders'] += 1; c['      rows other gender'] += sum(n for v, n in vs.items() if gen(v) != gen(vs.most_common(1)[0][0]))
     return st, c
 
