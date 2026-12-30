@@ -7080,7 +7080,7 @@ function tvPush(vi,en,who,manual,vl,mcol,lcs,ex){
   if(vi) S.tvSid=(S.tvSid||0)+1;
   try{ if(vi){ var sp0=ex&&typeof ex.spk==='string'?ex.spk:null; if(sp0!==''){ var sp1=sayEn(glossSay(sp0!=null?sp0:String(vi))); if(sp1!==(sp0!=null?sp0:String(vi))) ex=Object.assign({},ex||{},{spk:sp1}); } } }catch(e){}   /* 9/12: English words read as they are said, by the TV's own voice too */
   if(vi&&!vl){ ERT.subAt=Date.now(); ertGo(); }
-  tvSend({vi:vi,en:en||'',who:who||'',vo:vl||undefined,mcol:mcol||undefined,lc:lcs||undefined,wc:ex&&/^#[0-9A-Fa-f]{6}$/.test(ex.wc||'')?ex.wc:undefined,nc:ex&&ex.nc&&ex.nc.some(Boolean)?ex.nc:undefined,sid:vi?S.tvSid:undefined,spk:ex&&typeof ex.spk==='string'?ex.spk:undefined,dl:ex&&ex.dl?ex.dl:undefined,vku:vi&&!(ex&&ex.spk==='')?vkTvUrls(vi,en):undefined})
+  tvSend({vi:vi,en:en||'',who:who||'',vo:vl||undefined,mcol:mcol||undefined,lc:lcs||undefined,wc:ex&&/^#[0-9A-Fa-f]{6}$/.test(ex.wc||'')?ex.wc:undefined,nc:ex&&ex.nc&&ex.nc.some(Boolean)?ex.nc:undefined,sid:vi?S.tvSid:undefined,spk:ex&&typeof ex.spk==='string'?ex.spk:undefined,dl:ex&&ex.dl?ex.dl:undefined,vku:vi&&!(ex&&ex.spk==='')?vkTvUrls(vi,en,who):undefined})
     .then(function(){ tvFails=0; ERT.subAt=0; if(vi&&!vl) ertNow(); if(manual) tvMsg('ok','Đã gửi. Nếu TV chưa hiện chữ: '+(lanTv()?'trên TV mở app Hóng Sub, kiểm tra mã trên TV đúng là '+tvCode()+'.':S.tvType==='web'?'trên TV mở honggame.store/lg, kiểm tra mã trên TV đúng là '+tvCode()+'.':'trên TV mở app Hóng Sub TV và bấm "Bật phụ đề".')); })
     .catch(function(){ if(swLocked()) return; tvFails++; ERT.subAt=0; if(manual||tvFails===3) tvMsg('err',tvIp()?'TV không trả lời. Kiểm tra TV đã mở app Hóng Sub TV, và '+(PH||IOS?'điện thoại':''+(PH||IOS?'điện thoại':'máy tính')+'')+' với TV dùng chung một mạng.':'Không gửi được lên TV. Kiểm tra mạng rồi thử lại.'); });
 }
@@ -9184,16 +9184,17 @@ function spDup(t,ch){
 var VK={host:'https://hongsub-voice.nvhnhi96.workers.dev',has:{},asked:{},clips:{},q:[],cur:null,busyTo:0,miss:0};
 function vkOn(){ var c=$('hsVoiceKho'); return c?c.checked:load('vkOn',true)!==false; }
 function vkGame(){ var g=S.tm&&S.tm.g; if(!g) return ''; if(VK.has[g]==null&&!VK.asked[g]){ VK.asked[g]=1;
-    fetch(VK.host+'/g?game='+encodeURIComponent(g)).then(function(r){ return r.json(); }).then(function(j){ VK.has[g]=!!(j&&j.n>0); if(VK.has[g]) log('game này có kho lồng tiếng sẵn ('+j.n+' câu): đọc bằng giọng có sẵn'); vkUi(); })
+    fetch(VK.host+'/g?game='+encodeURIComponent(g)).then(function(r){ return r.json(); }).then(function(j){ VK.has[g]=!!(j&&j.n>0); if(VK.has[g]) vkRolesLoad(g,j.at); if(VK.has[g]) log('game này có kho lồng tiếng sẵn ('+j.n+' câu): đọc bằng giọng có sẵn'); vkUi(); })
       .catch(function(){ delete VK.asked[g]; }); }
   return VK.has[g]?g:''; }
 function vkNorm(t){ return String(t||'').normalize('NFC').replace(/\s+/g,' ').trim(); }
 async function vkHash(t){ var d=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(vkNorm(t))); return Array.from(new Uint8Array(d)).slice(0,8).map(function(b){ return b.toString(16).padStart(2,'0'); }).join(''); }
-/* the clip of one Vietnamese line: a blob URL, or null when the store has no voice for it (kept: asked once) */
-function vkClip(g,t){
-  var k=g+'|'+vkNorm(t); if(VK.clips[k]) return VK.clips[k];
+/* the clip of one Vietnamese line: a blob URL, or null when the store has no voice for it (kept: asked once).
+   rk: the line's role key (vkRoleKey), when the store has a clip of this line for that role */
+function vkClip(g,t,rk){
+  var k=g+'|'+vkNorm(t)+(rk?'\u241f'+rk:''); if(VK.clips[k]) return VK.clips[k];
   var ctl=new AbortController(), to=setTimeout(function(){ ctl.abort(); },6000);   /* the store does not answer: the line is read by the chosen voice, the lines after it do not wait for ever */
-  var p=vkHash(t).then(function(h){ return fetch(VK.host+'/a/'+encodeURIComponent(g)+'/'+h,{signal:ctl.signal}); })
+  var p=(rk?Promise.resolve(vkHashSync(vkNorm(t)+'\u241f'+rk)):vkHash(t)).then(function(h){ return fetch(VK.host+'/a/'+encodeURIComponent(g)+'/'+h,{signal:ctl.signal}); })
     .then(function(r){ return r.ok?r.blob():null; }).then(function(b){ clearTimeout(to); return b; }).then(function(b){ return b&&b.size>200?URL.createObjectURL(b):null; })
     .catch(function(){ delete VK.clips[k]; return null; });
   VK.clips[k]=p; var ks=Object.keys(VK.clips); if(ks.length>400) ks.slice(0,100).forEach(function(x){ Promise.resolve(VK.clips[x]).then(function(u){ if(u) try{ URL.revokeObjectURL(u); }catch(e){} }); delete VK.clips[x]; });
@@ -9201,13 +9202,45 @@ function vkClip(g,t){
 }
 /* the line as the shared store has it (its voice was made from that), then the words on screen */
 function vkTexts(t,res){
+  if(res&&res._tl){ var b=[res._tlv||res.vi,res.vi,t]; return b.filter(function(x,i){ return x&&b.findIndex(function(y){ return vkNorm(y)===vkNorm(x); })===i; }); }   /* 28/12/2026: a row of tl: its own line, never l's */
   var a=[]; try{ var k=res&&(res._k||trKey(res._src||res.en||'')), e=k&&tmE(S.tm,k); if(e&&e.vi) a.push(e.vi); }catch(x){}
   if(res&&res.vi) a.push(res.vi); a.push(t);
   return a.filter(function(x,i){ return x&&a.findIndex(function(y){ return vkNorm(y)===vkNorm(x); })===i; });
 }
-function vkFind(g,texts){ return texts.reduce(function(p,x){ return p.then(function(u){ return u||vkClip(g,x); }); },Promise.resolve(null)); }
+/* 28/12/2026, shop: "đọc đúng theo vai đã phân". One Vietnamese line said by two characters (GTA VI: "Rồi, tao thôi."
+   by Jason and by a man on the street) had one clip, in the voice of whoever says it most, so the others spoke with
+   another character's voice (about 9,000 lines, 6,400 of them a man's voice for a woman or the other way round). The
+   store now also keeps, for those lines only, a clip per role, under the hash of the line + "\u241f" + a role key:
+     w:<first name>   the name the game writes before the line (Speaker Names on: "Lucia: ..."), or the one the app
+                      worked out from the context
+     e:<English key>  two English lines with one Vietnamese: the English line on screen tells whose line it is
+   Which lines have such clips is a small list in the store (the hashes only, no text), made with the clips and found at
+   the hash of "#vai|" + the time the store was last filled (/g "at"), so a new list is never an old cached one. A line
+   not in it is fetched as before: no extra request. Without the name on screen, the same English line said by two
+   characters cannot be told apart: it keeps the voice of whoever says it most. */
+function vkRoleName(w){ return String(w||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[đĐ]/g,'d').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim().split(' ')[0]||''; }
+VK.roles={};
+function vkRolesLoad(g,at){
+  if(!at||VK.roles[g]) return; VK.roles[g]={};
+  fetch(VK.host+'/a/'+encodeURIComponent(g)+'/'+vkHashSync('#vai|'+at)).then(function(r){ return r.ok?r.json():null; })
+    .then(function(j){ if(j&&j.r&&typeof j.r==='object'){ VK.roles[g]=j.r; log('kho lồng tiếng: '+Object.keys(j.r).length+' câu có giọng riêng theo vai'); } })
+    .catch(function(){ delete VK.roles[g]; });
+}
+/* the role keys of this line the store has a clip for, best first (the name on screen, then the English line) */
+function vkRoleKeys(g,t,who,ek){
+  var m=VK.roles[g], h=m&&m[vkHashSync(vkNorm(t))]; if(!h) return [];
+  var c=[]; if(who){ var n=vkRoleName(who); if(n) c.push('w:'+n); } if(ek) c.push('e:'+ek);
+  return c.filter(function(k){ return h.indexOf(vkHashSync(vkNorm(t)+'\u241f'+k).slice(0,8))>=0; });
+}
+function vkWho(res){ return res&&(res.speaker||res._who||(res._tl?res.who:''))||''; }   /* a row of tl: its own speaker */
+function vkEk(res){ try{ return res&&(res._k||trKey(res._src||res.en||''))||''; }catch(x){ return ''; } }
+function vkFind(g,texts,who,ek){
+  var tries=[]; texts.forEach(function(x){ vkRoleKeys(g,x,who,ek).forEach(function(k){ tries.push([x,k]); }); });
+  texts.forEach(function(x){ tries.push([x,'']); });
+  return tries.reduce(function(p,a){ return p.then(function(u){ return u||vkClip(g,a[0],a[1]); }); },Promise.resolve(null)); }
 /* the next lines of the store, fetched while this one plays (no wait between two lines) */
 function vkAhead(g,res){
+  try{ if(res&&res._tl){ for(var o=res._tl+1,n=0;o<=res._tl+8&&n<4;o++){ var r=TL.o[o]; if(r&&r.vi){ vkFind(g,[r.vi],r.who,trKey(r.en)); n++; } } return; } }catch(x){}   /* the next rows of tl */
   try{ var T=S.tm; if(!T||!T.P||!res) return; var k=res._k||trKey(res._src||res.en||''), i0=tmI(T,k); if(i0==null) return;
     for(var i=i0+1,n=0;i<T.n&&i<=i0+6&&n<4;i++){ var e=tmE(T,tmK(T,i)); if(!e||!e.vi||tmJunk(e)) continue; vkClip(g,e.vi); n++; } }catch(x){}
 }
@@ -9284,10 +9317,11 @@ function vkHashSync(t){
   return H.slice(0,2).map(function(v){ return ('00000000'+(v>>>0).toString(16)).slice(-8); }).join('');
 }
 /* the TV (LG / Samsung app, honggame.store/lg) plays the store's voice itself: the addresses of this line's clip go with it */
-function vkTvUrls(vi,en){
+function vkTvUrls(vi,en,who){
   try{ if(!vkOn()) return undefined; var g=vkGame(); if(!g) return undefined;
-    var a=[], e=tmE(S.tm,trKey(seqBody?seqBody(en||''):en||'')); if(e&&e.vi) a.push(e.vi); a.push(String(vi||''));
-    var seen={}, out=[]; a.forEach(function(x){ var n=vkNorm(x); if(!n||seen[n]) return; seen[n]=1; out.push(VK.host+'/a/'+encodeURIComponent(g)+'/'+vkHashSync(n)); });
+    var ek=trKey(seqBody?seqBody(en||''):en||''), a=[], e=tmE(S.tm,ek); if(e&&e.vi&&TL.vi.indexOf(vkNorm(vi))<0) a.push(e.vi); a.push(String(vi||''));   /* a row of tl shown: its own line only */
+    var seen={}, out=[]; a.forEach(function(x){ var n=vkNorm(x); if(!n) return; vkRoleKeys(g,n,who,ek).forEach(function(k){ out.push(VK.host+'/a/'+encodeURIComponent(g)+'/'+vkHashSync(n+'\u241f'+k)); }); });
+    a.forEach(function(x){ var n=vkNorm(x); if(!n||seen[n]) return; seen[n]=1; out.push(VK.host+'/a/'+encodeURIComponent(g)+'/'+vkHashSync(n)); });
     return out.length?out:undefined; }catch(x){ return undefined; }
 }
 /* 28/12/2026: "Đọc ở: TV" with a TV that cannot read (not connected, or an Android TV with no Vietnamese voice) left everything
@@ -9301,7 +9335,7 @@ function tvMuteNote(w){ if(S.tvMuteAt&&Date.now()-S.tvMuteAt<10*60e3) return; S.
 /* speak() hands a line here first: true when the store's voice will read it (on this device) */
 function vkSpeak(t,res,fb){
   if(!vkOn()) return false; var g=vkGame(); if(!g) return false;
-  var texts=vkTexts(t,res), it={t:t,src:(res&&(res._src||res.en))||S.lastRaw||'',at:Date.now(),fb:fb,p:vkFind(g,texts)};
+  var texts=vkTexts(t,res), it={t:t,src:(res&&(res._src||res.en))||S.lastRaw||'',at:Date.now(),fb:fb,p:vkFind(g,texts,vkWho(res),vkEk(res))};
   it.p.then(function(u){ if(u){ VK.miss=0; } else if(++VK.miss===1||VK.miss%20===0) log('kho lồng tiếng chưa có giọng câu này, đọc bằng giọng đã chọn'); });
   VK.q.push(it); vkNext(); vkAhead(g,res);
   return true;
@@ -9309,7 +9343,7 @@ function vkSpeak(t,res,fb){
 /* the TV (Android TV over the home network) plays the store's voice too, sent from here like the computer's voice */
 function vkTv(t,res){
   if(!vkOn()||S.tvType!=='android'||!tvClipOn()) return null; var g=vkGame(); if(!g) return null;
-  return vkFind(g,vkTexts(t,res)).then(function(u){ if(!u) return null;
+  return vkFind(g,vkTexts(t,res),vkWho(res),vkEk(res)).then(function(u){ if(!u) return null;
     return fetch(u).then(function(r){ return r.blob(); }).then(function(b){ return new Promise(function(ok){ var fr=new FileReader(); fr.onload=function(){ ok({ok:1,b64:String(fr.result).split(',')[1],mime:b.type||'audio/mpeg',bk:1}); }; fr.onerror=function(){ ok(null); }; fr.readAsDataURL(b); }); }); }).catch(function(){ return null; });
 }
 function vkUi(){ var n=$('hsVoiceKhoNote'); if(!n) return; var g=S.tm&&S.tm.g;
@@ -10637,6 +10671,84 @@ function goiLook(my,g,texts,keys){
   }).catch(function(e){ if(!GS.errAt||Date.now()-GS.errAt>300000){ GS.errAt=Date.now(); log('kho dịch chung: file sẵn chưa đọc được ('+String((e&&e.message)||e).slice(0,40)+'), hỏi máy chủ'); } return false; });
 }
 /* GOI-END */
+/* ---------- 28/12/2026, shop: "Cho app lấy lời dịch từ bảng từng câu thoại (tl trên hongsub-kho) ... App gửi kèm tên
+   người nói nếu game có hiện tên. Không có tên thì dựa vào các câu trước đó và thứ tự ord trong tl để chọn đúng đoạn
+   thoại. Vẫn không chắc thì dùng lời trong bảng l ... Lời hiện trên màn hình và giọng đọc phải lấy cùng một dòng."
+   The main store (l) has one Vietnamese line per English sentence: "Okay. I'm done." is "Rồi, tao thôi." for Jason to
+   Lucia, for Lucia to Jason and for a man on the street. tl is the game's script, one row per dialogue line in the game's
+   order (ord): Jason "Rồi, anh thôi.", Lucia "Rồi, em thôi.", the man "Rồi, tao thôi!". The app asks /q with tl:1, the
+   speaker's name when the game writes it ("Lucia: ..."), and where the player is (po: the ord of the line before). The
+   answer (kho/src/tl.js) says which row, or that it is not sure (then l's line shows, and the places it may be are sent
+   with the next line, which tells the scene), and gives the next 60 rows of the script (tw): the next lines are found
+   here, with no question, by their place after the line before. The line shown and the line read aloud are that one
+   row (vkTexts, vkTvUrls: never l's line in its place). A server without tl answers as before: nothing changes. */
+var TL={g:'',k:{},w:{},o:{},wn:0,cur:0,po:[],pk:[],end:0,fin:0,ok:0,ext:0,vi:[]};
+var TL_NAME=/^([A-Z][A-Za-z0-9' .\-]{1,24}):\s+([\s\S]{2,})$/;
+function tlReset(g){ TL.g=g||''; TL.k={}; TL.w={}; TL.o={}; TL.wn=0; TL.cur=0; TL.po=[]; TL.pk=[]; TL.end=0; TL.fin=0; TL.ok=0; TL.ext=0; TL.vi=[]; }
+function tlFirst(w){ return String(w||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[đĐ]/g,'d').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim().split(' ')[0]||''; }   /* = vkRoleName; its own copy: the iPhone page cuts the voice store's code */
+function tlSp(t){ var m=TL_NAME.exec(String(t||'').trim()); return m?m[1]:''; }
+/* where the player is: the row of the line before, and the places the last unsure line may be */
+function tlPo(){ var a=[]; if(TL.cur) a.push(TL.cur); TL.po.forEach(function(p){ if(a.indexOf(p)<0) a.push(p); }); return a.slice(0,12); }
+/* the tl part of an answer of /q (t: the texts asked) */
+function tlTake(g,t,d){
+  if(!d||!g||!d.tl) return; if(TL.g!==g) tlReset(g); TL.ok=1; var now=Date.now();
+  if(TL.wn>6000){ TL.w={}; TL.o={}; TL.wn=0; TL.end=0; TL.fin=0; }
+  (d.tw||[]).forEach(function(w){ var rows=w[1]||[];
+    rows.forEach(function(r){ if(TL.o[r[0]]) return; var o={ord:r[0],en:r[1],vi:r[2],who:r[3]||'',gd:r[4]||'',emo:r[5]||''}, k=trKey(r[1]); TL.o[r[0]]=o; TL.wn++;
+      if(k.length>=2) (TL.w[k]||(TL.w[k]=[])).push(o); var m=TL_NAME.exec(String(r[1]).trim()); if(m){ var k2=trKey(m[2]); if(k2.length>=2&&k2!==k) (TL.w[k2]||(TL.w[k2]=[])).push(o); } });
+    var hi=rows.length?rows[rows.length-1][0]:w[0]; if(hi>=TL.end){ TL.end=hi; TL.fin=w[2]?1:0; } });
+  var seen={};
+  d.tl.forEach(function(x){
+    var i=x[0], ks=[x[1]], c=x[8]||[];
+    if(i>=0&&t[i]!=null){ seen[i]=1; var tk=trKey(t[i]), m=TL_NAME.exec(String(t[i]).trim());
+      if(tk===x[1]||(m&&trKey(m[2])===x[1])||(d.fm||[]).some(function(f){ return f[0]===i; })) ks.push(tk); }
+    var o=x[2]>0?{ord:x[2],vi:x[3],who:x[4]||'',gd:x[5]||'',emo:x[6]||'',how:x[7],c:c,at:now}:{ord:0,c:c,at:now};
+    ks.forEach(function(k){ TL.k[k]=o; });
+    if(x[2]>0&&c.length===1){ TL.cur=x[2]; TL.po=[]; } else if(c.length) TL.po=c.slice(0,12);
+  });
+  /* a text asked that tl does not have (a menu label, a line of another game): l's line, with no new question */
+  (t||[]).forEach(function(x,i){ if(seen[i]) return; var k=trKey(x); if(k.length>=2&&!TL.k[k]) TL.k[k]={ord:0,none:1,c:[],at:now}; });
+}
+/* the row of tl for a text read now, or null (then l's line) */
+function tlRow(t){
+  if(!TL.ok||!S.tm||TL.g!==S.tm.g) return null;
+  var s=String(t||'').trim(), m=TL_NAME.exec(s), ks=[trKey(s)], nm=m?tlFirst(m[1]):'', now=Date.now();
+  if(m) ks.push(trKey(m[2])); try{ var fz=tmFzKey(s); if(fz) ks.push(fz); }catch(e){}
+  for(var i=0;i<ks.length;i++){ var k=ks[i]; if(!k||k.length<2) continue;
+    /* the scene: the row just after the line before (the speaker's own row first when the game writes the name) */
+    var W=TL.w[k];
+    if(W&&TL.cur){ var best=null, bd=1e9; W.forEach(function(r){ var d0=r.ord-TL.cur; if(d0<=-3||d0>60) return; var d=Math.abs(d0)+(nm&&tlFirst(r.who)!==nm?1000:0); if(d<bd){ bd=d; best=r; } }); if(best) return best; }
+    /* the server's choice for these words: one way in the whole game; the speaker's own line; this scene's */
+    var o=TL.k[k]; if(!o||!o.ord) continue;
+    if(o.how===1) return o;
+    if(o.how===3&&nm&&tlFirst(o.who)===nm) return o;
+    if(now-o.at<30000||(TL.cur&&Math.abs(TL.cur-o.ord)<=60)) return o;
+  }
+  return null;
+}
+/* a line of l shown from this machine that tl may say another way here: asked once more, with the place */
+function tlNeed(t){
+  try{ if(!TL.ok||!S.tm||TL.g!==S.tm.g||!tmNowExact(t)||tlRow(t)) return false;
+    var s=String(t).trim(), m=TL_NAME.exec(s), ks=[trKey(s)]; if(m) ks.push(trKey(m[2]));
+    return !ks.some(function(k){ var o=TL.k[k]; return o&&(o.none||(!o.ord&&Date.now()-o.at<60000)); });
+  }catch(e){ return false; }
+}
+/* a row shown: the player is there now. Near the end of the rows kept, the next ones are asked (the line just shown, by
+   its place: the server answers with the rows after it) */
+function tlAt(r){
+  if(!r||!r._tl) return;
+  /* words said the same way in several places ("Whoa, you good?": 10 places): the player is at one of them; the next line tells which */
+  var c=r._tlc;
+  if(c){ var nr=TL.cur?c.filter(function(p){ var d=p-TL.cur; return d>-3&&d<=60; }).sort(function(x,y){ return Math.abs(x-TL.cur)-Math.abs(y-TL.cur); }):[];
+    if(nr.length){ TL.cur=nr[0]; TL.po=[]; }   /* one of them is just after the line before */
+    else if(c.length){ TL.cur=0; TL.po=c.slice(0,12); }
+    /* more places than kept ("Yeah!"): the player is still where the line before was */ }
+  else { TL.cur=r._tl; TL.po=[]; }
+  var v=String(r._tlv||r.vi||'').normalize('NFC').replace(/\s+/g,' ').trim(); if(v){ TL.vi=TL.vi.filter(function(x){ return x!==v; }).concat([v]).slice(-30); }
+  if(TL.end&&!TL.fin&&!TL.ext&&r._tl>TL.end-20){ var row=TL.o[r._tl]; if(row){ TL.ext=1; tmAsk([],{k:[trKey(row.en)],re:1}).then(function(){ TL.ext=0; },function(){ TL.ext=0; }); } }
+}
+/* the entry tmExact gives for a row of tl: the shop's own line (shown as it is) */
+function tlEntry(r){ return {en:r.en||'',vi:r.vi,who:r.who||'',gd:r.gd||'',lk:1,std:0,_tl:r.ord,_tlc:r.c&&r.c.length!==1?r.c:undefined,emo:r.emo||''}; }
 function tmAsk(texts,o){
   /* 9/12/2026 ("khỏi chọn game lúc đầu"): with no game chosen the lines read are still asked (the server looks in every
      game's store); each line found says its game, and gdSee chooses that game */
@@ -10646,19 +10758,19 @@ function tmAsk(texts,o){
   if(S.ka.cap>=2&&Date.now()-S.ka.capAt<600000) return Promise.resolve(false);   /* the day's lines are used up: ask again later */
   var now=Date.now(), t=[], wait=[], ks=[];
   (texts||[]).forEach(function(x){ x=String(x||'').trim(); if(trKey(x).length<2) return; var k=tmAskKey(g,x);
-    if(S.ka.p[k]){ wait.push(S.ka.p[k]); return; } if(S.ka.at[k]&&now-S.ka.at[k]<600000) return; if(t.length<12){ t.push(x); ks.push(k); } });
-  var kk=(o.k||[]).filter(function(k){ var q=g+'|k|'+k; if(S.ka.at[q]&&now-S.ka.at[q]<600000) return false; S.ka.at[q]=now; return true; }).slice(0,8);
+    if(S.ka.p[k]){ wait.push(S.ka.p[k]); return; } if(S.ka.at[k]&&now-S.ka.at[k]<600000&&!o.re) return; if(t.length<12){ t.push(x); ks.push(k); } });
+  var kk=(o.k||[]).filter(function(k){ var q=g+'|k|'+k; if(S.ka.at[q]&&now-S.ka.at[q]<600000&&!o.re) return false; S.ka.at[q]=now; return true; }).slice(0,8);
   var hs=(o.hs||[]).filter(function(h){ var q=g+'|h|'+h; if(S.ka.at[q]&&now-S.ka.at[q]<600000) return false; S.ka.at[q]=now; return true; }).slice(0,16);
   if(!t.length&&!kk.length&&!hs.length) return wait.length?Promise.all(wait).then(function(){ return true; }):Promise.resolve(false);
   var srv=function(){
   if(S.ka.fly>=4&&!o.must) return Promise.resolve(false).then(function(v){ ks.forEach(function(k){ delete S.ka.p[k]; }); return v; });   /* many questions in flight: the line asks again when it is translated */
   S.ka.fly++; var t0=Date.now(); S.ka.last=t0;
-  return fetch(KHO+'q',{method:'POST',body:JSON.stringify({g:g,dev:vipDev(),kt:khoKt()||undefined,t:t,k:kk,hs:hs,w:o.w===0?0:1,wn:o.wn||undefined})})   /* text/plain: no extra round trip for CORS */
+  return fetch(KHO+'q',{method:'POST',body:JSON.stringify({g:g,dev:vipDev(),kt:khoKt()||undefined,t:t,k:kk,hs:hs,w:o.w===0?0:1,wn:o.wn||undefined,tl:g?1:undefined,sp:g&&t.some(tlSp)?t.map(tlSp):undefined,po:g&&tlPo().length?tlPo():undefined,pk:g&&TL.pk.length?TL.pk:undefined})})   /* text/plain: no extra round trip for CORS */
     .then(function(r){ return r.ok?r.json():null; })
     .then(function(d){
       if(!d||S.tm!==my) return false;
       var n0=my.n; (d.r||[]).forEach(function(l){ tmPutLocal(l[1],l[2],l[3],l[4],l[5],l[6],l[7]); if(l[8]&&l[1]==='s'){ if(S.ka.altN++>4000){ S.ka.alt={}; S.ka.altN=0; } S.ka.alt[trKey(l[2])]=l[8]; } }); (d.lg||[]).forEach(function(x){ if(x&&x[0]&&x[1]) S.ka.lockG[x[0]]=x[1]; }); tmRunTake(d);
-      khoFzTake(g,t,d);
+      khoFzTake(g,t,d); try{ tlTake(g,t,d); }catch(e){}
       if(g){ S.ka.na[g]=String(d.na||''); if((d.r||[]).some(function(l){ return l[1]==='s'&&!l[8]; })) S.ka.hitAt[g]=Date.now(); (d.r||[]).forEach(function(l){ if(l[1]==='s'&&!l[8]) khoHit(g,l[2]); }); }
       S.ka.n++; S.ka.ms=Date.now()-t0; S.ka.msL=(S.ka.msL||[]).concat([S.ka.ms]).slice(-8); if(g&&(d.r||[]).some(function(l){ return l[1]==='s'; })) S.ka.gotG[g]=1; if(d.cap&&!S.ka.cap){ log('kho dịch chung: máy này đã dùng nhiều câu của kho hôm nay, ngày mai dùng tiếp đầy đủ'); } if(d.cap){ S.ka.cap=d.cap; S.ka.capAt=Date.now(); }
       if(my.n>n0){ try{ FSK.clear(); }catch(e){} if(S.ka.n<=3||S.ka.n%25===0) log('kho dịch chung (máy chủ): '+(my.n-n0)+' câu trong '+S.ka.ms+'ms'); }
@@ -10668,7 +10780,7 @@ function tmAsk(texts,o){
   };
   /* 21/12/2026: the ready files first (goiLook); the server only for what they do not have, or after goiWait() */
   var p;
-  if(g&&!hs.length&&goiOk()){
+  if(g&&!hs.length&&goiOk()&&!o.re){
     var gp=goiLook(my,g,t,kk);
     p=Promise.race([gp,new Promise(function(ok){ setTimeout(function(){ ok(null); },goiWait()); })]).then(function(v){
       if(v!==true) return srv();
@@ -10691,7 +10803,7 @@ async function tmLoad(name){
   tmcLoad(); tmForget();
   var g=tmGame(name); seqLoad(g); if(g===S.tm.g&&S.tm.remote) return;
   S.tm={g:g,name:String(name||'').trim(),P:tpNew(),zmap:{},bk:{},bg:{},n:0,total:-1,loading:false,hits:0,out:S.tm.out,outT:S.tm.outT,err:'',remote:1};
-  S.ka.at={}; S.ka.rem={}; S.ka.tail={}; S.ka.alt={}; S.ka.altN=0; S.ka.lockG={}; try{ GD.miss=[]; GD.v=[]; }catch(e){} if(SEEN.t){ clearTimeout(SEEN.t); seenFlush(); } tmUi(); if(g.length<2) return;
+  tlReset(g); S.ka.at={}; S.ka.rem={}; S.ka.tail={}; S.ka.alt={}; S.ka.altN=0; S.ka.lockG={}; try{ GD.miss=[]; GD.v=[]; }catch(e){} if(SEEN.t){ clearTimeout(SEEN.t); seenFlush(); } tmUi(); if(g.length<2) return;
   seenLoad(g);
   /* where the player stopped last time: that line and the next ones, so the first lines show at once */
   var p=load('tmpos',null); if(p&&p.g===g&&p.k) tmAsk([],{k:[p.k],wn:120});
@@ -10715,7 +10827,7 @@ function tmLabels(g){
 /* the shop's own line exists for these words (whole, or after "NAME:"): nothing kept on this machine comes before it */
 function tmLocked(t){ try{ if(!S.tm||!S.tm.n) return false; var e=tmE(S.tm,trKey(t)); if(e&&e.lk) return true; var m=/^([A-Z][A-Za-z0-9' .\-]{1,24}):\s+([\s\S]{4,})$/.exec(String(t).trim()); e=m&&tmE(S.tm,trKey(m[2])); return !!(e&&e.lk); }catch(x){ return false; } }
 function tmNowExact(t){ try{ if(!S.tm.n) return false; if(tmExact(t)) return true; var m=/^([A-Z][A-Za-z0-9' .\-]{1,24}):\s+([\s\S]{4,})$/.exec(String(t).trim()); return !!(m&&tmExact(m[2])); }catch(e){ return false; } }
-function tmExact(t){ var e=tmE(S.tm,trKey(t)); return e&&!tmJunk(e)?e:null; }
+function tmExact(t){ var r=tlRow(t); if(r) return tlEntry(r); var e=tmE(S.tm,trKey(t)); return e&&!tmJunk(e)?e:null; }   /* 28/12/2026: the row of tl first (tlRow) */
 /* the stored Vietnamese laid out like the English on this screen: a line break another player's screen had (the line
    wrapped there) is not kept when the English here is one line, or has another number of lines */
 function tmLay(en,vi){ var n=String(en||'').split('\n').length, v=String(vi||''); return v.split('\n').length===n?v:v.replace(/\s*\n\s*/g,' '); }
@@ -10729,14 +10841,14 @@ function tmFind0(text,strict){
      name in front ("Kingfishers: Yeah, that's them comin'." kept showing the old wording, name and all) */
   var exF=tmExact(text), exB=m?tmExact(m[2]):null, body=!!exB&&(!exF||(exB.lk&&!exF.lk)), ex=body?exB:exF;
   if(!ex){ var fzk=tmFzKey(text); if(fzk){ var fze=tmE(S.tm,fzk); if(fze&&fze.vi&&!tmJunk(fze)) return tmHit({en:text,vi:fze.vi,speaker:m?m[1]:fze.who,gender:fze.gd,_tm:true,_k:fzk,_fz:0,_std:fze.std||0,_lk:fze.lk||0,_fzs:1}); } }   /* 21/12/2026: the line the server recognised */
-  if(ex) return tmHit({en:text,vi:ex.vi,speaker:m?m[1]:ex.who,gender:ex.gd,_tm:true,_k:trKey(body?m[2]:text),_fz:0,_std:ex.std||0,_lk:ex.lk||0});
+  if(ex) return tmHit({en:text,vi:ex.vi,speaker:m?m[1]:ex.who,gender:ex.gd,_tm:true,_k:trKey(body?m[2]:text),_fz:0,_std:ex.std||0,_lk:ex.lk||0,_tl:ex._tl||0,_tlc:ex._tlc,_tlv:ex._tl?ex.vi:undefined,_emo:ex.emo||undefined});
   /* a line and the mission's objective under it ("... I am not diving in there!" / "Collect the package"): each line is
      its own line in the store; found exactly, not as one near match that needs a fix */
   var L=String(text).split('\n').map(function(s){ return s.trim(); }).filter(Boolean);
-  if(L.length>=2&&L.length<=6){ var ev=[], ek='', ew='', eg='', lkAll=1, noAi=khoNoAi('s');
+  if(L.length>=2&&L.length<=6){ var ev=[], ek='', ew='', eg='', et=0, etv, etc, lkAll=1, noAi=khoNoAi('s');
     var FF=tmFitOn()&&!khoWhole()?tmFitStore().m:{};
-    for(var j=0;j<L.length;j++){ var e1=tmExact(L[j]); if(!e1){ var fk1=tmFzKey(L[j]), fe1=fk1?tmE(S.tm,fk1):null; if(fe1&&fe1.vi&&!tmJunk(fe1)) e1=fe1; }   /* 21/12/2026: the line the server recognised */ if(!e1){ var f1=trKey(L[j]).length>=10?tmFind1(L[j]):null; if(f1&&f1._fz>=(trKey(L[j]).length<15?0.85:0.8)) e1={vi:f1.vi,lk:0,who:f1.speaker,gd:f1.gender}; }   /* 20/12/2026: a line read a little wrong is still that line */ if(!e1&&noAi&&trKey(L[j]).length<8&&(ev.length||j<L.length-1)) continue;   /* 21/12/2026: a game with a whole Việt hóa: a few letters of a menu beside the subtitle are left out */ if(!e1){ ev=null; break; } if(!e1.lk) lkAll=0; ev.push(String((!e1.lk&&FF[trKey(L[j])])||e1.vi).replace(/\s*\n\s*/g,' '));   /* each line as already fixed for this player, if it was */ if(!ek){ ek=trKey(L[j]); ew=e1.who; eg=e1.gd; } }
-    if(ev&&ev.length) return tmHit({en:text,vi:ev.join('\n'),speaker:ew,gender:eg,_tm:true,_k:ek,_fz:0,_ml:1,_lk:lkAll}); }
+    for(var j=0;j<L.length;j++){ var e1=tmExact(L[j]); if(!e1){ var fk1=tmFzKey(L[j]), fe1=fk1?tmE(S.tm,fk1):null; if(fe1&&fe1.vi&&!tmJunk(fe1)) e1=fe1; }   /* 21/12/2026: the line the server recognised */ if(!e1){ var f1=trKey(L[j]).length>=10?tmFind1(L[j]):null; if(f1&&f1._fz>=(trKey(L[j]).length<15?0.85:0.8)) e1={vi:f1.vi,lk:0,who:f1.speaker,gd:f1.gender}; }   /* 20/12/2026: a line read a little wrong is still that line */ if(!e1&&noAi&&trKey(L[j]).length<8&&(ev.length||j<L.length-1)) continue;   /* 21/12/2026: a game with a whole Việt hóa: a few letters of a menu beside the subtitle are left out */ if(!e1){ ev=null; break; } if(!e1.lk) lkAll=0; ev.push(String((!e1.lk&&FF[trKey(L[j])])||e1.vi).replace(/\s*\n\s*/g,' '));   /* each line as already fixed for this player, if it was */ if(!ek){ ek=trKey(L[j]); ew=e1.who; eg=e1.gd; et=e1._tl||0; etv=e1._tl?e1.vi:undefined; etc=e1._tlc; } }
+    if(ev&&ev.length) return tmHit({en:text,vi:ev.join('\n'),speaker:ew,gender:eg,_tm:true,_k:ek,_fz:0,_ml:1,_lk:lkAll,_tl:et,_tlc:etc,_tlv:etv}); }
   var r=tmFind1(text,strict); if(r){ if(m) r.speaker=m[1]; return tmHit(r); }
   if(m&&(r=tmFind1(m[2],strict))){ r.speaker=m[1]; r.en=text; return tmHit(r); }
   if(strict) return null;
@@ -10950,7 +11062,7 @@ function jlVoice(j,res,t0){
   if(rr.ask){ res._jlAsk={who:w,en:body}; jlAskFix(j,res); }
 }
 
-function tmHit(r){ S.tm.hits++; S.miss=[]; return r; }
+function tmHit(r){ S.tm.hits++; S.miss=[]; if(r) try{ var hk0=r._k||trKey(r.en||''); if(hk0&&TL.pk[0]!==hk0) TL.pk=[hk0].concat(TL.pk).slice(0,3); if(r._tl) tlAt(r); }catch(e){} return r; }   /* the last lines shown (pk): where the player is, for the server */
 /* playing one game with another one chosen (06/12/2026: GTA VI played with "007 First Light" chosen, 72 lines sent to the
    AI with the wrong game's notes): long lines missing from this game's store are looked up in the other games' stores;
    when most of them belong to one other game, that game is chosen (once per game and session) */
@@ -12316,6 +12428,8 @@ async function translateText(j){
        waits longer (up to 2.5 s, its own usual answer time) and a failed question is asked once more, so a line that is
        in the store is not sent to the AI only because the answer came late */
     var khoLate=null, dgA='', dgAt=S.ka&&S.ka.at?S.ka.at[tmAskKey((S.tm&&S.tm.g)||'',j.text)]:0;
+    /* 28/12/2026: a line of l on this machine that tl may say another way in this scene: the server says which row (tl) */
+    if(tmRemote()&&tlNeed(j.text)){ var tq0=Date.now(); await tmAskW([j.text],900,{must:1,re:1}); dgA='tl'+(Date.now()-tq0); }
     if(tmRemote()&&!glossExact(j.text)&&!tmNowExact(j.text)&&!tmFind(j.text,true)){ if(!j.mg&&smPoor(j.text)&&S.running&&!viMode()) subMerge(j.text,j.t0,j.bx);
       var kw=khoWait();
       if(kw>0){ var ka0=Date.now(), w1=Math.min(kw,1500), okA=await khoAskBest(j,w1); dgA='a'+(okA?1:0)+'/'+(Date.now()-ka0);
