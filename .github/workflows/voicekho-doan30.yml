@@ -1,0 +1,100 @@
+name: voicekho-doan30
+# 30/12/2026: the guessed GTA VI lines take the owner's 27/12 rule (one voice; Jason / Lucia free talk in their own
+# voice), every character one voice. voicekho/doan30.json:
+#   {"mode": "plan"|"sample"|"dry"|"live", "parts": N, "only": [], "max": 16, "sample": [shards, clips each], "guess_f": ""}
+# plan: counts only. sample: what voice the clips have now (read only). dry: a trial, nothing put (sample encrypted to
+# kiem-tra-giong). live: old clips saved encrypted to a draft release, then the new ones put.
+# Public repository: logs carry counts only; the plan holds line hashes and voice names, never text.
+on:
+  push:
+    branches: [kho-long-tieng]
+    paths: [voicekho/doan30.json]
+permissions: { contents: write, id-token: write }
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      m: ${{ steps.m.outputs.m }}
+      maxp: ${{ steps.m.outputs.maxp }}
+      mode: ${{ steps.m.outputs.mode }}
+      gf: ${{ steps.m.outputs.gf }}
+      rel: ${{ steps.r.outputs.rel }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - id: m
+        run: |
+          python - >> "$GITHUB_OUTPUT" <<'PY'
+          import json
+          d = json.load(open('voicekho/doan30.json')); mode = d['mode']
+          if mode == 'sample': m = [{'p': p, 'n': d['sample'][1]} for p in range(d['sample'][0])]
+          elif mode in ('dry', 'live'): m = [{'p': p, 'n': d['parts']} for p in (d.get('only') or range(d['parts']))]
+          else: m = []
+          print('m=' + json.dumps(m)); print('maxp=%d' % d.get('max', 16)); print('mode=' + mode); print('gf=' + d.get('guess_f', ''))
+          PY
+      - env: { PYTHONIOENCODING: utf-8, PYTHONUNBUFFERED: '1', GUESS_F: '${{ steps.m.outputs.gf }}' }
+        run: python voicekho/doan30.py plan
+      - uses: actions/upload-artifact@v4
+        with: { name: plan30, path: out30/, retention-days: 7 }
+      - id: r
+        if: steps.m.outputs.mode == 'live'
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          id=$(curl -s -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/${{ github.repository }}/releases?per_page=100 | python -c "import json,sys;print(next((r['id'] for r in json.load(sys.stdin) if r['tag_name']=='giong-cu-gta6-3012'),''))")
+          if [ -z "$id" ]; then
+            id=$(curl -s -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+              https://api.github.com/repos/${{ github.repository }}/releases \
+              -d '{"tag_name":"giong-cu-gta6-3012","name":"Giọng cũ câu đoán GTA VI trước khi làm lại 30/12 (mã hóa)","draft":true,"body":"Bản lưu đã mã hóa, chỉ để khôi phục."}' | python -c "import json,sys;print(json.load(sys.stdin)['id'])")
+          fi
+          echo "rel=$id" >> "$GITHUB_OUTPUT"
+  work:
+    needs: plan
+    if: needs.plan.outputs.m != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(needs.plan.outputs.maxp) }}
+      matrix:
+        j: ${{ fromJson(needs.plan.outputs.m) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - uses: actions/download-artifact@v4
+        with: { name: plan30, path: out30 }
+      - run: |
+          sudo apt-get -qq update && sudo apt-get -qq install -y ffmpeg >/dev/null
+          pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -q zerotts vieneu faster-whisper soundfile numpy librosa resemblyzer
+      - env:
+          PYTHONIOENCODING: utf-8
+          PYTHONUNBUFFERED: '1'
+          KHO_GH: '1'
+          ASR_MODEL: small
+          GUESS_F: ${{ needs.plan.outputs.gf }}
+          SAMPLE_SEED: ${{ matrix.j.p }}
+          DRY: ${{ needs.plan.outputs.mode == 'live' && '0' || '1' }}
+        run: |
+          if [ "${{ needs.plan.outputs.mode }}" = sample ]; then python voicekho/doan30.py sample ${{ matrix.j.n }}
+          else python voicekho/doan30.py voice ${{ matrix.j.p }} ${{ matrix.j.n }}; fi
+      - if: needs.plan.outputs.mode == 'live' && hashFiles('enc/*') != ''
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          for f in enc/*; do
+            n=p${{ matrix.j.p }}-$(basename "$f")
+            curl -s -f -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/octet-stream" --data-binary @"$f" \
+              "https://uploads.github.com/repos/${{ github.repository }}/releases/${{ needs.plan.outputs.rel }}/assets?name=$n" > /dev/null
+            echo "uploaded $n $(stat -c %s "$f")"
+          done
+      - if: needs.plan.outputs.mode == 'dry' && hashFiles('enc/*') != ''
+        run: |
+          rm -f enc/cu.tar.enc
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for i in 1 2 3 4 5; do
+            git fetch -q origin kiem-tra-giong && git checkout -q -f -B kiem-tra-giong origin/kiem-tra-giong
+            d=voicekho/doan30/p${{ matrix.j.p }}; mkdir -p $d && rm -f $d/* && cp enc/* $d/
+            git add -A $d && git commit -qm "GTA VI: thu lam lai giong cau doan p${{ matrix.j.p }} (da ma hoa)" && git push -q origin kiem-tra-giong && break
+            sleep $((RANDOM % 20 + 5))
+          done
