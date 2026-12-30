@@ -239,6 +239,28 @@ def voice(P, N):
         open('/tmp/n.txt', 'w').write('\n'.join(lines) + '\n'); files += ['/tmp/n.mp3', '/tmp/n.txt']
     b27.encrypt(files, 'enc', 'key')
 
+def backup(P, N):
+    """30/12 (coordinator: save the old clips first, the real voices untouched): only the old clips of part P of the plan
+    (the same clips voice P N would replace), encrypted; nothing is voiced or put. list.tsv in the tar: hash, bytes or - """
+    import build27 as b27
+    spec = [l.rstrip('\n').split('\t') for l in gzip.open(os.environ.get('SPEC30', OUT + '/doan30.tsv.gz'), 'rt')]
+    mine = [x for i, x in enumerate(spec) if i % N == P]
+    g27 = {l.split('\t')[0] for l in gzip.open(os.path.join(D, 'guess27.tsv.gz'), 'rt')}
+    mine = [x for x in mine if not (x[0] in g27 and x[1] == 'quangminh')]
+    st = Counter(); t0 = time.time(); bk = io.BytesIO(); tf = tarfile.open(fileobj=bk, mode='w'); lst = []
+    for i, x in enumerate(mine):
+        h = x[0]; b = fetch(h)
+        if b:
+            ti = tarfile.TarInfo(h + '.mp3'); ti.size = len(b); tf.addfile(ti, io.BytesIO(b)); st['old saved'] += 1; lst.append('%s\t%d' % (h, len(b)))
+        elif b is None: st['no clip before'] += 1; lst.append(h + '\t-')
+        else: st['old fetch failed'] += 1; lst.append(h + '\tfail')
+        if i % 500 == 0: print('  at', i, '/', len(mine), json.dumps(st), round(time.time() - t0), 's')
+    lb = ('\n'.join(lst) + '\n').encode(); ti = tarfile.TarInfo('list.tsv'); ti.size = len(lb); tf.addfile(ti, io.BytesIO(lb)); tf.close()
+    open('/tmp/cu.tar', 'wb').write(bk.getvalue())
+    print('BACKUP30', P, 'clips', len(mine), json.dumps(st), 'bytes', len(bk.getvalue()), round(time.time() - t0), 's')
+    if st['old fetch failed']: raise SystemExit('fetch failed for %d clips' % st['old fetch failed'])
+    b27.encrypt(['/tmp/cu.tar'], 'enc', 'key')
+
 def textof(hs):
     out = {}
     for tl in (False, True):
@@ -252,3 +274,4 @@ if __name__ == '__main__':
     if a[0] == 'plan': plan()
     elif a[0] == 'sample': sample(int(a[1]))
     elif a[0] == 'voice': voice(int(a[1]), int(a[2]))
+    elif a[0] == 'backup': backup(int(a[1]), int(a[2]))

@@ -3,7 +3,7 @@ name: voicekho-doan30
 # voice), every character one voice. voicekho/doan30.json:
 #   {"mode": "plan"|"sample"|"dry"|"live", "parts": N, "only": [], "max": 16, "sample": [shards, clips each], "guess_f": ""}
 # plan: counts only. sample: what voice the clips have now (read only). dry: a trial, nothing put (sample encrypted to
-# kiem-tra-giong). live: old clips saved encrypted to a draft release, then the new ones put.
+# kiem-tra-giong). backup: only the old clips, saved encrypted to the draft release (p<P>-bk-*), nothing put. live: old clips saved encrypted to a draft release, then the new ones put.
 # Public repository: logs carry counts only; the plan holds line hashes and voice names, never text.
 on:
   push:
@@ -29,7 +29,7 @@ jobs:
           import json
           d = json.load(open('voicekho/doan30.json')); mode = d['mode']
           if mode == 'sample': m = [{'p': p, 'n': d['sample'][1]} for p in range(d['sample'][0])]
-          elif mode in ('dry', 'live'): m = [{'p': p, 'n': d['parts']} for p in (d.get('only') or range(d['parts']))]
+          elif mode in ('dry', 'live', 'backup'): m = [{'p': p, 'n': d['parts']} for p in (d.get('only') or range(d['parts']))]
           else: m = []
           print('m=' + json.dumps(m)); print('maxp=%d' % d.get('max', 16)); print('mode=' + mode); print('gf=' + d.get('guess_f', ''))
           PY
@@ -38,7 +38,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: plan30, path: out30/, retention-days: 7 }
       - id: r
-        if: steps.m.outputs.mode == 'live'
+        if: steps.m.outputs.mode == 'live' || steps.m.outputs.mode == 'backup'
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           id=$(curl -s -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/${{ github.repository }}/releases?per_page=100 | python -c "import json,sys;print(next((r['id'] for r in json.load(sys.stdin) if r['tag_name']=='giong-cu-gta6-3012'),''))")
@@ -64,7 +64,8 @@ jobs:
         with: { python-version: '3.11' }
       - uses: actions/download-artifact@v4
         with: { name: plan30, path: out30 }
-      - run: |
+      - if: needs.plan.outputs.mode != 'backup'
+        run: |
           sudo apt-get -qq update && sudo apt-get -qq install -y ffmpeg >/dev/null
           pip install -q torch --index-url https://download.pytorch.org/whl/cpu
           pip install -q zerotts vieneu faster-whisper soundfile numpy librosa resemblyzer
@@ -79,12 +80,13 @@ jobs:
           DRY: ${{ needs.plan.outputs.mode == 'live' && '0' || '1' }}
         run: |
           if [ "${{ needs.plan.outputs.mode }}" = sample ]; then python voicekho/doan30.py sample ${{ matrix.j.n }}
+          elif [ "${{ needs.plan.outputs.mode }}" = backup ]; then python voicekho/doan30.py backup ${{ matrix.j.p }} ${{ matrix.j.n }}
           else python voicekho/doan30.py voice ${{ matrix.j.p }} ${{ matrix.j.n }}; fi
-      - if: needs.plan.outputs.mode == 'live' && hashFiles('enc/*') != ''
+      - if: (needs.plan.outputs.mode == 'live' || needs.plan.outputs.mode == 'backup') && hashFiles('enc/*') != ''
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           for f in enc/*; do
-            n=p${{ matrix.j.p }}-$(basename "$f")
+            n=p${{ matrix.j.p }}-${{ needs.plan.outputs.mode == 'backup' && 'bk-' || '' }}$(basename "$f")
             curl -s -f -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/octet-stream" --data-binary @"$f" \
               "https://uploads.github.com/repos/${{ github.repository }}/releases/${{ needs.plan.outputs.rel }}/assets?name=$n" > /dev/null
             echo "uploaded $n $(stat -c %s "$f")"
