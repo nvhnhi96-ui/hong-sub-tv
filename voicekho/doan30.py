@@ -186,16 +186,21 @@ def voice(P, N):
     DRY = os.environ.get('DRY') == '1'
     spec = [l.rstrip('\n').split('\t') for l in gzip.open(os.environ.get('SPEC30', OUT + '/doan30.tsv.gz'), 'rt')]
     mine = [x for i, x in enumerate(spec) if i % N == P]
+    # 30/12: the voice check (resemblyzer against 11 reference voices) got only 6% of the known named clips right, so it is
+    # not used to skip; the only skip is a clip made in quangminh by guess27 (27/12) that the rule still gives quangminh
+    g27 = {l.split('\t')[0] for l in gzip.open(os.path.join(D, 'guess27.tsv.gz'), 'rt')}
+    before = len(mine); mine = [x for x in mine if not (x[0] in g27 and x[1] == 'quangminh')]
     if DRY: mine = mine[:int(os.environ.get('DRY_N', '150'))]
-    b27, V = voices(); W = Who(V)
+    b27, V = voices(); W = Who(V) if os.environ.get('WHO_SKIP') == '1' else None
     K = None
     st = Counter(); t0 = time.time(); bk = io.BytesIO(); tf = tarfile.open(fileobj=bk, mode='w'); sample, lines = [], []
-    print('VOICE30 part', P, 'of', N, 'clips', len(mine), 'dry' if DRY else 'LIVE')
+    print('VOICE30 part', P, 'of', N, 'clips', len(mine), 'skipped (guess27 already quangminh)', before - len(mine), 'dry' if DRY else 'LIVE')
     need = []
     for h, t, e, n in mine:                      # 1) old clip: keep a copy, skip when it is already the right voice
         b = fetch(h)
         if b:
             ti = tarfile.TarInfo(h + '.mp3'); ti.size = len(b); tf.addfile(ti, io.BytesIO(b)); st['old saved'] += 1
+            if W is None: need.append((h, t, e, n)); continue
             try:
                 v, s, mg = W.of(wav(b), 16000)
                 if v == t and s >= 0.70 and mg >= 0.04: st['already right'] += 1; st['lines already right'] += int(n); continue
