@@ -378,7 +378,7 @@ def do_xem_chay():
     """reads, changes nothing: how often the newest builds were installed, opened and crashed (Apple's own count), no person named"""
     for b in call('GET', '/v1/builds', params={'filter[app]': APP, 'sort': '-uploadedDate', 'limit': 12})['data']:
         try:
-            u = call('GET', '/v1/builds/%s/metrics/betaBuildUsages' % b['id'], params={'limit': 5})['data']
+            u = call('GET', '/v1/builds/%s/metrics/betaBuildUsages' % b['id'])['data']
             print('   CHAY', b['attributes']['version'], json.dumps([p.get('values') for x in u for p in x.get('dataPoints', [])]))
         except Exception as e:
             print('   CHAY', b['attributes']['version'], 'khong doc duoc', e)
