@@ -24,6 +24,11 @@
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-who', 'Access-Control-Max-Age': '86400' };
 const REPO = 'nvhnhi96-ui/hong-sub-tv';
 const AUD = 'hongsub-voice';
+/* 31/12/2026: the cache version. Clips are kept 30 days in each Cloudflare place and on each device (immutable); a clip
+   voiced again under the same hash was heard old until then. A new number here makes every place fetch the clips again
+   (cache key), and the app adds it to each clip's address (?v=, from /g), so devices fetch them again too. */
+const CV = 2;
+async function h16(t) { const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(normLine(t))); return [...new Uint8Array(d)].slice(0, 8).map(b => b.toString(16).padStart(2, '0')).join(''); }
 
 function json(o, st = 200, h = {}) { return new Response(JSON.stringify(o), { status: st, headers: { 'Content-Type': 'application/json; charset=utf-8', ...CORS, ...h } }); }
 export function gameKey(g) { return String(g || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, ' ').trim().slice(0, 80); }
@@ -103,12 +108,12 @@ export default {
       if (req.method === 'GET' && u.pathname === '/g') {
         const g = gameKey(u.searchParams.get('game'));
         const m = g ? await env.VOICE.get('g:' + g, { type: 'json', cacheTtl: 300 }) : null;
-        return json(m || { n: 0 }, 200, { 'Cache-Control': 'public, max-age=300' });
+        return json(m ? { ...m, cv: CV } : { n: 0 }, 200, { 'Cache-Control': 'public, max-age=300' });
       }
       const am = /^\/a\/([^/]+)\/([0-9a-f]{16})(?:\.mp3)?$/.exec(u.pathname);
       if (req.method === 'GET' && am) {
         const game = gameKey(decodeURIComponent(am[1])), h = am[2];
-        const cache = caches.default, ck = new Request('https://voice-cache/' + game + '/' + h);
+        const cache = caches.default, ck = new Request('https://voice-cache/v' + CV + '/' + game + '/' + h);
         const hit = await cache.match(ck); if (hit) return hit;
         const c = await clip(env, ctx, game, h);
         if (!c) return new Response('', { status: 404, headers: { ...CORS, 'Cache-Control': 'no-store' } });
@@ -134,7 +139,18 @@ export default {
           for (const x of arr) { if (/^[0-9a-f]{16}$/.test(x.h) && x.t && x.v) { await env.VOICE.put('p:' + g + ':' + x.h, JSON.stringify({ t: String(x.t).slice(0, 600), v: x.v, w: x.w || '' })); n++; } }
           return json({ ok: n });
         }
-        if (u.pathname === '/meta') { const b = await req.json(); await env.VOICE.put('g:' + g, JSON.stringify({ n: b.n | 0, at: Date.now() })); return json({ ok: 1 }); }
+        if (u.pathname === '/meta') {
+          /* 31/12/2026: the roles list (which lines have a clip per role) lives at the hash of '#vai|' + at; a new 'at'
+             left it behind (30/12: every role clip unheard). It moves with 'at' now. */
+          const b = await req.json(), old = await env.VOICE.get('g:' + g, { type: 'json' }), at = Date.now();
+          let moved = 0;
+          if (old && old.at) {
+            const v = await env.VOICE.getWithMetadata('a:' + g + ':' + await h16('#vai|' + old.at), { type: 'arrayBuffer' });
+            if (v && v.value) { await env.VOICE.put('a:' + g + ':' + await h16('#vai|' + at), v.value, { metadata: v.metadata || { ct: 'application/json' } }); moved = 1; }
+          }
+          await env.VOICE.put('g:' + g, JSON.stringify({ n: b.n | 0, at }));
+          return json({ ok: 1, at, roles: moved });
+        }
         if (u.pathname === '/tag') { const b = await req.json(); return json({ labels: await tag(env, (b.lines || []).slice(0, 80)) }); }
       }
       return json({ error: 'not found' }, 404);
