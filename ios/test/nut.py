@@ -7,8 +7,9 @@ connects the console), a pretend profile server and a pretend chat server. For e
 Nothing leaves the computer."""
 import argparse, asyncio, functools, http.server, json, pathlib, re, sys, threading, time
 from playwright.async_api import async_playwright
-ap = argparse.ArgumentParser(); ap.add_argument('page', nargs='?', default='ios/web/index.html'); ap.add_argument('--browser', default='webkit'); ap.add_argument('--shots'); ap.add_argument('--view', default='390x844'); ap.add_argument('--only')
+ap = argparse.ArgumentParser(); ap.add_argument('page', nargs='?', default='ios/web/index.html'); ap.add_argument('--browser', default='webkit'); ap.add_argument('--shots'); ap.add_argument('--view', default='390x844'); ap.add_argument('--only'); ap.add_argument('--kind', default='iphone')
 O = ap.parse_args(); PAGE = pathlib.Path(O.page).resolve(); W, HT = map(int, O.view.split('x'))
+AND = O.kind == 'android'   # the Android page (phone/newui.py): python3 ios/test/nut.py --kind android --browser chromium phone/src/main/assets/app.html
 ACC = 'QUJDREVGR0g='
 HOST = {'id': 'AABBCCDDEEFF', 'name': 'PS5 phòng khách', 'ps5': True, 'addr': '192.168.1.20', 'regist_key': 'MTIzNGFiY2QAAAAAAAAAAA==', 'morning': 'AAAAAAAAAAAAAAAAAAAAAA==', 'mac': 'aabbccddeeff'}
 INIT = """(function(){ if(!sessionStorage.getItem('seed')){ sessionStorage.setItem('seed','1'); var s=%s; for(var k in s) localStorage.setItem(k,JSON.stringify(s[k])); }
@@ -22,6 +23,13 @@ window.webkit={messageHandlers:{hs:{postMessage:function(m){ var c=String(m.cmd|
  if(c.indexOf('http:')===0){ var q=JSON.parse(c.slice(5)); r={ok:true,status:200,b64:btoa(unescape(encodeURIComponent(/translate/.test(q.url)?JSON.stringify([[['Đây là câu dịch thử',null]]]):'{}')))}; }
  if(c.indexOf('trans:')===0){ var a=JSON.parse(c.slice(6)); if(a.op==='prepare') window.__apple='installed'; r={ok:true,st:window.__apple||'supported',t:(a.t||[]).map(function(x){ return 'Apple '+x; })}; }
  setTimeout(function(){ window.hsNat&&hsNat(m.id,r); },8); }}}}; })();"""
+
+if AND: INIT = """(function(){ if(!sessionStorage.getItem('seed')){ sessionStorage.setItem('seed','1'); var s=%s; for(var k in s) localStorage.setItem(k,JSON.stringify(s[k])); }
+window.__nat=[]; window.__say=[]; window.__open=[]; window.open=function(u){ __open.push(String(u)); return null; }; var port=%d, pad=%d, acc='%s';
+var n={ready:0,stopCapture:function(){ __nat.push('stopCapture'); },startCapture:function(){ __nat.push('startCapture'); },voices:function(){ return JSON.stringify([{id:'vi-1',name:'Giọng Việt',lang:'vi-VN'}]); },speak:function(t){ __say.push(t); },voiceClip:0,stopSpeak:0,sub:0,place:0,zones:0,full:0,screenFull:0,state:0,
+ openUrl:function(u){ __open.push(u); },version:function(){ return '1.0.900'; },endInfo:function(){ return ''; },store:function(){ return window.__store||''; },gplay:function(){ return window.__gplay||''; },gbuy:function(i){ __nat.push('gbuy '+i); },gpending:0,gconsume:0,updState:function(){ return ''; },dark:function(on){ __nat.push('dark '+on); },netLock:0,awake:0,rp:function(){ return JSON.stringify({port:port,token:'x'}); },join:0,
+ nat:function(c,id){ __nat.push(String(c).slice(0,200)); var r={ok:true}; if(c==='psnLogin'||c.indexOf('psnCode:')===0) r={ok:true,account:acc,onlineId:'NguoiThu',refresh:'r',token:'t',exp:Date.now()+3e6}; if(c.indexOf('lg:')===0) r={ok:true,installed:false}; setTimeout(function(){ window.hsNat&&hsNat(id,JSON.stringify(r)); },8); }};
+Object.keys(n).forEach(function(k){ if(!n[k]) n[k]=function(){ return ''; }; }); window.HSPhone=n; })();"""
 
 
 class Q(http.server.SimpleHTTPRequestHandler):
@@ -45,13 +53,24 @@ def profile():
 
 class World:
     """the pretend outside: what was asked of it"""
-    def __init__(s): s.core, s.me, s.chat, s.kho, s.M, s.host_up, s.errs, s.other = [], [], [], [], profile(), 'standby', [], []; s.tvs = 1; s.seen = 0; s.F = {'t': 'state', 'me': 'ab12cd34ef', 'max': 500, 'blocked': [], 'reqOut': [], 'reqIn': [{'pid': 'c' * 10, 'name': 'Khoa', 'av': 'cat'}], 'friends': [{'pid': 'a' * 10, 'name': 'Tuấn', 'av': 'bolt', 'on': 1, 'un': 2, 'last': {'id': 5, 'mine': 0, 'x': 'Tối nay chơi không?', 'at': int(time.time() * 1000) - 600000}}, {'pid': 'b' * 10, 'name': 'Minh', 'av': 'gem', 'on': 0, 'un': 0, 'last': {'id': 3, 'mine': 1, 'x': 'Qua màn đó chưa?', 'at': int(time.time() * 1000) - 9000000}}]}
+    def __init__(s): s.core, s.me, s.chat, s.kho, s.M, s.host_up, s.errs, s.other = [], [], [], [], profile(), 'standby', [], []; s.tvs = 1; s.seen = 0; s.vip = []; s.paid = 0; s.F = {'t': 'state', 'me': 'ab12cd34ef', 'max': 500, 'blocked': [], 'reqOut': [], 'reqIn': [{'pid': 'c' * 10, 'name': 'Khoa', 'av': 'cat'}], 'friends': [{'pid': 'a' * 10, 'name': 'Tuấn', 'av': 'bolt', 'on': 1, 'un': 2, 'last': {'id': 5, 'mine': 0, 'x': 'Tối nay chơi không?', 'at': int(time.time() * 1000) - 600000}}, {'pid': 'b' * 10, 'name': 'Minh', 'av': 'gem', 'on': 0, 'un': 0, 'last': {'id': 3, 'mine': 1, 'x': 'Qua màn đó chưa?', 'at': int(time.time() * 1000) - 9000000}}]}
 
     async def route(s, r):
         u, m = r.request.url, r.request.method
         if u.startswith(('http://127.0.0.1:%d/' % PORT, 'data:', 'blob:')): return await r.continue_()
         H = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*'}
         if m == 'OPTIONS': return await r.fulfill(status=204, headers=H)
+        g = re.match(r'https://honggame\.store/wp-json/hgs-sub/v1/(vip|sw)/([a-z]+)', u)
+        if g:
+            k = g.group(1) + '/' + g.group(2); b = json.loads(r.request.post_data or '{}') if m == 'POST' else {}; s.vip.append((k, b)); o = {'ok': True}
+            if k == 'vip/plans': o = {'ok': True, 'buy': True, 'trial': True, 'plans': [{'id': 0, 'name': 'VIP 1 năm', 'days': 365, 'amount': 850000, 'price': '850.000đ', 'perks': ['Thư viện Việt hóa: mọi game']}], 'sw': {'amount': 450000, 'days': 365}, 'combo': [{'id': 'cb365', 'days': 365, 'amount': 1200000, 'was': 1300000, 'vip': 'VIP 1 năm'}]}
+            elif k == 'vip/khofree': o = {'ok': True, 'games': ['007 First Light', 'Mortal Shell II']}
+            elif k == 'vip/buy': o = {'ok': True, 'id': 7, 'token': 'tk', 'plan': 'VIP 1 năm', 'amount': 850000, 'bank': 'Ngân hàng thử', 'acc': '000', 'name': 'NGUOI THU', 'pay': 'HSVTHU', 'qr': 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22240%22 height=%22240%22/%3E'}
+            elif k == 'vip/order': o = {'ok': True, 'status': 'done', 'code': 'HSV-THU1-THU2', 'until': int(time.time()) + 365 * 86400} if s.paid else {'ok': True, 'status': 'wait'}
+            elif k == 'vip/check': o = {'ok': True, 'on': True, 'code': b.get('code'), 'until': int(time.time()) + 365 * 86400, 'tier': 'VIP'} if b.get('code') == 'HSV-THU1-THU2' else None
+            elif k == 'sw/check': o = {'ok': True, 'on': bool(b.get('code')), 'code': b.get('code'), 'until': int(time.time()) + 365 * 86400}
+            if o is None: return await r.fulfill(status=403, content_type='application/json', headers=H, body='{"code":"vip_bad","message":"Mã không đúng."}')
+            return await r.fulfill(status=200, content_type='application/json', headers=H, body=json.dumps(o))
         g = re.match(r'https://honggame\.store/wp-json/hgs-sub/v1/me(/[a-z]+)?', u)
         if g:
             p = g.group(1) or ''; b = json.loads(r.request.post_data or '{}'); s.me.append((p, b)); M = s.M; o = M
@@ -119,6 +138,7 @@ async def start(b, seed, pad=0, view=None, w=None):
 
 L = 'hongsub.v1.'
 KNOWN = {L + 'psm': {'account': ACC, 'onlineId': 'NguoiThu', 'psn': {'refresh': 'r', 'token': 't', 'exp': 4102444800000}, 'hosts': {HOST['id']: HOST}}, L + 'psWake': False, L + 'psAuto': False, L + 'regionSet': True}
+if AND: NOVIP = dict(KNOWN); KNOWN = {**KNOWN, L + 'vip': {'code': 'HSV-THU1-THU2', 'ok': True, 'until': 4102444800000, 'err': ''}, L + 'sw': {'ok': True, 'code': 'HSP-THU', 'until': 0, 'trial': 0, 'old': 0}, L + 'swplan': {'amount': 450000, 'days': 365}, L + 'keys': ['AIzaSyTESTTESTTESTTESTTESTTESTTEST00009'], L + 'hsSpeak': False}
 TV = {**KNOWN, L + 'tvip': '192.168.1.30', L + 'tvtype': 'android'}
 bad, good = [], [0]
 
@@ -136,6 +156,7 @@ async def ls(pg, k): return await pg.evaluate("k=>{ try{ return JSON.parse(local
 async def tap(pg, sel, what, w, nth=0, wait=350):
     """a real press: the button must be on the screen, not covered, and take the touch"""
     q = pg.locator(sel).filter(visible=True)
+    if AND: await pg.evaluate("(function(){ var e=document.getElementById('n1Toast'); if(e&&/Gemini|bộ đọc/.test(e.textContent)) e.remove(); })()")   # the reader is not on this computer (it comes from the internet)
     try: await q.nth(nth).click(timeout=2500); await pg.wait_for_timeout(wait); return True
     except Exception as e: ok(False, 'không bấm được: %s (%s) %s' % (what, sel, ' '.join(re.findall(r'(?:intercepts|not visible|not stable|outside|<[^>]{0,120}> [^\n]*intercepts)[^\n]*', str(e))[:1]) or str(e).split('\n')[0][:90])); O.shots and await pg.screenshot(path=O.shots+'/loi.png'); open('/tmp/nut_loi.txt','w').write(str(e)); return False
 
@@ -143,7 +164,7 @@ async def tap(pg, sel, what, w, nth=0, wait=350):
 async def shot(pg, n):
     if O.shots: await pg.screenshot(path='%s/%s.png' % (O.shots, n))
 
-BASIC = ['home', 'kho', 'ban', 'set', 'hoso', 'phude', 'vung', 'menu', 'giong', 'ma', 'gamenay', 'nangcao', 'goi', 'may', 'xa', 'tv', 'hotro']
+BASIC = (['vip', 'chiase'] if AND else []) + ['noi', 'home', 'kho', 'ban', 'set', 'hoso', 'phude', 'vung', 'menu', 'giong', 'ma', 'gamenay', 'nangcao'] + ([] if AND else ['goi']) + ['may', 'xa', 'tv', 'hotro']
 COVER = """()=>{ var P=document.querySelector('.n1-pg.on'), out=[], W=innerWidth; if(!P) return ['không có trang']; if(P.scrollWidth>P.clientWidth+1) out.push('trang rộng hơn màn hình '+P.scrollWidth+'>'+P.clientWidth);
  P.querySelectorAll('button,select,input,textarea,summary,a').forEach(function(b){ if(b.type==='checkbox'&&!b.offsetParent) return; var dt=b.tagName==='SUMMARY'?b.parentNode.parentNode.closest('details:not([open])'):b.closest('details:not([open])'); if(dt||b.type==='range'||b.classList.contains('dk-link')) return; var r=b.getBoundingClientRect(); if(!r.width||!r.height||getComputedStyle(b).visibility==='hidden') return; b.scrollIntoView({block:'center'}); r=b.getBoundingClientRect(); var n=(b.textContent||b.getAttribute('aria-label')||b.placeholder||b.tagName).trim().slice(0,32);
   var x=r.left+r.width/2, y=r.top+r.height/2; if(b.closest('.me-sugs,.me-tabs,.n1-ch')&&x>W) return; if(r.right>W+1||r.left<-1) out.push('ra ngoài màn: '+n); var e=document.elementFromPoint(x,y); if(e&&!b.contains(e)&&!e.contains(b)) out.push('bị che: '+n+' bởi '+(e.id||e.className||e.tagName)); if(r.height<30&&b.tagName!=='SUMMARY'&&b.type!=='checkbox') out.push('nhỏ quá '+Math.round(r.height)+': '+n); }); P.scrollTop=0; return out; }"""
@@ -205,7 +226,7 @@ async def t_demo(b):
         if 'sẽ hiện' not in await pg.evaluate("document.getElementById('nVi').textContent"): break
         await pg.wait_for_timeout(400)
     ok(await pg.evaluate("hsApi.S.running"), 'Xem thử: chưa dịch'); vi = await pg.evaluate("document.getElementById('nVi').textContent"); ok(len(vi) > 5 and 'sẽ hiện' not in vi, 'Xem thử: không có câu Việt (%s)' % vi); await shot(pg, 'd_play')
-    await tap(pg, '#nTl [data-p=spk]', 'Đọc to', w); await shot(pg, 'd_spk'); await tap(pg, '.n1-sheet [data-w=pc]', 'đọc Trên iPhone', w); ok(await pg.evaluate("document.getElementById('hsSpeak').checked"), 'Đọc to trên iPhone: chưa bật'); await tap(pg, '.n1-sheet [data-w=off]', 'Tắt đọc', w); ok(not await pg.evaluate("document.getElementById('hsSpeak').checked"), 'Tắt đọc: vẫn bật'); await tap(pg, '.n1-sheet [data-s=x]', 'Xong', w)
+    if not AND: await tap(pg, '#nTl [data-p=spk]', 'Đọc to', w); await shot(pg, 'd_spk'); await tap(pg, '.n1-sheet [data-w=pc]', 'đọc Trên iPhone', w); ok(await pg.evaluate("document.getElementById('hsSpeak').checked"), 'Đọc to trên iPhone: chưa bật'); await tap(pg, '.n1-sheet [data-w=off]', 'Tắt đọc', w); ok(not await pg.evaluate("document.getElementById('hsSpeak').checked"), 'Tắt đọc: vẫn bật'); await tap(pg, '.n1-sheet [data-s=x]', 'Xong', w)
     await tap(pg, '#nTl [data-p=aa]', 'Cỡ chữ', w); a = await pg.evaluate("+document.getElementById('hsSize').value"); await tap(pg, '.n1-sheet [data-st=size][data-d="1"]', 'tăng cỡ chữ', w); c = await pg.evaluate("+document.getElementById('hsSize').value"); ok(c == a + 2, 'Cỡ chữ: %s -> %s' % (a, c)); await tap(pg, '.n1-sheet [data-s=x]', 'Xong', w)
     await tap(pg, '#nTl [data-p=reg]', 'Vùng', w, wait=700); ok(await pg.evaluate("document.documentElement.classList.contains('n1-ed')"), 'Vùng: không mở'); await shot(pg, 'd_ed')
     r0 = await pg.evaluate("JSON.stringify(hsApi.S.region)"); bx = await pg.locator('#hsRegion').bounding_box()
@@ -217,7 +238,7 @@ async def t_demo(b):
     await pg.wait_for_timeout(2500); await tap(pg, '#nTl [data-p=bad]', 'Báo sai', w); ok(await pg.locator('#meBadDlg').is_visible(), 'Báo sai: không mở bảng'); await shot(pg, 'd_bad'); await tap(pg, '#meBadOk', 'Gửi cho shop', w, wait=600); ok(any(p == '/bad' for p, _ in w.me), 'Báo sai: không gửi')
     await tap(pg, '#nTl [data-p=off]', 'Tắt màn', w, wait=700); ok(await pg.locator('#hsDark').count() or await pg.evaluate("!!document.querySelector('#hsDarkTx')"), 'Tắt màn: không tối'); await shot(pg, 'd_dark'); await pg.touchscreen.tap(195, 300); await pg.wait_for_timeout(150); await pg.touchscreen.tap(195, 300); await pg.wait_for_timeout(600)
     ok(await pg.evaluate("(function(){ var e=document.querySelector('#hsDarkTx'); return !e||!e.offsetParent&&!e.getClientRects().length; })()"), 'Tắt màn: chạm 2 lần không mở lại')
-    await tap(pg, '#nTl [data-p=sets]', 'Cài đặt', w); ok(await cur(pg) == 'set', 'nút Cài đặt'); await tap(pg, '.n1-nav [data-t=home]', 'Chơi', w); ok(await pg.locator('#nStop').is_visible(), 'về lại màn đang chơi')
+    await tap(pg, '.n1-nav [data-t=set]' if AND else '#nTl [data-p=sets]', 'Cài đặt', w); ok(await cur(pg) == 'set', 'nút Cài đặt'); await tap(pg, '.n1-nav [data-t=home]', 'Chơi', w); ok(await pg.locator('#nStop').is_visible(), 'về lại màn đang chơi')
     await tap(pg, '#nZoom', 'Phóng to', w, wait=900); ok(await pg.evaluate("document.documentElement.classList.contains('hs-pfs')"), 'Phóng to'); await shot(pg, 'd_full')
     for k, t in (('spk', 'đọc to'), ('aa', 'cỡ chữ')): 
         await pg.evaluate("document.querySelector('.n1-bar').classList.add('on')"); await tap(pg, '.n1-bar [data-p=%s]' % k, 'thanh trên hình: ' + t, w); ok(await pg.locator('.n1-sheet').count() == 1, 'thanh trên hình: %s không mở' % t); await tap(pg, '.n1-sheet [data-s=x]', 'Xong', w)
@@ -241,7 +262,7 @@ async def t_settings(b):
         for i in await pg.evaluate("[...document.querySelectorAll('.n1-pg.on [data-sel]')].map(e=>e.dataset.sel)"):
             v = await pg.evaluate("i=>{ var o=document.querySelector('.n1-pg.on [data-sel='+i+']').options; return o.length>1?o[1].value:null; }", i)
             if v is None: ok(False, 'danh sách %s trống' % i); continue
-            await pg.select_option('.n1-pg.on [data-sel=%s]' % i, v); await pg.wait_for_timeout(200); ok(await pg.evaluate("i=>document.getElementById(i).value", i) == v, 'danh sách %s không đổi' % i); want[(x, 'sel:' + i)] = v
+            await pg.select_option('.n1-pg.on [data-sel=%s]' % i, v); await pg.wait_for_timeout(200); ok(await pg.evaluate("i=>document.getElementById(i).value", i) == v, 'danh sách %s không đổi' % i); want[(x, 'sel:' + i)] = v; want.pop(('giong', 'sel:hsVoice'), None)   # chosen again below
     await go(pg, 'phude')
     for k in ('above', 'erase', 'band'): await tap(pg, '.n1-pg.on [data-s1=%s]' % k, 'kiểu ' + k, w); ok(await pg.evaluate('hsN.subStyle()') == k, 'kiểu hiện %s' % k)
     await tap(pg, '.n1-pg.on [data-k=col] >> nth=1', 'màu vàng', w); ok((await pg.evaluate("document.querySelector('#dkColor button.on').dataset.c")).upper() == '#FFC400', 'màu chữ')
@@ -265,7 +286,8 @@ async def t_store(b):
     await tap(pg, '[data-k=kf][data-f=az]', 'A-Z', w); L1 = await pg.evaluate("[...document.querySelectorAll('.n1-gc>b')].map(e=>e.textContent)"); ok(L1[0].lower() <= L1[5].lower(), 'A-Z: %s' % L1[:3])
     await pg.select_option('#nKg', 'horror'); await pg.wait_for_timeout(200); m = await pg.locator('.n1-gc').count(); ok(0 < m < 60, 'Thể loại: %d' % m); await pg.select_option('#nKg', 'all'); await tap(pg, '[data-k=kf][data-f=all]', 'Tất cả', w)
     for q, g in (('gta', 'Grand Theft Auto VI'), ('rdr2', 'Red Dead Redemption 2'), ('witcher', 'The Witcher 3: Wild Hunt')): await pg.fill('#nQ', q); await pg.wait_for_timeout(250); ok(g in await pg.evaluate("[...document.querySelectorAll('.n1-gc>b')].map(e=>e.textContent)"), 'tìm "%s" không ra %s' % (q, g))
-    await tap(pg, '.n1-gc >> nth=0', 'chọn game', w, wait=500); ok(await cur(pg) == 'home', 'chọn game -> màn chính'); ok('Witcher' in await pg.evaluate("document.getElementById('hsGame').value"), 'chọn game không được ghi'); ok('Witcher' in await pg.evaluate("document.getElementById('n-home').textContent"), 'màn chính không ghi game')
+    await tap(pg, '.n1-gc >> nth=0', 'chọn game', w, wait=500)
+    ok(await cur(pg) == 'home', 'chọn game -> màn chính'); ok('Witcher' in await pg.evaluate("document.getElementById('hsGame').value"), 'chọn game không được ghi'); ok('Witcher' in await pg.evaluate("document.getElementById('n-home').textContent"), 'màn chính không ghi game')
     await go(pg, 'kho'); ok(await pg.locator('.n1-now').count() == 1, 'kho: không có ô Đang chọn'); await shot(pg, 'k_now'); await tap(pg, '[data-k=nogame]', 'Bỏ chọn', w); ok(await pg.evaluate("document.getElementById('hsGame').value") == '', 'Bỏ chọn')
     await pg.fill('#nQ', 'Game Lạ Chưa Có'); await pg.wait_for_timeout(250); await tap(pg, '.n1-gm', 'chơi game ngoài kho', w); ok(await pg.evaluate("document.getElementById('hsGame').value") == 'Game Lạ Chưa Có', 'game ngoài kho')
     await go(pg, 'gamenay'); await pg.fill('#n_hsNotes', 'Bond gọi M là bà'); await pg.evaluate("document.getElementById('n_hsNotes').dispatchEvent(new Event('change',{bubbles:true}))"); await pg.wait_for_timeout(200); ok('Bond' in await pg.evaluate("document.getElementById('hsNotes').value"), 'chỉ dẫn cho game không được ghi'); ok(not w.errs, 'kho: lỗi mã %s' % w.errs[:3]); await pg.context.close()
@@ -304,7 +326,8 @@ async def t_console(b):
     await pg.context.close(); w, pg = await start(b, TV); await go(pg, 'may')
     await tap(pg, '#n-may [data-k=forget]', 'Bỏ máy', w); await tap(pg, '.n1-sheet [data-s=x]', 'Xong', w); ok((await ls(pg, 'psm'))['hosts'], 'Xong mà vẫn bỏ máy'); await tap(pg, '#n-may [data-k=forget]', 'Bỏ máy', w); await tap(pg, '.n1-sheet [data-s=ok]', 'Bỏ máy này', w, wait=900); ok(not (await ls(pg, 'psm'))['hosts'], 'Bỏ máy: vẫn còn')
     await tap(pg, '#n-may [data-go=noimay]', 'Nối máy khác', w, wait=900); ok(await cur(pg) == 'noimay', 'Nối máy khác'); w.host_up = 'off'; await tap(pg, '#n-noimay [data-k=find]', 'tìm lại', w, wait=2600); ok('Chưa thấy máy' in await pg.evaluate("document.getElementById('n-noimay').textContent"), 'không thấy máy: ' + (await pg.evaluate("document.getElementById('n-noimay').textContent"))[:80]); await shot(pg, 'c_none')
-    await tap(pg, '#n-noimay [data-k=ios]', 'Mở Cài đặt iPhone', w); ok('openSettings' in await pg.evaluate('__nat'), 'Mở Cài đặt iPhone'); await tap(pg, '#n-noimay [data-k=ip]', 'Tự nhập IP', w); await pg.fill('#nIp', '192.168.1.20'); w.host_up = 'ready'; await tap(pg, '.n1-sheet [data-s=ok]', 'Tìm máy này', w, wait=1500); ok(any(c == 'discover 1600 192.168.1.20' for c in w.core), 'tìm theo IP')
+    if not AND: await tap(pg, '#n-noimay [data-k=ios]', 'Mở Cài đặt iPhone', w); ok('openSettings' in await pg.evaluate('__nat'), 'Mở Cài đặt iPhone')
+    await tap(pg, '#n-noimay [data-k=ip]', 'Tự nhập IP', w); await pg.fill('#nIp', '192.168.1.20'); w.host_up = 'ready'; await tap(pg, '.n1-sheet [data-s=ok]', 'Tìm máy này', w, wait=1500); ok(any(c == 'discover 1600 192.168.1.20' for c in w.core), 'tìm theo IP')
     await go(pg, 'may'); await tap(pg, '#n-may [data-k=relog]', 'Đổi tài khoản', w, wait=900); ok(await cur(pg) == 'dangnhap' and 'psnForget' in await pg.evaluate('__nat'), 'Đổi tài khoản'); ok(not w.errs, 'máy: lỗi mã %s' % w.errs[:3]); await pg.context.close()
 
 
@@ -343,12 +366,38 @@ async def t_lgsam(b):
         await pg.select_option('#n-tv [data-sel=hsTvHdmi]', '2'); await pg.wait_for_timeout(200); ok(await pg.evaluate("document.getElementById('hsTvHdmi').value") == '2', nm + ': cổng HDMI'); await tap(pg, '#n-tv [data-k=tvok]', 'Xong', w); ok(await cur(pg) == 'home', nm + ': Xong'); ok(not w.errs, '%s: lỗi mã %s' % (nm, w.errs[:3])); await pg.context.close()
 
 
+async def t_vip(b):
+    if not AND: return
+    w, pg = await start(b, NOVIP); T = lambda: pg.evaluate("document.getElementById('nVpA').textContent")
+    ok([await x.text_content() for x in await pg.locator('.n1-nav button').all()][2] == 'Gói VIP', 'Gói VIP phải ở chính giữa')
+    await tap(pg, '.n1-nav [data-t=vip]', 'Gói VIP', w, wait=1500); await shot(pg, 'v_vip'); ok('850.000đ' in await T() and '1.200.000đ' in await T() and '450.000đ' in await T(), 'giá 3 gói: ' + (await T())[:200])
+    for k, n in (('c0', 'Mua Combo'), ('s0', 'Mua Gói phần mềm'), ('v0', 'Mua Gói VIP')): await tap(pg, '#n-vip [data-v=%s]' % k, n, w); ok(await pg.locator('#n-vip [data-k=vpbuy]').text_content() == n, 'chọn gói: nút phải là ' + n)
+    await tap(pg, '#n-vip [data-k=vpcode]', 'Nhập mã', w); await pg.fill('#nVc', 'HSV-SAI1-SAI2'); await tap(pg, '.n1-sheet [data-s=ok]', 'Kích hoạt', w, wait=1500); ok('không' in (await pg.locator('#nVcM').text_content()).lower(), 'mã sai: không báo'); await tap(pg, '.n1-sheet [data-s=x]', 'Xong', w)
+    await tap(pg, '#n-vip [data-k=vpbuy]', 'Mua Gói VIP', w, wait=1500); ok(any(k == 'vip/buy' and str(x.get('plan')) == '0' for k, x in w.vip), 'Mua: không tạo đơn'); ok(await pg.locator('#hsVipQr').is_visible(), 'Mua: không hiện mã QR'); await shot(pg, 'v_qr'); await tap(pg, '#n-vip [data-k=vpback]', 'Chọn gói khác', w); ok('Lên VIP' in await T(), 'Chọn gói khác')
+    await tap(pg, '.n1-nav [data-t=kho]', 'Kho game', w, wait=800); await shot(pg, 'v_kho'); ok(await pg.locator('.n1-gc em.v').count() > 5 and await pg.locator('.n1-gc em.f').count() == 2, 'kho: nhãn VIP và Miễn phí'); await tap(pg, '[data-k=kf][data-f=free]', 'Miễn phí', w); ok(await pg.locator('.n1-gc').count() == 2, 'lọc Miễn phí'); await tap(pg, '[data-k=kf][data-f=vip]', 'VIP', w); await tap(pg, '.n1-gc >> nth=0', 'game VIP', w); ok(await pg.locator('.n1-sheet').count() == 1, 'game VIP: không hỏi'); await tap(pg, '.n1-sheet [data-s=vip]', 'Xem Gói VIP', w); ok(await cur(pg) == 'vip', 'game VIP -> trang Gói VIP')
+    await go(pg, 'giong'); await tap(pg, '#n-giong [data-k=spkw][data-w=pc]', 'Đọc to khi chưa có VIP', w, wait=600); ok(await pg.locator('.vip-ask').is_visible(), 'Đọc to: không hỏi VIP'); await shot(pg, 'v_ask'); ok(not await pg.evaluate("document.getElementById('hsSpeak').checked"), 'Đọc to bật khi chưa có VIP'); ok(await pg.evaluate("hsBack()") is True and await pg.locator('.vip-ask').count() == 0, 'nút Back đóng bảng hỏi')
+    w.paid = 1; await go(pg, 'vip'); await tap(pg, '#n-vip [data-k=vpbuy]', 'Mua lại', w, wait=6500); ok('Còn 365 ngày' in await T(), 'trả tiền xong: ' + (await T())[:120]); await shot(pg, 'v_on'); await go(pg, 'home')
+    x = pg.locator('.vip-yay').filter(visible=True)
+    if await x.count(): await shot(pg, 'v_yay'); await pg.evaluate("hsBack()")
+    await go(pg, 'kho'); ok(await pg.locator('.n1-gc em.v').count() == 0, 'có VIP mà kho còn nhãn VIP'); await go(pg, 'vip'); await tap(pg, '#n-vip [data-k=vpmore]', 'Mua thêm thời gian', w); ok('Chọn gói' in await T(), 'Mua thêm thời gian'); await tap(pg, '#n-vip [data-k=vpless]', 'Quay về', w); ok(not w.errs, 'VIP: lỗi mã %s' % w.errs[:3]); await pg.context.close()
+
+
+async def t_android(b):
+    if not AND: return
+    w, pg = await start(b, KNOWN); await tap(pg, '#n-home [data-go=chiase]', 'Chia sẻ màn hình', w); await shot(pg, 'a_share'); await tap(pg, '#n-chiase .n1-ans', 'Chia sẻ đi', w); ok('startCapture' in await pg.evaluate('__nat'), 'Chia sẻ: không gọi ghi màn hình')
+    await go(pg, 'set'); await go(pg, 'phude'); ok(await pg.evaluate('hsBack()') is True and await cur(pg) == 'set', 'Back từ Phụ đề'); ok(await pg.evaluate('hsBack()') is True and await cur(pg) == 'home', 'Back từ Cài đặt -> Chơi'); ok(await pg.evaluate('hsBack()') is False, 'Back ở màn chính phải để app lùi ra sau')
+    t = ''
+    for x in BASIC: await go(pg, x); t += await pg.evaluate("document.querySelector('.n1-pg.on').innerText") + '\n'
+    ok(not re.search(r'iPhone|iOS|Safari|TestFlight', t), 'còn chữ của iPhone: %s' % re.findall(r'.{0,30}(?:iPhone|iOS|Safari|TestFlight).{0,30}', t)[:4]); ok(not w.errs, 'Android: lỗi mã %s' % w.errs[:3]); await pg.context.close()
+
+
 async def t_rest(b):
     w, pg = await start(b, KNOWN); await go(pg, 'ma'); await pg.fill('#nK1', 'AIzaSyTESTTESTTESTTESTTESTTESTTEST00001 AIzaSyTESTTESTTESTTESTTESTTESTTEST00002'); await pg.locator('#nK1').blur(); await pg.wait_for_timeout(300); ok(await pg.evaluate('hsN.gKeys().length') == 2, 'mã Gemini: %s' % await pg.evaluate('hsN.gKeys().length')); await pg.fill('#nK2', 'gsk_testtesttesttesttesttesttest01'); await pg.locator('#nK2').blur(); ok(await pg.evaluate('hsN.qKeys().length') == 1, 'mã Groq'); await shot(pg, 'r_ma')
     await tap(pg, '#n-ma summary', 'Mã khác', w); await pg.fill('#nK3', 'sk-or-v1-testtesttesttesttest01'); await pg.locator('#nK3').blur(); ok(await pg.evaluate('hsN.oKeys().length') == 1, 'mã OpenRouter'); await tap(pg, '#n-ma [data-k=u]', 'Tạo mã', w); ok('aistudio.google.com' in str(await pg.evaluate('__open')), 'Tạo mã'); await pg.reload(); await pg.wait_for_timeout(2500); ok(await pg.evaluate('hsN.gKeys().length') == 2 and await pg.evaluate('hsN.qKeys().length') == 1, 'mở lại app: mã AI mất')
     await go(pg, 'ma'); await pg.fill('#nK1', ''); await pg.locator('#nK1').blur(); ok(await pg.evaluate('hsN.gKeys().length') == 0, 'xóa mã Gemini')
-    await go(pg, 'goi'); await pg.wait_for_timeout(300); await tap(pg, '#nGoB', 'Tải về', w, wait=700); ok('Được rồi' in await pg.evaluate("document.getElementById('n-goi').textContent"), 'gói của Apple'); ok(await pg.evaluate("hsAppleTr.state()") == 'installed', 'gói của Apple: trạng thái')
-    await go(pg, 'nangcao'); await tap(pg, '[data-k=keptdel]', 'Xóa câu đã lưu', w); await tap(pg, '[data-k=keptdel]', 'Xóa lần nữa', w); await go(pg, 'giong'); await tap(pg, '[data-k=hear]', 'Nghe thử', w, wait=900); ok(len(await pg.evaluate('__say')) or any('/tts' in str(x) for x in w.other) or any('http:' in c for c in await pg.evaluate('__nat')), 'Nghe thử: không đọc gì')
+    if not AND: await go(pg, 'goi'); await pg.wait_for_timeout(300); await tap(pg, '#nGoB', 'Tải về', w, wait=700); ok('Được rồi' in await pg.evaluate("document.getElementById('n-goi').textContent"), 'gói của Apple'); ok(await pg.evaluate("hsAppleTr.state()") == 'installed', 'gói của Apple: trạng thái')
+    if not AND: await go(pg, 'nangcao'); await tap(pg, '[data-k=keptdel]', 'Xóa câu đã lưu', w); await tap(pg, '[data-k=keptdel]', 'Xóa lần nữa', w)
+    await go(pg, 'giong'); await tap(pg, '[data-k=hear]', 'Nghe thử', w, wait=900); ok(len(await pg.evaluate('__say')) or any('/tts' in str(x) for x in w.other) or any('http:' in c for c in await pg.evaluate('__nat')), 'Nghe thử: không đọc gì')
     await go(pg, 'hotro'); await pg.fill('#nRp', 'Thử nút gửi lỗi'); await tap(pg, '[data-k=rep]', 'Gửi lỗi cho shop', w, wait=2500); ok(any(k == 'report' and 'Thử nút gửi lỗi' in v for k, v in w.other), 'gửi lỗi: không gửi'); ok('Đã gửi' in await pg.evaluate("document.getElementById('nRpM').textContent"), 'gửi lỗi: ' + await pg.evaluate("document.getElementById('nRpM').textContent")); await tap(pg, '#n-hotro details summary', 'Hay gặp', w); await tap(pg, '#n-hotro [data-k=u]', 'Telegram', w); ok('t.me/honggamesub' in str(await pg.evaluate('__open')), 'Telegram')
     for s in ('hoso', 'phude', 'vung', 'menu', 'giong', 'ma', 'gamenay', 'nangcao', 'may', 'tv', 'hotro'): await go(pg, 'set'); await tap(pg, '#n-set [data-go=%s]' % s, 'Cài đặt: ' + s, w); ok(await cur(pg) == s, 'Cài đặt: %s không mở' % s); await tap(pg, '#n-%s [data-k=back]' % s, 'Quay lại từ ' + s, w); ok(await cur(pg) == 'set', 'Quay lại từ %s: về %s' % (s, await cur(pg)))
     ok(not w.errs, 'phần còn lại: lỗi mã %s' % w.errs[:3]); await pg.context.close()
