@@ -1,0 +1,73 @@
+name: voicekho-vai30
+# 30/12/2026: named GTA VI lines, one voice per character (voicekho/vai30.py). voicekho/vai30.json:
+#   {"mode": "plan"|"dry"|"live"|"list", "parts": N, "only": [], "max": 14}
+# plan: counts only. dry: which clips are missing + a voiced sample, nothing put (sample encrypted to kiem-tra-giong).
+# live: puts the missing clips (owner's yes first). list: puts the merged roles list at the store's current time.
+# Public repository: logs carry counts only; the plan holds hashes and voice names, never text.
+on:
+  push:
+    branches: [kho-long-tieng]
+    paths: [voicekho/vai30.json]
+permissions: { contents: write, id-token: write }
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      m: ${{ steps.m.outputs.m }}
+      maxp: ${{ steps.m.outputs.maxp }}
+      mode: ${{ steps.m.outputs.mode }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - id: m
+        run: |
+          python - >> "$GITHUB_OUTPUT" <<'PY'
+          import json
+          d = json.load(open('voicekho/vai30.json')); mode = d['mode']
+          m = [{'p': p, 'n': d['parts']} for p in (d.get('only') or range(d['parts']))] if mode in ('dry', 'live') else []
+          print('m=' + json.dumps(m)); print('maxp=%d' % d.get('max', 14)); print('mode=' + mode)
+          PY
+      - env: { PYTHONIOENCODING: utf-8, PYTHONUNBUFFERED: '1', KHO_GH: '1' }
+        run: python voicekho/vai30.py plan
+      - if: steps.m.outputs.mode == 'list'
+        env: { PYTHONIOENCODING: utf-8, PYTHONUNBUFFERED: '1', KHO_GH: '1' }
+        run: python voicekho/vai30.py list
+      - uses: actions/upload-artifact@v4
+        with: { name: plan30v, path: out30v/, retention-days: 7 }
+  work:
+    needs: plan
+    if: needs.plan.outputs.m != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(needs.plan.outputs.maxp) }}
+      matrix:
+        j: ${{ fromJson(needs.plan.outputs.m) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - uses: actions/download-artifact@v4
+        with: { name: plan30v, path: out30v }
+      - run: |
+          sudo apt-get -qq update && sudo apt-get -qq install -y ffmpeg >/dev/null
+          pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -q zerotts vieneu faster-whisper soundfile numpy librosa resemblyzer
+      - env:
+          PYTHONIOENCODING: utf-8
+          PYTHONUNBUFFERED: '1'
+          KHO_GH: '1'
+          ASR_MODEL: small
+          TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD: '1'
+        run: python voicekho/vai30.py ${{ needs.plan.outputs.mode }} ${{ matrix.j.p }} ${{ matrix.j.n }}
+      - if: needs.plan.outputs.mode == 'dry' && hashFiles('enc/*') != ''
+        run: |
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for i in 1 2 3 4 5; do
+            git fetch -q origin kiem-tra-giong && git checkout -q -f -B kiem-tra-giong origin/kiem-tra-giong
+            d=voicekho/vai30/p${{ matrix.j.p }}; mkdir -p $d && rm -f $d/* && cp enc/* $d/
+            git add -A $d && git commit -qm "GTA VI: thu giong theo vai p${{ matrix.j.p }} (da ma hoa)" && git push -q origin kiem-tra-giong && break
+            sleep $((RANDOM % 20 + 5))
+          done
