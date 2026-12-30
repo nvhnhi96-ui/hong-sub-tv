@@ -1,0 +1,30 @@
+# One question on a made-up Android TV: does the TV app show the same colours from a WebP with a colour profile and from a PNG without one. Nothing is published.
+name: Thu mau TV
+on:
+  push:
+    branches: [ thu-mau-3012 ]
+permissions:
+  contents: read
+jobs:
+  mau:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: { api: [30, 34] }
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q numpy pillow && curl -sSfL -o tv.apk https://github.com/nvhnhi96-ui/hong-sub-tv/releases/download/v1.0.853/hong-sub-tv.apk
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: android-tv
+          arch: x86
+          profile: tv_1080p
+          ram-size: 2048M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: python3 thu-mau/mau.py
