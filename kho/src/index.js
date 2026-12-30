@@ -49,6 +49,7 @@
 
 import { ensureM, addLines, ADMIN, gamesList, row19, UPSERT19, nowT, md5 } from './master.js';
 import { fuzzy, fzBuild, fzState, naOf, FZ_MS } from './fuzzy.js';
+import { tvcGet, tvcPut } from './tvc.js';
 import { tlRowsSql, tlNearSql, tlWinSql, tlChoose, tlOut, twOut, TL_WIN, tlMigrate, tlKeys, tlPrevSql, tlAfter } from './tl.js';
 
 const WIN = 40;                 // lines after a line found
@@ -260,6 +261,7 @@ function rtName(req, u) {
   if (m === 'OPTIONS') return 'options';
   if (m === 'POST' && (p === '/q' || p === '/which' || p === '/labels' || p === '/add' || p === '/see' || p === '/gk')) return p.slice(1);
   if (m === 'GET' && p === '/pack') return 'pack';
+  if (p === '/tvc') return 'tvc';
   if (m === 'GET' && p.startsWith('/wp/')) return WPGET[p.slice(4)] ? 'wp/' + p.slice(4) : 'other';
   if (p === '/gh/lines' || p === '/gh/goi-games' || p === '/gh/goi-rows') return p.slice(1);
   if (p.startsWith('/admin/wp/')) return RT_WP.has(p.slice(10)) ? 'admin/wp/' + p.slice(10) : 'admin/wp';
@@ -961,6 +963,8 @@ export default {
       }
       if (req.method === 'POST' && u.pathname === '/see') { let b = {}; try { b = JSON.parse(await req.text()); } catch (e) { return json({ err: 'bad' }, 400); } return await see(env, ctx, req, b); }
       if (req.method === 'GET' && u.pathname === '/pack') return await pack(env, u);
+      if (u.pathname === '/tvc' && req.method === 'GET') return json(await tvcGet(env, u));   // 30/12/2026: the patch colours by TV model (tvc.js)
+      if (u.pathname === '/tvc' && req.method === 'POST') { const t = await req.text(); if (t.length > 1000) return json({ ok: false, code: 'big' }, 413); let b = null; try { b = JSON.parse(t); } catch (e) { b = null; } await ensure(env); const [st, o] = await tvcPut(env, b, today(), req.headers.get('cf-connecting-ip') || ''); return json(o, st); }
       if (req.method === 'GET' && u.pathname.startsWith('/wp/') && WPGET[u.pathname.slice(4)]) return await wpGet(env, ctx, u.pathname.slice(4));
       if (req.method === 'GET' && u.pathname === '/gh/lines') return (await fromActions(req)) ? await ghLines(env, u) : json({ err: 'no' }, 403);
       if (req.method === 'GET' && (u.pathname === '/gh/goi-games' || u.pathname === '/gh/goi-rows')) return (await fromActions(req, GOI_REFS)) ? await (u.pathname === '/gh/goi-games' ? goiGames(env) : goiRows(env, u)) : json({ err: 'no' }, 403);
