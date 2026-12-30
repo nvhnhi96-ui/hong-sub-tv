@@ -1,0 +1,47 @@
+# 26/12/2026 (shop: "làm bảng thử trước nhé"): a build from a test branch (Build Hong Sub, started by hand on that branch)
+# only keeps its files as artifacts of the run, which need a GitHub login to fetch. This puts the files of such a run on a
+# pre-release "BẢN THỬ" with a plain download link for the shop, apart from the real releases (not marked latest).
+name: Ban thu
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Số run (run id) của "Build Hong Sub" trên nhánh thử'
+        required: true
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  thu:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+      - run: ls -la out
+      - id: v
+        run: |
+          f=$(ls out/hong-sub-THU-*.exe 2>/dev/null | head -1)
+          v=$(echo "$f" | sed -n 's/.*hong-sub-THU-\(.*\)\.exe/\1/p'); [ -n "$v" ] || v="run-${{ inputs.run_id }}"
+          echo "ver=$v" >> "$GITHUB_OUTPUT"
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: thu-${{ steps.v.outputs.ver }}
+          name: BẢN THỬ ${{ steps.v.outputs.ver }} (nhánh ${{ github.ref_name }})
+          prerelease: true
+          make_latest: false
+          body: |
+            Bản THỬ, chờ shop duyệt — không phải bản chính. Trong app có chữ đỏ "BẢN THỬ".
+            Nhánh: ${{ github.ref_name }}. Cài đè lên bản đang dùng được, mã và cài đặt giữ nguyên; muốn về bản chính thì cài lại bản mới nhất ở mục Releases.
+          files: |
+            out/hong-sub-THU-*.exe
+            out/hong-sub-android.apk
+            out/hong-sub-mac-apple.dmg
+            out/hong-sub-mac-intel.dmg
+          fail_on_unmatched_files: false
