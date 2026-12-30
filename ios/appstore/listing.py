@@ -374,6 +374,16 @@ def do_xem_khach():
         print('   MOI NHAT', b['attributes']['version'], b['attributes']['uploadedDate'], b['attributes']['processingState'])
 
 
+def do_xem_chay():
+    """reads, changes nothing: how often the newest builds were installed, opened and crashed (Apple's own count), no person named"""
+    for b in call('GET', '/v1/builds', params={'filter[app]': APP, 'sort': '-uploadedDate', 'limit': 12})['data']:
+        try:
+            u = call('GET', '/v1/builds/%s/metrics/betaBuildUsages' % b['id'], params={'limit': 5})['data']
+            print('   CHAY', b['attributes']['version'], json.dumps([p.get('values') for x in u for p in x.get('dataPoints', [])]))
+        except Exception as e:
+            print('   CHAY', b['attributes']['version'], 'khong doc duoc', e)
+
+
 def do_xem_nhom():
     """reads, changes nothing, prints no names or addresses: how far the shop's own testers are, and which late builds their groups hold"""
     gs = [g for g in call('GET', '/v1/apps/%s/betaGroups' % APP, params={'limit': 50})['data'] if g['attributes']['name'] in ('Nhi thử trước', 'Ban thu rieng')]
