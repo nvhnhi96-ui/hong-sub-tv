@@ -41,7 +41,7 @@ final class MainViewController: UIViewController, WKScriptMessageHandler, WKNavi
     }
     private func pageInfo() -> String {
         let closed = Self.closedAt > 0 ? Int(Date().timeIntervalSince1970 - Self.closedAt) : -1
-        return "window.HSIOS={port:\(port),token:'\(token)',ver:'\(appVer)',ocr:1,kk:'\(Self.khoTicket())',run:{n:\(Self.loads),again:\(Self.afterKill ? 1 : 0),webKills:\(Self.webKills),closed:\(closed),mem:\(memLeft()),memWarns:\(Self.memWarns)}};"
+        return "window.HSIOS={port:\(port),token:'\(token)',ver:'\(appVer)',ocr:1,pad:\(UIDevice.current.userInterfaceIdiom == .pad ? 1 : 0),kk:'\(Self.khoTicket())',run:{n:\(Self.loads),again:\(Self.afterKill ? 1 : 0),webKills:\(Self.webKills),closed:\(closed),mem:\(memLeft()),memWarns:\(Self.memWarns)}};"
     }
     override func didReceiveMemoryWarning() {
         super.didReceiveMemoryWarning()
@@ -186,6 +186,9 @@ final class MainViewController: UIViewController, WKScriptMessageHandler, WKNavi
         case "psnCancel":
             PsnLogin.cancel()
             reply(id, ["ok": true])
+        case "openSettings":   /* "Cho phép Mạng cục bộ": the app's own page in the iPhone's settings */
+            if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
+            reply(id, ["ok": true])
         case "psnBrowser":
             PsnLogin.browser()
             reply(id, ["ok": true])
@@ -203,7 +206,10 @@ final class MainViewController: UIViewController, WKScriptMessageHandler, WKNavi
             reply(id, ["ok": true])
         default:
             /* TV Samsung: the account sign-in window, and requests to Samsung's certificate service */
-            if cmd.hasPrefix("psnRefresh:") {
+            if cmd.hasPrefix("trans:"), let data = String(cmd.dropFirst(6)).data(using: .utf8),
+               let a = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {   /* Apple's translator on the iPhone itself */
+                AppleTranslate.run(a, on: self) { [weak self] res in self?.reply(id, res) }
+            } else if cmd.hasPrefix("psnRefresh:") {
                 PsnLogin.refresh(String(cmd.dropFirst(11))) { [weak self] res in self?.reply(id, res) }
             } else if cmd.hasPrefix("psnCode:") {
                 PsnLogin.fromUrl(String(cmd.dropFirst(8))) { [weak self] res in self?.reply(id, res) }

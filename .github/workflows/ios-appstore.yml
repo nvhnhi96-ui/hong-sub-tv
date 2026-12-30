@@ -14,6 +14,10 @@ on:
         description: 'Số phiên bản hiện trên App Store (VD 1.0.1). Phải bằng số bản đang có trên TestFlight: 7/12/2026 chạy với 1.0.0 thì bản 1111, 1112 nằm ở nhóm 1.0.0 cũ, không tới khách'
         required: true
         default: '1.0.1'
+      phat_cho_khach:
+        description: 'Gõ co để phát bản này cho khách TestFlight. Mặc định: không phát'
+        required: false
+        default: 'khong'
 
 jobs:
   # 16/12/2026: the tests (.github/workflows/test.yml: the four pages in a browser, the iPhone one in WebKit, the
@@ -26,7 +30,7 @@ jobs:
   appstore:
     needs: [ tests ]
     # 7/12/2026: Xcode 27 / iOS 27 SDK (Apple ITMS-90725: required for uploads from April 2027)
-    runs-on: xcode-27
+    runs-on: macos-26-intel   # 30/12/2026, this branch: xcode-27 machines were not to be had (8 builds cancelled); Xcode 26.6 is accepted by Apple until April 2027
     env:
       TEAM_ID: LN8F569BHB
     steps:
@@ -35,8 +39,14 @@ jobs:
         run: |
           set -e
           xcodebuild -version; xcrun --sdk iphoneos --show-sdk-version
-          brew install xcodegen protobuf >/dev/null
-          python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" install -q protobuf
+          # the ready-made tools of their own GitHub releases: Homebrew compiles both on an Intel Mac (over 35 minutes)
+          T="$RUNNER_TEMP/tools"; mkdir -p "$T"
+          curl -fsSL --retry 3 -o "$T/protoc.zip" https://github.com/protocolbuffers/protobuf/releases/download/v29.3/protoc-29.3-osx-universal_binary.zip
+          curl -fsSL --retry 3 -o "$T/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip
+          unzip -qo "$T/protoc.zip" -d "$T/protoc"; unzip -qo "$T/xcodegen.zip" -d "$T"
+          echo "$T/protoc/bin" >> "$GITHUB_PATH"; echo "$T/xcodegen/bin" >> "$GITHUB_PATH"
+          "$T/protoc/bin/protoc" --version; "$T/xcodegen/bin/xcodegen" --version; command -v cmake
+          python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" install -q protobuf==5.29.3
           echo "HSRP_PYTHON=$RUNNER_TEMP/py/bin/python3" >> "$GITHUB_ENV"
           git clone --depth 1 --branch v1.10.1 https://github.com/streetpea/chiaki-ng.git rp/chiaki-ng
           (cd rp/chiaki-ng && git submodule update --init --depth 1 third-party/nanopb third-party/jerasure third-party/gf-complete)
@@ -60,8 +70,8 @@ jobs:
           "$RUNNER_TEMP/pw/bin/pip" install -q playwright
           "$RUNNER_TEMP/pw/bin/python" -m playwright install webkit
           "$RUNNER_TEMP/pw/bin/python" ios/test/page_smoke.py --kind iphone ios/web/index.html
-          # 17/12/2026, App Store guideline 5.1.1(v): the "Xóa hồ sơ game thủ" button must work in the build that goes to Apple
-          "$RUNNER_TEMP/pw/bin/python" ios/test/profile_delete.py --kind iphone ios/web/index.html
+          # 31/12/2026, the new look: every button of every screen, in the iPhone's own browser engine (the profile's delete button is in it)
+          "$RUNNER_TEMP/pw/bin/python" ios/test/kept.py ios/web/index.html
       - name: Remote Play core for iPhone
         working-directory: ios
         run: ./build-rp.sh iphoneos
@@ -123,7 +133,7 @@ jobs:
   # processes the upload, the same sources are started in a simulator (newest iOS on the runner); customers get the
   # build only if the app stays open there with its page
   launch:
-    runs-on: xcode-27
+    runs-on: macos-latest   # 30/12/2026, this branch: xcode-27 machines were not to be had (8 builds cancelled); Xcode 26.6 is accepted by Apple until April 2027
     steps:
       - uses: actions/checkout@v4
       - name: Tools, chiaki-ng and Mbed TLS for the Remote Play core
@@ -155,7 +165,10 @@ jobs:
 
   # customers get it: the new build goes into the TestFlight group with the public link and to Beta App Review
   # (before, a new build reached TestFlight but not the customers until someone added it to the group by hand)
+  # 31/12/2026 (branch iphone-khach-moi-3012, from iphone-ban1): off unless the shop asks for it ("khi nào tôi bảo chuyển thì chuyển"): the
+  # build is uploaded and only the shop's own testers can take it
   testflight:
+    if: inputs.phat_cho_khach == 'co'
     needs: [ appstore, launch ]
     runs-on: ubuntu-latest
     steps:

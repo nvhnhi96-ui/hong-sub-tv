@@ -482,6 +482,10 @@ def dead_code():
     t = ''.join(out)
 
 
+# ---------------------------------------------------------------- 4d. the new look and what came from the App Store version (31/12/2026)
+exec(compile((ROOT / 'ios' / 'khach.py').read_text(encoding='utf-8'), 'ios/khach.py', 'exec'), globals())
+
+
 # ---------------------------------------------------------------- 5. the styles of what was cut
 CSSCUT = re.compile(r'VIP|Vip|(?<![A-Za-z])vip|\.(?:vq|vt|vn|vh|sw|cmp)-[A-Za-z]|\.cmp(?![A-Za-z0-9_-])'
                     r'|\.gf-buy|\.gf-lock|\.dk-buy|\.gf-go\.lock|\.hs-btn\.lock|\.pl-lock|\.gold(?![\w-])|\.me-crown'
@@ -722,7 +726,8 @@ def _code_only(s):
         keep.append(seg[q:]); out.append(''.join(keep))
     return '\n'.join(out)
 # called only behind "typeof gpEvt==='function'&&" (Google Play billing), never reached here
-_GUARDED = {'gPlay', 'gpEvt'}
+_GUARDED = {'gPlay', 'gpEvt',
+            'call', 'get', 'num', 'bad', 'i', 'wait', 'g', 'gi'}   # also names of local functions elsewhere in the page; step 10 reads them properly
 _now = _code_only(t)
 for name in sorted(_defs(T0) - _defs(_now) - _GUARDED):
     calls = [m for m in re.finditer(r'(?<![\w$.])' + re.escape(name) + r'\s*\(', _now)
