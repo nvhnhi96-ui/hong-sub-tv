@@ -362,6 +362,18 @@ def do_ban_rieng():
         time.sleep(20)
 
 
+def do_xem_khach():
+    """reads, changes nothing: the newest builds the customers' TestFlight group holds, and what is newest of all"""
+    g = [g for g in call('GET', '/v1/apps/%s/betaGroups' % APP, params={'limit': 50})['data'] if g['attributes']['name'] == M['testflight']['group']][0]
+    print('   NHOM', g['attributes']['name'], 'link:', g['attributes'].get('publicLinkEnabled'))
+    n = 0
+    for b in call('GET', '/v1/builds', params={'filter[app]': APP, 'filter[betaGroups]': g['id'], 'sort': '-uploadedDate', 'limit': 3})['data']:
+        a = b['attributes']; s = call('GET', '/v1/builds/%s/buildBetaDetail' % b['id'])['data']['attributes']
+        print('   KHACH', a['version'], a['uploadedDate'], a['processingState'], 'het han', a.get('expirationDate'), s.get('externalBuildState'))
+    for b in call('GET', '/v1/builds', params={'filter[app]': APP, 'sort': '-uploadedDate', 'limit': 5})['data']:
+        print('   MOI NHAT', b['attributes']['version'], b['attributes']['uploadedDate'], b['attributes']['processingState'])
+
+
 def do_xem_nhom():
     """reads, changes nothing, prints no names or addresses: how far the shop's own testers are, and which late builds their groups hold"""
     gs = [g for g in call('GET', '/v1/apps/%s/betaGroups' % APP, params={'limit': 50})['data'] if g['attributes']['name'] in ('Nhi thử trước', 'Ban thu rieng')]
