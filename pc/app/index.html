@@ -9355,6 +9355,9 @@ function vkUi(){ var n=$('hsVoiceKhoNote'); if(!n) return; var g=S.tm&&S.tm.g;
 (function(){ var c=$('hsVoiceKho'); if(!c) return; c.checked=load('vkOn',true)!==false; c.addEventListener('change',function(){ save('vkOn',c.checked); if(!c.checked) vkStop(); log((c.checked?'bật':'tắt')+' lồng tiếng có sẵn'); vkUi(); }); vkUi(); setInterval(function(){ vkGame(); vkUi(); },5000); })();
 function speak(t,res){
   if(!t) return;
+  /* 30/12/2026: a line whose row (tlLater) is still asked for: read when it is known, and the lines after it in their turn */
+  var lw=res&&TLW[res._seq]; if(res&&!res._tlGo&&(lw&&!lw.done||TLV.n>0)){ TLV.n++; TLV.p=TLV.p.then(function(){ return lw?lw.p:0; }).then(function(){ TLV.n--; res._tlGo=1; speak(t,res); },function(){ TLV.n--; }); return; }
+  if(lw&&lw.e&&!res._tl){ tlPut(res,lw.e); if(lw.vi){ res.vi=lw.vi; t=lw.vi; S.voLastT=t; } }
   if(voiceGate()){ log('không đọc: thuyết minh đang khóa (cần gói)'); return; }
   if(SEQ.pred&&!SEQ.pred.say&&res&&trKey(seqBody(res.en||''))===trKey(SEQ.pred.en)){ SEQ.pred.say=[t,res]; return; }   /* a guessed line: read aloud once the reading confirms it */
   if($('hsSpeak').checked&&spDup(t,'dev')){ log('không đọc lại: câu giống câu vừa đọc'); return; }
@@ -10751,6 +10754,17 @@ function tlNeed(t){
     return !ks.some(function(k){ var o=TL.k[k]; return o&&(o.none||(!o.ord&&Date.now()-o.at<60000)); });
   }catch(e){ return false; }
 }
+/* the question itself: once for a line, also when it was asked at the first look (ocrTake) */
+function tlAsk(t){ return tmAskW([t],900,{must:1,re:1}).catch(function(){ return false; }); }
+/* the line is on screen in l's words; the server's row for this scene comes a moment later. The same words: nothing is seen. Other words: they take its place. The voice reads the line only then (one row for what is shown and what is heard) */
+var TLW={}, TLV={p:Promise.resolve(),n:0};
+function tlLater(j,res,p){
+  var w=TLW[j.seq]={done:0,e:null,vi:''}, v0=vkNorm(res.vi);
+  w.p=p.then(function(){ try{ var e=S.tm&&tlRow(j.text)?tmFind(j.text):null;
+      if(e&&e._tl&&e.vi){ w.e=e; if(vkNorm(e.vi)!==v0){ var b=JSON.parse(JSON.stringify(res)); tlPut(b,e); w.vi=punctFix(res.en||j.text,e.vi); S.tlSwN=(S.tlSwN||0)+1; log('câu này trong đoạn đang chơi có lời riêng (bảng từng câu thoại), thay câu đang hiện: '+w.vi.replace(/\s+/g,' ').slice(0,80)); tmSwap(j,e.vi,b); } } }catch(x){}
+    w.done=1; later(function(){ delete TLW[j.seq]; },20000); });
+}
+function tlPut(r,e){ ['_tl','_tlc','_tlv','_emo'].forEach(function(k){ r[k]=e[k]; }); if(e.gender) r.gender=e.gender; if(!r.speaker&&e.speaker) r.speaker=e.speaker; }
 /* a row shown: the player is there now. Near the end of the rows kept, the next ones are asked (the line just shown, by
    its place: the server answers with the rows after it) */
 function tlAt(r){
@@ -12447,7 +12461,9 @@ async function translateText(j){
        in the store is not sent to the AI only because the answer came late */
     var khoLate=null, dgA='', dgAt=S.ka&&S.ka.at?S.ka.at[tmAskKey((S.tm&&S.tm.g)||'',j.text)]:0;
     /* 28/12/2026: a line of l on this machine that tl may say another way in this scene: the server says which row (tl) */
-    if(tmRemote()&&tlNeed(j.text)){ var tq0=Date.now(); await tmAskW([j.text],900,{must:1,re:1}); dgA='tl'+(Date.now()-tq0); }
+    /* 30/12/2026 (shop: "lúc trước hiện ngay lập tức mà"): since 28/12 every such line waited here for the server's answer, 0.15 to 0.5 s, though its Vietnamese was in the machine (before: 0 to 1 ms). It shows at once now (tlLater): the answer
+       is waited for by the voice only, and where it says other words they take the line's place */
+    var tlP=tmRemote()&&tlNeed(j.text)?tlAsk(j.text):null; if(tlP){ dgA='tl'; }
     if(tmRemote()&&!glossExact(j.text)&&!tmNowExact(j.text)&&!tmFind(j.text,true)){ if(!j.mg&&smPoor(j.text)&&S.running&&!viMode()) subMerge(j.text,j.t0,j.bx);
       var kw=khoWait();
       if(kw>0){ var ka0=Date.now(), w1=Math.min(kw,1500), okA=await khoAskBest(j,w1); dgA='a'+(okA?1:0)+'/'+(Date.now()-ka0);
@@ -12533,6 +12549,7 @@ async function translateText(j){
     if(res&&res.vi) res=jlPair(j.text,res);
     log('dịch ('+S.via+', '+S.perf.t+'ms): '+(res?res.vi:'(trống)'));
     if(res){ res._nl=j.nl||1; res._enl=j.enl||null; res._lp=j.lp||null; res._pc=j.pc||null; res._t0=j.t0; res._tq=j.tq; res._tr=Date.now(); res._via=S.via; }
+    if(tlP&&res&&res.vi&&res._tm&&!res._tl) tlLater(j,res,tlP);
     takeResult(res,j.seq,j.text);
     if(res&&res._jlAsk) jlAskFix(j,res);
     if(res&&res.vi) jlVoiceLater(j,res);
@@ -13255,6 +13272,7 @@ function ocrTake(txt,force,done){
   }
   S.hintAt=0;
   if(tmRemote()&&!tmNowExact(txt)) tmAsk([txt].concat(dlgAsks(txt)));   /* the store is on the server: asked now, found by the time the line is translated */
+  else if(tmRemote()&&tlNeed(txt)&&S.tlAskT!==txt){ S.tlAskT=txt; tlAsk(txt); }   /* its row for this scene: asked at the first look */
   if(!force&&!done){ var sqf=seqFix(txt); if(sqf) txt=sqf; }
   var complete=/[.!?…"”'’)\]]\s*$/.test(txt);
   if(!force&&!complete&&!done){
