@@ -1534,7 +1534,7 @@ public class OverlayService extends Service {
             nr.sync(prefs.code());
             JSONObject x = new JSONObject().put("ip", LanServer.ip());
             if (crash != null && !crash.isEmpty()) x.put("crash", crash.length() > 380 ? crash.substring(0, 380) : crash);
-            x.put("er", 4).put("model", android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL).put("low", Erase.low).put("hdr", Erase.hdr(this)); x.put("tl", Diag.out(crash != null && !crash.isEmpty() ? 420 : 800));   // what the TV drew and received, for Hóng Sub's report
+            x.put("er", 5).put("model", android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL).put("low", Erase.low).put("hdr", Erase.hdr(this)); x.put("tl", Diag.out(crash != null && !crash.isEmpty() ? 420 : 800));   // what the TV drew and received, for Hóng Sub's report
             viaNr = nr.tell(new JSONObject().put("kind", kind).put("vi", "tv " + Updater.current(this)).put("en", pack(x)));
         } catch (Exception ignored) { }
         /* honggame.store too, for a computer still on an older Hóng Sub: every hello, every other alive */

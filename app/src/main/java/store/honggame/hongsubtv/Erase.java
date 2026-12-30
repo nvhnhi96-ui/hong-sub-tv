@@ -188,7 +188,7 @@ final class Erase {
         String[] p = t.split(":"), z = p[1].split(",");
         int w = Integer.parseInt(z[0]), h = Integer.parseInt(z[1]), gw = Integer.parseInt(z[2]), gh = Integer.parseInt(z[3]);
         byte[] s = Base64.decode(p[2], Base64.DEFAULT), r = Base64.decode(p[3], Base64.DEFAULT);
-        if (w < 1 || w > 800 || h < 1 || h > 320 || gw < 2 || gw > 32 || gh < 2 || gh > 16 || s.length < gw * gh * 2) return null;
+        if (w < 1 || w > 800 || h < 1 || h > 320 || gw < 2 || gw > 96 || gh < 2 || gh > 24 || s.length < gw * gh * 2) return null;
         int n = w * h, k = 0, bit = 0, i = 0, all = r.length * 2;
         byte[] a = new byte[n];
         while (i < n && k < all) {
