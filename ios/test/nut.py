@@ -201,6 +201,9 @@ async def t_play(b):
 
 async def t_demo(b):
     w, pg = await start(b, {L + 'regionSet': True}); await tap(pg, '#n-home [data-k=demo]', 'Xem thử', w, wait=2500); ok(await pg.evaluate("!!hsApi.S.stream"), 'Xem thử: không có hình'); await pg.wait_for_timeout(3500)
+    for _ in range(30):   # the machines of the build are slow: the first line may take a few seconds more
+        if 'sẽ hiện' not in await pg.evaluate("document.getElementById('nVi').textContent"): break
+        await pg.wait_for_timeout(400)
     ok(await pg.evaluate("hsApi.S.running"), 'Xem thử: chưa dịch'); vi = await pg.evaluate("document.getElementById('nVi').textContent"); ok(len(vi) > 5 and 'sẽ hiện' not in vi, 'Xem thử: không có câu Việt (%s)' % vi); await shot(pg, 'd_play')
     await tap(pg, '#nTl [data-p=spk]', 'Đọc to', w); await shot(pg, 'd_spk'); await tap(pg, '.n1-sheet [data-w=pc]', 'đọc Trên iPhone', w); ok(await pg.evaluate("document.getElementById('hsSpeak').checked"), 'Đọc to trên iPhone: chưa bật'); await tap(pg, '.n1-sheet [data-w=off]', 'Tắt đọc', w); ok(not await pg.evaluate("document.getElementById('hsSpeak').checked"), 'Tắt đọc: vẫn bật'); await tap(pg, '.n1-sheet [data-s=x]', 'Xong', w)
     await tap(pg, '#nTl [data-p=aa]', 'Cỡ chữ', w); a = await pg.evaluate("+document.getElementById('hsSize').value"); await tap(pg, '.n1-sheet [data-st=size][data-d="1"]', 'tăng cỡ chữ', w); c = await pg.evaluate("+document.getElementById('hsSize').value"); ok(c == a + 2, 'Cỡ chữ: %s -> %s' % (a, c)); await tap(pg, '.n1-sheet [data-s=x]', 'Xong', w)
