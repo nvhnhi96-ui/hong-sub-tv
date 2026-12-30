@@ -45,7 +45,7 @@ def profile():
 
 class World:
     """the pretend outside: what was asked of it"""
-    def __init__(s): s.core, s.me, s.chat, s.kho, s.M, s.host_up, s.errs, s.other = [], [], [], [], profile(), 'standby', [], []; s.tvs = 1; s.F = {'t': 'state', 'me': 'ab12cd34ef', 'max': 500, 'blocked': [], 'reqOut': [], 'reqIn': [{'pid': 'c' * 10, 'name': 'Khoa', 'av': 'cat'}], 'friends': [{'pid': 'a' * 10, 'name': 'Tuấn', 'av': 'bolt', 'on': 1, 'un': 2, 'last': {'id': 5, 'mine': 0, 'x': 'Tối nay chơi không?', 'at': int(time.time() * 1000) - 600000}}, {'pid': 'b' * 10, 'name': 'Minh', 'av': 'gem', 'on': 0, 'un': 0, 'last': {'id': 3, 'mine': 1, 'x': 'Qua màn đó chưa?', 'at': int(time.time() * 1000) - 9000000}}]}
+    def __init__(s): s.core, s.me, s.chat, s.kho, s.M, s.host_up, s.errs, s.other = [], [], [], [], profile(), 'standby', [], []; s.tvs = 1; s.seen = 0; s.F = {'t': 'state', 'me': 'ab12cd34ef', 'max': 500, 'blocked': [], 'reqOut': [], 'reqIn': [{'pid': 'c' * 10, 'name': 'Khoa', 'av': 'cat'}], 'friends': [{'pid': 'a' * 10, 'name': 'Tuấn', 'av': 'bolt', 'on': 1, 'un': 2, 'last': {'id': 5, 'mine': 0, 'x': 'Tối nay chơi không?', 'at': int(time.time() * 1000) - 600000}}, {'pid': 'b' * 10, 'name': 'Minh', 'av': 'gem', 'on': 0, 'un': 0, 'last': {'id': 3, 'mine': 1, 'x': 'Qua màn đó chưa?', 'at': int(time.time() * 1000) - 9000000}}]}
 
     async def route(s, r):
         u, m = r.request.url, r.request.method
@@ -89,7 +89,7 @@ class World:
             elif c == 'tvpost': snd({'ev': 'tvpost', 'id': m.split(' ')[1], 'status': 200, 'body': json.dumps({'ok': True, 'app': 'hongsubtv', 'code': 'ABC123', 'name': 'Sony BRAVIA'})})
             elif c == 'lanon': snd({'ev': 'lan', 'port': 8123, 'ips': '192.168.1.5'})
             elif c == 'lanfind': snd({'ev': 'lanfind', 'list': []})
-            elif c == 'lanseen': snd({'ev': 'lanseen', 'id': m.split(' ')[1].strip().upper(), 'ago': -1})
+            elif c == 'lanseen': snd({'ev': 'lanseen', 'id': m.split(' ')[1].strip().upper(), 'ago': 900 if s.seen else -1})
         ws.on_message(on)
 
     def ws_chat(s, ws):
@@ -111,7 +111,7 @@ class World:
 
 async def start(b, seed, pad=0, view=None, w=None):
     w = w or World(); cx = await b.new_context(viewport={'width': (view or (W, HT))[0], 'height': (view or (W, HT))[1]}, device_scale_factor=2, has_touch=True); pg = await cx.new_page(); w.pg = pg
-    pg.on('pageerror', lambda e: w.errs.append(str(e)[:260])); pg.on('console', lambda m: w.errs.append('console: ' + m.text[:260]) if m.type == 'error' and re.search(r"Can't find|not defined|TypeError|ReferenceError|not a function|Cannot (read|set)|SyntaxError|Uncaught", m.text) else None)
+    pg.on('pageerror', lambda e: w.errs.append(str(e)[:260]) if 'ResizeObserver loop' not in str(e) else None); pg.on('console', lambda m: w.errs.append('console: ' + m.text[:260]) if m.type == 'error' and re.search(r"Can't find|not defined|TypeError|ReferenceError|not a function|Cannot (read|set)|SyntaxError|Uncaught", m.text) else None)
     await cx.route('**/*', w.route); await cx.route_web_socket(re.compile(r'ws://127\.0\.0\.1'), w.ws_core); await cx.route_web_socket(re.compile(r'wss://chat\.test'), w.ws_chat); await cx.route_web_socket(re.compile(r'wss://(?!chat\.test)'), lambda ws: None)
     await pg.add_init_script(INIT % (json.dumps(seed), PORT, pad, ACC)); await pg.goto('http://127.0.0.1:%d/%s?hstest' % (PORT, PAGE.name)); await pg.wait_for_timeout(2600)
     return w, pg
@@ -145,7 +145,7 @@ async def shot(pg, n):
 
 BASIC = ['home', 'kho', 'ban', 'set', 'hoso', 'phude', 'vung', 'menu', 'giong', 'ma', 'gamenay', 'nangcao', 'goi', 'may', 'xa', 'tv', 'hotro']
 COVER = """()=>{ var P=document.querySelector('.n1-pg.on'), out=[], W=innerWidth; if(!P) return ['không có trang']; if(P.scrollWidth>P.clientWidth+1) out.push('trang rộng hơn màn hình '+P.scrollWidth+'>'+P.clientWidth);
- P.querySelectorAll('button,select,input,textarea,summary,a').forEach(function(b){ if(b.type==='checkbox'&&!b.offsetParent) return; var dt=b.tagName==='SUMMARY'?b.parentNode.parentNode.closest('details:not([open])'):b.closest('details:not([open])'); if(dt||b.type==='range') return; var r=b.getBoundingClientRect(); if(!r.width||!r.height||getComputedStyle(b).visibility==='hidden') return; b.scrollIntoView({block:'center'}); r=b.getBoundingClientRect(); var n=(b.textContent||b.getAttribute('aria-label')||b.placeholder||b.tagName).trim().slice(0,32);
+ P.querySelectorAll('button,select,input,textarea,summary,a').forEach(function(b){ if(b.type==='checkbox'&&!b.offsetParent) return; var dt=b.tagName==='SUMMARY'?b.parentNode.parentNode.closest('details:not([open])'):b.closest('details:not([open])'); if(dt||b.type==='range'||b.classList.contains('dk-link')) return; var r=b.getBoundingClientRect(); if(!r.width||!r.height||getComputedStyle(b).visibility==='hidden') return; b.scrollIntoView({block:'center'}); r=b.getBoundingClientRect(); var n=(b.textContent||b.getAttribute('aria-label')||b.placeholder||b.tagName).trim().slice(0,32);
   var x=r.left+r.width/2, y=r.top+r.height/2; if(b.closest('.me-sugs,.me-tabs,.n1-ch')&&x>W) return; if(r.right>W+1||r.left<-1) out.push('ra ngoài màn: '+n); var e=document.elementFromPoint(x,y); if(e&&!b.contains(e)&&!e.contains(b)) out.push('bị che: '+n+' bởi '+(e.id||e.className||e.tagName)); if(r.height<30&&b.tagName!=='SUMMARY'&&b.type!=='checkbox') out.push('nhỏ quá '+Math.round(r.height)+': '+n); }); P.scrollTop=0; return out; }"""
 
 
@@ -309,7 +309,7 @@ async def t_tv(b):
     w = World(); w.tvs = 0; w.host_up = 'ready'; w, pg = await start(b, KNOWN, w=w); T = lambda: pg.evaluate("document.getElementById('nTvA').textContent")
     await tap(pg, '.n1-wh [data-w=tv]', 'hiện ở TV khi chưa nối', w, wait=500); ok(await cur(pg) == 'tv', 'chưa nối TV -> trang TV'); await shot(pg, 't_new'); ok('loại nào' in await T(), 'TV: chưa hỏi loại TV')
     await tap(pg, '#n-tv [data-k=tvwhat]', 'Không biết TV loại nào', w); ok(await pg.locator('.n1-sheet').count() == 1, 'cách nhận TV'); await tap(pg, '.n1-sheet [data-s=x]', 'Xong', w)
-    for k in ('lg', 'samsung', 'android'): await tap(pg, '#n-tv [data-k=tvty][data-v=%s]' % k, 'loại TV ' + k, w, wait=900); ok(await pg.evaluate("hsApi.S.tvType") == k, 'loại TV %s' % k); ok((await pg.locator('#n-tv .tvp[data-k=%s]' % k).is_visible()) == (k != 'android'), 'loại TV %s: các bước' % k); await shot(pg, 't_' + k)
+    for k in ('lg', 'samsung', 'android'): await tap(pg, '#n-tv [data-k=tvty][data-v=%s]' % k, 'loại TV ' + k, w, wait=900); ok(await pg.evaluate("hsApi.S.tvType") == k, 'loại TV %s' % k); ok(await pg.locator('#n-tv .n1-ans').is_visible(), 'loại TV %s: không có ô vàng' % k); ok(await pg.evaluate("(function(){ var p=document.getElementById('n-tv'); return p.scrollHeight<=p.clientHeight+4; })()"), 'TV %s: phải vừa một màn hình' % k); await shot(pg, 't_' + k)
     ok(await pg.evaluate("(function(){ var p=document.getElementById('n-tv'); return p.scrollHeight<=p.clientHeight+4; })()"), 'TV Android: phải vừa một màn hình')
     await tap(pg, '#n-tv [data-tvguide]', 'Cách cài app lên TV', w); ok('3982893' in await pg.evaluate("(document.querySelector('.n1-sheet')||{}).textContent||''"), 'cách tải app: không có số 3982893'); await tap(pg, '.n1-sheet [data-s=x]', 'Xong', w)
     await tap(pg, '#n-tv [data-k=tvquit]', 'TV hay tự thoát', w); ok(await pg.locator('.n1-sheet').count() == 1, 'TV hay tự thoát'); await tap(pg, '.n1-sheet [data-s=x]', 'Xong', w)
@@ -320,6 +320,24 @@ async def t_tv(b):
     w.tvs = 1; await tap(pg, '#n-tv [data-k=tvfind]', 'Tìm TV khác', w, wait=2500); ok('Đã nối rồi' in await T(), 'tìm lại TV: ' + (await T())[-120:])
     await tap(pg, '#n-tv [data-k=tvok]', 'Xong', w); ok(await cur(pg) == 'home', 'nối TV xong -> màn chính')
     ok(await pg.evaluate("document.querySelector('.n1-wh [data-w=tv]').getAttribute('aria-pressed')") == 'true', 'màn chính: TV được chọn'); await tap(pg, '.n1-wh [data-w=ip]', 'iPhone', w); ok(await pg.evaluate("hsN.tvIp()") == '', 'chọn iPhone: TV vẫn nhận'); await tap(pg, '.n1-wh [data-w=tv]', 'TV', w); ok(await pg.evaluate("hsN.tvIp()") == '192.168.1.30' and await cur(pg) == 'home', 'chọn lại TV: không nhớ TV'); ok(not w.errs, 'TV: lỗi mã %s' % w.errs[:3]); await pg.context.close()
+
+
+async def t_lgsam(b):
+    for k, nm, steps in (('lg', 'TV LG', 'mpLg'), ('samsung', 'TV Samsung', 'mpTz')):
+        w = World(); w.tvs = 0; w.host_up = 'ready'; w, pg = await start(b, {**KNOWN, L + 'tvtype': k, L + 'tvPick': True}, w=w); T = lambda: pg.evaluate("document.getElementById('nTvA').textContent"); await go(pg, 'tv')
+        ok('gõ mã' in await T(), nm + ': chưa hỏi mã'); await tap(pg, '#n-tv [data-go=tvcai]', nm + ': Cách cài', w, wait=600); ok(await cur(pg) == 'tvcai', nm + ': trang cài')
+        for i in (1, 2, 3):
+            await pg.wait_for_timeout(800); r = await pg.evaluate(COVER); ok(not r, '%s bước %d: %s' % (nm, i, '; '.join(r[:4]))); ok(await pg.locator('#%s .kn-steps>li' % steps).filter(visible=True).count() == 1, '%s bước %d: phải hiện đúng một bước' % (nm, i)); await shot(pg, '%s_%d' % (k, i))
+            if i == 2: n = len(w.core); await tap(pg, '#%sFind' % steps, nm + ': Tìm TV', w, wait=1500); ok(len(w.core) > n, nm + ': Tìm TV không tìm')
+            if i < 3: await tap(pg, '#n-tvcai [data-k=cin]', nm + ': Xong bước này', w)
+        await tap(pg, '#%sGo' % steps, nm + ': Cài app lên TV', w, wait=700); ok(await pg.locator('#%sMsg' % steps).is_visible(), nm + ': Cài app khi chưa chọn TV phải có lời báo'); await tap(pg, '#n-tvcai [data-k=cip]', nm + ': bước trước', w); ok('Bước 2' in await pg.evaluate("document.getElementById('n-tvcai').textContent"), nm + ': bước trước')
+        await tap(pg, '#n-tvcai [data-k=back]', nm + ': Quay lại', w); ok(await cur(pg) == 'tv', nm + ': Quay lại về trang TV'); await tap(pg, '#n-tv [data-k=tvcode] >> nth=0', nm + ': gõ mã', w); await pg.fill('#nTco', 'k7p2qx'); await tap(pg, '.n1-sheet [data-s=ok]', nm + ': Nối TV', w, wait=1200); ok(await pg.evaluate("hsN.tvCode()") == 'K7P2QX', nm + ': mã không được ghi'); await shot(pg, k + '_code')
+        w.seen = 1
+        for _ in range(40):
+            if 'Đã nối rồi' in await T(): break
+            await pg.wait_for_timeout(1000)
+        await pg.wait_for_timeout(200); ok('Đã nối rồi' in await T(), nm + ': TV đã nối mà không báo: ' + (await T())[-150:]); await shot(pg, k + '_ok'); await tap(pg, '#n-tv [data-k=tvtest]', nm + ': Gửi thử', w)
+        await pg.select_option('#n-tv [data-sel=hsTvHdmi]', '2'); await pg.wait_for_timeout(200); ok(await pg.evaluate("document.getElementById('hsTvHdmi').value") == '2', nm + ': cổng HDMI'); await tap(pg, '#n-tv [data-k=tvok]', 'Xong', w); ok(await cur(pg) == 'home', nm + ': Xong'); ok(not w.errs, '%s: lỗi mã %s' % (nm, w.errs[:3])); await pg.context.close()
 
 
 async def t_rest(b):

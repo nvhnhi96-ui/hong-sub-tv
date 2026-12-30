@@ -66,6 +66,13 @@ rep("'Giống phụ đề trên '+(PH?'điện thoại':'máy tính')+", "'Giố
 rep("Đang đọc trên máy tính: chọn \"Đọc ở\" là TV hoặc cả hai để nghe trên TV.", "Đang đọc trên iPhone: chọn Trên TV hoặc cả hai để nghe trên TV.")
 rep("Nên cắm dây mạng cho PS5 (hoặc cho máy tính), để ", "Nên cắm dây mạng cho PS5, để ")
 
+# the TV pages of the new look: what these lines point at is somewhere else now
+rep("' TV đang bật Developer Mode: gõ Passphrase rồi bấm Cài app lên TV.':' Mở app Hóng Sub trên TV rồi gõ Mã TV đang hiện vào ô dưới.'", "' Bấm Xong bước này.':' Mở app Hóng Sub trên TV rồi gõ mã đang hiện ở mục TV.'")
+rep("'. TV đã có app: bấm Mở Hóng Sub trên TV. Chưa có: mở mục cài ở dưới, bấm Cài app lên TV.'", "'. Bấm Xong bước này.'")
+rep(" thì gõ mã đang hiện trên TV vào ô dưới.'", " thì bấm Mã trên TV khác.'")
+rep("'Đã mở Hóng Sub trên TV. Gõ Mã TV đang hiện vào ô dưới nếu khác '", "'Đã mở Hóng Sub trên TV. Bấm Mã trên TV khác nếu mã trên TV khác '")
+rep("Trên remote bấm Home › Ứng dụng › Hóng Sub. TV chưa có app thì mở mục cài ở dưới.", "Trên remote bấm Home, Ứng dụng, Hóng Sub. TV chưa có app thì bấm Cách cài.")
+
 # ================================================================ 2. the text reader
 # 29/12/2026 12:14 (shop, GTA VI's settings on the iPhone: "vẫn còn đè"): the Vietnamese of a tab ran over the next tab. The
 # first tab, with the L1 button beside it, was taken for a button hint and grew by that rule; a tab whose own frame is not

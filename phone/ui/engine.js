@@ -20,3 +20,11 @@ window.hsN={PS:PS,vp:function(){ return VP; },dps:function(){ return DPS; },phon
   pick:function(n){ tmPickGame(n); },subStyle:function(){ return subStyleNow(); },styleSet:function(k){ subStyleSet(k); subStyleUi(); },
   gKeys:function(){ return gKeys(); },qKeys:function(){ return groqKeys(); },oKeys:function(){ return orKeys(); },sample:function(){ sample(); },
   cast:function(){ return S.cast[castKey()]||{}; },sex:function(k,g){ var c=S.cast[castKey()]; if(!c||!c[k]) return; c[k].g=g; c[k].auto=false; c[k].av=''; castVoice(c,k); save('cast',S.cast); stopSpeak(); devSpeak('Xin chào, tôi là '+c[k].n+'.','auto',g,c[k].n); }};
+/* 31/12/2026: the phones never asked whether the TV is there (tvListen runs on the computer only): a TV LG / Samsung connected
+   straight over the home network was still called "chưa mở Hóng Sub" unless the internet way also worked. Asked of the app
+   itself (nothing leaves the phone); an Android TV is asked only while the TV page is open */
+(function run(){
+  try{ var c=tvCode(), ip=tvIp();
+    if(lanTv()&&DPS&&DPS.lan&&DPS.lan.seen&&c.length>=4) DPS.lan.seen(c).then(function(at){ if(at&&c===tvCode()&&at>(S.tvLanSeen||0)){ S.tvLanSeen=at; tvState(); } }).catch(function(){});
+    else if(S.tvType==='android'&&ip&&TVD()&&window.hsN1&&window.hsN1.cur()==='tv') TVD().ping(ip).then(function(r){ if(ip!==tvIp()) return; if(r&&r.ok&&r.app==='hongsubtv'){ S.tvName=r.name||S.tvName; S.tvVer=String(r.ver||'old'); tvLan(true); } else tvLan(false); }).catch(function(){});
+  }catch(e){} setTimeout(run,4000); })();
