@@ -535,6 +535,31 @@ def do_khach_1299():
     do_xem_khach()
 
 
+def do_khach_1304():
+    """31/12/2026 10:49 (Nhi: "làm chính cho app đi, k cần làm nhánh riêng"): build 1304 (= release 1.0.872: the page no longer grows with the game sound, goes on
+    with the same console when iOS ends it) to the customers' TestFlight group. Only this build and this group; the App Store version stays as it is"""
+    want = '1304'
+    g = [g for g in call('GET', '/v1/apps/%s/betaGroups' % APP, params={'limit': 50})['data'] if g['attributes']['name'] == M['testflight']['group']]
+    b = call('GET', '/v1/builds', params={'filter[app]': APP, 'filter[version]': want, 'limit': 1})['data'][0]
+    if len(g) != 1 or b['attributes']['version'] != want or b['attributes']['processingState'] != 'VALID':
+        raise RuntimeError('khong dung nhom hoac ban')
+    vi = 'Bản mới: chơi lâu không còn bị tắt ngang vì đầy bộ nhớ. Nếu lỡ bị iPhone đóng giữa lúc chơi, app mở lại là có hình ngay, không mất kết nối với máy PS và tự dịch tiếp.'
+    en = 'Long games: the app no longer fills its memory with the sound of the game. If iOS still closes the page while playing, the picture is back at once, the console stays connected and the translation goes on.'
+    for loc, t in (('vi', vi), ('en-US', en)):
+        try:
+            upsert('/v1/builds/%s/betaBuildLocalizations' % b['id'], 'betaBuildLocalizations', 'build', 'builds', b['id'], {'locale': loc, 'whatsNew': t}, match={'locale': loc})
+        except Exception as e:
+            print('   ghi chu', loc, 'bo qua', e)
+    call('POST', '/v1/betaGroups/%s/relationships/builds' % g[0]['id'], {'data': [{'type': 'builds', 'id': b['id']}]})
+    try:
+        call('POST', '/v1/betaAppReviewSubmissions', {'data': {'type': 'betaAppReviewSubmissions', 'relationships': {'build': {'data': {'type': 'builds', 'id': b['id']}}}}})
+    except Exception as e:
+        print('   Apple da xem roi, khong can gui lai', e)
+    s = call('GET', '/v1/builds/%s/buildBetaDetail' % b['id'])['data']['attributes']
+    print('   BAN', want, json.dumps(s))
+    do_xem_khach()
+
+
 def do_xem_nop():
     """reads, changes nothing: the state of the App Store version and the build it holds"""
     for v in call('GET', '/v1/apps/%s/appStoreVersions' % APP, params={'limit': 3})['data']:
