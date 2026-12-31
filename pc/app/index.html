@@ -8090,7 +8090,7 @@ function eraseNew(){ var E={cv:document.createElement('canvas'),src:document.cre
 function eraseCv(){ if(!ER.cv){ ER.cv=document.createElement('canvas'); ER.cv.id='hsSubErase'; ER.cv.hidden=true; ER.cv.style.cssText='position:absolute;z-index:6;pointer-events:none'; ER.g=ER.cv.getContext('2d'); ER.sg=ER.src.getContext('2d',{willReadFrequently:true}); ER.mg=ER.mc.getContext('2d'); ER.fg=ER.fc.getContext('2d',{willReadFrequently:true}); } var c=coverEl(); if(ER.cv.parentNode!==c.parentNode) c.parentNode.insertBefore(ER.cv,c); return ER.cv; }
 function eraseStart(){ if(ER.bad>=3) return false; eraseCv(); if(!ER.on){ ER.on=true; ER.acc=null; ER.skip=0; } if(/class="wait"/.test(S.coverHtml||'')||!ER.acc) ER.young=2; eraseTick(); if(ER.bad>=3) return false; if(!ER.raf) ER.raf=requestAnimationFrame(eraseLoop); return true; }
 /* 27/12/2026: a new English line after a pause: its strokes go as soon as they are seen, not only once the line was read (at most 2.5 s without a Vietnamese line) */
-function eraseNew1(){ if(!subErase()||!coverAt()||!S.stream||S.cam||!S.subBox||Date.now()-S.subBox.at>60000||S.coverHtml||S.fs&&S.fs.on||!video.videoWidth) return; if(!ER.ahead||Date.now()-ER.ahead>2500) ER.ah0=Date.now(); ER.ahead=Date.now(); eraseStart(); }
+function eraseNew1(){ if(!subErase()||lagBig()||!coverAt()||!S.stream||S.cam||!S.subBox||Date.now()-S.subBox.at>60000||S.coverHtml||S.fs&&S.fs.on||!video.videoWidth) return; if(!ER.ahead||Date.now()-ER.ahead>2500) ER.ah0=Date.now(); ER.ahead=Date.now(); eraseStart(); }
 function eraseAh(){ return !S.coverHtml&&ER.ahead&&Date.now()-ER.ahead<2500&&Date.now()-(ER.ah0||0)<1600; }   /* 31/12: 1.6 s at most without a word over it */
 function eraseStop(){ ER.on=false; ER.acc=null; if(ER.raf){ cancelAnimationFrame(ER.raf); ER.raf=0; } if(ER.cv) ER.cv.hidden=true; }
 function eraseLoop(){ ER.raf=0; if(!ER.on) return; var c=document.getElementById('hsCoverBox');
@@ -8437,7 +8437,7 @@ function ertGo(){ if(ertCer()&&!ERT.t){ ERT.from=ERT.from||Date.now(); ERT.t=lat
 /* a new line is on the TV, or new strokes were seen: looked at now, not at the next turn */
 function ertNow(){ if(!ertWay()) return; if(ERT.t){ if(WT) WT.clear(ERT.t); else clearTimeout(ERT.t); ERT.t=0; } ERT.from=ERT.from||Date.now(); ERT.t=later(ertTick,1); }
 /* the subtitle area changed: the English is covered on the TV as soon as its strokes are found, the reading comes after */
-function ertNew(){ if(!S.subBox||!ertWay()) return; if(!ERT.ahead||Date.now()-ERT.ahead>3500) ERT.ah0=Date.now(); ERT.ahead=Date.now(); ERT.seen=0; ERT.cd=null; ertNow(); }
+function ertNew(){ if(!S.subBox||!ertWay()||!S.lastHtml&&subErase()&&lagBig()) return; if(!ERT.ahead||Date.now()-ERT.ahead>3500) ERT.ah0=Date.now(); ERT.ahead=Date.now(); ERT.seen=0; ERT.cd=null; ertNow(); }
 /* 27/12/2026 14:00 (shop, playing with the phone: "khi không có câu thoại nó vẫn gửi miếng che"; measured on 42 s of driving, signs and menus without a word
    said: a patch stood on the TV for 9 to 12 of them). Whatever moved or was bright in the subtitles' place was covered before it was read, and stayed up to 4 s.
    Letters stand still, the scene behind them moves: strokes nobody has read are covered when two looks find them at the same place. What the reader then
@@ -8736,7 +8736,9 @@ function coverVoice(c,html,vl){
   top=Math.max(b.t,Math.min(b.t+b.h-hh,top)); c.style.top=(oy+top)+'px';
   S.coverHtml=html; S.coverVl=vl;
 }
-function coverWait(){ if(coverAt()&&S.running){ clearTimeout(S.cwT); if(subErase()) S.cwT=setTimeout(function(){ if(/class="wait"/.test(S.coverHtml||'')&&!DLG.up) coverBack(); },2600);   /* 31/12/2026: the patch never stands alone for long */ coverShow('<span class="wait">&nbsp;</span>');   /* the English is hidden at once, the place stays empty until the Vietnamese comes (5/12/2026: no "•••") */   /* new English line: hide it while it is being translated */
+/* 31/12/2026 (shop: "nền còn quá lộ ở phần thoại"): where a line takes a second and more to come (an AI translates it), what was erased stood bare all that time. There the English stays until its Vietnamese is ready, both change at once. Lines out of the store come at once: as before */
+function lagBig(){ var a=(S.speed||[]).slice(-5).map(function(x){ return x.ms; }).sort(function(x,y){ return x-y; }); return a.length>=2&&a[a.length>>1]>950; }
+function coverWait(){ if(coverAt()&&S.running&&subErase()&&lagBig()&&!DLG.up){ eraseStop(); var c9=document.getElementById('hsCoverBox'), b9=document.getElementById('hsSubBand'); if(c9) c9.hidden=true; if(b9) b9.hidden=true; S.coverHtml=''; S.coverVl=null; ER.ahead=0; if(S.lastHtml&&(tvIp()||tvCode().length>=4)) try{ tvSend({kind:'clr',vi:'',sid:S.tvSid||0}).catch(function(){}); }catch(e){} return; } if(coverAt()&&S.running){ clearTimeout(S.cwT); if(subErase()) S.cwT=setTimeout(function(){ if(/class="wait"/.test(S.coverHtml||'')&&!DLG.up) coverBack(); },2600);   /* 31/12/2026: the patch never stands alone for long */ coverShow('<span class="wait">&nbsp;</span>');   /* the English is hidden at once, the place stays empty until the Vietnamese comes (5/12/2026: no "•••") */   /* new English line: hide it while it is being translated */
   /* on the TV too, the moment the English appears (12/2026: "làm mờ chữ phụ đề gốc hoàn toàn khi xuất hiện"): before,
      the TV hid it only when the Vietnamese came, so each new English line stayed readable for a moment */
   if(coverOn()&&(tvIp()||tvCode().length>=4)) try{ tvSend({vi:'\u200b',en:'',who:'',speak:false}).catch(function(){}); ertGo(); }catch(e){} } }
