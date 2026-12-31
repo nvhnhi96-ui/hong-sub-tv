@@ -26,7 +26,7 @@
     var d=document.createElement('div'); d.className='b1'; d.id=id; d.setAttribute('role','dialog'); d.setAttribute('aria-modal','true'); d.innerHTML='<div class="in">'+html+'</div>';
     document.body.appendChild(d); d.close=function(){ d.remove(); };
     d.addEventListener('click',function(e){ var b=e.target.closest('[data-do]'); if(!b) return; var k=b.dataset.do;
-      if(k==='back') d.close(); else if(k==='rt') privacy(); else if(k==='nm') sources(); else if(k==='gui') consent(true); else if(k==='pack') pack(); else if(b.dataset.url) window.open(b.dataset.url,'_blank','noopener'); else if(wire) wire(k,b,d); });
+      if(k==='back') d.close(); else if(k==='rt') privacy(); else if(k==='nm') sources(); else if(k==='gui') consent(true); else if(k==='pack') pack(); else if(k==='ids'){ var t9='Mã app Hóng Sub: '+(window.hsN&&window.hsN.ids?window.hsN.ids():''), e9=b.querySelector('small'); try{ navigator.clipboard.writeText(t9).then(function(){ e9.textContent='Đã chép'; },function(){ e9.textContent=t9.replace(/^.*: /,''); }); }catch(x){ e9.textContent=t9.replace(/^.*: /,''); } } else if(b.dataset.url) window.open(b.dataset.url,'_blank','noopener'); else if(wire) wire(k,b,d); });
     return d; }
   function rows(a){ return '<div class="bx">'+a.map(function(x){ return '<div class="p"><b>'+x[0]+'</b><span>'+x[1]+'</span></div>'; }).join('')+'</div>'; }
   function grp(t,a){ return '<div class="g">'+t+'</div>'+rows(a); }
@@ -77,21 +77,23 @@
   function privacy(){
     page('b1Rt',BACK+'<h1>Chính sách riêng tư</h1><p class="lead">Không cần tạo tài khoản Hóng Sub. Không quảng cáo, không theo dõi bạn, không bán dữ liệu.</p>'
       +grp('Gửi đi khi bạn đồng ý',[
-        ['Máy chủ Hóng Sub','Câu phụ đề tiếng Anh, câu đã dịch, tên nhân vật và tên game. Dùng để tìm câu có sẵn, và lưu câu do Gemini hoặc Groq dịch vào kho chung: người chơi khác cùng game có thể thấy câu đó, không thấy bạn là ai. Tắt riêng phần góp trong Cài đặt nâng cao. Kèm một mã ngẫu nhiên do app tự tạo, không phải số máy hay tài khoản của bạn.'],
+        ['Máy chủ Hóng Sub','Câu phụ đề tiếng Anh, câu đã dịch, tên nhân vật và tên game. Dùng để tìm câu có sẵn, và lưu câu do Gemini hoặc Groq dịch vào kho chung: người chơi khác cùng game có thể thấy câu đó, không thấy bạn là ai. Tắt riêng phần góp trong Cài đặt nâng cao. Máy chủ cũng đếm câu nào đã gặp trong từng game để biết game nào cần dịch thêm. Kèm một mã ngẫu nhiên do app tự tạo, không phải số máy hay tài khoản của bạn.'],
         ['Đọc to trên TV','Chỉ khi bạn chọn đọc trên TV: TV đọc bằng giọng của TV. TV LG, Samsung không có giọng Việt thì TV gửi câu tiếng Việt tới Google để lấy tiếng đọc.'],['Chuyển phụ đề lên TV','Khi iPhone và TV không nối thẳng được, chữ phụ đề đi qua máy chủ Hóng Sub tới TV của bạn và không được lưu lại.'],
-        ['Google Gemini, Groq','Câu phụ đề cần dịch, tên nhân vật và ghi chú của bạn, không kèm hình. Chỉ khi bạn tự nhập mã và bật cho phép. Hai bên này xử lý theo chính sách của họ.'],
+        ['Google Gemini, Groq','Câu phụ đề cần dịch, tên nhân vật và ghi chú của bạn, không kèm hình. Chỉ khi bạn tự nhập mã và bật cho phép. Chữ gửi thẳng bằng mã của bạn nên theo thỏa thuận giữa bạn và họ, không theo chính sách này. Gói Gemini miễn phí: Google có thể dùng nội dung để cải thiện sản phẩm và có thể có người xem lại. Groq cho biết không dùng nội dung để huấn luyện, có thể ghi tạm tối đa 30 ngày khi xử lý sự cố. Đừng gửi điều riêng tư.'],
         ['Thống kê ẩn danh','Mỗi ngày một lần: loại máy, phiên bản app, mã ngẫu nhiên và đã nối máy tới bước nào. Không kèm tên bạn hay câu thoại.'],
         ['Báo lỗi tự động','Khi không nối được máy hoặc app TV bị lỗi: đời máy, phiên bản, mã TV, mã lỗi và hoạt động gần nhất của app, có thể gồm vài câu phụ đề vừa đọc. Không kèm hình. App trên TV theo đúng lựa chọn này.']])
       +grp('Chỉ gửi khi bạn bấm',[
         ['Gửi lỗi cho shop','Đời máy, phiên bản, cài đặt, hoạt động gần nhất của app, và một ảnh nhỏ hình game nếu bạn cho kèm. Mã Gemini, Groq được che.'],
+        ['Báo câu dịch','Câu tiếng Anh, câu dịch, tên game và lý do bạn chọn, để shop xem và gỡ khỏi kho chung.'],
         ['Cài app lên TV Samsung','Bạn đăng nhập tài khoản Samsung trên trang của Samsung để xin chứng chỉ cho TV. Hóng Sub không thấy mật khẩu.']])
       +grp('Không rời khỏi iPhone',[
         ['Hình và tiếng của game','App đọc chữ ngay trên iPhone, không lưu.'],
         ['Tài khoản PlayStation Network','Bạn đăng nhập trên trang của Sony. App chỉ giữ mã kết nối trên iPhone, không đọc và không lưu mật khẩu.'],
         ['Câu đã dịch khi bạn chơi','App lưu trên iPhone để lần sau hiện nhanh hơn. Xóa được trong Cài đặt nâng cao.'],['Cài đặt và mã bạn nhập','Chỉ lưu trên iPhone này. Xóa app là xóa hết.']])
       +grp('App tải về',[['Danh sách game, từ điển, bản cài app TV','App tải các tệp dùng chung từ GitHub, jsDelivr và máy chủ Hóng Sub. Như mọi trang web, các máy chủ này thấy địa chỉ mạng của bạn. App không gửi kèm gì về bạn.']])
-      +'<div class="g">Quyền của bạn</div><div class="bx"><button class="go" type="button" data-do="gui">Đổi ý về dữ liệu gửi đi<small>'+(G.srv()?'Đồng ý gửi':'Không gửi')+'</small></button><button class="go" type="button" data-do="u" data-url="https://t.me/honggamesub">Hỏi hoặc nhờ xóa dữ liệu<small>Telegram</small></button></div>'
-      +'<p class="lead">Không dành riêng cho trẻ em dưới 13 tuổi và không cố ý thu thập dữ liệu của trẻ em.</p><p class="lead">Cập nhật 29/12/2026. Hóng Game Store, 754 Hùng Vương, P. Ngã Bảy, TP Cần Thơ. Điện thoại 0949.099.992.</p>');
+      +grp('Lưu bao lâu, ai giữ',[['Thống kê ẩn danh','Khoảng 180 ngày.'],['Câu trong kho chung, số đếm câu đã gặp','Không có thời hạn, vì là kho dịch dùng chung. Mã ngẫu nhiên được mã hóa một chiều trước khi lưu cùng.'],['Báo lỗi','Shop giữ để sửa lỗi, chưa có hạn tự xóa. Bạn nhờ thì shop xóa.'],['Nơi lưu','Máy chủ của Hóng Sub đặt tại Cloudflare và nhà cung cấp máy chủ của honggame.store. Họ chỉ lưu và chuyển dữ liệu thay cho Hóng Sub, Hóng Sub chịu trách nhiệm bảo vệ dữ liệu ở đó như chính sách này. Máy chủ có thể ghi địa chỉ mạng lúc nhận để chống phá hoại.']])
+      +'<div class="g">Quyền của bạn</div><div class="bx"><button class="go" type="button" data-do="gui">Đổi ý về dữ liệu gửi đi<small>'+(G.srv()?'Đồng ý gửi':'Không gửi')+'</small></button><button class="go" type="button" data-do="u" data-url="https://t.me/honggamesub">Hỏi hoặc nhờ xóa dữ liệu<small>Telegram</small></button><button class="go" type="button" data-do="ids">Chép mã app để nhờ xóa<small id="b1Ids">Chép</small></button></div><p class="lead">Nhắn shop kèm mã app, shop xóa thống kê và báo lỗi gắn với mã đó.</p>'
+      +'<p class="lead">Không dành riêng cho trẻ em dưới 13 tuổi và không cố ý thu thập dữ liệu của trẻ em.</p><p class="lead">Cập nhật 31/12/2026. Hóng Game Store, 754 Hùng Vương, P. Ngã Bảy, TP Cần Thơ. Điện thoại 0949.099.992.</p>');
   }
   /* ---- open source ---- */
   function sources(){

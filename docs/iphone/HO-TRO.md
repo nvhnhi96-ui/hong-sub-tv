@@ -10,10 +10,11 @@
 Chưa có máy ở gần: bấm "Xem thử, chưa cần máy chơi game".
 
 ## Hay gặp
-- **Không thấy máy:** kiểm tra hai thiết bị chung Wi-Fi, máy đang bật hoặc ở chế độ nghỉ, và Hóng Sub được phép dùng Mạng cục bộ (Cài đặt của iPhone, mục Hóng Sub).
+- **Không thấy máy:** kiểm tra hai thiết bị chung Wi-Fi, máy đang bật (đang nghỉ thì bấm nút PS trên tay cầm), và Hóng Sub được phép dùng Mạng cục bộ (Cài đặt của iPhone, mục Hóng Sub).
 - **Có hình nhưng không có chữ Việt:** bật phụ đề tiếng Anh trong game, rồi kéo khung vào đúng chỗ phụ đề.
 - **Chưa dịch được:** tải gói tiếng Việt của Apple khi app hỏi (cần iOS 18 trở lên).
 - **Chữ không lên TV:** mở app Hóng Sub trên TV và nhập đúng mã TV trong app iPhone.
+- **Câu dịch sai hoặc phản cảm:** Cài đặt, Hỗ trợ, báo lỗi, bấm "Báo câu dịch sai hoặc phản cảm" rồi chọn câu.
 
 [Chính sách riêng tư](RIENG-TU.md) · [Mã nguồn mở](../../NGUON-MO.md)
 
