@@ -1111,8 +1111,56 @@ function pixelsRot(src,r,dw,dh){
    an English line with only one or two such letters gets them plain again; a line with many (Vietnamese) keeps them */
 function deSpeck(t){ if(recLang) return t; var acc=t.match(/[À-ÖØ-öø-ÿĀ-ž]/g); if(!acc||acc.length>2) return t; var L=(t.match(/[A-Za-z]/g)||[]).length; if(L<6) return t;
   return t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').normalize('NFC'); }
+/* ---- the buttons of a line, seen in the picture (31/12/2026, shop, Sifu's list of moves: "có quá nhiều lỗi sai trong 1 ảnh") ----
+   The reader reads a line with everything that stands in it: a button beside a label came out as a letter of it ("1 Throw Weapon" beside R1, "Hold Focus L" beside L2, "+O Takedown", "O X After Parry"), the store did not know
+   such a text, and the patch over "its" words took the button away; two labels far apart in one box ("...stunned opponent      Photo Mode") were one sentence. The line's own picture tells: the ink stands in pieces along it; a piece as
+   wide as it is tall that is filled, or much taller than the letters, is a button. d: the line at 48 points high. Returns the pieces [{a,b: from, to; t,u: top, foot; ic: a button}] and hm, how tall the letters are; null: no plain ground here */
+function inkRuns(d,W,H){
+  var med=new Float32Array(W*3), y0=4, y1=H-4, n=y1-y0, c, y, k, v=[], j;
+  for(c=0;c<W;c++) for(k=0;k<3;k++){ v.length=0; for(y=y0;y<y1;y+=2) v.push(d[(y*W+c)*4+k]); v.sort(function(p,q){ return p-q; }); med[c*3+k]=v[v.length>>1]; }
+  var bg=new Float32Array(W*3), st=6; for(c=0;c<W;c+=st) for(k=0;k<3;k++){ v.length=0; for(j=Math.max(0,c-84);j<Math.min(W,c+84);j+=3) v.push(med[j*3+k]); v.sort(function(p,q){ return p-q; }); var m=v[v.length>>1]; for(j=c;j<Math.min(W,c+st);j++) bg[j*3+k]=m; }
+  var D=new Uint8Array(W*H), hi=new Int32Array(256), i; for(y=0;y<H;y++) for(c=0;c<W;c++){ i=(y*W+c)*4; var q=Math.max(Math.abs(d[i]-bg[c*3]),Math.abs(d[i+1]-bg[c*3+1]),Math.abs(d[i+2]-bg[c*3+2])); D[y*W+c]=Math.min(255,q); if(y>=y0&&y<y1) hi[D[y*W+c]]++; }
+  var ct=255, s=0; for(;ct>0;ct--) if((s+=hi[ct])>W*n*0.008) break; if(ct<60) return null; var nz=0; for(s=0;nz<255;nz++) if((s+=hi[nz])>W*n*0.5) break; var th=Math.max(26,Math.min(48,ct*0.3),Math.min(60,nz*3)), R=[], cur=null;
+  for(c=0;c<W;c++){ var a=0; for(y=2;y<H-2;y++) if(D[y*W+c]>th) a++; if(a>=2){ if(cur&&c-cur.b<=2) cur.b=c; else R.push(cur={a:c,b:c}); } }
+  if(!R.length) return null; var hs=[], tw=0;
+  R=R.filter(function(r){ r.t=H; r.u=-1; var f=0; for(y=1;y<H-1;y++){ var g=0; for(c=r.a;c<=r.b;c++) if(D[y*W+c]>th) g++; if(g){ if(y<r.t) r.t=y; r.u=y; } f+=g; } r.w=r.b-r.a+1; r.h=r.u-r.t+1; r.f=f/(r.w*r.h); return r.h>=3; });
+  R.forEach(function(r){ if(r.f<0.62&&r.h>=8&&(r.w>r.h*1.15||r.h<H*0.62)){ hs.push([r.h,r.w]); tw+=r.w; } }); if(!hs.length) return null; hs.sort(function(p,q){ return p[0]-q[0]; }); s=0; var hm=hs[hs.length-1][0]; for(i=0;i<hs.length;i++) if((s+=hs[i][1])>=tw/2){ hm=hs[i][0]; break; }
+  for(i=0;i<R.length-1;i++){ var p9=R[i], q9=R[i+1], w9=q9.b-p9.a+1, t9=Math.min(p9.t,q9.t), h9=Math.max(p9.u,q9.u)-t9+1; if(q9.a-p9.b<=5&&h9>=hm*1.42&&w9/h9>0.4&&w9/h9<1.5&&Math.max(p9.h,q9.h)>hm*1.2){ R.splice(i,2,{a:p9.a,b:q9.b,t:t9,u:t9+h9-1,w:w9,h:h9,f:(p9.f*p9.w*p9.h+q9.f*q9.w*q9.h)/(w9*h9)}); i=Math.max(-1,i-2); } }   /* the arms of a cross, a stick with its arrows: one button */
+  R.forEach(function(r){ var z=r.w/r.h; r.ic=z>0.3&&z<0.48&&r.f>=0.7&&r.h>=hm*1.6||z>0.42&&z<2.3&&(r.f>=0.6&&r.h>=hm*0.82&&r.w>=hm*0.72||z<1.7&&r.h>=hm*1.42&&r.w>=hm*1.15); });
+  if(window.__brdbg) window.__brdbg.push({hm:hm,ct:ct,th:th,sl:0,R:R.map(function(r){ return [r.a,r.b,r.t,r.u,+r.f.toFixed(2),r.ic?1:0]; })});
+  var lo=[], sl=0; R.forEach(function(r){ if(r.ic) return; for(c=r.a;c<=r.b;c++) for(y=H-2;y>0;y--) if(D[y*W+c]>th){ lo.push([c,y]); break; } }); if(lo.length>16){ var hf=lo.length>>1, me=function(a){ var q=a.map(function(e){ return e[1]; }).sort(function(p,q){ return p-q; }); return q[q.length>>1]; }, mx=function(a){ return a.reduce(function(p,e){ return p+e[0]; },0)/a.length; }, A=lo.slice(0,hf), B=lo.slice(hf); sl=(me(B)-me(A))/Math.max(1,mx(B)-mx(A)); if(lo.length<hm*4&&Math.abs(sl)<0.12) sl=0; }   /* sl: how the feet of the letters rise or fall */
+  if(window.__brdbg) window.__brdbg[window.__brdbg.length-1].sl=sl;
+  return {R:R,hm:hm,sl:sl}; }
+var BTN_ON=/^(press|hold|tap|push|use|click|mash|hit|pull|move|flick|tilt|swipe|release|repeatedly|and|or|with|the|to|then|button|buttons|using|via|by|on|\+)$/i;   /* a sentence goes on over a button after these */
+/* the line without the buttons that stand beside its words, cut where a button or a wide empty stretch parts two labels. null: nothing to do; else [{t: text, a, b: from, to (points of the line)}] */
+function btnParts(s,at,T,d,W,H){
+  var K=inkRuns(d,W,H); if(window.__brdbg) window.__brdbg.push({s:s,K:K,W:W,px:at.map(function(v){ return v==null?-1:Math.round((v+0.5)/T*W); })}); if(!K) return null; var R=K.R, hm=K.hm, n=s.length, px=[], i, seg=[], cur=null, did=false, wd=function(t){ return t.replace(/[^A-Za-z\u00c0-\u1ef9]/g,''); };
+  for(i=0;i<n;i++) px.push(at[i]!=null?(at[i]+0.5)/T*W:-1);
+  var own=function(x){ var best=-1, bd=Math.max(9,hm*0.9); for(var q=0;q<R.length;q++){ var e=x<R[q].a?R[q].a-x:x>R[q].b?x-R[q].b:0; if(e<bd){ bd=e; best=q; } } return best; };
+  /* a word that would be a "button": a filled piece the reader sees two or more letters in ("R1" is one, "GO" on a stamp is not) stays words unless it is a button's name */
+  var in9=R.map(function(){ return ''; }); for(i=0;i<n;i++) if(px[i]>=0&&/\S/.test(s[i])){ var o=own(px[i]); if(o>=0) in9[o]+=s[i]; }
+  R.forEach(function(r,q){ if(r.ic&&wd(in9[q]).length>=2&&!/^\(?([LR][123Il|S]?|[LR][123]?[LR]?[123]?|OPTIONS|SHARE|CREATE|TOUCHPAD|PS)\)?$/i.test(in9[q])) r.ic=false; });
+  /* a filled letter of a bold word ("Hold", the M of "MOVES") stands close to the letters of its own word */
+  var re9=/\S+/g, m9; while((m9=re9.exec(s))){ if(wd(m9[0]).length<3) continue; var p0=-1; for(i=m9.index;i<m9.index+m9[0].length;i++){ var o2=px[i]>=0?own(px[i]):-1; if(o2<0||o2===p0) continue; if(p0>=0&&R[o2].a-R[p0].b<hm*0.4){ R[o2].ic=false; R[p0].ic=false; } p0=o2; } }
+  /* the pieces in order: words (their letters) and buttons; a sign between two buttons ("+") goes with them */
+  var last=-1; R.forEach(function(r,q){ var gap=last>=0?r.a-R[last].b:0, sg=!r.ic&&!/[A-Za-z0-9\u00c0-\u1ef9]/.test(in9[q])&&r.w<hm*1.3&&r.h<hm*1.1; last=q; if(sg&&(q&&R[q-1].ic||q+1<R.length&&R[q+1].ic)){ if(cur&&cur.ic){ cur.q.push(q); return; } seg.push(cur={ic:1,sg:1,q:[q],gap:gap}); return; }
+    if(cur&&!!cur.ic===!!r.ic&&(r.ic||gap<hm*2.6)){ cur.q.push(q); return; } seg.push(cur={ic:r.ic?1:0,q:[q],gap:gap}); });
+  if(seg.length<2) return null;
+  var tx=function(g){ var t='', lx=null, lq=-1; for(var k=0;k<n;k++){ if(px[k]<0) continue; if(!/\S/.test(s[k])){ if(t) t+=s[k]; continue; } var o=own(px[k]); if(o>=0&&g.q.indexOf(o)<0) continue; if(o<0&&(px[k]<R[g.q[0]].a-hm*0.6||px[k]>R[g.q[g.q.length-1]].b+hm*0.9)) continue; if(t&&/\S$/.test(t)&&lq>=0&&o>lq&&R[o].a-R[lq].b>hm*0.42&&(/[A-Za-z]$/.test(t)&&/\d/.test(s[k])||/[a-z]$/.test(t)&&/[A-Z]/.test(s[k]))) t+=' '; t+=s[k]; if(o>=0) lq=o; } return t.replace(/\s+/g,' ').trim(); };
+  seg.forEach(function(g){ var t0=H, u0=0; g.q.forEach(function(q){ t0=Math.min(t0,R[q].t); u0=Math.max(u0,R[q].u); }); g.m=(t0+u0)/2; g.hm=hm; g.t=g.ic?'':tx(g); g.a=R[g.q[0]].a; g.b=R[g.q[g.q.length-1]].b; }); var W9=seg.filter(function(g){ return !g.ic&&wd(g.t).length>=2; }); if(!W9.length) return null;
+  /* a sentence runs over the button (its left ends in "press", its right goes on in small letters): the line stays whole there */
+  var out=[], c=null; for(i=0;i<seg.length;i++){ var g=seg[i]; if(g.ic) continue; if(wd(g.t).length<2&&!/\d/.test(g.t)){ did=true; continue; }
+    if(c){ var mid=seg.slice(c.i1+1,i).some(function(x){ return x.ic; }), lw=(c.t.split(' ').pop()||''), on=BTN_ON.test(lw.replace(/[^A-Za-z+]/g,''))||/^[a-z(,.]/.test(g.t)||/[,\u2026]$/.test(c.t); if(on){ if(mid) return null; c.t+=' '+g.t; c.b=g.b; c.i1=i; continue; } did=true; }
+    c={t:g.t,a:g.a,b:g.b,i0:i,i1:i,m:g.m,hm:hm}; out.push(c); }
+  if(!out.length) return null; var f=out[0], z=out[out.length-1];
+  if(f.i0>0&&seg.slice(0,f.i0).some(function(x){ return x.ic; })){ if(/^[a-z]/.test(f.t)) return null; did=true; }
+  if(z.i1<seg.length-1&&seg.slice(z.i1+1).some(function(x){ return x.ic; })){ if(BTN_ON.test(z.t.split(' ').pop().replace(/[^A-Za-z+]/g,''))) return null; did=true; }
+  if(!did) return null; out.forEach(function(g){ var l=-1, r=-1; for(var k=0;k<R.length;k++) if(R[k].ic){ if(R[k].b<g.a&&g.a-R[k].b<hm*3) l=k; if(r<0&&R[k].a>g.b&&R[k].a-g.b<hm*3) r=k; } g.L=l>=0?[R[l].a,R[l].b,(R[l].t+R[l].u)/2,R[l].h/2]:null; g.R=r>=0?[R[r].a,R[r].b,(R[r].t+R[r].u)/2,R[r].h/2]:null; });   /* the buttons beside it: their edges */
+  return out; }
 async function recognize(src,b,icons,lane){
   var IH=48, IW=Math.min(1600,Math.max(48,Math.ceil(IH*b.w/b.h/8)*8));
+  /* a button beside a word, taller than the word, made the two together look like a turned line ("Taunt 1" and its cross, "Dodge" and R2): the words' own feet tell */
+  if(b.rot&&icons&&Math.abs(b.rot.a)<0.1) try{ var K0=inkRuns(pixels(src,b.x,b.y,b.w,b.h,IW,IH),IW,IH); if(window.__brdbg) window.__brdbg.push({s:'ROT '+b.x+' '+b.rot.a,K:K0}); if(K0&&K0.R.some(function(r){ return r.ic; })&&Math.abs(K0.sl)<Math.max(0.02,Math.abs(b.rot.a)*0.6)) b.rot=null; }catch(e){}
   if(b.rot) icons=false;   /* a turned line: the words only */
   var d=b.rot?pixelsRot(src,b.rot,IW,IH):pixels(src,b.x,b.y,b.w,b.h,IW,IH), n=IW*IH, nr=null, cs=chars, T, C, p, o;
   if(NX||nxDowning){ nr=await nxAsk(lane,{c:'rec',k:rec,d:d,w:IW,h:IH}); if(!nr) cs=chars; }
@@ -1131,6 +1179,7 @@ async function recognize(src,b,icons,lane){
     if(best!==0&&best!==last){ var ch=cs[best]||''; s+=ch; for(var q=0;q<ch.length;q++) at.push(j); conf+=bv; m++; }
     last=best;
   }
+  if(icons&&T&&!b.rot&&s){ var P9=null; try{ P9=btnParts(s,at,T,d,IW,IH); }catch(e){} if(P9){ var kx=b.w/IW, L9=P9.map(function(g){ var a=b.x+g.a*kx, z=b.x+(g.b+1)*kx, pd=b.h*0.14, hh=g.hm/IH*b.h*1.9, mm=b.y+(g.m+0.5)/IH*b.h; if(b.h>hh*1.12){ pd=hh*0.14; }else{ hh=b.h; mm=b.y+b.h/2; } var ky=b.h/IH, bx=function(q){ return q&&[b.x+q[0]*kx,b.x+(q[1]+1)*kx,b.y+q[2]*ky,q[3]*ky]; }; return {bL:bx(g.L),bR:bx(g.R),y:mm-hh/2,h:hh,text:deSpeck(g.t),conf:m?conf/m:0,x:a-pd,w:z-a+pd*2,x0:a-pd*0.5,x1:z+pd*0.5,slots:[]}; }).filter(function(g){ return g.text; }); if(L9.length) return Object.assign({parts:L9},L9[0]); } }
   /* where the words start: a button icon before the text ("△ Hold to Charge") is read as a stray letter or not at all,
      so the first real word (2+ letters, not a button name) tells where the original text really begins */
   var x0=null, re=/\S+/g, mt, cut=0;
@@ -1309,6 +1358,8 @@ function blockUp(items,wide,src){
            between two short labels that are not a sentence ("Press ◉ to sprint" stays one text) cuts them apart */
         var noI=function(t){ return String(t||'').replace(/\uE000/g,'').trim(); }, sent=function(t){ return /\b(press|hold|tap|use|to|or|and|while|with)\b/i.test(noI(t)); };
         if(cut==null&&gp>=hh*0.4&&(/\uE000\s*$/.test(last.text)||/^\s*\uE000/.test(it.text))&&noI(last.text).length>=2&&noI(it.text).length>=2&&labelish(noI(last.text))&&labelish(noI(it.text))&&!sent(last.text)&&!sent(it.text)) cut=(last.x+last.w+it.x)/2;
+        /* 31/12/2026: a sentence of one column and a label of the next ("After Parry or on stunned opponent      Photo Mode") */
+        if(cut==null&&gp>=hh*1.9&&labelish(noI(it.text))&&/^[A-Z0-9]/.test(noI(it.text))&&noI(last.text).length>=3&&!/\uE000/.test(last.text.slice(-1)+it.text.charAt(0))&&!BTN_ON.test(noI(last.text).split(' ').pop())) cut=(last.x+last.w+it.x)/2;
         if(cut!=null){ last.cr=cut; it.cl=cut; break; }
         if(gp<0) dedupEdge(last,it);
         hit=L; break; } }
@@ -1324,7 +1375,7 @@ function blockUp(items,wide,src){
     var x0=null; for(var q=0;q<L.parts.length;q++){ if(L.parts[q].x0!=null){ x0=L.parts[q].x0; break; } if(hw(L.parts[q].text)){ if(q) x0=L.parts[q].x; break; } }
     var x1=null; for(var q1=L.parts.length-1;q1>=0;q1--){ if(L.parts[q1].x1!=null){ x1=L.parts[q1].x1; break; } if(hw(L.parts[q1].text)){ if(q1<L.parts.length-1) x1=L.parts[q1].x+L.parts[q1].w; break; } }
     var rt=L.parts.length===1?L.parts[0].rot:null;
-    return {rot:rt,text:L.parts.map(function(p){return p.text;}).join(' ').replace(/\s+/g,' ').trim(),conf:L.parts.reduce(function(a,p){return a+p.conf*p.text.length;},0)/Math.max(1,tl),x:x,y:L.y,w:x2-x,h:L.h,x0:x0,x1:x1,cl:L.parts[0].cl,cr:L.parts[L.parts.length-1].cr,icons:[].concat.apply([],L.parts.map(function(p){ return p.icons||[]; }))};
+    return {bt:L.parts.length===1&&L.parts[0].bt?1:0,bL:L.parts[0].bL,bR:L.parts[L.parts.length-1].bR,rot:rt,text:L.parts.map(function(p){return p.text;}).join(' ').replace(/\s+/g,' ').trim(),conf:L.parts.reduce(function(a,p){return a+p.conf*p.text.length;},0)/Math.max(1,tl),x:x,y:L.y,w:x2-x,h:L.h,x0:x0,x1:x1,cl:L.parts[0].cl,cr:L.parts[L.parts.length-1].cr,icons:[].concat.apply([],L.parts.map(function(p){ return p.icons||[]; }))};
   }).filter(function(l){return l.text;});
   lines.sort(function(a,b){return a.y-b.y;});
   var blocks=[];
@@ -1347,7 +1398,7 @@ function blockUp(items,wide,src){
   return blocks.map(function(b){
     var tl=b.lines.reduce(function(a,l){return a+l.text.length;},0);
     var xs=b.lines.map(function(l){ return l.x0; }).filter(function(v){ return v!=null; });
-    return {rot:rotUnion(b.lines),ls:b.lines.map(function(l){ return {x:l.x,y:l.y,w:l.w,h:l.h,x0:l.x0,x1:l.x1,cl:l.cl,cr:l.cr,rot:l.rot}; }),x:b.x,y:b.y,w:b.w,h:b.h,x0:xs.length?Math.min.apply(null,xs):null,n:b.lines.length,lh:b.h/b.lines.length,text:b.lines.map(function(l){return l.text;}).join('\n'),conf:b.lines.reduce(function(a,l){return a+l.conf*l.text.length;},0)/Math.max(1,tl),icons:[].concat.apply([],b.lines.map(function(l){ return l.icons||[]; }))};
+    return {rot:rotUnion(b.lines),ls:b.lines.map(function(l){ return {bt:l.bt,bL:l.bL,bR:l.bR,x:l.x,y:l.y,w:l.w,h:l.h,x0:l.x0,x1:l.x1,cl:l.cl,cr:l.cr,rot:l.rot}; }),x:b.x,y:b.y,w:b.w,h:b.h,x0:xs.length?Math.min.apply(null,xs):null,n:b.lines.length,lh:b.h/b.lines.length,text:b.lines.map(function(l){return l.text;}).join('\n'),conf:b.lines.reduce(function(a,l){return a+l.conf*l.text.length;},0)/Math.max(1,tl),icons:[].concat.apply([],b.lines.map(function(l){ return l.icons||[]; }))};
   });
 }
 /* the turned rectangle around all the lines of a block, when they are all turned the same way */
@@ -1378,7 +1429,7 @@ function rkPix(src,x,y,w,h){
     if(hi<50) return null; var lo=hi*0.45, q=1/(hi-lo); for(i=0;i<n;i++){ v=(g[i]-lo)*q; g[i]=v<0?0:v>1?1:v; }   /* only the letters count, not the scenery behind them */
     return {g:g,hi:hi,w:w,h:h}; };
 }
-function rkPut(src,b,r){
+function rkPut(src,b,r){ if(r.parts) return;
   if(!r.text||r.conf<0.9||b.rot||r.text.replace(/[^A-Za-zÀ-ỹ0-9]/g,'').length<5||b.h<10||b.x<1.5||b.y<1.5||b.x+b.w>src.width-1.5||b.y+b.h>src.height-1.5) return;   /* a line cut by the edge of the area is read again in the wider strip */
   var k=28/b.h, w=Math.min(1600,Math.round(b.w*k)), h=28, p=rkPix(src,b.x,b.y,w,h)(k); if(!p) return;
   var two=r.conf>=0.96||RK.some(function(e){ return e.text===r.text; });   /* read less surely: only after a second look found the same words */
@@ -1420,12 +1471,21 @@ function lmFind(src,b,m){
     var r=rkSame(e,p,tx,ty); if(!(r.n>=3&&r.avg>0.93&&r.min>0.82)) return null;
     e.at=now; LMS.hit++; var x0=e.d0!=null?(e.vx+e.d0-m.x)/m.k:null, x1=e.d1!=null?(e.vx+e.d1-m.x)/m.k:null; return {text:e.text,conf:e.conf,x0:x0,x1:x1,slots:[],known:true}; }
   return null; }
-function lmPut(src,b,r,m){
+function lmPut(src,b,r,m){ if(r.parts) return;
   LMS.rd++; if(b.rot||!r.text||r.conf<0.9||/\d|\uE000/.test(r.text)||(r.slots&&r.slots.length)||r.text.replace(/[^A-Za-zÀ-ỹ]/g,'').length<3||b.h<9) return;
   var P=LMP+1, k=28/b.h; if(b.x<P/k||b.y<P/k||b.x+b.w>src.width-P/k||b.y+b.h>src.height-P/k) return;   /* a line cut by the edge of the piece */
   var w=Math.min(1600,Math.round(b.w*k)), p=rkPix(src,b.x,b.y,w,28)(k); if(!p) return; var vx=m.x+b.x*m.k, vy=m.y+b.y*m.k, vw=b.w*m.k, vh=b.h*m.k, now=Date.now();
   LM=LM.filter(function(e){ return now-e.at<30000&&!(Math.abs(e.vy+e.vh/2-vy-vh/2)<Math.min(e.vh,vh)*0.5&&Math.min(e.vx+e.vw,vx+vw)-Math.max(e.vx,vx)>Math.min(e.vw,vw)*0.4); });
   LM.push({text:r.text,conf:r.conf,d0:r.x0!=null?(r.x0-b.x)*m.k:null,d1:r.x1!=null?(r.x1-b.x)*m.k:null,k:k/m.k,w:w,h:28,vx:vx,vy:vy,vw:vw,vh:vh,g:p.g,hi:p.hi,at:now,t0:now,lang:recLang}); if(LM.length>70) LM.shift(); }
+/* two boxes of one line with letters left out between them ("After Parry or on" ... "unned opponent": over a cloud the finder of the lines lost "st"): one box again */
+function boxJoin(src,B){ try{ B=B.slice().sort(function(a,b){ return a.x-b.x; }); for(var i=0;i<B.length;i++){ var a=B[i]; if(a.rot) continue; for(var j=0;j<B.length;j++){ var c=B[j]; if(c===a||c.rot||c.x<a.x+a.w*0.6) continue; var h=Math.min(a.h,c.h), gp=c.x-a.x-a.w; if(Math.abs(a.y+a.h/2-c.y-c.h/2)>h*0.25||Math.max(a.h,c.h)>h*1.5||gp<h*0.12||gp>h*2.2||a.w<h*2||c.w<h*2) continue;
+      var x0=Math.max(0,a.x+a.w-h*2), x1=Math.min(src.width,c.x+h*2), y0=Math.max(0,Math.min(a.y,c.y)), hh=Math.max(a.y+a.h,c.y+c.h)-y0, W=Math.max(48,Math.round(48*(x1-x0)/hh)), k=(x1-x0)/W, K=inkRuns(pixels(src,x0,y0,x1-x0,hh,W,48),W,48); if(!K) continue;
+      var g0=(a.x+a.w-h*0.5-x0)/k, g1=(c.x+h*0.5-x0)/k, last=null, ok=true, n=0; K.R.forEach(function(r){ if(r.b<g0){ last=r.b; return; } if(r.a>g1+K.hm){ return; } if(r.ic) ok=false; if(last!=null&&r.a-last>K.hm*0.85) ok=false; last=r.b; if(r.a>(a.x+a.w-h*0.25-x0)/k&&r.b<(c.x+h*0.25-x0)/k&&r.h>K.hm*0.45) n++; }); if(!ok||!n) continue;
+      var x2=Math.max(a.x+a.w,c.x+c.w), y2=y0+hh; a={x:a.x,y:y0,w:x2-a.x,h:y2-y0}; B[i]=a; B.splice(j,1); if(j<i) i--; j=-1; } } }catch(e){} return B; }
+var RDV=0;
+/* what was read goes into its box; a line cut into its labels (btnParts) into a box for each, never joined again (vr) */
+function rdPut(b,r,out){ if(!r||!r.text) return; if(!r.parts){ b.text=r.text; b.conf=r.conf; b.x0=r.x0; b.x1=r.x1; b.slots=(r.slots||[]).slice(); out.push(b); return; }
+  RDV++; r.parts.forEach(function(g){ out.push({x:Math.max(0,g.x),y:Math.max(0,g.y),w:g.w,h:g.h,text:g.text,conf:g.conf,x0:g.x0,x1:g.x1,slots:[],bt:1,bL:g.bL,bR:g.bR,vr:r.parts.length>1?'p'+RDV:undefined}); }); }
 async function read(src,opts){
   if(nxDowning) await nxDowning;
   if(!det||!rec) throw new Error('OCR chưa sẵn sàng');
@@ -1433,7 +1493,7 @@ async function read(src,opts){
   if(NAT){ var nr=await natItems(src,W,H,opts&&opts.fast,!!(opts&&opts.icons)), items=nr.items; if(opts&&opts.skip) items=opts.skip(src,items); if(opts&&opts.maxBoxes) items=items.slice(0,opts.maxBoxes); return readOut(src,items,opts,t0); }
   var lane=opts&&(opts.blocks||opts.raw)&&!opts.sub?1:0, boxes=await detect(src,W,H,lane), items=[], pz=opts&&opts.pause; if(opts&&opts.skip) boxes=opts.skip(src,boxes);   /* pause: a longer reading (the whole screen) steps aside between its boxes for a subtitle line */
   if(opts&&opts.maxBoxes) boxes=boxes.slice(0,opts.maxBoxes);
-  var ic=!!(opts&&opts.icons);
+  var ic=!!(opts&&opts.icons); if(ic) boxes=boxJoin(src,boxes);
   var kw=opts&&opts.known||0; if(kw===1){ RKN++; if(RKZ!==W+'x'+H){ RKZ=W+'x'+H; RK=[]; } }
   var mm=opts&&opts.mem||null, stp=opts&&opts.stop||null, two=!!(opts&&opts.both&&NX&&NX.L.length>1&&boxes.length>2);
   /* 28/12/2026 11:12 (shop: a tab opened for the first time stood in English for 3 to 5 s): the texts of a page were shown when the last of its 30 lines was read. Now what is finished is handed over on the way (first after
@@ -1441,20 +1501,29 @@ async function read(src,opts){
   var pt=opts&&opts.part, pAt=performance.now(), pD={}, pNear=function(a,b){ var h=Math.min(a.h,b.h), vy=Math.max(a.y,b.y)-Math.min(a.y+a.h,b.y+b.h), vx=Math.max(a.x,b.x)-Math.min(a.x+a.w,b.x+b.w); return vy<h*0.95&&vx<-h*0.2||vy<-h*0.4&&vx<h*2.4; },
     pGive=function(got){ var S9=[], n=0; boxes.forEach(function(b,q){ if(got[q]&&!pD[q]) S9.push(q); }); S9=S9.filter(function(q){ return !boxes.some(function(o,k){ return k!==q&&!got[k]&&pNear(boxes[q],o); }); });
       for(var ch=true;ch;){ ch=false; S9=S9.filter(function(q){ var ok=!boxes.some(function(o,k){ return k!==q&&!pD[k]&&S9.indexOf(k)<0&&pNear(boxes[q],o); }); if(!ok) ch=true; return ok; }); }   /* a paragraph: all of its lines or none */
-      var it9=[]; S9.forEach(function(q){ pD[q]=1; var r=got[q]; if(r&&r.text) it9.push(Object.assign({},boxes[q],{text:r.text,conf:r.conf,x0:r.x0,x1:r.x1,slots:(r.slots||[]).slice()})); }); if(!it9.length) return;
-      try{ if(ic) iconsFind(src,it9); pt({blocks:blockUp(it9,ic,src),W:W,H:H}); }catch(e){} };
+      var it9=[]; S9.forEach(function(q){ pD[q]=1; var r=got[q]; rdPut(Object.assign({},boxes[q]),r,it9); }); if(!it9.length) return;
+      try{ if(ic){ it9=btnAlone(it9); iconsFind(src,it9); } pt({blocks:blockUp(it9,ic,src),W:W,H:H}); }catch(e){} };
   if(mm||two||stp||pt){   /* the screen side: known lines first (no reading), then the rest, by both readers when the subtitles need none */
     var todo=[], got=[], gone=false; boxes.forEach(function(b,q){ var r=mm?lmFind(src,b,mm):null; if(r) got[q]=r; else todo.push(q); });
     var run=async function(ln){ while(todo.length&&!gone){ if(pz) await pz(); if(stp&&stp()){ gone=true; return; } if(ln!==lane&&opts.both!==true&&!opts.both()) return; var q=todo.shift(); if(q==null) return; got[q]=await recognize(src,boxes[q],ic,ln); if(mm) lmPut(src,boxes[q],got[q],mm); if(pt&&todo.length>1&&!gone&&performance.now()-pAt>300){ pAt=performance.now(); pGive(got); } } };
     await Promise.all(two?[run(lane),run(lane?0:1)]:[run(lane)]);
     if(gone) return {gone:true,blocks:[],lines:[],items:[],W:W,H:H,ms:Math.round(performance.now()-t0)};
-    boxes.forEach(function(b,q){ var r=got[q]; if(r&&r.text){ b.text=r.text; b.conf=r.conf; b.x0=r.x0; b.x1=r.x1; b.slots=r.slots||[]; items.push(b); } });
+    boxes.forEach(function(b,q){ rdPut(b,got[q],items); });
     return readOut(src,items,opts,t0); }
-  for(var i=0;i<boxes.length;i++){ if(pz) await pz(); var kn=kw?rkFind(src,boxes[i],kw===2):null, r=kn||await recognize(src,boxes[i],ic,lane); if(!kn&&kw===1) rkPut(src,boxes[i],r); if(r.text){ boxes[i].text=r.text; boxes[i].conf=r.conf; boxes[i].x0=r.x0; boxes[i].x1=r.x1; boxes[i].slots=r.slots||[]; items.push(boxes[i]); } }
+  for(var i=0;i<boxes.length;i++){ if(pz) await pz(); var kn=kw?rkFind(src,boxes[i],kw===2):null, r=kn||await recognize(src,boxes[i],ic,lane); if(!kn&&kw===1) rkPut(src,boxes[i],r); rdPut(boxes[i],r,items); }
   return readOut(src,items,opts,t0);
 }
+/* 31/12/2026: a button found as a box of its own ("O." before "Camera", "0" after "Deflect/Parry") at the end of a row of words: not part of them, left as it is. One a sentence runs over ("Press ○ to", a line going on in small letters) stays with it */
+function btnAlone(items){
+  var bt=function(t){ t=String(t||'').trim(); return t.length>0&&t.length<=6&&(!/[A-Za-z\u00c0-\u1ef9]{2}|\d{2}|\d\s*[\/:%]/.test(t)&&!/^(I|A|a)$/.test(t)||/^\(?([LR][123]|[LR][BTS]|Z[LR])\)?$/.test(t)); }, wd=function(t){ return /[A-Za-z\u00c0-\u1ef9]{2}/.test(t)&&!bt(t); };
+  var row=function(a,c){ return Math.abs((c.y+c.h/2)-(a.y+a.h/2))<Math.min(a.h,c.h)*0.5; };
+  return items.filter(function(a){ if(a.rot||!bt(a.text)||a.w>a.h*4.2) return true; var L=null, R=null, h=a.h;
+    items.forEach(function(c){ if(c===a||!row(a,c)) return; if(c.x+c.w/2<a.x+a.w/2){ if(a.x-c.x-c.w<h*2.4&&(!L||c.x>L.x)) L=c; } else if(c.x-a.x-a.w<h*2.4&&(!R||c.x<R.x)) R=c; });
+    if(L&&bt(L.text)) L=null; if(R&&bt(R.text)) return true; if(!L&&!R) return true;
+    var me=[a.x,a.x+a.w,a.y+a.h/2,a.h/2], pd9=a.h*0.12; me[0]+=pd9; me[1]-=pd9; if(!L){ if(!(wd(R.text)&&/^["\u201c(]?[A-Z0-9]/.test(R.text))) return true; if(!R.rot){ R.bt=1; if(!R.bL) R.bL=me; } return false; } if(!R){ if(wd(L.text)&&!L.rot&&!BTN_ON.test(String(L.text).trim().split(' ').pop().replace(/[^A-Za-z+]/g,''))&&!/[,\u2026]$/.test(L.text)){ L.bt=1; if(!L.bR) L.bR=me; } } if(!R) return !(wd(L.text)&&!BTN_ON.test(String(L.text).trim().split(' ').pop().replace(/[^A-Za-z+]/g,''))&&!/[,\u2026]$/.test(L.text)); return true; }); }
 function readOut(src,items,opts,t0){
   var W=src.width, H=src.height, ic=!!(opts&&opts.icons);
+  if(ic&&!(opts&&opts.raw)) items=btnAlone(items);
   if(ic) iconsFind(src,items);
   if(opts&&opts.raw) return {items:items, W:W, H:H, ms:Math.round(performance.now()-t0)};   /* every text box on its own (button hints, menu words) */
   if(opts&&opts.blocks) return {blocks:blockUp(items.slice(),!!opts.icons,src), lines:lineUp(items.slice()), W:W, H:H, ms:Math.round(performance.now()-t0)};
@@ -1475,6 +1544,9 @@ function bgStep(src,a,b){
   var l=col(xa), r=col(xb);
   return l.sd<20&&r.sd<20&&Math.abs(l.m-r.m)>40&&sideSame(src,a,b,h,y0,hh,l.m,r.m);
 }
+/* is there really a button in the empty stretch between two boxes of a row? (the first letters of "stunned", left out by both boxes, were taken for one) */
+function gapBtn(src,a,c){ try{ var h=Math.max(a.h,c.h), x0=Math.max(0,a.x+a.w-h*1.6), x1=Math.min(src.width,c.x+h*1.6), y0=Math.max(0,Math.min(a.y,c.y)), W9=Math.max(48,Math.round(48*(x1-x0)/h)), K=inkRuns(pixels(src,x0,y0,x1-x0,h,W9,48),W9,48), k=(x1-x0)/W9; if(!K) return true;
+  return K.R.some(function(r){ var m=x0+(r.a+r.b)/2*k; return r.ic&&m>a.x+a.w-h*0.5&&m<c.x+h*0.5; }); }catch(e){ return true; } }
 function iconsFind(src,items){
   items=items.filter(function(it){ return !it.rot; });
   items.forEach(function(a){   /* the icon found as a text box of its own, read as a sign or a single O/X */
@@ -1485,8 +1557,9 @@ function iconsFind(src,items){
   items.forEach(function(a){
     if(a.iconBox) return;
     var best=null;
-    items.forEach(function(c){ if(c===a||c.iconBox) return; var gap=c.x-(a.x+a.w), h=Math.min(a.h,c.h);
+    items.forEach(function(c){ if(c===a||c.iconBox||a.vr&&a.vr===c.vr) return; var gap=c.x-(a.x+a.w), h=Math.min(a.h,c.h);
       if(Math.abs((c.y+c.h/2)-(a.y+a.h/2))<h*0.5&&gap>h*0.3&&gap<h*2&&(!best||c.x<best.x)) best=c; });
+    if(best&&!gapBtn(src,a,best)) best=null;
     if(best&&bgStep(src,a,best)) best=null;   /* the edge of a tab (light on one side, dark on the other) is not an icon */
     if(best){ var h2=Math.min(a.h,best.h), gap2=best.x-(a.x+a.w), side=Math.min(h2*0.92,gap2+h2*0.3), cx=a.x+a.w+gap2/2;
       a.text+=' \uE000'; a.slots.push({x:cx-side/2,y:a.y+a.h/2-side/2,w:side,h:side,why:'boxes '+(gap2/h2).toFixed(2)}); }
@@ -13071,8 +13144,10 @@ function fsCountCut(b){
   for(x=0;x<w;x++){ var lo=255, hi=0; for(y=0;y<h;y++){ var o=(y*w+x)*4, l=d[o]*0.3+d[o+1]*0.6+d[o+2]*0.1; if(l<lo) lo=l; if(l>hi) hi=l; } col.push(hi-lo); v.push(hi-lo); }
   v.sort(function(a,c){ return c-a; }); var th=Math.max(24,v[Math.floor(v.length*0.12)]*0.35), G=[], st=-1, last=-99; for(x=0;x<w;x++) if(col[x]>th){ if(x-last>h*0.42){ if(st>=0) G.push([st,last]); st=x; } last=x; } if(st>=0) G.push([st,last]);   /* pieces with more than an ordinary space between them */
   /* the words may have a wide space in them too: the cut is the wide gap nearest to where words of this many letters end */
-  fsMeasG.font='600 100px '+subFont(); var want=fsMeasG.measureText(m[1].trim()).width/100*r.h*vh*0.68*k, best=-1, bd=1e9, i, ex; for(i=0;i<G.length-1;i++){ var q=Math.abs(G[i][1]-want); if(q<bd){ bd=q; best=i; } }
+  fsMeasG.font='600 100px '+subFont(); var want=fsMeasG.measureText(m[1].trim()).width/100*r.h*vh*0.68*k, wa9=!/\//.test(m[2])&&G.length?fsMeasG.measureText(t9).width/fsMeasG.measureText(m[1].trim()).width:0, best=-1, bd=1e9, i, ex; for(i=0;i<G.length-1;i++){ var q=Math.abs(G[i][1]-want); if(q<bd){ bd=q; best=i; } }
   /* 28/12/2026: the leaves of a palm behind the row fill the gap ("Walk 1/4"): a counter with its stroke, in a box clearly longer than its words: cut where words of this many letters end */
+  /* 31/12/2026 (shop, Sifu: "Taunt 1", "Taunt 2", "Taunt 3" became one "Taunt"): what stands apart was the button behind the number; the number belongs to its words when the last piece before it is an ordinary space away */
+  if(best>=0&&wa9){ var in9=0, a9=G[best][0], z9=G[best][1], g9=0; for(x=z9;x>a9;x--){ if(col[x]>th){ if(g9>h*0.13&&!in9) in9=z9-x-g9; g9=0; } else g9++; } if(in9>0&&in9<=h*0.62*m[2].replace(/\s/g,'').length&&in9>=1&&!(best+1<G.length&&G[best+1][1]-G[best+1][0]<h*0.62*m[2].length&&G[best+1][0]-z9<h*1.1)) return; }
   if(best<0||bd>want*0.45){ if(!/\//.test(m[2])||r.w*vw*k<want*1.4) return; ex=want*1.06; } else ex=G[best][1]+1;
   var x1=(X+ex/k)/vw, nw=x1-r.x+r.h*0.06*vh/vw; if(!(nw>r.h*vh/vw)||nw>r.w*1.12) return;
   b.en=m[1].trim(); if(b.et) b.et=b.en; delete b.vi; b.w=nw; b.lr=[{x:r.x,y:r.y,w:nw,h:r.h}]; b.al='r'; b.alI=1; b.cnt=1; delete b.col; b._bg=undefined; }
@@ -13269,7 +13344,12 @@ function fsKeepBtn(it,first){
   else if(s9&&!it.alI) it.alI=s9; if(k){ k.rx=null; k.lx=null; } it.x=r.x; it.w=r.w; it._apK=''; it._kb=Math.round(r.x*2000)+','+Math.round(r.w*2000)+it.en; it._kbn=1; }
 function fsInkAllB(list){ try{ fsBtnCol(list); var fx=S.fl.on&&!S.fs.on?S.fl.items.filter(function(it){ return it._rq&&it.rg&&!it._fxd&&list.indexOf(it)<0; }):[]; fx.forEach(function(it){ it._fxd=1; }); if(fx.length&&fx.some(function(it){ return it._rqN!==1; })){ fx.forEach(function(it){ it._rqN=1; it._apK=''; }); later(function(){ try{ flDraw(); }catch(e){} },0); } }catch(e){} }
 function fsKeepTry(it,f9){ try{ fsKeepBtn(it,f9); }catch(e){ if(!S.kbSaid){ S.kbSaid=1; log('giữ nút lỗi: '+e.message); } } }
-function fsInkAll0(list){ fsInkAll1(list); fsInkAllB(list); [1,0].forEach(function(f9){ (list||[]).forEach(function(it){ fsKeepTry(it,f9); }); }); }
+/* 31/12/2026: the buttons told apart when the line was read (btnParts, btnAlone): the label ends at their edge, and grows away from them */
+function fsBtsSet(it){ if(!it||!it.btS||!it.bL&&!it.bR||it._bts||it.inPh||it.hbar||it.tab||fsTurn(it)||it.lr&&it.lr.length>1) return; it._bts=1; var r=it.lr&&it.lr[0]||it, k=r.ink||null, vh=video.videoHeight, vw=video.videoWidth, cap=k?(k.kb!=null?k.kb-k.kt:k.b-k.t):r.h*0.5, L=it.bL, G=it.bR; if(!vh||!(cap>0)) return;
+  if(L&&L[1]>r.x+r.w*0.5) L=null; if(G&&G[0]<r.x+r.w*0.5) G=null; if(L&&k&&k.oil&&k.oil[1]>L[1]) L=[L[0],k.oil[1],L[2],L[3]]; if(G&&k&&k.oir&&k.oir[0]<G[0]&&k.oir[0]>r.x+r.w*0.5) G=[k.oir[0],G[1],G[2],G[3]]; if(!L&&!G) return;
+  var y0=r.y, h0=r.h; fsRgApply(it,r,k,L,G,Math.min(cap,r.h),0); it.rgy=[Math.min(y0,it.rgy[0]),Math.max(y0+h0,it.rgy[1])]; if(!L!==!G){ it.al=G?'r':'l'; it.alI=1; delete it.alA; } it._apK=''; }
+function fsBtsAll(list){ (list||[]).forEach(function(it){ try{ fsBtsSet(it); }catch(e){} }); }
+function fsInkAll0(list){ fsInkAll1(list); fsInkAllB(list); [1,0].forEach(function(f9){ (list||[]).forEach(function(it){ fsKeepTry(it,f9); }); }); fsBtsAll(list); }
 /* 29/12/2026 (shop: "app bị giật và khự"): the same measures, in pieces of about 20 ms, all of them on one copy of the picture taken at the start. Between two pieces the page paints the game's
    picture, moves its patches and hears the PS; the followers of the menu and of what stands (mnRun, flTick) wait, as they did: a page of a menu held it 170 to 300 ms in one go. false: another read has begun meanwhile (ok) */
 var fsInkSnap=null;
@@ -13279,7 +13359,7 @@ async function fsInkAllS(list,ok){
   var n=list.length, N=n*4+1, i=0;
   S.fl.hold=1; try{
   while(i<N){ var t=performance.now(), a=fsInkSrcCv, b=fsInkSrcOk; fsInkSrcCv=c; fsInkSrcOk=true; fsInkSrcOn++;
-    try{ do{ if(i<n){ try{ fsCountCut(list[i]); }catch(e){} try{ fsBtnTrim(list[i]); }catch(e){} } else if(i<n*2) fsInkAll1([list[i-n]]); else if(i===n*2) fsInkAllB(list); else fsKeepTry(list[(i-n*2-1)%n],i<=n*3?1:0); i++; }while(i<N&&performance.now()-t<18); } finally{ fsInkSrcOn--; fsInkSrcCv=a; fsInkSrcOk=b; }
+    try{ do{ if(i<n){ try{ fsCountCut(list[i]); }catch(e){} try{ fsBtnTrim(list[i]); }catch(e){} } else if(i<n*2) fsInkAll1([list[i-n]]); else if(i===n*2) fsInkAllB(list); else{ var it9=list[(i-n*2-1)%n]; fsKeepTry(it9,i<=n*3?1:0); if(i>n*3) fsBtsAll([it9]); } i++; }while(i<N&&performance.now()-t<18); } finally{ fsInkSrcOn--; fsInkSrcCv=a; fsInkSrcOk=b; }
     if(i<N){ await new Promise(function(r){ setTimeout(r,0); }); if(!ok()) return false; } } } finally{ S.fl.hold=0; }
   return true; }
 function fsInkAll1(list){ var P9=null; list.forEach(function(it){ var of=it.inPh?phmOff(it):null; if(of&&(Math.abs(of[0])>4e-4||Math.abs(of[1])>6e-4)){ flShift(it,of[0],of[1]); (P9=P9||[]).push([it,of]); } }); try{ return fsInkAll2(list); }finally{ if(P9) P9.forEach(function(q){ flShift(q[0],-q[1][0],-q[1][1]); }); } }   /* the phone sways: its English is measured where it is now, not where the Vietnamese stands */
@@ -13295,10 +13375,10 @@ function fsInkAll2(list){ list.forEach(function(it){ var trn=fsTurn(it); if(trn)
       if(k.oir&&!bL&&it.al!=='r'){ it.al='r'; it.alI=1; delete it.alA; }
       else if(k.oil&&!bR&&it.al!=='l'&&it.al!=='r'){ it.al='l'; it.alI=1; delete it.alA; } } }
   /* 24/12/2026 (report 20:55: "G CONTROL SCHEME", "4 CONTROL SCHEME" left in English or drawn "4 SƠ ĐỒ ĐIỀU KHIỂN", "R ẨN NẤP"
-     beside the R1 button): the reader gives a button as a lone letter or figure before (or after) the words. When the
+     beside the R1 button; not a text whose buttons were told apart when it was read, btS: "Taunt 1", "Taunt 2" and "Taunt 3" lost their numbers): the reader gives a button as a lone letter or figure before (or after) the words. When the
      picture shows a button there, that lone letter is the button, not a word: left out of the text (the game's own
      button stays where it is). Short labels only (three words at most), never a sentence */
-  if(lr.length===1&&!it.inPh&&!it.btnCut){ var kq=lr[0].ink, en0=String(it.en||''), mh, mt;
+  if(lr.length===1&&!it.inPh&&!it.btnCut&&!it.btS){ var kq=lr[0].ink, en0=String(it.en||''), mh, mt;
     if(kq&&(kq.oil||kq.il!=null)&&(mh=en0.match(/^([0-9A-Za-z])\s+(\S.*)$/))&&/[A-Za-z]{2}/.test(mh[2])&&wordsOf(mh[2])<=3){ it.en=mh[2]; it.btnCut=1; if(it.et) it.et=String(it.et).replace(/^[0-9A-Za-z]\s+/,''); delete it.vi; }
     else if(kq&&(kq.oir||kq.ir!=null)&&(mt=en0.match(/^(.*\S)\s+([0-9A-Za-z])$/))&&/[A-Za-z]{2}/.test(mt[1])&&wordsOf(mt[1])<=3){ it.en=mt[1]; it.btnCut=1; if(it.et) it.et=String(it.et).replace(/\s+[0-9A-Za-z]$/,''); delete it.vi; } }
 }); }
@@ -14123,8 +14203,19 @@ var APG={c:null,g:null};
 function dspMg(W){ var b=0, r=1; try{ b=videoBox().w; r=Math.min(3,window.devicePixelRatio||1); }catch(e){} if(b<20) return 2; var q=W/(b*r); return (Math.abs(q-1)<0.012?1:Math.ceil(q+0.35)+(q<1?0:0))+(IOS?1:0); }
 function apeSize(){ var F=frameSrc(); if(!F||!F.w||!F.h) return null; var k=Math.min(1,1920/F.w); return {F:F,W:Math.round(F.w*k),H:Math.round(F.h*k)}; }
 function apeGrab(z,x,y,w,h){ if(!APG.c){ APG.c=document.createElement('canvas'); APG.g=APG.c.getContext('2d',{willReadFrequently:true}); } if(APG.c.width<w||APG.c.height<h){ APG.c.width=Math.max(APG.c.width,w); APG.c.height=Math.max(APG.c.height,h); } var kx=z.F.w/z.W, ky=z.F.h/z.H; APG.g.drawImage(z.F.el,x*kx,y*ky,w*kx,h*ky,0,0,w,h); return APG.g.getImageData(0,0,w,h); }
+/* 31/12/2026 (shop's video, GTA VI's settings: "CONTROLLER" stayed as bars behind "TAY CẦM", its words turned dark on the violet; "LỐI CHƠI" lost its cell): the place a tab was read at is not always where its letters stand. A little too narrow, the patch
+   was filled from the letters' own tops and feet; a little too high, from the page outside the cell. The rows with letters are the ones where light and dark change again and again along the row: looked for in the picture itself, a fifth of a letter
+   more above and below (still inside the cell), and what a tab is wiped with and its colours are taken from there. Not told for sure (a scene behind it): as it was */
+function tabFit(it,g){ if(!it.tab||it.inPh||fsTurn(it)) return it; var mk=function(q){ if(!q) return it; var m=(q[1]-q[0])*(g||0.2), r=Object.assign({},it,{y:q[0]-m,h:q[1]-q[0]+2*m,lh:q[1]-q[0]+2*m}); delete r.lr; delete r.ink; return r; }, n9=Date.now(), k=it.x+','+it.y+','+it.w+','+it.h, c=it._tf; if(c&&c.k===k&&n9-c.at<600) return mk(c.o);
+  var o=null; try{ if(tvmPic(40)){ var W=TVM.W, H=TVM.H, hh=Math.max(it.h*H,H*0.02), yc=(it.y+it.h/2)*H, ya=Math.max(0,Math.floor(yc-hh*1.5)), yb=Math.min(H,Math.ceil(yc+hh*1.5)), xa=Math.max(0,Math.round(it.x*W)), xb=Math.min(W,Math.round((it.x+it.w)*W)), w=xb-xa, h=yb-ya;
+    if(w>=12&&h>=10){ var d=TVM.g.getImageData(xa,ya,w,h).data, L=new Float32Array(w*h), i, x, y, hs=new Int32Array(256), u=0, lo=0, hi=255; for(i=0;i<w*h;i++){ L[i]=(d[i*4]*77+d[i*4+1]*150+d[i*4+2]*29)/256; hs[L[i]|0]++; }
+      while(lo<255&&(u+=hs[lo])<w*h*0.03) lo++; u=0; while(hi>0&&(u+=hs[hi])<w*h*0.03) hi--; var T=Math.max(22,(hi-lo)*0.3), need=Math.max(3,String(it.en||'').replace(/\s/g,'').length*0.7), R=[], best=null, a=-1, e=-1;
+      for(y=0;y<h;y++){ var s=0, p=L[y*w], up=false; for(x=1;x<w;x++){ var v=L[y*w+x]; if(up?v>p:v<p) p=v; if(up?p-v>T:v-p>T){ s++; up=!up; p=v; } } R[y]=s>=need; }
+      for(y=0;y<=h+2;y++){ if(y<h&&R[y]){ if(a<0) a=y; e=y; } else if(a>=0&&y-e>2){ var m=(a+e)/2+ya, q=e-a+1; if(q>=6&&Math.abs(m-yc)<hh*0.75&&(!best||q>best[1]-best[0]+1)) best=[a,e]; a=-1; } }
+      if(best){ var cp=best[1]-best[0]+1; if(best[0]>1&&best[1]<h-2&&cp>hh*0.3&&cp<hh*1.5){ o=[(best[0]+ya)/H,(best[1]+1+ya)/H]; } } } } }catch(er){}
+  it._tf={k:k,at:n9,o:o}; return mk(o); }
 function tvMend(it,app){   /* app: for this computer's own picture (apeBare): the scene's colours as they are */
-  var z9=app?apeSize():null; if(!it||(app?!z9:!tvmPic())) return null; var W=app?z9.W:TVM.W, H=app?z9.H:TVM.H, rt=fsTurn(it), dark=!it.bg||it.bg===FS_DARK, R, pm=it.inPh&&!dark&&!app?tvPhone(it,W,H,lh0(it)*H):null;   /* 28/12/2026 23:38 (shop: "trên app thì nhìn ổn, mà trên tivi nó hiển thị khác"): the game's phone leans more towards its foot; from 2.5 degrees on its messages went the way of the menus on the TV: patches beside the words, English showing */
+  var z9=app?apeSize():null; if(!it||(app?!z9:!tvmPic())) return null; if(it.tab) it=tabFit(it); var W=app?z9.W:TVM.W, H=app?z9.H:TVM.H, rt=fsTurn(it), dark=!it.bg||it.bg===FS_DARK, R, pm=it.inPh&&!dark&&!app?tvPhone(it,W,H,lh0(it)*H):null;   /* 28/12/2026 23:38 (shop: "trên app thì nhìn ổn, mà trên tivi nó hiển thị khác"): the game's phone leans more towards its foot; from 2.5 degrees on its messages went the way of the menus on the TV: patches beside the words, English showing */
    if(pm) return pm; var X0=1e9, Y0=1e9, X1=-1e9, Y1=-1e9, i, x, y, icon=!!(it.ic&&it.ic.length), lh=(it.lh||it.h)*H;
   if(rt){ var c=Math.cos(rt.a), s=Math.sin(rt.a), hw=rt.w*W/2+lh*0.15, hh=rt.h*H/2+lh*0.08; R=[{rt:1,cx:rt.cx*W,cy:rt.cy*H,c:c,s:s,hw:hw,hh:hh,x0:rt.cx*W-Math.abs(hw*c)-Math.abs(hh*s),x1:rt.cx*W+Math.abs(hw*c)+Math.abs(hh*s),y0:rt.cy*H-Math.abs(hw*s)-Math.abs(hh*c),y1:rt.cy*H+Math.abs(hw*s)+Math.abs(hh*c)}]; }
   else { var wide=!it.tab&&(it.inPh||it.lr&&it.lr.length>1), lx=lh*3; R=mnLines(it).map(function(r){ var a=r.x*W, b=(r.x+r.w)*W; if(wide){ if(a>it.x*W&&a-it.x*W<lx) a=it.x*W-lh*0.1; if(b<(it.x+it.w)*W&&(it.x+it.w)*W-b<lx) b=(it.x+it.w)*W+lh*0.1; } return {x0:a,x1:b,y0:r.y*H,y1:(r.y+r.h)*H,ld:(r.ld||0)*W}; }); }   /* a paragraph or a message: the first and last letters of its rows too, also where the measure began a word late */
@@ -14696,6 +14787,7 @@ function fsIconEnds(s){
 function fsOk(text,conf){
   var s=zBtnLine(fsIconEnds(String(text||'').replace(/\s+/g,' ').replace(/(^|\s)[GCOQ@©®]\s+(?=[LR][123]\b)/g,'$1').trim()));
   if(!s||conf<0.5||viPlain(s)) return '';
+  s=s.replace(/^((?:[A-Za-z'’]+ ){0,3}[A-Za-z]{3,})(\d{1,2})$/,function(m,a,n){ var w=a.split(' ').pop().toLowerCase(); return DICT.common&&(DICT.common[w]||DICT.rare&&DICT.rare[w])?a+' '+n:m; });   /* "Taunt1": the space was not read */
   if(/^(On|ON|No|NO)$/.test(s)&&conf>=0.8) return s;   /* 28/12/2026 11:12 (shop, picture 5: "Off" said "Tắt", the "On" of the rows above stayed in English): a switch of a menu; kept only on a page of a menu (fsTwo) */
   if(PHM.rding&&conf>=0.75&&/^["“'’]?(?:[A-Za-z]{2}|[A-Za-z][’'][a-z])[?!.…,"”]*$/.test(s)&&(/[?!.…,"”]$/.test(s)||DICT.common&&DICT.common[s.toLowerCase().replace(/[^a-z']/g,'')])) return s;   /* a message has short words on a line of their own ("by??", "OK") */
   var letters=(s.match(/[A-Za-z]/g)||[]).length; if(letters<3) return '';
@@ -14956,14 +15048,14 @@ function fsConv(o,sx,sy,sw,sh,g,cE){
     var raw=String(b.text||'').split('\n'), icA=b.icons||[], off=[], k=0;
     raw.forEach(function(l,i){ try{ if(PSB_T.test(deTone(l).toLowerCase())){ var l9=b.ls&&b.ls[i]||b; psbSee({x:px(l9.x),y:py(l9.y),w:pw(l9.w),h:ph(l9.h)}); } }catch(e){} off.push(k); k+=(l.match(//g)||[]).length; });
     function icOf(i){ return icA.slice(off[i],off[i]+(raw[i].match(//g)||[]).length); }
-    function cell(it,l){ if(l&&l.cl!=null) it.cl=px(l.cl); if(l&&l.cr!=null) it.cr=px(l.cr); return rotOf(it,l&&l.rot); }   /* the frame of a tab or button the text sits in */
+    function cell(it,l){ if(l&&l.cl!=null) it.cl=px(l.cl); if(l&&l.cr!=null) it.cr=px(l.cr); if(l&&l.bt){ it.btS=1; ['bL','bR'].forEach(function(q){ var v=l[q]; if(v) it[q]=[px(v[0]),px(v[1]),py(v[2]),ph(v[3])]; }); } return rotOf(it,l&&l.rot); }   /* the frame of a tab or button the text sits in */
     function rotOf(it,r){ if(r) it.rot={a:r.a,cx:px(r.cx),cy:py(r.cy),w:pw(r.w),h:ph(r.h)}; return it; }   /* a turned text (a phone held at an angle): the box is turned the same way */
     function put(it,ri,edge){ if(!it.rot){ var nl9=0; String(it.en||'').split('\n').forEach(function(l){ nl9=Math.max(nl9,l.replace(/\uE000/g,'').trim().length); }); if(nl9>=4&&it.w*vw<(it.lh||it.h)*vh*nl9*0.17) return; }   /* 28/12/2026: "Walk 1 / 4" in a box as high as it was wide (a palm behind the row taken in by the finder of the lines): no line of letters is that tall for its words. It covered three rows of the list for as long as the page was up */ var p=fsIcPrep(ri.map(function(i){ return raw[i]; }),[].concat.apply([],ri.map(icOf)),edge); if(p.ic.length&&p.et){ it.et=p.et; it.ic=p.ic; } out.push(it); }
     var amp=raw.length===2&&(/^&\s*\S/.test(raw[1].trim())||/\S\s*&$/.test(raw[0].trim()))&&raw.join(' ').trim().split(/\s+/).length<=8;   /* one label on two lines */
     var lines=raw.map(function(l,i){ var q=fsOk(l,b.conf); return q&&amp?i&&/^&/.test(l.trim())&&!/^&/.test(q)?'& '+q:!i&&/&$/.test(l.trim())&&!/&$/.test(q)?q+' &':q:q; }).filter(Boolean); if(lines.length<2) amp=false;
     if(!lines.length) return;
     if(!amp&&b.ls&&b.ls.length===raw.length&&fsList(lines)){
-      var al=fsAlign(b.ls,raw);
+      var al=b.ls.some(function(l){ return l.bt; })?'':fsAlign(b.ls,raw);   /* a label over a row with a button: their ends meet by chance ("Charging Palm" over "□ While Running" was put in the middle) */
       b.ls.forEach(function(l,i){ var t=fsOk(raw[i],b.conf); if(!t) return; var wb=fsWords(l,raw[i]);
         put(cell({x:px(wb.x),y:py(l.y),w:pw(wb.w),h:ph(l.h),lh:ph(l.h),en:t,conf:b.conf,al:al!=='c'?al:(wb.al||al),row:1},l),[i],true); });
       return;
@@ -15838,12 +15930,12 @@ function mnMove(it,y0){ var dy=(y0-it.mnT.y0)/MN.H; if(!dy) return; flShift(it,0
 function mnTone(T){ var L=MN.L, W=MN.W, s=0, n=0; for(var y=0;y<T.h;y+=2) for(var x=0;x<T.w;x+=3){ s+=L[(T.y0+y)*W+T.x0+x]; n++; } return n?s/n:0; }
 function mnColor(it){ var ok=false, w9=Date.now(); if(!it._c0||w9-it._c0.at>2500) it._c0={fg:it.fg,bg:it.bg,lc:it.lc,lcN:it.lcN,l:it._hp,at:w9};   /* what it was before, for mnFade */
   try{ var F=frameSrc(); if(!F||!tvmPic(40)) return false;   /* sharp enough for the letters' own colour; the same copy of the picture as the TV's patches are made from (28/12/2026: it was copied once more for this, up to 25 times a second) */
-  var c=zColors(TVM.cv,it); if(c&&c.bg&&c.plain>=FS_PLAIN){ it.bg=c.bg; it.fg=c.fg||''; it.lc=null; it.lcN=0; ok=true; } }catch(e){} if(it.mnT) it.mnL=mnTone(it.mnT); return ok; }
+  var c=zColors(TVM.cv,it.tab?tabFit(it,0.4):it); if(c&&c.bg&&c.plain>=FS_PLAIN){ it.bg=c.bg; it.fg=c.fg||''; it.lc=null; it.lcN=0; ok=true; } }catch(e){} if(it.mnT) it.mnL=mnTone(it.mnT); return ok; }
 /* 26/12/2026 (shop, GTA VI's camera settings: the chosen row's Vietnamese white on white): a row that is chosen while the
    page is being read, or as it comes back from memory, kept the colours it had before. Its background is looked at in
    every picture that changed, and once more a moment after (the letters turn dark a little later than the row turns
    white): not the one its colours were taken from: taken again */
-function mnBgL(it){ if(it.tab) it={x:it.x+it.w*0.2,w:it.w*0.6,y:it.y+it.h*0.14,h:it.h*0.7}; var L=MN.L, W=MN.W, H=MN.H, v=[], y0=Math.max(0,Math.round(it.y*H)-1), y1=Math.min(H-1,Math.round((it.y+it.h)*H)+1), x0=Math.max(0,Math.round(it.x*W)-2), x1=Math.min(W-1,Math.round((it.x+it.w)*W)+2); if(x1-x0<6||y1-y0<3) return null;
+function mnBgL(it){ if(it.tab){ var tf=tabFit(it); it=tf!==it?{x:it.x+it.w*0.2,w:it.w*0.6,y:tf.y+0.0012,h:tf.h-0.0024}:{x:it.x+it.w*0.2,w:it.w*0.6,y:it.y+it.h*0.14,h:it.h*0.7}; } var L=MN.L, W=MN.W, H=MN.H, v=[], y0=Math.max(0,Math.round(it.y*H)-1), y1=Math.min(H-1,Math.round((it.y+it.h)*H)+1), x0=Math.max(0,Math.round(it.x*W)-2), x1=Math.min(W-1,Math.round((it.x+it.w)*W)+2); if(x1-x0<6||y1-y0<3) return null;
   [y0,y0+1,y1-1,y1].forEach(function(y){ for(var x=x0;x<=x1;x+=2) v.push(L[y*W+x]); }); v.sort(function(a,b){ return a-b; }); mnBgV=v; return v[v.length>>1]; }
 var mnBgV=[];
 /* 28/12/2026: a page of GTA VI's settings fades out and in for a quarter of a second. The colours of a text that stays ("SETTINGS") or comes
@@ -15874,7 +15966,7 @@ function mnSubt(b){ var R=S.region; if(!R||S.fl.mic||b.mnRow) return false; if(S
 function mnLone(k){ return k.length<=6&&k.indexOf(' ')<0&&!GLOSS_UI_N[glossNorm(k)]; }
 function mnKeep(it){ if(!it.vi||mnSubt(it)||!it.mnT||it.keepAt||it.hid) return; var x=it.mnT.x0, k=norm(it.en), m=null; if(mnLone(k)&&S.fl.items.filter(function(o){ return mnIt(o)&&o.vi&&!o.keepAt&&(o.plain===1||o.noSc); }).length<4) return; for(var i=0;i<MN.mem.length;i++){ var q=MN.mem[i]; if(q.k===k&&Math.abs(q.T.x0-x)<3&&Math.abs(q.T.w-it.mnT.w)<6){ m=q; break; } }
   if(m){ m.at=Date.now(); if(m.it.vi!==it.vi) m.it.vi=it.vi; return; }
-  var c=Object.assign({},it); ['sig','fine','chk','hid','pv','vAt','memAt','soft','miss','okN','memBack','sigX','keepAt','_k','_pr','_mk','_mnUp','_hi','_hiP','_hiNo','_hl','_h2','_ht','_hp','_c0'].forEach(function(f){ delete c[f]; }); if(it.lr) c.lr=JSON.parse(JSON.stringify(it.lr)); if(it.hint) c.hint=Object.assign({},it.hint);
+  var c=Object.assign({},it); ['sig','fine','chk','hid','pv','vAt','memAt','soft','miss','okN','memBack','sigX','keepAt','_k','_pr','_mk','_mnUp','_hi','_hiP','_hiNo','_hl','_h2','_ht','_hp','_c0','_tf'].forEach(function(f){ delete c[f]; }); if(it.lr) c.lr=JSON.parse(JSON.stringify(it.lr)); if(it.hint) c.hint=Object.assign({},it.hint);
   /* a piece of the same text at the same place read before ("ne overall volume of the"): the whole one takes its place */
   MN.mem=MN.mem.filter(function(q){ var a=q.k; if(a===k||a.length<3) return a!==k||Math.abs(q.T.x0-x)>=3||Math.abs(q.T.w-it.mnT.w)>=6||Math.abs(q.T.y0-it.mnT.y0)>4; return !(k.length>a.length&&k.indexOf(a)>=0&&q.T.x0>=x-4&&q.T.x0+q.T.w<=x+it.mnT.w+4&&Math.abs(q.T.h-it.mnT.h)<=4&&Math.abs(q.T.y0-it.mnT.y0)<=4); });
   MN.mem.unshift({k:k,it:c,T:it.mnT,at:Date.now()}); if(MN.mem.length>900){ MN.mem.sort(function(a,b){ return b.at-a.at; }); MN.mem.length=800; } mnSaveSoon(); }
