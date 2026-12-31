@@ -13,8 +13,8 @@
     if(!took){ A.save('regionSet',true); A.S.region={x:.12,y:.72,w:.76,h:.2};
     V.PS.host={id:'X',name:'SOAK',addr:'127.0.0.1',ps5:true}; V.PS.last=V.PS.host; V.view(); V.dps.raw.send('hold 30000');
     V.dps.raw.send('feed '+M.film+' 30 100000 '+(M.mode==='hinh'||M.mode==='doc'?0:M.mode==='am'?10:1)); }
-    /* "am": ten times as much sound, one way of playing it after the other, four minutes each */
-    if(M.mode==='am'){ var AV=[['cu: moi goi mot loa, bo giai cua may',{ring:0,wasm:0,old:1}],['moi goi mot loa, nga ra khi xong',{ring:0,wasm:0}],['mot bo phat, bo giai cua may',{ring:1,wasm:0}],['mot bo phat, bo giai cua trang',{ring:1,wasm:1}],['cu: moi goi mot loa, bo giai cua trang',{ring:0,wasm:1,old:1}]], ai=0;
+    /* "am": ten times as much sound, the iPhone's own decoder and then the one of the page, four minutes each */
+    if(M.mode==='am'){ var AV=[['bo giai cua may',{wasm:0}],['bo giai cua app',{wasm:1}]], ai=0;
       var nx=function(){ var v=AV[ai++]; if(!v){ say({buoc:'het'}); return; } window.HS_AV=v[1]; window.hsPsT.ah(V.PS.lastAh||{channels:2,rate:48000,frame_size:480}); say({buoc:v[0],am:V.PS.aOut}); setTimeout(nx,240000); }; setTimeout(nx,15000); }
     var on=M.mode==='du'||M.mode==='doc'||M.mode==='moi'; if(M.mode==='du') try{ A.setSpeak(true); }catch(e){}
     if(M.mode!=='moi') setInterval(function(){ if(!!A.S.running!==on) try{ on?A.start():A.stop(); }catch(e){ say({err:String(e)}); } },4000);   /* the new look starts translating by itself */

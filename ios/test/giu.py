@@ -42,6 +42,7 @@ async def main():
         await a.evaluate("window.dispatchEvent=function(){ return true }"); await a.close(run_before_unload=False); c, t = await page(1); s, d = await wait(c, t); print('   có hình lại sau %.1f giây' % d); ok(0 < d < 9, 'trang mới: không có hình lại')
         await c.wait_for_timeout(1500); s = await c.evaluate(ST); ok(s['host'] == 'PS5 thu' and 'nhận tiếp máy' in s['log'], 'trang mới: không nhận tiếp máy đang giữ'); ok(s['run'], 'trang mới: không tự dịch tiếp'); k = s['k']; await c.wait_for_timeout(1500); ok((await c.evaluate(ST))['k'] > k + 20, 'trang mới: hình đứng')
         ok('PS: kết nối' not in s['log'], 'trang mới: lại nối từ đầu')
+        x = await c.evaluate("[!!(hsPsApi.PS.adec&&hsPsApi.PS.adec.wasm),hsPsApi.PS.aOut,hsPsApi.PS.aErr||0]"); ok(x[0] and x[1] > 50 and not x[2], 'tiếng game: phải do bộ giải của app làm (bộ giải của iPhone làm trang phình mãi) %s' % x)
         print('2. tự mở trang mới'); why = await c.evaluate("hsFreshT.why()"); ok(why == 'chưa tới giờ', 'mới mở mà đã đòi mở lại: ' + why)
         await c.evaluate("hsApi.S.t0=Date.now()-46*60000; hsFreshT.b.at=0; 0"); await c.wait_for_timeout(300)
         for set_, back, want in (("hsFreshT.b.touch=Date.now()", "hsFreshT.b.touch=0", 'đang dùng điện thoại'), ("hsFreshT.b.pad=Date.now()", "hsFreshT.b.pad=0", 'đang bấm tay cầm qua điện thoại'), ("hsApi.S.hist.unshift({en:'New line',vi:'x'})", "0", 'đang có thoại')):

@@ -53,7 +53,7 @@ P
   exit $?
 fi
 if [ "$MODE" = am ]; then
-  for i in $(seq 1 46); do sleep 30; echo "$(date +%T) | trang $(foot "$(pids WebContent | head -1)") | GPU $(foot "$(pids GPU | head -1)") | $(grep buoc page.log | tail -1 | cut -c1-120)"; done
+  for i in $(seq 1 24); do sleep 30; echo "$(date +%T) | trang $(foot "$(pids WebContent | head -1)") | GPU $(foot "$(pids GPU | head -1)") | $(grep buoc page.log | tail -1 | cut -c1-120)"; done
   grep -v nhatky page.log | grep '"am"' | awk 'NR%4==0' | cut -c1-200; exit 0
 fi
 echo "phut | WebContent | GPU | Networking | app"
