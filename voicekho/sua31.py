@@ -207,7 +207,7 @@ def lai(S, P, N):
             sc = (gwrong(pf, v), info['wa'] > b27.BAD, abs(pf - target))
             if best is None or sc < best[0]: best = (sc, w, pf)
             if not sc[0] and not sc[1]: break
-        if best is None or best[0][0] or abs(best[2] - target) >= abs(pf0 - target): st['still other gender (kept)'] += 1; continue
+        if best is None or best[0][0] or best[0][1] or abs(best[2] - target) >= abs(pf0 - target): st['still other gender (kept)'] += 1; continue
         with tempfile.TemporaryDirectory() as td:
             sf.write(td + '/a.wav', best[1], b27.SR, subtype='PCM_16')
             subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-i', td + '/a.wav', '-ac', '1', '-ar', '24000', '-b:a', '40k', td + '/a.mp3'], check=True)
