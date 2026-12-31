@@ -244,8 +244,9 @@ async def t_loi(b):
         await pg.set_viewport_size({'width': v[0], 'height': v[1]}); await pg.wait_for_timeout(350)
         q = await pg.evaluate("(function(){ var s=document.getElementById('nStop').getBoundingClientRect(), v=document.querySelector('.n1-nav').getBoundingClientRect(), t=[...document.querySelectorAll('#nTl button')].filter(e=>e.getClientRects().length).pop().getBoundingClientRect(), p=document.getElementById('nPlay'); return [s.bottom, v.top, s.top, t.bottom, p.scrollHeight-p.clientHeight].map(Math.round); })()")
         ok(q[0] <= q[1] - 4 and q[2] >= q[3], 'màn %dx%d: nút Dừng dịch bị che hoặc đè %s' % (v + (q,)))
+    BL = "[...document.querySelectorAll('.n1-ans b')].filter(e=>e.getClientRects().length).map(e=>getComputedStyle(e).animationName).join()"; ok(await pg.evaluate(BL) == 'none', 'câu phụ đề không được nháy: ' + await pg.evaluate(BL))
     await pg.set_viewport_size(size); w.snd({'ev': 'quit', 'reason': 12, 'text': 'Server shutting down', 'str': ''}); w.snd(END); await pg.wait_for_timeout(2500)
-    ok('Nối lại ngay' in await pg.evaluate("document.getElementById('n-home').textContent"), 'rớt giữa chừng: không có Nối lại ngay'); ok('chia sẻ' not in await pg.evaluate(TO), 'rớt giữa chừng: nói nhầm chuyện chia sẻ'); await shot(pg, 'x_drop'); ok(not w.errs, 'rớt: lỗi mã %s' % w.errs[:3]); await pg.context.close()
+    ok('Nối lại ngay' in await pg.evaluate("document.getElementById('n-home').textContent"), 'rớt giữa chừng: không có Nối lại ngay'); ok(await pg.evaluate("getComputedStyle(document.querySelector('#n-home .n1-ans b')).animationName") == 'n1bl', 'Nối lại ngay: chữ không nháy'); ok('chia sẻ' not in await pg.evaluate(TO), 'rớt giữa chừng: nói nhầm chuyện chia sẻ'); await shot(pg, 'x_drop'); ok(not w.errs, 'rớt: lỗi mã %s' % w.errs[:3]); await pg.context.close()
 
 
 async def t_demo(b):
