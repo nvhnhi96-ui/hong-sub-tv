@@ -36,7 +36,7 @@ function t393(){ try{
     try{ localStorage.setItem('hs.t393.html',h); }catch(e){}
     var inj='<script>(function(){var t0=Date.now();function tl(){try{return JSON.parse(localStorage.getItem("hs.tlog"))||[];}catch(e){return [];}}'
       +'function code(){return (window.hsTv&&hsTv.P&&hsTv.P.code)||"";}function pic(){return document.documentElement.className==="see"?"có":"chưa";}'
-      +'function post(u,o){try{var x=new XMLHttpRequest();x.open("POST",u,true);x.setRequestHeader("Content-Type","text/plain");x.send(JSON.stringify(o));}catch(e){}}'
+      +'function post(u,o){if(localStorage.getItem("hs.noRep")==="1")return;try{var x=new XMLHttpRequest();x.open("POST",u,true);x.setRequestHeader("Content-Type","text/plain");x.send(JSON.stringify(o));}catch(e){}}'
       +'function d(){var c=code();if(!/^[A-Z0-9]{4,10}$/.test(c))return;post("https://hongsub-relay.nvhnhi96.workers.dev/push",{room:c+"T",kind:"alive",vi:"tv 1.0.393",en:("tl bản quay về 1.0.393, chạy "+Math.round((Date.now()-t0)/1000)+" giây, hình: "+pic()+" | "+tl().slice(-12).join(" | ")).slice(0,1490)});}'
       +'function b(){try{var day=new Date().toDateString(),k=JSON.parse(localStorage.getItem("hs.t393n")||"null");if(!k||k.d!==day)k={d:day,n:0};if(k.n>=3)return;k.n++;localStorage.setItem("hs.t393n",JSON.stringify(k));}catch(e){}var c=code(),sec=Math.round((Date.now()-t0)/1000);post("https://hongsub-api.nvhnhi96.workers.dev/report",{kind:"tv-out",ver:"App TV Samsung 1.0.393 (bản quay về)",head:"Theo dõi: bản quay về 1.0.393 còn chạy "+sec+" giây | hình: "+pic()+", ẩn: "+(document.hidden?"có":"không")+" | mã TV "+c,'
       +'text:"Hóng Sub - báo lỗi\\nTheo dõi bản quay về 1.0.393 trên TV Samsung\\nTV: "+navigator.userAgent+"\\nMã TV: "+c+"\\nCòn chạy "+sec+" giây, hình game: "+pic()+"\\n\\nNhật ký:\\n"+tl().join("\\n")});}'
@@ -265,7 +265,7 @@ try{ document.addEventListener('freeze',function(){ tlog('TV làm đứng trang 
        30 and 60 s after it took the page, so the phone's error report shows what the stable copy did */
     try{ var inj='<script>(function(){var t0=Date.now();function tl(){try{return JSON.parse(localStorage.getItem("hs.tlog"))||[];}catch(e){return [];}}'
       +'function code(){return (window.hsTv&&hsTv.P&&hsTv.P.code)||"";}function pic(){return document.documentElement.className==="see"?"có":"chưa";}'
-      +'function post(u,o){try{var x=new XMLHttpRequest();x.open("POST",u,true);x.setRequestHeader("Content-Type","text/plain");x.send(JSON.stringify(o));}catch(e){}}'
+      +'function post(u,o){if(localStorage.getItem("hs.noRep")==="1")return;try{var x=new XMLHttpRequest();x.open("POST",u,true);x.setRequestHeader("Content-Type","text/plain");x.send(JSON.stringify(o));}catch(e){}}'
       +'function d(){var c=code();if(!/^[A-Z0-9]{4,10}$/.test(c))return;post("https://hongsub-relay.nvhnhi96.workers.dev/push",{room:c+"T",kind:"alive",vi:"tv 1.0.400",en:("tl bản ổn định 1.0.400, chạy "+Math.round((Date.now()-t0)/1000)+" giây, hình: "+pic()+" | "+tl().slice(-12).join(" | ")).slice(0,1490)});}'
       +'function b(){try{var day=new Date().toDateString(),k=JSON.parse(localStorage.getItem("hs.dbgCnt")||"null");if(!k||k.d!==day)k={d:day,n:0};if(k.n>=12)return;k.n++;localStorage.setItem("hs.dbgCnt",JSON.stringify(k));}catch(e){}'
       +'var c=code(),sec=Math.round((Date.now()-t0)/1000);post("https://hongsub-api.nvhnhi96.workers.dev/report",{kind:"tv-out",ver:"App TV Samsung 1.0.400 (bản ổn định)",head:"Theo dõi: bản ổn định 1.0.400 còn chạy "+sec+" giây | hình: "+pic()+", ẩn: "+(document.hidden?"có":"không")+" | mã TV "+c,'
