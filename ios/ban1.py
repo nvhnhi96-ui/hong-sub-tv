@@ -551,6 +551,9 @@ rep("clearTimeout(S.tvShT); ", '')
 rep("where the colours of a TV come from, first to last: the customer's own (ow: picked, photographed or moved by hand), the ones customers with the same model picked (tvSh, asked of the store's server once a week), the ones measured", "where the colours of a TV come from, first to last: the customer's own (ow: picked or moved by hand), the ones measured")
 cut_el('hsTvAsk')
 cut_range('<div class="dk-set"><button type="button" class="hs-btn pri" id="hsTvWzO">', '<button class="hs-btn" id="hsTvCr"')
+# 31/12/2026 (shop, a picture of the letters' settings on the TV: "chưa có phần chọn nền màu tivi"): the guide was only in the list
+# above, unseen from here: the button is at the head of the colours too
+rep('<div class="dk-set" id="hsTvColBox">', '<div class="dk-set"><div class="lab">Màu nền chỗ che chữ</div><button type="button" class="hs-btn pri" id="hsTvMauB" style="margin-top:6px">Chọn màu nền trên TV</button><p class="hs-note" style="margin-top:6px">Chỗ che chữ còn khác màu nền game: bấm nút này. TV hiện 9 ô màu, ô nào lẫn vào nền nhất thì bấm số đó. Lưu riêng cho từng TV.</p></div><div class="dk-set" id="hsTvColBox">')
 cut_el('hsTvWz')
 rep('<button class="hs-btn" id="hsTvCr"', '<div id="hsTvWzPA" hidden><button type="button" class="hs-btn pri" id="hsTvCcT">Hiện 9 ô trên TV</button><div id="hsTvCcN" class="wz-num" hidden></div><div class="hs-msg" id="hsTvWzM" role="status" hidden></div></div><button class="hs-btn" id="hsTvCr"')
 re_cut(r"\n\s*\.wz-tabs\{[^\n]*\n\.wz-row\{[^\n]*\n\.wz-pic\{[^\n]*\n\.wz-pic\.mk\{[^\n]*\n\.wz-num\{[^\n]*\n\.wz-cam\{[^\n]*\n\.wz-ask\{[^\n]*\n@media[^\n]*", "", 2)
