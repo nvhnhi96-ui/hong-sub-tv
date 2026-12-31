@@ -13,6 +13,8 @@ Mã nguồn của đúng bản trên App Store: nhánh `iphone-ban1`. Cách dự
 | [wasm-audio-decoders](https://github.com/eshaz/wasm-audio-decoders) (opus-decoder) | | Giải mã tiếng của game | MIT; phần libopus: BSD 3 điều khoản |
 | Kiểu chữ trong `ios/fonts` | | Hiện phụ đề | giấy phép mở của từng kiểu trên [Google Fonts](https://fonts.google.com) |
 
+Tên game trong ô tìm kiếm lấy từ [Wikidata](https://www.wikidata.org) (CC0, dùng tự do), xem `ios/games`.
+
 Phần nối chiaki-ng vào app là do Hóng Game Store viết, nằm ở `rp/mobile`. chiaki-ng được lấy nguyên bản, không sửa.
 
 ---

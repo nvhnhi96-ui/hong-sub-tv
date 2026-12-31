@@ -579,11 +579,35 @@ rep("bấm mic lần nữa để tắt", "tắt trong Cài đặt", t.count("b�
 rep("Bấm mic lần nữa để tắt.", "Tắt trong Cài đặt, Dịch menu.", t.count("Bấm mic lần nữa để tắt."))
 
 # 31/12/2026 (shop: "ô tìm kiếm ở kho game nó k còn danh sách của playstation"): the search of the library (ios/ui/app.js) also
-# gives the names of the PS4 / PS5 games, from the same public list as before, read when the box is first used. What is typed is
-# looked up on the iPhone and is not sent. Names only: no pictures, no mark of a translation
+# gives the names of the PS4 / PS5 games. What is typed is looked up on the iPhone and is not sent. Names only: no pictures,
+# no mark of a translation.
+# 31/12/2026, later (shop: "cái chính là khi khách ghi các chữ cái đầu để đề xuất game"): the names come with the app, from
+# Wikidata (CC0, ios/games/fetch.py) and no longer from Sony's store, whose terms do not allow such a list; the first letters
+# give the best known game first ("go": God of War), also by a short name ("gta 5", "tlou") and without The / Marvel's
+def _games():
+    from re import match as _m, sub as _sub
+    import unicodedata as _u
+    ky = lambda s: _sub(r'[^a-z0-9]+', '', ''.join(c for c in _u.normalize('NFD', s.lower()) if not _u.combining(c)))
+    d = ROOT / 'ios' / 'games'; w = json.loads((d / 'wikidata.json').read_text(encoding='utf-8')); x = json.loads((d / 'extra.json').read_text(encoding='utf-8'))
+    out, at = [], {}
+    for r in [[x['rename'].get(r[0], r[0])] + r[1:3] + [(r[3] if len(r) > 3 else []) + ([r[0]] if r[0] in x['rename'] else [])] for r in w if r[0] not in x['drop'] and not _m(x['dropRe'], r[0])] + [a[:3] + [a[3] if len(a) > 3 else []] for a in x['add']]:
+        k = ky(r[0])
+        if k in at: o = out[at[k]]; o[1] |= r[1]; o[2] = max(o[2], r[2]); o[3] += r[3]; continue
+        at[k] = len(out); out.append(r)
+    if len(out) < 6000: die('ban1: the list of game names is too short: %d' % len(out))
+    return json.dumps([r if r[3] else r[:3] for r in out], ensure_ascii=False, separators=(',', ':')).replace('</', '<\\/')
+_i = t.index("function psGamesFetch(){"); _j = t.index("\n", _i)
+t = t[:_i] + "function psGamesFetch(){ return Promise.resolve({ok:true,json:function(){ return {games:" + _games() + "}; }}); }" + t[_j:]
+rep("a.push({n:g[0],p:g[1]||0,k:k,w:words(g[0]),i:inits(g[0])}); });", """a.push({n:g[0],p:g[1]||0,k:k,w:words(g[0]),i:inits(g[0]),f:Math.min(g[2]||0,80),c:akaKey(String(g[0]).replace(/^(the|a|an|marvel's|tom clancy's|lego|disney's?) /i,'')),a:(g[3]||[]).map(akaKey)}); });""")
+_i = t.index("  function psScore(q,qw,e){ var k=e.k;"); _j = t.index("return 0; }", _i) + len("return 0; }")
+t = t[:_i] + """  function psScore(q,qw,e){ var k=e.k, f=(e.f||0)*1.5, s=0;
+    if(k===q) return 1000+f; if(e.a.indexOf(q)>=0) return (q.length<4?340:900)+f;
+    if(k.indexOf(q)===0||e.c.indexOf(q)===0) s=e.c===q?340:300; else if(q.length>=2&&(e.i.indexOf(q)===0||e.a.some(function(x){ return x.indexOf(q)===0; }))) s=240;
+    else if(qw.length&&q.length>=2&&qw.every(function(x){ return e.w.some(function(w){ return w.indexOf(x)===0; }); })) s=200; else if(q.length>=4&&k.indexOf(q)>=0) s=100;
+    return s?s+f-Math.min(k.length,60)/10:0; }""" + t[_j:]
 rep("  window.hsGameSugT={show:show,", """  window.hsGameSugT={find:function(raw,no){ psLoad(); var q=akaKey(raw), qw=words(raw), seen={}, rs=[]; if(!q) return {ok:!!PS,l:[]}; (no||[]).forEach(function(n){ seen[akaKey(n)]=1; });
-      PRESETS.forEach(function(p){ titlesOf(p).forEach(function(x){ var k=akaKey(x), m=p.akaOf||{}; if(!k||seen[k]) return; var s=[x].concat((p.aka||[]).filter(function(a){ return (m[a]||titlesOf(p)[0])===x; })).reduce(function(v,n){ return Math.max(v,score(q,qw,n)); },0); if(s){ seen[k]=1; rs.push({n:x,p:0,s:s+10}); } }); });
-      (PS||[]).forEach(function(e){ if(seen[e.k]){ rs.forEach(function(r){ if(!r.p&&akaKey(r.n)===e.k) r.p=e.p; }); return; } var s=psScore(q,qw,e); if(s) rs.push({n:e.n,p:e.p,s:s}); });
+      PRESETS.forEach(function(p){ titlesOf(p).forEach(function(x){ var k=akaKey(x), m=p.akaOf||{}; if(!k||seen[k]) return; var s=[x].concat((p.aka||[]).filter(function(a){ return (m[a]||titlesOf(p)[0])===x; })).reduce(function(v,n){ return Math.max(v,score(q,qw,n)); },0); if(s){ seen[k]=1; rs.push({n:x,p:0,s:s>=1000?1100:s/3+40}); } }); });
+      (PS||[]).forEach(function(e){ var s=psScore(q,qw,e); if(seen[e.k]){ rs.forEach(function(r){ if(!r.p&&akaKey(r.n)===e.k){ r.p=e.p; r.s=Math.max(s,r.s); } }); return; } if(s) rs.push({n:e.n,p:e.p,s:s}); });
       return {ok:!!PS,l:rs.sort(function(a,c){ return c.s-a.s; }).slice(0,12).map(function(r){ return {n:r.n,sub:r.p===3?'PS4, PS5':r.p===2?'PS5':r.p===1?'PS4':''}; })}; },show:show,""")
 
 # 31/12/2026 (shop: "làm cái mục hỏi khách đi", guideline 2.5.2): nothing is put on a TV before the person says yes to a
