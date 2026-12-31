@@ -22886,20 +22886,54 @@ function psAudioHeader(h){
     if(psAudioWasmWanted()){ psAudioWasm(h); return; }
     PS.adec=new AudioDecoder({
       output:function(ad){
-        var n=ad.numberOfFrames, ch=ad.numberOfChannels, buf=PS.actx.createBuffer(ch,n,ad.sampleRate);
-        for(var c=0;c<ch;c++){ var tmp=new Float32Array(n); ad.copyTo(tmp,{planeIndex:c,format:'f32-planar'}); buf.copyToChannel(tmp,c); }
-        ad.close(); psPlayBuf(buf);
+        var n=ad.numberOfFrames, ch=Math.min(2,ad.numberOfChannels), sr=ad.sampleRate, all=new Float32Array(n*ch);
+        for(var c=0;c<ch;c++) ad.copyTo(all.subarray(c*n,c*n+n),{planeIndex:c,format:'f32-planar'});
+        ad.close(); psPcm(all,ch,n,sr);
       },
       error:function(e){ PS.adec=null; PS.aErr=(PS.aErr||0)+1; if(PS.aErr<=3||PS.aErr%50===0) log('PS: giải tiếng lỗi ('+PS.aErr+'): '+((e&&e.message)||e)+', mở lại'); }
     });
     PS.adec.configure({codec:'opus',sampleRate:PS.arate,numberOfChannels:h.channels||2});
   }catch(e){ PS.adec=null; log('PS: không mở được bộ giải tiếng: '+e.message); }
 }
-/* one piece of decoded sound: play it right after the one before */
-function psPlayBuf(buf){
+/* 31/12/2026 (shop: "iPhone chơi lâu có thể bị tắt ngang", "làm"). Measured in the iPhone simulator, 25 minutes of the same game: with the picture alone
+   the page stays at 147 MB; with the sound it grows without end, 131 to 255 MB. Every packet (100 a second) got a player of its own
+   (AudioBufferSourceNode), and WebKit keeps something of each. On the iPhone one player now runs for the whole game: a small
+   program in the sound thread (AudioWorklet) with a store the packets are put into. Same timing as before: starts with 50 ms in store,
+   starts again when it ran dry, drops back to 50 ms when more than the cap (psLeadCap) has piled up. */
+var RING=null;
+function ringWant(){ var t=window.HS_AV; if(t&&t.ring!=null) return !!t.ring; return !!IOS; }
+function ringSrc(){ return 'registerProcessor("hs-ring",class extends AudioWorkletProcessor{constructor(){super();this.q=[];this.i=0;this.n=0;this.on=false;this.low=Math.round(sampleRate*0.05);this.cap=Math.round(sampleRate*0.3);this.mx=0;this.t=0;this.dead=false;'+
+  'this.port.onmessage=e=>{const d=e.data;if(d==="end"){this.dead=true;return;}if(typeof d==="number"){this.cap=d;return;}if(this.n>this.mx)this.mx=this.n;this.q.push(d);this.n+=d.length/2;if(this.n>this.cap+480)while(this.n>this.low&&this.q.length>1){this.n-=this.q[0].length/2-this.i;this.q.shift();this.i=0;}};}'+
+  'process(_,o){if(this.dead)return false;const L=o[0][0],R=o[0][1]||L,m=L.length;let k=0;if(!this.on&&this.n>=this.low)this.on=true;if(this.on)while(k<m){const b=this.q[0];if(!b){this.on=false;break;}const h=b.length/2,c=Math.min(m-k,h-this.i);L.set(b.subarray(this.i,this.i+c),k);R.set(b.subarray(h+this.i,h+this.i+c),k);k+=c;this.i+=c;this.n-=c;if(this.i>=h){this.q.shift();this.i=0;}}'+
+  'this.t+=m;if(this.t>=sampleRate){this.t=0;this.port.postMessage(this.mx);this.mx=0;}return true;}});'; }
+/* the player for this sound context; null until it is ready (or for good, when this browser has none): the old way plays meanwhile */
+function ringFor(ctx){
+  if(!ringWant()||!ctx.audioWorklet||typeof AudioWorkletNode==='undefined') return null;
+  if(RING&&RING.ctx===ctx) return RING.node?RING:null;
+  var g=RING={ctx:ctx,node:null,tap:null,cap:0,k:0}, u='';
+  try{ u=URL.createObjectURL(new Blob([ringSrc()],{type:'text/javascript'}));
+    ctx.audioWorklet.addModule(u).then(function(){ URL.revokeObjectURL(u); if(RING!==g) return; var n=new AudioWorkletNode(ctx,'hs-ring',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[2]});
+      n.port.onmessage=function(e){ if(e.data>0) psLead(e.data/ctx.sampleRate); }; n.connect(psOut()); g.node=n; log('PS: tiếng game phát bằng một bộ phát dùng suốt'); })
+      .catch(function(e){ log('PS: không mở được bộ phát tiếng dùng suốt, phát như cũ: '+((e&&e.message)||e)); }); }
+  catch(e){ log('PS: không mở được bộ phát tiếng dùng suốt, phát như cũ: '+e.message); }
+  return null;
+}
+/* one piece of decoded sound (channel after channel in one block): played right after the one before */
+function psPcm(all,ch,n,sr){
+  if(!PS.actx) return;
   if(++PS.aOut===1) log('PS: đã có tiếng game ('+PS.actx.state+(PS.adec&&PS.adec.wasm?', bộ giải tiếng dự phòng':'')+')');
   if(PS.actx.state==='suspended') PS.actx.resume().catch(function(){});
+  var g=sr===PS.actx.sampleRate?ringFor(PS.actx):null;
+  if(g){
+    psOut();   /* the mute switch */
+    if(PS.vtap&&g.tap!==PS.vtap){ g.tap=PS.vtap; g.node.connect(PS.vtap); }
+    if(g.k++%50===0){ var cp=Math.round(psLeadCap()*sr); if(cp!==g.cap){ g.cap=cp; g.node.port.postMessage(cp); } }
+    if(ch===1){ var two=new Float32Array(n*2); two.set(all,0); two.set(all,n); all=two; }
+    g.node.port.postMessage(all,[all.buffer]); return;
+  }
+  var buf=PS.actx.createBuffer(ch,n,sr); for(var c=0;c<ch;c++) buf.copyToChannel(all.subarray(c*n,c*n+n),c);
   var src=PS.actx.createBufferSource(); src.buffer=buf; src.connect(psOut()); if(PS.vtap) src.connect(PS.vtap);
+  if(!(window.HS_AV&&HS_AV.old)) src.onended=function(){ src.onended=null; try{ src.disconnect(); }catch(e){} };
   var now=PS.actx.currentTime; if(PS.anext<now+0.02||PS.anext>now+psLeadCap()){ PS.anext=now+0.05; PS.lmA=0; PS.lmB=0; PS.lmAt=Date.now(); }
   psLead(PS.anext-now);
   src.start(PS.anext); PS.anext+=buf.duration;
@@ -22908,6 +22942,7 @@ function psPlayBuf(buf){
    has the picture decoder from iOS 16.4 but the sound decoder only from iOS 26, so on older iPhones the game was silent.
    Without it (or when it keeps failing and has never given sound) the Opus decoder built into this page does the work. */
 function psAudioWasmWanted(){
+  if(window.HS_AV&&HS_AV.wasm!=null) return !!HS_AV.wasm;   /* the measurement in the simulator (ios/test/soak_page.js) */
   if(typeof AudioDecoder==='undefined'||typeof EncodedAudioChunk==='undefined') return true;
   return (PS.aErr||0)>=3&&!(PS.aOut>0);
 }
@@ -22925,9 +22960,9 @@ function psAudioWasmDecode(pkt){
   var r; try{ r=PS.adec.wasm.decodeFrame(pkt); }catch(e){ PS.aErr=(PS.aErr||0)+1; return; }
   if(r&&r.errors&&r.errors.length){ PS.aErr=(PS.aErr||0)+1; if(PS.aErr<=3||PS.aErr%50===0) log('PS: giải tiếng lỗi ('+PS.aErr+'): '+((r.errors[0]&&r.errors[0].message)||'?')); }
   var n=r&&r.samplesDecoded; if(!n||!r.channelData||!r.channelData.length) return;
-  var ch=r.channelData.length, buf=PS.actx.createBuffer(ch,n,r.sampleRate||48000);
-  for(var c=0;c<ch;c++) buf.copyToChannel(r.channelData[c].length===n?r.channelData[c]:r.channelData[c].subarray(0,n),c);
-  psPlayBuf(buf);
+  var ch=Math.min(2,r.channelData.length), all=new Float32Array(n*ch);
+  for(var c=0;c<ch;c++) all.set(r.channelData[c].length===n?r.channelData[c]:r.channelData[c].subarray(0,n),c*n);
+  psPcm(all,ch,n,r.sampleRate||48000);
 }
 function psAudio(pkt){
   if(++PS.aIn===1) log('PS: gói tiếng đầu tiên');
@@ -23315,7 +23350,7 @@ function lgHdmi(){ var h=$('hsTvHdmi'), n=h?+h.value:0; return n>=1&&n<=4?n:0; }
 window.hsLgHdmi=lgHdmi;
 setInterval(function(){ try{ lgKeepOpen(); }catch(e){} },10000);
 function psInit(){
-  window.hsPsT={PS:PS,dps:DPS,ev:psEvent,tick:psWatchTick,dec:psDecoder,ah:psAudioHeader,a:psAudio};   /* for testing */
+  window.hsPsT={PS:PS,dps:DPS,ev:psEvent,tick:psWatchTick,dec:psDecoder,ah:psAudioHeader,a:psAudio,pcm:psPcm,ring:function(){ return RING; }};   /* for testing */
   if(!DPS) return;
   DPS.onVideo(psVideo); DPS.onAudioHeader(psAudioHeader); DPS.onAudio(psAudio); DPS.onEvent(psEvent);
   document.addEventListener('keydown',function(e){psKey(e,true);},true);

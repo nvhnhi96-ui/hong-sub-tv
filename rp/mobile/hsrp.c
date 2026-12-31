@@ -964,11 +964,11 @@ typedef struct { char path[512]; int fps, loops, snd; } FeedJob;
 /* 31/12/2026, for the memory measurement: the console's sound as well, 100 silent Opus packets (10 ms, stereo) a second */
 static void *feed_snd_thread(void *arg)
 {
-	(void)arg;
+	int gap = 10000 / (int)(intptr_t)arg;   /* 1: as a console; 10: ten times as fast, to see a leak sooner */
 	const char *h = "{\"channels\":2,\"bits\":16,\"rate\":48000,\"frame_size\":480}";
 	static const uint8_t quiet[3] = { 0xF4, 0xFF, 0xFE };
 	emit(2, (const uint8_t *)h, strlen(h), NULL, 0);
-	while(feed_on) { emit(3, quiet, sizeof(quiet), NULL, 0); usleep(10000); }
+	while(feed_on) { emit(3, quiet, sizeof(quiet), NULL, 0); usleep((useconds_t)gap); }
 	return NULL;
 }
 static void *feed_thread(void *arg)
@@ -980,7 +980,7 @@ static void *feed_thread(void *arg)
 	uint8_t *d = (uint8_t *)malloc((size_t)n); if(fread(d, 1, (size_t)n, f) != (size_t)n) n = 0; fclose(f);
 	emit_event("{\"ev\":\"connected\"}");
 	feed_on = 1;
-	if(j->snd) { pthread_t th; if(pthread_create(&th, NULL, feed_snd_thread, NULL) == 0) pthread_detach(th); }
+	if(j->snd) { pthread_t th; if(pthread_create(&th, NULL, feed_snd_thread, (void *)(intptr_t)(j->snd > 20 ? 20 : j->snd)) == 0) pthread_detach(th); }
 	for(int turn = 0; feed_on && turn < (j->loops > 0 ? j->loops : 1); turn++)
 	{
 	/* one packet per picture: cut before every slice NAL (1 or 5) that starts a new picture, keeping SPS/PPS with the key frame */

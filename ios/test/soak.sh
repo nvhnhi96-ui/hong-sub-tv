@@ -1,6 +1,6 @@
 #!/bin/bash
 # How much memory the page of the iPhone app takes while playing for a long time: the app in a simulator, a film as if a PS5 sent it.
-#   test/soak.sh <du|hinh|tieng|doc|moi> <film.h264> <minutes>      (needs ios/web/index.html)
+#   test/soak.sh <du|hinh|tieng|doc|moi|am> <film.h264> <minutes>      (needs ios/web/index.html)
 set -e
 MODE="$1"; FILM="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"; MIN="${3:-25}"
 cd "$(dirname "$0")/.."
@@ -51,6 +51,10 @@ S = [x for x in L if 'khung' in x and 's' in x]; ok(len(S) > 3 and S[-1]['khung'
 sys.exit(1 if bad else 0)
 P
   exit $?
+fi
+if [ "$MODE" = am ]; then
+  for i in $(seq 1 46); do sleep 30; echo "$(date +%T) | trang $(foot "$(pids WebContent | head -1)") | GPU $(foot "$(pids GPU | head -1)") | $(grep buoc page.log | tail -1 | cut -c1-120)"; done
+  grep -v nhatky page.log | grep '"am"' | awk 'NR%4==0' | cut -c1-200; exit 0
 fi
 echo "phut | WebContent | GPU | Networking | app"
 for i in $(seq 0 $MIN); do
