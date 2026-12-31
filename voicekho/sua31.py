@@ -97,7 +97,9 @@ def part(S, P, N):
 # ------------------------------------------------------------------------------------------------------------- backup
 def backup(S, P, N):
     import build27 as b27
-    mine = part(S, P, N); st = Counter(); t0 = time.time(); bk = io.BytesIO(); tf = tarfile.open(fileobj=bk, mode='w'); lst = []
+    mine = part(S, P, N)
+    if int(os.environ.get('LIMIT') or 0): mine = mine[:int(os.environ['LIMIT'])]
+    st = Counter(); t0 = time.time(); bk = io.BytesIO(); tf = tarfile.open(fileobj=bk, mode='w'); lst = []
     for i, j in enumerate(mine):
         h = j[1]; b = doan30.fetch(h)
         if b:
@@ -137,6 +139,7 @@ def gwrong(pf, v):
 def live(S, P, N):
     import soundfile as sf, numpy as np
     mine = part(S, P, N)
+    if int(os.environ.get('LIMIT') or 0): mine = mine[:int(os.environ['LIMIT'])]
     b27, V = doan30.voices(); G = Gender()
     K = doan30.textof({j[5] for j in mine})
     st = Counter(); t0 = time.time()
@@ -186,7 +189,20 @@ def nghe(grp, N, Kn):
     rb = doan30.fetch(build.lhash('#vai|%d' % at)) if at else None
     roles = json.loads(rb)['r'] if rb else {}
     print('store at', at, 'roles list wordings', len(roles))
+    if os.environ.get('NGHE_LIST') == 'plan':          # the list to be put (not yet in the store)
+        roles = json.load(gzip.open(OUT + '/vai31idx.json.gz'))['r']; print('  using the planned roles list', len(roles))
     rows = [r for r in R.values() if r['grp'] == grp]
+    tr = json.loads(os.environ.get('TRIAL') or 'null')
+    if tr:                                              # only lines whose clip the trial made
+        th = set()
+        for p in tr['only']: th |= {j[1] for j in part(tr['stage'], p, tr['parts'])[:tr['limit']]}
+        def clipof(r):
+            idx = roles.get(r['h']) or []
+            for c in ((['w:' + r['rk']] if grp in 'JLN' and r['rk'] else []) + (['e:' + r['k']] if r['k'] else [])):
+                hr = build.lhash(r['vi'] + SEP + c)
+                if hr[:8] in idx: return hr
+            return r['h']
+        rows = [r for r in rows if clipof(r) in th]; print('  lines on trial clips', len(rows))
     random.seed(3100 + ord(grp)); pick = random.sample(rows, min(N, len(rows)))
     G = Gender(); st = Counter(); per = defaultdict(Counter); sample, lines = [], []
     for i, r in enumerate(pick):

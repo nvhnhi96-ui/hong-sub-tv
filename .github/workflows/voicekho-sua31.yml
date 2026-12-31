@@ -21,6 +21,9 @@ jobs:
       stage: ${{ steps.m.outputs.stage }}
       tag: ${{ steps.m.outputs.tag }}
       nn: ${{ steps.m.outputs.nn }}
+      limit: ${{ steps.m.outputs.limit }}
+      trial: ${{ steps.m.outputs.trial }}
+      nlist: ${{ steps.m.outputs.nlist }}
       rel: ${{ steps.r.outputs.rel }}
     steps:
       - uses: actions/checkout@v4
@@ -36,15 +39,14 @@ jobs:
           else: m = []
           print('m=' + json.dumps(m)); print('maxp=%d' % d.get('max', 16)); print('mode=' + mode)
           print('stage=' + d.get('stage', 'A')); print('tag=' + d.get('tag', 'x')); print('nn=' + ' '.join(map(str, d.get('nghe', [400, 25]))))
+          print('limit=%d' % d.get('limit', 0)); print('trial=' + json.dumps(d.get('trial') or '')); print('nlist=' + d.get('list', 'store'))
           PY
-      - if: steps.m.outputs.mode != 'nghe'
-        env: { PYTHONIOENCODING: utf-8, PYTHONUNBUFFERED: '1', KHO_GH: '1' }
+      - env: { PYTHONIOENCODING: utf-8, PYTHONUNBUFFERED: '1', KHO_GH: '1' }
         run: python voicekho/sua31.py plan
       - if: steps.m.outputs.mode == 'list'
         env: { PYTHONIOENCODING: utf-8, PYTHONUNBUFFERED: '1', KHO_GH: '1' }
         run: python voicekho/sua31.py list
-      - if: steps.m.outputs.mode != 'nghe'
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with: { name: plan31s, path: out31s/, retention-days: 14 }
       - id: r
         if: steps.m.outputs.mode == 'live'
@@ -72,15 +74,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }
-      - if: needs.plan.outputs.mode == 'live'
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with: { name: plan31s, path: out31s }
       - run: |
           sudo apt-get -qq update && sudo apt-get -qq install -y ffmpeg >/dev/null
           pip install -q torch --index-url https://download.pytorch.org/whl/cpu
           pip install -q zerotts vieneu faster-whisper soundfile numpy librosa resemblyzer transformers
       - if: needs.plan.outputs.mode == 'live'
-        env: { PYTHONIOENCODING: utf-8, PYTHONUNBUFFERED: '1', KHO_GH: '1' }
+        env: { PYTHONIOENCODING: utf-8, PYTHONUNBUFFERED: '1', KHO_GH: '1', LIMIT: '${{ needs.plan.outputs.limit }}' }
         run: python voicekho/sua31.py backup ${{ needs.plan.outputs.stage }} ${{ matrix.j.p }} ${{ matrix.j.n }}
       - if: needs.plan.outputs.mode == 'live'
         env: { GH_TOKEN: '${{ github.token }}' }
@@ -99,9 +100,10 @@ jobs:
           KHO_GH: '1'
           ASR_MODEL: small
           TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD: '1'
+          LIMIT: ${{ needs.plan.outputs.limit }}
         run: python voicekho/sua31.py live ${{ needs.plan.outputs.stage }} ${{ matrix.j.p }} ${{ matrix.j.n }}
       - if: needs.plan.outputs.mode == 'nghe'
-        env: { PYTHONIOENCODING: utf-8, PYTHONUNBUFFERED: '1', KHO_GH: '1' }
+        env: { PYTHONIOENCODING: utf-8, PYTHONUNBUFFERED: '1', KHO_GH: '1', TRIAL: '${{ needs.plan.outputs.trial }}', NGHE_LIST: '${{ needs.plan.outputs.nlist }}' }
         run: python voicekho/sua31.py nghe ${{ matrix.j.p }} ${{ needs.plan.outputs.nn }}
       - if: always() && hashFiles('st/*') != ''
         uses: actions/upload-artifact@v4
