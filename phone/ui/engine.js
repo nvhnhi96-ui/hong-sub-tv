@@ -1,5 +1,6 @@
 /* 31/12/2026 (shop: the new look for the customers' iPhone app and Android): what phone/ui/app.js may ask of the engine, by
    name. Put inside the engine's own block by ios/khach.py (iPhone) and phone/newui.py (Android) */
+var PSL={};
 window.hsN={PS:PS,vp:function(){ return VP; },dps:function(){ return DPS; },phone:!!PH,ios:!!IOS,
   where:function(v){ if(v){ var w=$('hsSpeakWhere'); if(w&&w.value!==v){ w.value=v; w.dispatchEvent(new Event('change',{bubbles:true})); } } return speakWhere(); },
   tvVol:function(v){ if(v) save('tvVol',v); return tvVol(); },
@@ -18,6 +19,16 @@ window.hsN={PS:PS,vp:function(){ return VP; },dps:function(){ return DPS; },phon
   hot:function(L){ try{ gfHotLoad(); return gfHotRank(L).map(function(x){ return x.e.n; }); }catch(e){ return []; } },artReady:function(){ return !!S.psArt; },word:function(e){ return (e.f&&e.f.m)||gfMono(e.n); },
   official:function(n){ var f=fullGameOf(n); return f?f.n:(officialName(n)||n); },
   pick:function(n){ tmPickGame(n); },subStyle:function(){ return subStyleNow(); },styleSet:function(k){ subStyleSet(k); subStyleUi(); },
+  /* 31/12/2026 (shop: "ô tìm kiếm ở kho game nó k còn danh sách của playstation"): the PlayStation Store's own list of PS4 / PS5
+     games, the one the old search box used: read once, when something is typed. null: still being read */
+  store:function(q,cb){ if(!PSL.a){ if(PSL.st!=='load'&&Date.now()-(PSL.at||0)>15000){ PSL.st='load'; PSL.at=Date.now();
+      psGamesFetch().then(function(r){ return r.ok?r.json():null; }).then(function(d){ if(!d||!d.games||!d.games.length) throw new Error('ps-games'); var seen={}, a=[];
+        d.games.forEach(function(g){ var k=akaKey(g[0]); if(!k||seen[k]) return; seen[k]=1; var w=gfNorm(g[0]).split(' ').filter(Boolean); a.push({n:g[0],p:g[1]||0,k:k,w:w,i:w.map(function(x){ return /^\d+$/.test(x)?x:x[0]; }).join('')}); }); PSL.a=a; PSL.st='ok'; cb(); }).catch(function(){ PSL.st='fail'; cb(); }); }
+      return PSL.st==='load'?null:[]; }
+    var k=akaKey(q), qw=gfNorm(q).split(' ').filter(Boolean); if(!k) return [];
+    function sc(e){ if(e.k===k) return 1000; if(e.k.indexOf(k)===0) return 900-e.k.length; if(k.length>=2&&e.i.indexOf(k)===0) return 800-e.k.length;
+      if(qw.every(function(x){ return e.w.some(function(w){ return w.indexOf(x)===0; }); })) return 700-e.k.length; return k.length>=4&&e.k.indexOf(k)>=0?500-e.k.length:0; }
+    return PSL.a.map(function(e){ return [sc(e),e]; }).filter(function(x){ return x[0]>0; }).sort(function(x,y){ return y[0]-x[0]; }).slice(0,120).map(function(x){ return x[1]; }); },
   gKeys:function(){ return gKeys(); },qKeys:function(){ return groqKeys(); },oKeys:function(){ return orKeys(); },sample:function(){ sample(); },
   cast:function(){ return S.cast[castKey()]||{}; },sex:function(k,g){ var c=S.cast[castKey()]; if(!c||!c[k]) return; c[k].g=g; c[k].auto=false; c[k].av=''; castVoice(c,k); save('cast',S.cast); stopSpeak(); devSpeak('Xin chào, tôi là '+c[k].n+'.','auto',g,c[k].n); }};
 /* 31/12/2026: the phones never asked whether the TV is there (tvListen runs on the computer only): a TV LG / Samsung connected
