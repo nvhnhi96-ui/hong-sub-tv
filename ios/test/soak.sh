@@ -1,6 +1,6 @@
 #!/bin/bash
 # How much memory the page of the iPhone app takes while playing for a long time: the app in a simulator, a film as if a PS5 sent it.
-#   test/soak.sh <du|hinh|tieng|doc> <film.h264> <minutes>      (needs ios/web/index.html)
+#   test/soak.sh <du|hinh|tieng|doc|moi> <film.h264> <minutes>      (needs ios/web/index.html)
 set -e
 MODE="$1"; FILM="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"; MIN="${3:-25}"
 cd "$(dirname "$0")/.."
@@ -32,6 +32,26 @@ xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID" -b >/dev/null
 xcrun simctl install "$UDID" "$APP"; xcrun simctl launch "$UDID" store.honggame.hongsub
 foot(){ sudo footprint "$1" 2>/dev/null | grep -m1 -o 'Footprint: [0-9.]* [KMG]B' | sed 's/Footprint: //' ; }
 pids(){ ps -axo pid=,command= | grep -i "WebKit.$1" | grep -v grep | awk '{print $1}'; }
+if [ "$MODE" = moi ]; then
+  sleep 25; A="$(pids WebContent | tr '\n' ' ')"; xcrun simctl io "$UDID" screenshot soak-moi-1.png >/dev/null
+  sleep 110; B="$(pids WebContent | tr '\n' ' ')"; xcrun simctl io "$UDID" screenshot soak-moi-2.png >/dev/null; echo "tien trinh trang: luc dau $A| sau hai lan tu mo lai $B"
+  for p in $(pids WebContent); do kill -9 $p; done; sleep 30; C="$(pids WebContent | tr '\n' ' ')"; xcrun simctl io "$UDID" screenshot soak-moi-3.png >/dev/null; echo "sau khi bi tat ngang: $C"
+  cut -c1-420 page.log
+  python3 - "$A" "$B" "$C" <<'P'
+import re, sys, json
+A, B, C = sys.argv[1:]; L = [json.loads(l.split(' ', 1)[1]) for l in open('page.log', encoding='utf8') if '{' in l]
+T = [x for x in L if 'trang' in x]; bad = []
+def ok(c, t): print(('  dung ' if c else '  HONG ') + t); c or bad.append(t)
+ok(len(T) == 4, 'mo 4 trang (dau, hai lan tu mo lai, mot lan bi tat): %d' % len(T))
+for x in T[1:]: ok(x['nhantiep'] and x['chay'], 'trang %d nhan tiep may va dich tiep: %s' % (x['trang'], x))
+ok(not any(x['tatngang'] for x in T[1:3]), 'tu mo lai khong tinh la bi tat ngang')
+ok(all(x['tieng'] == 'running' for x in T), 'tieng game chay: %s' % [x['tieng'] for x in T])
+ok(not set(A.split()) & set(B.split()), 'trang cu da di han (tien trinh moi)')
+S = [x for x in L if 'khung' in x and 's' in x]; ok(len(S) > 3 and S[-1]['khung'] > S[-3]['khung'] + 50, 'hinh van chay luc cuoi')
+sys.exit(1 if bad else 0)
+P
+  exit $?
+fi
 echo "phut | WebContent | GPU | Networking | app"
 for i in $(seq 0 $MIN); do
   sleep 60
