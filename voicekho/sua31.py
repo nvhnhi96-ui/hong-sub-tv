@@ -180,6 +180,42 @@ def live(S, P, N):
     print('DONE31', S, P, json.dumps(st), round(time.time() - t0), 's')
     os.makedirs('st', exist_ok=True); json.dump(st, open('st/%s%d.json' % (S, P), 'w'))
 
+def lai(S, P, N):
+    """clips of this part already in the store: heard as the other gender (sure) -> up to 6 more takes, keep only a better one"""
+    import soundfile as sf, numpy as np
+    mine = part(S, P, N)
+    if int(os.environ.get('LIMIT') or 0): mine = mine[:int(os.environ['LIMIT'])]
+    b27, V = doan30.voices(); G = Gender(); st = Counter(); t0 = time.time(); bad = []
+    print('LAI31', S, P, 'of', N, 'clips', len(mine))
+    for i, j in enumerate(mine):
+        b = doan30.fetch(j[1])
+        if not b: st['no clip' if b is None else 'fetch failed'] += 1; continue
+        pf = G.pf(doan30.wav(b), 16000); st['checked'] += 1; st['checked ' + j[2]] += 1
+        if gwrong(pf, j[2]): bad.append((j, pf)); st['heard other gender'] += 1; st['heard other gender ' + j[2]] += 1
+        if i % 200 == 0: print('  checked', i, json.dumps(st), round(time.time() - t0), 's')
+    K = doan30.textof({j[5] for j, _ in bad})
+    for j, pf0 in bad:
+        k, h, v, e, n, base, key = j
+        if base not in K: st['text not found'] += 1; continue
+        target = 0.0 if v in MALE else 1.0; best = None
+        for t in range(3, 9):
+            try: w, info = b27.make(V, K[base], v, e, 100 * t)
+            except Exception as ex: print('  failed', h, str(ex)[:100]); w = None
+            if w is None: break
+            pf = G.pf(w, b27.SR)
+            if pf is None: continue
+            sc = (gwrong(pf, v), info['wa'] > b27.BAD, abs(pf - target))
+            if best is None or sc < best[0]: best = (sc, w, pf)
+            if not sc[0] and not sc[1]: break
+        if best is None or best[0][0] or abs(best[2] - target) >= abs(pf0 - target): st['still other gender (kept)'] += 1; continue
+        with tempfile.TemporaryDirectory() as td:
+            sf.write(td + '/a.wav', best[1], b27.SR, subtype='PCM_16')
+            subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-i', td + '/a.wav', '-ac', '1', '-ar', '24000', '-b:a', '40k', td + '/a.mp3'], check=True)
+            build.post('/put?game=' + urllib.parse.quote(GAME) + '&h=' + h, open(td + '/a.mp3', 'rb').read(), 'audio/mpeg', {'x-who': v})
+        st['fixed'] += 1; st['fixed ' + v] += 1
+    print('LAIDONE31', S, P, json.dumps(st), round(time.time() - t0), 's')
+    os.makedirs('st', exist_ok=True); json.dump(st, open('st/lai_%s%d.json' % (S, P), 'w'))
+
 def put_list():
     at = json.loads(build.get(build.STORE + '/g?game=' + urllib.parse.quote(GAME) + '&t=%d' % time.time())).get('at') or 0
     if not at: raise SystemExit('no store time')
@@ -213,7 +249,7 @@ def nghe(grp, N, Kn):
             return r['h']
         rows = [r for r in rows if clipof(r) in th]; print('  lines on trial clips', len(rows))
     random.seed(3100 + ord(grp)); pick = random.sample(rows, min(N, len(rows)))
-    G = Gender(); st = Counter(); per = defaultdict(Counter); sample, lines = [], []
+    G = Gender(); st = Counter(); per = defaultdict(Counter); sample, lines = [], []; pv = defaultdict(lambda: [0, 0]); nb = 0
     for i, r in enumerate(pick):
         vi, h = r['vi'], r['h']; who = r['who'] if grp in 'JLN' else ''      # 846: the name on screen for named lines
         idx = roles.get(h) or []; key = None
@@ -234,11 +270,15 @@ def nghe(grp, N, Kn):
         if heard != want: st['other gender'] += 1
         if gwrong(pf, r['want']): st['other gender, sure'] += 1
         if grp in 'JLN': per[r['who']][heard] += 1
-        if len(lines) < Kn:
+        pv[r['want']][0] += 1; pv[r['want']][1] += gwrong(pf, r['want'])
+        bad = gwrong(pf, r['want'])
+        if (bad and nb < Kn // 2) or (not bad and len(lines) - nb < Kn - Kn // 2):
+            nb += bad
             sample += [w, np.zeros(int(16000 * 0.6), np.float32)]
             lines.append('%d. [%s, nên là %s, nghe như %s %.2f, %s] %s' % (len(lines) + 1, r['who'] or 'câu đoán', r['want'], 'nữ' if heard == 'f' else 'nam', pf, kind, vi))
         if i % 200 == 0: print('  at', i, json.dumps(st))
     print('NGHE31', grp, json.dumps(st))
+    print('NGHE31V', grp, json.dumps({v: c for v, c in sorted(pv.items(), key=lambda x: -x[1][0])}))
     if sample:
         sf.write('/tmp/n.wav', np.concatenate(sample), 16000)
         subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-i', '/tmp/n.wav', '-ac', '1', '-b:a', '64k', '/tmp/n.mp3'], check=True)
@@ -252,4 +292,5 @@ if __name__ == '__main__':
     elif a[0] == 'backup': backup(a[1], int(a[2]), int(a[3]))
     elif a[0] == 'live': live(a[1], int(a[2]), int(a[3]))
     elif a[0] == 'list': put_list()
+    elif a[0] == 'lai': lai(a[1], int(a[2]), int(a[3]))
     elif a[0] == 'nghe': nghe(a[1], int(a[2]), int(a[3]))
