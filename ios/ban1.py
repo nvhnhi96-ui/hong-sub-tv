@@ -575,5 +575,5 @@ t, _n = re.subn(r"\((?:PH|IOS|\|\|)+\?'điện thoại':'máy tính'\)", "'iPhon
 if _n < 3: die('ban1: the words for this device were not found')
 rep("rồi bấm Thử trên TV.')", "rồi bấm lại nút này.')", t.count("rồi bấm Thử trên TV.')"))
 first_line('mpTvMsg', "t=String(t||'').replace(/điện thoại này|điện thoại/gi,'iPhone');")
-rep("bấm mic lần nữa để tắt", "bấm lại để tắt", t.count("bấm mic lần nữa để tắt"))
-rep("Bấm mic lần nữa để tắt", "Bấm lại để tắt", t.count("Bấm mic lần nữa để tắt"))
+rep("bấm mic lần nữa để tắt", "tắt trong Cài đặt", t.count("bấm mic lần nữa để tắt"))
+rep("Bấm mic lần nữa để tắt.", "Tắt trong Cài đặt, Dịch menu.", t.count("Bấm mic lần nữa để tắt."))

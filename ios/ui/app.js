@@ -245,7 +245,7 @@
   setInterval(function(){ if(PS.pinWait&&!$('n1Pass')){ var c=sheet('Máy có mã khóa','<p class="n1-nt" style="margin-top:0">Nhập mã khóa 4 số của người dùng trên máy chơi game.</p><input class="n1-fd pin" id="n1Pass" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="0000"><button class="n1-bt y" type="button" data-s="ok">Mở khóa</button>',function(k,b,cl){ if(k!=='ok') return; var v=$('n1Pass').value.replace(/\D/g,''); if(v.length<4) return; PS.pinWait=false; PS.t0=Date.now(); DPS().input('p '+v); cl(); }); } },700);
 
   /* ---- 3. the play screen ---- */
-  var bar=document.createElement('div'); bar.className='n1-bar'; bar.innerHTML='<div class="a"><button type="button" data-p="out" aria-label="Trở về">'+ART.back+'</button><button type="button" class="tx" data-p="stop">Dừng dịch</button></div><div class="b"><button type="button" data-p="spk" aria-label="Đọc to">'+ART.spk+'</button><button type="button" data-p="menu" aria-label="Dịch menu">'+ART.menu+'</button><button type="button" data-p="aa" aria-label="Cỡ chữ">'+ART.aa+'</button><button type="button" data-p="reg" aria-label="Vùng dịch">'+ART.reg+'</button><button type="button" data-p="set" aria-label="Cài đặt">'+ART.set+'</button></div>';
+  var bar=document.createElement('div'); bar.className='n1-bar'; bar.innerHTML='<div class="a"><button type="button" data-p="out" aria-label="Trở về">'+ART.back+'</button><button type="button" class="tx" data-p="stop">Dừng dịch</button></div><div class="b"><button type="button" data-p="spk" aria-label="Đọc to">'+ART.spk+'</button><button type="button" data-p="aa" aria-label="Cỡ chữ">'+ART.aa+'</button><button type="button" data-p="reg" aria-label="Vùng dịch">'+ART.reg+'</button><button type="button" data-p="set" aria-label="Cài đặt">'+ART.set+'</button></div>';
   stage.appendChild(bar);
   var hideT=0; function full(){ return H.classList.contains('hs-pfs'); }
   function wake(ms){ if(!full()){ sleep(); return; } bar.classList.add('on'); H.classList.add('n1-rg'); N.showRegion(); clearTimeout(hideT); hideT=setTimeout(sleep,ms||3500); }
@@ -264,7 +264,6 @@
     else if(k==='reg') edit(true);
     else if(k==='off'){ var d=$('hsDarkBtn'); if(d) d.click(); }
     else if(k==='menu'){ if(!S.running){ toast('Bấm Bắt đầu dịch trước, mở menu trong game rồi bấm lại.',false,4000); return; } var mb=$('hsMenuBtn'); if(mb.disabled) mb.disabled=false; mb.click(); setTimeout(sync,120); }
-    else if(k==='sets') go('set');
     else if(k==='set'){ window.hsFullOff(); go('set'); } }
   bar.addEventListener('click',function(e){ var b=e.target.closest('[data-p]'); if(!b) return; e.stopPropagation(); wake(); act(b.dataset.p); });
   $('nZoom').addEventListener('click',function(){ $('hsStFs').click(); });
@@ -275,8 +274,8 @@
   function sync(){
     $('nGame').textContent=S.demo?(S.offlineDemo?'Xem thử (câu mẫu)':'Xem thử'):game()||'Đang chơi';
     var tv=where()==='tv'&&hasTv(); if(!S.running) pill('','Chưa dịch'); else if(tv) pill(N.tvOn()?'ok':'',N.tvOn()?'Đang hiện trên TV':'Đang tìm TV'); else pill('ok','Đang dịch');
-    var tl=$('nTl'), L=[['spk',ART.spk,'Đọc to',$('hsSpeak').checked],['aa',ART.aa,'Cỡ chữ'],['reg',ART.reg,'Vùng']]; L.push(['off',ART.off,'Tắt màn'],['menu',ART.menu,'Dịch menu',!!(S.mnOn||$('hsMenuBtn').classList.contains('on')||$('hsMenuBtn').getAttribute('aria-pressed')==='true')],['sets',ART.set,'Cài đặt']);
-    var h=L.map(function(x){ return '<button type="button" data-p="'+x[0]+'"'+(x.length>3?' aria-pressed="'+!!x[3]+'"':'')+'>'+x[1]+x[2]+'</button>'; }).join(''); if(tl._h!==h){ tl._h=h; tl.innerHTML=h; tl.style.gridTemplateColumns='repeat(3,minmax(0,1fr))'; }
+    var tl=$('nTl'), L=[['spk',ART.spk,'Đọc to',$('hsSpeak').checked],['aa',ART.aa,'Cỡ chữ'],['reg',ART.reg,'Vùng']]; L.push(['off',ART.off,'Tắt màn']);   /* 31/12/2026 (shop): the menu translation and the settings are in Cài đặt, not here as well */
+    var h=L.map(function(x){ return '<button type="button" data-p="'+x[0]+'"'+(x.length>3?' aria-pressed="'+!!x[3]+'"':'')+'>'+x[1]+x[2]+'</button>'; }).join(''); if(tl._h!==h){ tl._h=h; tl.innerHTML=h; tl.style.gridTemplateColumns='repeat('+L.length+',minmax(0,1fr))'; }
     $('nStop').textContent=S.running?'Dừng dịch':'Bắt đầu dịch'; $('nStop').classList.toggle('y',!S.running);
     nav.classList.toggle('live',live()); bar.querySelector('[data-p=spk]').setAttribute('aria-pressed',$('hsSpeak').checked); bar.querySelector('[data-p=stop]').textContent=S.running?'Dừng dịch':'Bắt đầu dịch'; }
   $('nStop').addEventListener('click',function(e){ },true);
@@ -379,7 +378,8 @@
   function zset(i,f,v){ var z=S.zones[i]; if(!z) return; z[f]=v; if(f==='sc') z.px=0; if(f==='on'){ z.lastText=''; z.doneMask=null; } N.zSave(); N.zPush(); N.showRegion(); if(cur==='vung') redraw(); }
   KEY.zon=function(b){ zset(+b.dataset.i,'on',!S.zones[+b.dataset.i].on); }; KEY.zspk=function(b){ zset(+b.dataset.i,'speak',!S.zones[+b.dataset.i].speak); }; KEY.zmode=function(b){ zset(+b.dataset.i,'mode',b.dataset.m); }; KEY.zsc=function(b){ var z=S.zones[+b.dataset.i]; zset(+b.dataset.i,'sc',Math.max(30,Math.min(160,(+z.sc||100)+ +b.dataset.d))); };
   function pick2(){ return $('hsFsLive').checked?grp('Dịch những gì',pick('hsFsMode','Chữ trên màn hình')):''; }
-  DRAW.menu=function(o){ o.innerHTML=top('Dịch menu, bản đồ')+'<p class="n1-nt">Ngoài phụ đề, app dịch thêm những chữ này trong game.</p>'+grp('',tog('hsFsLive','Tự dịch chữ trên màn hình','Menu, nhiệm vụ, hướng dẫn, tin nhắn')+tog('hsMapTr','Dịch cả bản đồ','Đi kèm mục trên, giữ nguyên địa danh')+tog('hsMicMenu','Dịch menu bằng nút mic','Không bắt buộc, chỉ tay cầm có nút mic'))+pick2()+'<button class="n1-bt d" type="button" data-k="menunow">Dịch menu đang mở trong game</button>'+grp('Khi nào dịch',tog('hsGuard','Chỉ dịch khi đang chơi','Tự nghỉ ở màn hình chính của máy')); bind(o); };
+  function mnOn(){ return !!(S.mnOn||$('hsMenuBtn').classList.contains('on')||$('hsMenuBtn').getAttribute('aria-pressed')==='true'); }
+  DRAW.menu=function(o){ o.innerHTML=top('Dịch menu, bản đồ')+'<p class="n1-nt">Ngoài phụ đề, app dịch thêm những chữ này trong game.</p>'+grp('',tog('hsFsLive','Tự dịch chữ trên màn hình','Menu, nhiệm vụ, hướng dẫn, tin nhắn')+tog('hsMapTr','Dịch cả bản đồ','Đi kèm mục trên, giữ nguyên địa danh')+tog('hsMicMenu','Dịch menu bằng nút mic','Không bắt buộc, chỉ tay cầm có nút mic'))+pick2()+'<button class="n1-bt d" type="button" data-k="menunow">'+(mnOn()?'Tắt dịch menu đang mở':'Dịch menu đang mở trong game')+'</button>'+grp('Khi nào dịch',tog('hsGuard','Chỉ dịch khi đang chơi','Tự nghỉ ở màn hình chính của máy')); bind(o); };
   /* 29/12/2026 (shop: "dựng lại đầy đủ tính năng của bảng mới"): the engine's finer settings, each with a place of its own */
   function pick(id,a,b){ var e=$(id); if(!e) return ''; return '<label class="n1-r">'+lab(a,b)+'<select class="n1-sel" data-sel="'+id+'">'+[].map.call(e.options,function(x){ return '<option value="'+esc(x.value)+'"'+(x.value===e.value?' selected':'')+'>'+esc((SHORT[id]||{})[x.value]||x.textContent)+'</option>'; }).join('')+'</select></label>'; }
   function area(id,a,b){ var e=$(id); return e?'<label class="n1-fl" for="n_'+id+'">'+a+'</label><textarea class="n1-fd n1-ta" id="n_'+id+'" data-ta="'+id+'" rows="4" placeholder="'+esc(b)+'">'+esc(e.value)+'</textarea>':''; }
