@@ -245,7 +245,7 @@ function tlog(m){ try{ var d=new Date(), p=function(x){ return ('0'+x).slice(-2)
 function tlEnd(why){ try{ var s0=load('sess',null)||{}; s0.quit=true; save('sess',s0); }catch(e){} tlog('đóng app: '+why); }
 (function(){
   var prev=load('sess',null), now=Date.now();
-  if((packaged||window.tizen||window.PalmSystem)&&prev&&!prev.quit&&prev.at&&now-prev.at<6*3600e3&&TL.length&&now-(+load('tlogRep',0))>20*60e3){   /* the installed app only: closing a browser tab is normal */
+  if(!+load('noRep',0)&&(packaged||window.tizen||window.PalmSystem)&&prev&&!prev.quit&&prev.at&&now-prev.at<6*3600e3&&TL.length&&now-(+load('tlogRep',0))>20*60e3){   /* the installed app only: closing a browser tab is normal */
     save('tlogRep',now);
     var tail=TL.slice(-4).join(' | '), bg=/TV ẩn app/.test(TL.slice(-3).join(' ')), ran=Math.max(0,Math.round(((prev.at||now)-(prev.start||now))/1000));
     var text='Hóng Sub - báo lỗi\nApp TV tự thoát\nBản: App TV '+(window.tizen?'Samsung':'LG')+' '+VERSION+'\nTV: '+navigator.userAgent+'\nLần trước chạy khoảng '+ran+' giây, còn chạy lúc '+new Date(prev.at).toLocaleString()+'\nMã TV: '+load('code','')+'\n\nNhật ký:\n'+TL.join('\n');
@@ -355,6 +355,7 @@ function srcFailShow(n){
    Whether a TV's browser lets a page show the HDMI picture differs by brand and year: each result is sent once to
    Hóng Sub's bug reports (kind tv-web) so it is known which TVs this works on. */
 function webTry(n,ok){
+  if(+load('noRep',0)) return;
   if(packaged) return;
   var key='webTry'+(ok?'ok':'no'); if(load(key,0)) return; save(key,Date.now());
   try{ xhr('POST','https://hongsub-api.nvhnhi96.workers.dev/report',{kind:'tv-web',ver:('TV trình duyệt '+VERSION).slice(0,60),
@@ -1062,7 +1063,7 @@ if(window.tizen){
 }
 function hello(){ nrSync(); if(NR.tx) NR.tx.send({kind:'hello',vi:tvVi()}); xhr('POST',RELAY+'push',{room:P.code+'T',kind:'hello',vi:tvVi()},function(){}); }
 /* every 20 s: still open, so Hóng Sub on the computer can show that the TV is ready */
-function alive(){ if(document.hidden) return; NR.n++; var tl='tl '+TL.slice(-12).join(' | '); var nr=NR.tx&&NR.tx.send({kind:'alive',vi:tvVi(),en:tl.slice(0,1490)}); if(!nr||NR.n%2===0) xhr('POST',RELAY+'push',{room:P.code+'T',kind:'alive',vi:tvVi(),en:tl.slice(0,590)},function(){}); }
+function alive(){ if(document.hidden) return; NR.n++; var tl='tl '+(+load('noRep',0)?'':TL.slice(-12).join(' | ')); var nr=NR.tx&&NR.tx.send({kind:'alive',vi:tvVi(),en:tl.slice(0,1490)}); if(!nr||NR.n%2===0) xhr('POST',RELAY+'push',{room:P.code+'T',kind:'alive',vi:tvVi(),en:tl.slice(0,590)},function(){}); }
 setInterval(alive,20000);
 /* the computer also sees the TV through its home-network questions; this covers the quiet minutes */
 setInterval(function(){ if(packaged&&P.pc&&!document.hidden){ var x=new XMLHttpRequest(); x.open('GET','http://'+P.pc+'/alive?code='+P.code+'&ver='+VERSION,true); x.timeout=5000; x.onerror=x.ontimeout=function(){}; x.send(null); } },8000);
@@ -1078,8 +1079,13 @@ function takeAll(j,after){
   handle(unpack(j));
 }
 var mids=[], midsPic=[], sayAt=-600000;
+/* 29/12/2026: "Không gửi" in Hóng Sub for iPhone and iPad (messages with nrp): while this TV works with that iPhone it sends no report by
+   itself; the row "Gửi lỗi cho shop", pressed by hand, still does. Another Hóng Sub (Windows, Mac, Android, web: no nrp) puts it back */
+function noRep(j){ var sd=String(j.snd||''), was=+load('noRep',0), by=String(load('noRepBy','')||'');
+  if(j.hasOwnProperty('nrp')){ var v=+j.nrp?1:0; if(v!==was) save('noRep',v); if(v&&sd!==by) save('noRepBy',sd); return; }
+  if(was&&sd&&sd!==by&&/^(sub|hb|ctl)?$/.test(String(j.kind||''))) save('noRep',0); }
 function handle(j){
-  pcAt=Date.now(); if(j.hasOwnProperty('hb')) hbOn=true;
+  pcAt=Date.now(); if(j.hasOwnProperty('hb')) hbOn=true; noRep(j);
   /* came both ways: show it once. A box as the computer drew it (its picture, home network only) still replaces the
      text copy of the same box that came first through the internet; a text copy after the picture is dropped */
   if(j.mid){ var seenM=mids.indexOf(j.mid)>=0, picM=!!j.zimg; if(seenM&&!(picM&&midsPic.indexOf(j.mid)<0)) return;
