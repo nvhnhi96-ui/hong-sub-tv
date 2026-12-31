@@ -110,7 +110,7 @@ rep("    var tl=[l.tl[0]*W,l.tl[1]*H], tr=[l.tr[0]*W,l.tr[1]*H], bl=[l.bl[0]*W,l
     var tl=[l.tl[0]*W,l.tl[1]*H], tr=[l.tr[0]*W,l.tr[1]*H], bl=[l.bl[0]*W,l.bl[1]*H], br=[l.br[0]*W,l.br[1]*H];""")
 rep("    if(b.w<4||b.h<4) return;\n    var s=natLatin(", "    if(IC){ if(IC.xl!=null&&b.x<IC.xl){ b.w-=IC.xl-b.x; b.x=IC.xl; } if(IC.xr!=null&&b.x+b.w>IC.xr) b.w=IC.xr-b.x; }\n    if(b.w<4||b.h<4) return;\n    var s=natLatin(")
 # "+50 XP", "-20 Gold", "[Door creaks]", "(whispering)": a sign written right against the first word is the text's, no icon
-rep("          if(pre&&pre.split(/\\s+/).every(", "          if(pre&&!/^[\"“”‘’'(\\[{+\\-–—¿¡#$<&]{1,3}$/.test(s.slice(0,ws[i][0]))&&pre.split(/\\s+/).every(")
+rep("          if(pre&&pre!=='&'&&pre.split(/\\s+/).every(", "          if(pre&&pre!=='&'&&!/^[\"“”‘’'(\\[{+\\-–—¿¡#$<&]{1,3}$/.test(s.slice(0,ws[i][0]))&&pre.split(/\\s+/).every(")
 sub_once = "function glossExact("
 if t.count(sub_once) < 1: die('ban1: glossExact not found')
 t = t.replace(sub_once, "window.hsEnW=function(w){ try{ return !DICT.common||LG()!=='en'?0:enWordish(String(w).toLowerCase())?1:-1; }catch(e){ return 0; } };\nwindow.hsLblKnown=function(x){ try{ return !!glossExact(x); }catch(e){ return false; } };\n" + sub_once, 1)
