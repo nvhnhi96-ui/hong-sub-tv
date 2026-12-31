@@ -1914,7 +1914,7 @@ document.addEventListener('keydown',function(e){ if(e.key==='Escape'&&delDlg&&!d
 /* ---- báo câu dịch sai (nút nhỏ trên khung phụ đề) ---- */
 var bad=null;
 function badOpen(){
-  var vi=($('hsVi').textContent||'').trim(), en=($('hsEn').textContent||'').trim(); if(!vi) return;
+  var q=window.hsBadLine, vi=(q?q.vi:$('hsVi').textContent||'').trim(), en=(q?q.en:$('hsEn').textContent||'').trim(); if(!vi) return;
   if(!bad){
     bad=document.createElement('div'); bad.className='me-dlg'; bad.id='meBadDlg'; bad.hidden=true;
     bad.innerHTML='<div class="me-box" role="dialog" aria-modal="true" aria-labelledby="meBadH"><h3 id="meBadH">Báo câu dịch sai</h3><div class="me-line"><small>Câu gốc</small><span id="meBadEn"></span></div><div class="me-line"><small>Hóng Sub đang dịch</small><span id="meBadVi"></span></div>'

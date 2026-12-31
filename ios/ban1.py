@@ -117,8 +117,12 @@ rep("    if(PS.host&&PS.host.remote&&!PS.frames&&/^psn\\b/i.test(t)){ psRemoteFa
 cut_range("  /* away from home the picture goes through the home's upload speed", "  if(!h.remote&&psWeakNow()")
 rep("    if(r&&r.err==='login'){ psMsg('err','Cần đăng nhập PSN lại để chơi khi không ở nhà: bấm Đăng nhập PSN ở bước 1.'); return; }\n", '')
 rep("    if(tries<2&&h.remote){ await sleepMs(2000); continue; }\n", '')
-rep(",remote:h.remote||''}", '}')
+rep(",remote:h.remote||''}", '}', 2)   # 31/12/2026: also in the note of the session kept while the page is renewed (psNote)
 sub_js(r"(?<![\w$.])(?:PS\.host&&)?(?:PS\.host|h)\.remote(?![\w$(])", 'false', 3)
+# the page that opens anew after a long game (31/12/2026, from the customers' app): no controller through the phone and no made voice here
+rep("  if(VP.on||n-PSB.pad<300000) return 'đang bấm tay cầm qua điện thoại';\n", '')
+rep("  if((PS.padOn||0)!==PSB.padN){ PSB.padN=PS.padOn||0; PSB.pad=n; }\n", '')
+rep("||(gAud&&!gAud.paused)||('speechSynthesis' in window&&speechSynthesis.speaking)) return 'đang đọc';", "||('speechSynthesis' in window&&speechSynthesis.speaking)) return 'đang đọc';")
 
 # ---------------------------------------------------------------- D. giọng đọc: chỉ giọng có sẵn của iPhone (và giọng của TV)
 cut_el('dkAiCard')
@@ -483,7 +487,7 @@ rep("    var tl=[l.tl[0]*W,l.tl[1]*H], tr=[l.tr[0]*W,l.tr[1]*H], bl=[l.bl[0]*W,l
     var tl=[l.tl[0]*W,l.tl[1]*H], tr=[l.tr[0]*W,l.tr[1]*H], bl=[l.bl[0]*W,l.bl[1]*H], br=[l.br[0]*W,l.br[1]*H];""")
 rep("    if(b.w<4||b.h<4) return;\n    var s=natLatin(", "    if(IC){ if(IC.xl!=null&&b.x<IC.xl){ b.w-=IC.xl-b.x; b.x=IC.xl; } if(IC.xr!=null&&b.x+b.w>IC.xr) b.w=IC.xr-b.x; }\n    if(b.w<4||b.h<4) return;\n    var s=natLatin(")
 # "+50 XP", "-20 Gold", "[Door creaks]", "(whispering)": a sign written right against the first word is the text's, no icon
-rep("          if(pre&&pre.split(/\\s+/).every(", "          if(pre&&!/^[\"“”‘’'(\\[{+\\-–—¿¡#$<&]{1,3}$/.test(s.slice(0,ws[i][0]))&&pre.split(/\\s+/).every(")
+rep("          if(pre&&pre!=='&'&&pre.split(/\\s+/).every(", "          if(pre&&pre!=='&'&&!/^[\"“”‘’'(\\[{+\\-–—¿¡#$<&]{1,3}$/.test(s.slice(0,ws[i][0]))&&pre.split(/\\s+/).every(")
 sub_once = "function glossExact("
 if t.count(sub_once) < 1: die('ban1: glossExact not found')
 t = t.replace(sub_once, "window.hsEnW=function(w){ try{ return !DICT.common||LG()!=='en'?0:enWordish(String(w).toLowerCase())?1:-1; }catch(e){ return 0; } };\nwindow.hsLblKnown=function(x){ try{ return !!glossExact(x); }catch(e){ return false; } };\n" + sub_once, 1)
@@ -559,7 +563,7 @@ for _a, _b in ((" TV đang bật Developer Mode: gõ Passphrase rồi bấm Cài
                ("'Đã mở Hóng Sub trên TV. Gõ Mã TV đang hiện vào ô dưới nếu khác '", "'Đã mở Hóng Sub trên TV. Bấm Mã trên TV khác nếu mã trên TV khác '"),
                ("Trên remote bấm Home › Ứng dụng › Hóng Sub. TV chưa có app thì mở mục cài ở dưới.", "Trên remote bấm Home, Ứng dụng, Hóng Sub. TV chưa có app thì bấm Cách cài.")):
     rep(_a, _b)
-rep("function tvMoreUi(first){ var m=$('knTvMore'); if(!m||m.open) return;", "function tvMoreUi(first){ var m=$('knTvMore'); if(!m||m.open||window.hsN1) return;")
+# (tvMoreUi keeps still by itself in the new look: in the page since 31/12/2026)
 # the phones never asked whether the TV is there: a TV LG / Samsung connected straight over the home network was still called
 # "chưa mở Hóng Sub" unless the internet way also worked. Asked inside the home network; an Android TV only while the TV page is open
 rep("steps();\n})();\n</script>", """(function run(){

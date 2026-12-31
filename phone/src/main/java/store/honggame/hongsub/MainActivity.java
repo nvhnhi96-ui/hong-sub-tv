@@ -351,8 +351,14 @@ public class MainActivity extends Activity {
 
     private void goBack() {
         if (fullOn && web != null) { web.evaluateJavascript("window.hsFullOff&&window.hsFullOff()", null); setFull(false); return; }
-        if (web != null && web.canGoBack()) { web.goBack(); return; }
-        moveTaskToBack(true);   // keep Hóng Sub running behind the game
+        if (web == null) { moveTaskToBack(true); return; }
+        /* the page closes what is open, or goes one page back (phone/ui/app.js, hsBack); nothing left to close: the app goes
+           behind the game and keeps running */
+        web.evaluateJavascript("(function(){ try{ return window.hsBack?hsBack():false; }catch(e){ return false; } })()", v -> {
+            if ("true".equals(v)) return;
+            if (web != null && web.canGoBack()) { web.goBack(); return; }
+            moveTaskToBack(true);
+        });
     }
 
     @SuppressWarnings("deprecation")

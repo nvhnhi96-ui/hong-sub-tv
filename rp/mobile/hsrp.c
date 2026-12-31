@@ -96,6 +96,16 @@ static unsigned ws_gen = 0;      /* changes whenever ws_fd changes */
 static bool drop_video = false;  /* the page fell behind: skip pictures until the next key frame */
 static void request_idr_soon(void);
 
+/* 31/12/2026 (shop: "iPhone chơi lâu có thể bị tắt ngang", "làm"): iOS ends the page's own process after an hour or two of play while
+   the app itself goes on. The console was let go at once then, and had to be found and connected again. A page that says
+   "hold <ms>" gets this: when it goes away without having said "q", the console stays connected that long, silent, no
+   button pressed; the page that opens next asks "holdq" and takes it over with "take". Nobody comes: it ends as before. */
+static bool held = false;           /* under q_mx: a session without a page: no picture or sound is queued */
+static uint8_t keep_vh[600];        /* under q_mx: the picture settings (SPS/PPS), which the console sends only once */
+static size_t keep_vh_n = 0;
+static char keep_ah[160];           /* under q_mx: the sound's settings, sent once too */
+static void keep_clear(void) { pthread_mutex_lock(&q_mx); keep_vh_n = 0; keep_ah[0] = 0; pthread_mutex_unlock(&q_mx); }
+
 static bool h264_has_key(const uint8_t *d, size_t n)
 {
 	for(size_t i = 0; i + 4 < n; i++)
@@ -117,7 +127,9 @@ static void emit(uint8_t type, const uint8_t *a, size_t a_len, const uint8_t *b,
 {
 	size_t len = 5 + a_len + b_len;
 	pthread_mutex_lock(&q_mx);
-	if(ws_fd < 0) { pthread_mutex_unlock(&q_mx); return; }
+	if(type == 1 && b_len && b_len <= sizeof(keep_vh) && h264_has_key(b, b_len)) { memcpy(keep_vh, b, b_len); keep_vh_n = b_len; }
+	if(type == 2 && a_len < sizeof(keep_ah)) { memcpy(keep_ah, a, a_len); keep_ah[a_len] = 0; }
+	if(ws_fd < 0 || (held && type <= 3)) { pthread_mutex_unlock(&q_mx); return; }
 	if(type == 1)
 	{
 		const uint8_t *pic = b_len ? b : a; size_t pic_n = b_len ? b_len : a_len;
@@ -324,6 +336,9 @@ typedef struct {
 static pthread_mutex_t st_mx = PTHREAD_MUTEX_INITIALIZER;
 static Stream *cur = NULL;       /* the running session (its own thread ends it) */
 static uint64_t last_idr = 0;
+#ifdef HSRP_TEST_CMDS
+static volatile int feed_idr = 0;   /* the film answers a call for a whole picture as a console does: it starts again */
+#endif
 
 static uint64_t now_ms(void) { struct timeval tv; gettimeofday(&tv, NULL); return (uint64_t)tv.tv_sec * 1000 + (uint64_t)tv.tv_usec / 1000; }
 
@@ -352,6 +367,9 @@ static void request_idr_soon(void)
 	pthread_mutex_lock(&st_mx);
 	uint64_t n = now_ms();
 	if(cur && cur->started && n - last_idr > 500) { last_idr = n; idr_if_open(&cur->session); }
+#ifdef HSRP_TEST_CMDS
+	if(n - last_idr > 500) { last_idr = n; feed_idr = 1; }
+#endif
 	pthread_mutex_unlock(&st_mx);
 }
 
@@ -408,6 +426,18 @@ static void event_cb(ChiakiEvent *event, void *user)
 	}
 }
 
+/* ---- a session kept while its page is away (see "hold" above) ---- */
+static int hold_ms = 0;             /* under st_mx: how long; 0: the page does not know about it, the session ends with the page */
+static uint64_t held_until = 0;     /* under st_mx */
+static unsigned hold_gen = 0;       /* under st_mx */
+#ifdef HSRP_TEST_CMDS
+static volatile int feed_on = 0;
+#define TEST_RUNS feed_on
+#else
+#define TEST_RUNS 0
+#endif
+static void hold_off(void) { pthread_mutex_lock(&q_mx); held = false; pthread_mutex_unlock(&q_mx); }   /* with or without st_mx held: q_mx is never held while asking for st_mx */
+
 /* each session has one thread: it waits for "stop" (or the console quitting), then ends the session */
 static void *stream_thread(void *arg)
 {
@@ -417,7 +447,7 @@ static void *stream_thread(void *arg)
 	bool sleep_after = s->sleep && !s->quit;
 	pthread_mutex_unlock(&s->mx);
 	if(sleep_after) { chiaki_session_goto_bed(&s->session); sleep_ms(300); }
-	pthread_mutex_lock(&st_mx); if(cur == s) cur = NULL; s->started = false; pthread_mutex_unlock(&st_mx);
+	pthread_mutex_lock(&st_mx); if(cur == s) { cur = NULL; hold_off(); } s->started = false; pthread_mutex_unlock(&st_mx);
 	chiaki_session_stop(&s->session);
 	chiaki_session_join(&s->session);
 	chiaki_session_fini(&s->session);
@@ -432,9 +462,78 @@ static void stream_stop(bool sleep)
 {
 	pthread_mutex_lock(&st_mx);
 	Stream *s = cur; cur = NULL;
+	hold_off(); hold_gen++;
+#ifdef HSRP_TEST_CMDS
+	feed_on = 0;
+#endif
 	pthread_mutex_unlock(&st_mx);
 	if(!s) return;
 	pthread_mutex_lock(&s->mx); s->stop = true; s->sleep = sleep; pthread_cond_signal(&s->cv); pthread_mutex_unlock(&s->mx);
+}
+
+static void *hold_thread(void *arg)
+{
+	unsigned gen = (unsigned)(uintptr_t)arg;
+	for(;;)
+	{
+		sleep_ms(250);
+		pthread_mutex_lock(&st_mx);
+		bool mine = hold_gen == gen; uint64_t end = held_until;
+		pthread_mutex_unlock(&st_mx);
+		if(!mine) return NULL;      /* taken over by a page, or ended */
+		if(now_ms() >= end) break;
+	}
+	hlog("nobody came for the held session: ended");
+	stream_stop(false);
+	return NULL;
+}
+
+/* the page is gone (or a new one is here while the old one's socket is still open) */
+static void page_gone(void)
+{
+	pthread_mutex_lock(&st_mx);
+	bool run = (cur && cur->started) || TEST_RUNS;
+	if(!run || hold_ms <= 0) { pthread_mutex_unlock(&st_mx); stream_stop(false); return; }
+	/* whatever was pressed on the page is let go: a stick held over at that moment would keep the hero walking */
+	if(cur && cur->started) { ChiakiControllerState st; chiaki_controller_state_set_idle(&st); chiaki_session_set_controller_state(&cur->session, &st); }
+	pthread_mutex_lock(&q_mx); held = true; pthread_mutex_unlock(&q_mx);
+	held_until = now_ms() + (uint64_t)hold_ms;
+	unsigned gen = ++hold_gen; int ms = hold_ms;
+	pthread_mutex_unlock(&st_mx);
+	hlog("the page went away: the session is kept for %d ms", ms);
+	pthread_t th;
+	if(pthread_create(&th, NULL, hold_thread, (void *)(uintptr_t)gen) == 0) pthread_detach(th); else stream_stop(false);
+}
+
+static void cmd_holdq(void)
+{
+	pthread_mutex_lock(&st_mx);
+	pthread_mutex_lock(&q_mx); bool on = held; pthread_mutex_unlock(&q_mx);
+	uint64_t n = now_ms(); int left = on && held_until > n ? (int)(held_until - n) : 0;
+	pthread_mutex_unlock(&st_mx);
+	char b[80]; snprintf(b, sizeof(b), "{\"ev\":\"hold\",\"on\":%s,\"left\":%d}", on ? "true" : "false", left);
+	emit_event(b);
+}
+
+static void cmd_take(void)
+{
+	uint8_t vh[sizeof(keep_vh)]; size_t vn = 0; char ah[sizeof(keep_ah)]; bool was;
+	pthread_mutex_lock(&st_mx);
+	pthread_mutex_lock(&q_mx);
+	was = held; held = false;
+	if(was) { vn = keep_vh_n; memcpy(vh, keep_vh, vn); memcpy(ah, keep_ah, sizeof(ah)); }
+	pthread_mutex_unlock(&q_mx);
+	if(was) hold_gen++;
+	pthread_mutex_unlock(&st_mx);
+	if(!was) { emit_event("{\"ev\":\"take\",\"ok\":false}"); return; }
+	emit_event("{\"ev\":\"take\",\"ok\":true}");
+	emit_event("{\"ev\":\"connected\"}");
+	if(ah[0]) emit(2, (const uint8_t *)ah, strlen(ah), NULL, 0);
+	if(vn) { uint8_t pre[5] = {0}; emit(1, pre, 5, vh, vn); }
+	pthread_mutex_lock(&q_mx); drop_video = true; pthread_mutex_unlock(&q_mx);   /* nothing before the next whole picture is of use */
+	pthread_mutex_lock(&st_mx); last_idr = 0; pthread_mutex_unlock(&st_mx);
+	request_idr_soon();
+	hlog("a page took the session over");
 }
 
 static void stream_start_now(char **av, int ac);
@@ -489,6 +588,7 @@ static void stream_start_now(char **av, int ac)
 	char buf[256];
 	if(ac < 7) { emit_event("{\"ev\":\"quit\",\"reason\":-1,\"text\":\"usage\",\"str\":\"\"}"); return; }
 	stream_stop(false);
+	keep_clear();
 	Stream *s = (Stream *)calloc(1, sizeof(Stream));
 	if(!s) return;
 	pthread_mutex_init(&s->mx, NULL);
@@ -861,8 +961,18 @@ static void cmd_wake(const char *ip, int ps5, const char *cred)
 
 
 #ifdef HSRP_TEST_CMDS
-/* testing on a computer: play an H.264 file as if the console sent it ("feed <file> <fps>") */
-typedef struct { char path[512]; int fps; } FeedJob;
+/* testing on a computer: play an H.264 file as if the console sent it ("feed <file> <fps> [times] [sound 0/1]") */
+typedef struct { char path[512]; int fps, loops, snd; } FeedJob;
+/* 31/12/2026, for the memory measurement: the console's sound as well, 100 silent Opus packets (10 ms, stereo) a second */
+static void *feed_snd_thread(void *arg)
+{
+	int gap = 10000 / (int)(intptr_t)arg;   /* 1: as a console; 10: ten times as fast, to see a leak sooner */
+	const char *h = "{\"channels\":2,\"bits\":16,\"rate\":48000,\"frame_size\":480}";
+	static const uint8_t quiet[3] = { 0xF4, 0xFF, 0xFE };
+	emit(2, (const uint8_t *)h, strlen(h), NULL, 0);
+	while(feed_on) { emit(3, quiet, sizeof(quiet), NULL, 0); usleep((useconds_t)gap); }
+	return NULL;
+}
 static void *feed_thread(void *arg)
 {
 	FeedJob *j = (FeedJob *)arg;
@@ -871,9 +981,13 @@ static void *feed_thread(void *arg)
 	fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
 	uint8_t *d = (uint8_t *)malloc((size_t)n); if(fread(d, 1, (size_t)n, f) != (size_t)n) n = 0; fclose(f);
 	emit_event("{\"ev\":\"connected\"}");
+	feed_on = 1;
+	if(j->snd) { pthread_t th; if(pthread_create(&th, NULL, feed_snd_thread, (void *)(intptr_t)(j->snd > 20 ? 20 : j->snd)) == 0) pthread_detach(th); }
+	for(int turn = 0; feed_on && turn < (j->loops > 0 ? j->loops : 1); turn++)
+	{
 	/* one packet per picture: cut before every slice NAL (1 or 5) that starts a new picture, keeping SPS/PPS with the key frame */
-	size_t start = 0; bool have_slice = false;
-	for(size_t i = 0; i + 4 <= (size_t)n; i++)
+	size_t start = 0; bool have_slice = false; feed_idr = 0;
+	for(size_t i = 0; feed_on && !feed_idr && i + 4 <= (size_t)n; i++)
 	{
 		if(d[i] == 0 && d[i + 1] == 0 && d[i + 2] == 1)
 		{
@@ -886,7 +1000,9 @@ static void *feed_thread(void *arg)
 			i += 2;
 		}
 	}
-	if((size_t)n > start) { uint8_t pre[5] = {0}; emit(1, pre, 5, d + start, (size_t)n - start); }
+	if(!feed_idr && (size_t)n > start) { uint8_t pre[5] = {0}; emit(1, pre, 5, d + start, (size_t)n - start); }
+	}
+	hlog("feed ended"); feed_on = 0; hold_off();
 	free(d); free(j);
 	return NULL;
 }
@@ -936,7 +1052,12 @@ static void command(char *line)
 		const char *pin = ac > 1 ? av[1] : "";
 		pthread_mutex_lock(&st_mx); if(cur && cur->started) chiaki_session_set_login_pin(&cur->session, (const uint8_t *)pin, strlen(pin)); pthread_mutex_unlock(&st_mx);
 	}
-	else if(!strcmp(c, "i")) { pthread_mutex_lock(&st_mx); if(cur && cur->started) { last_idr = now_ms(); idr_if_open(&cur->session); } pthread_mutex_unlock(&st_mx); }
+	else if(!strcmp(c, "i")) {
+		pthread_mutex_lock(&st_mx); if(cur && cur->started) { last_idr = now_ms(); idr_if_open(&cur->session); } pthread_mutex_unlock(&st_mx);
+#ifdef HSRP_TEST_CMDS
+		feed_idr = 1;
+#endif
+	}
 #ifndef HSRP_VIEW_ONLY
 	else if(!strcmp(c, "s")) stream_stop(true);
 #endif
@@ -976,12 +1097,15 @@ static void command(char *line)
 	else if(!strcmp(c, "catchoff")) hsnet_catch_off();
 	else if(!strcmp(c, "lanseen") && ac >= 2) cmd_lanseen(av[1]);
 	else if(!strcmp(c, "lanfind")) { pthread_t th; if(pthread_create(&th, NULL, lanfind_thread, (void *)(intptr_t)(ac > 1 ? atoi(av[1]) : 3500)) == 0) pthread_detach(th); }
-	else if(!strcmp(c, "ping")) emit_event("{\"ev\":\"pong\",\"core\":\"hsrp 2\"}");
+	else if(!strcmp(c, "hold")) { int ms = ac > 1 ? atoi(av[1]) : 0; pthread_mutex_lock(&st_mx); hold_ms = ms < 0 ? 0 : ms > 60000 ? 60000 : ms; pthread_mutex_unlock(&st_mx); }
+	else if(!strcmp(c, "holdq")) cmd_holdq();
+	else if(!strcmp(c, "take")) cmd_take();
+	else if(!strcmp(c, "ping")) emit_event("{\"ev\":\"pong\",\"core\":\"hsrp 3\"}");
 #ifdef HSRP_TEST_CMDS
 	else if(!strcmp(c, "feed") && ac >= 2)
 	{
 		FeedJob *j = (FeedJob *)calloc(1, sizeof(FeedJob));
-		snprintf(j->path, sizeof(j->path), "%s", av[1]); j->fps = ac > 2 ? atoi(av[2]) : 30;
+		snprintf(j->path, sizeof(j->path), "%s", av[1]); j->fps = ac > 2 ? atoi(av[2]) : 30; j->loops = ac > 3 ? atoi(av[3]) : 1; j->snd = ac > 4 ? atoi(av[4]) : 0;
 		pthread_t th; if(pthread_create(&th, NULL, feed_thread, j) == 0) pthread_detach(th);
 	}
 #endif
@@ -1071,7 +1195,13 @@ static void ws_session(int fd)
 	int old = ws_fd;
 	ws_fd = fd; ws_gen++; queue_clear_locked();
 	pthread_mutex_unlock(&q_mx);
-	if(old >= 0) shutdown(old, SHUT_RDWR);
+	if(old >= 0)
+	{
+		shutdown(old, SHUT_RDWR);
+		/* the page was opened again and the old one's socket was still there: the same as the old one leaving first */
+		pthread_mutex_lock(&st_mx); bool k = hold_ms > 0 && ((cur && cur->started) || TEST_RUNS); pthread_mutex_unlock(&st_mx);
+		if(k) page_gone();
+	}
 	hlog("page connected");
 	uint8_t *msg = NULL; size_t msg_n = 0;
 	for(;;)
@@ -1119,8 +1249,8 @@ static void ws_session(int fd)
 	pthread_mutex_unlock(&q_mx);
 	close(fd);
 	hlog("page left");
-	/* the page closed (app reloaded, quit): end the Remote Play session it was running */
-	if(mine) stream_stop(false);
+	/* the page closed (app reloaded, quit, ended by iOS): the Remote Play session it was running ends, or waits a little for it */
+	if(mine) page_gone();
 }
 
 static void *conn_thread(void *arg)

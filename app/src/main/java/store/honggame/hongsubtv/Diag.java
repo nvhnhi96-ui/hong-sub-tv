@@ -74,10 +74,15 @@ final class Diag {
         return s.length() > max ? s.substring(0, max) : s;
     }
 
+    /** the diary that goes through the internet with "alive": nothing of it while quiet */
+    static String out(int max) { return still() ? "" : brief(max); }
+    static boolean still() { return quiet == 1; }
+
     static void start(Context c) {
         if (started) return;
         started = true;
         final Context ac = c.getApplicationContext();
+        quiet(ac, new JSONObject());   // what was chosen before this start
         try { prevDiary = sp(ac).getString("diary", ""); } catch (Throwable ignored) { }
         log("app TV " + Updater.current(ac) + " mở, " + Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE);
         Thread t = new Thread(() -> {
