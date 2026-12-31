@@ -510,6 +510,31 @@ def do_khach_1295():
     do_xem_khach()
 
 
+def do_khach_1299():
+    """31/12/2026 08:35 (Nhi: "phát hành"): build 1299 (new look with the PlayStation list in the search, main c9134469) to the customers' TestFlight group.
+    Only this build and this group; the App Store version and the texts for Apple's reviewers stay as they are"""
+    want = '1299'
+    g = [g for g in call('GET', '/v1/apps/%s/betaGroups' % APP, params={'limit': 50})['data'] if g['attributes']['name'] == M['testflight']['group']]
+    b = call('GET', '/v1/builds', params={'filter[app]': APP, 'filter[version]': want, 'limit': 1})['data'][0]
+    if len(g) != 1 or b['attributes']['version'] != want or b['attributes']['processingState'] != 'VALID':
+        raise RuntimeError('khong dung nhom hoac ban')
+    vi = 'Bản mới: đổi giao diện, dễ bấm hơn. Mục Chơi, Kho game, Bạn bè, Cài đặt nằm ở thanh dưới. Trang TV gọn lại, làm từng bước. Kho game tìm được cả game trong danh sách PlayStation. Khi chưa nối được máy, app nói rõ lý do ngay trên màn hình. Cài đặt cũ của bạn được giữ nguyên.'
+    en = 'A new look that is easier to use: Play, Games, Friends and Settings are in the bar at the bottom. The TV page is shorter and goes step by step. The game search also covers the PlayStation list. When the console cannot be reached, the app says why on the screen. Your settings are kept.'
+    for loc, t in (('vi', vi), ('en-US', en)):
+        try:
+            upsert('/v1/builds/%s/betaBuildLocalizations' % b['id'], 'betaBuildLocalizations', 'build', 'builds', b['id'], {'locale': loc, 'whatsNew': t}, match={'locale': loc})
+        except Exception as e:
+            print('   ghi chu', loc, 'bo qua', e)
+    call('POST', '/v1/betaGroups/%s/relationships/builds' % g[0]['id'], {'data': [{'type': 'builds', 'id': b['id']}]})
+    try:
+        call('POST', '/v1/betaAppReviewSubmissions', {'data': {'type': 'betaAppReviewSubmissions', 'relationships': {'build': {'data': {'type': 'builds', 'id': b['id']}}}}})
+    except Exception as e:
+        print('   Apple da xem roi, khong can gui lai', e)
+    s = call('GET', '/v1/builds/%s/buildBetaDetail' % b['id'])['data']['attributes']
+    print('   BAN', want, json.dumps(s))
+    do_xem_khach()
+
+
 def do_xem_nop():
     """reads, changes nothing: the state of the App Store version and the build it holds"""
     for v in call('GET', '/v1/apps/%s/appStoreVersions' % APP, params={'limit': 3})['data']:
