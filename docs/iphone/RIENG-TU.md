@@ -46,7 +46,7 @@ Máy chủ của Hóng Sub đặt tại Cloudflare và nhà cung cấp máy ch�
 
 Đổi ý: Cài đặt, mục "Dữ liệu gửi đi", chọn "Không gửi". Từ lúc đó app ngừng gửi.
 
-Muốn hỏi hoặc nhờ xóa dữ liệu: nhóm [Telegram Hóng Sub](https://t.me/honggamesub) hoặc điện thoại 0949.099.992. Mở Chính sách riêng tư trong app, bấm "Chép mã app để nhờ xóa" rồi gửi kèm mã đó, shop xóa thống kê và báo lỗi gắn với mã. App không dành riêng cho trẻ em dưới 13 tuổi và không cố ý thu thập dữ liệu của trẻ em.
+Muốn hỏi hoặc nhờ xóa dữ liệu: gọi hoặc nhắn tin tới 0949.099.992. Mở Chính sách riêng tư trong app, bấm "Chép mã app để nhờ xóa" rồi gửi kèm mã đó, shop xóa thống kê và báo lỗi gắn với mã. App không dành riêng cho trẻ em dưới 13 tuổi và không cố ý thu thập dữ liệu của trẻ em.
 
 ---
 
@@ -73,4 +73,4 @@ The app does not ask for the camera, microphone, photos, contacts or location. I
 
 **Withdraw consent or delete.** Choose "Không gửi" in Cài đặt, "Dữ liệu gửi đi", and the app stops sending. To delete what was sent, copy the app's code from the privacy page in the app ("Chép mã app để nhờ xóa") and send it to us.
 
-**Contact, questions and deletion requests:** [Telegram](https://t.me/honggamesub), phone +84 949 099 992. The app is not directed at children under 13 and does not knowingly collect their data.
+**Contact, questions and deletion requests:** phone +84 949 099 992. The app is not directed at children under 13 and does not knowingly collect their data.

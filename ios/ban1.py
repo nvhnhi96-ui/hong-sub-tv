@@ -631,3 +631,4 @@ rep("status(S.running?'run':'idle',x&&x.ok?'Đã cập nhật app trên TV LG':'
 
 # ================================================================ no AI key in this release (31/12/2026)
 exec(compile((ROOT / 'ios' / 'ban1_ma.py').read_text(encoding='utf-8'), 'ios/ban1_ma.py', 'exec'), globals())
+exec(compile((ROOT / 'ios' / 'ban1_sach.py').read_text(encoding='utf-8'), 'ios/ban1_sach.py', 'exec'), globals())

@@ -693,6 +693,8 @@ GONE = [
     (r'dkLmGet|llama\.cpp|D\.llm', 'the AI on the computer'),
     (r'image\.api\.playstation', 'covers from PlayStation Store'),
     (r'(?i)generativelanguage|api\.groq|aistudio|console\.groq|hsGroq|hsKeys|(?<!")\bgemini\b(?!: Heroes)|\bgroq\b(?!.{3,5}models)|flash-lite|Mã AI|\bmã Gemini', 'the AI services and their keys (out of this release since 31/12/2026, ios/ban1_ma.py)'),
+    (r't\.me/|(?i:nhóm telegram)', 'the Telegram group (31/12/2026: taken out of this release)'),
+    (r'hsStyle|hsRules|hsTmShare|hsTmFit|dkFree|\"notes\":|notes:"|Return JSON|GHI_CHU|PHONG_CACH|(?i:character / pronoun notes)', 'what only an AI is told (ios/ban1_sach.py)'),
     (r'Tối thiểu \d mã|tài khoản phụ|đổi mật khẩu', 'an instruction that does not belong here (a key is optional; no second PSN account)'),
     (r'(?i)giảm giá|meCpBox|\.cp\.mine', "the shop's discount coupons (exchanged for Hóng Xu on the other platforms)"),
 ]

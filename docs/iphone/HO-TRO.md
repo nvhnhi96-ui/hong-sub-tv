@@ -1,6 +1,6 @@
 # Hỗ trợ: Hóng Sub cho iPhone và iPad
 
-**Liên hệ:** nhóm [Telegram Hóng Sub](https://t.me/honggamesub), điện thoại 0949.099.992. Trong app: Cài đặt, mục "Hỗ trợ, báo lỗi".
+**Liên hệ:** điện thoại 0949.099.992. Trong app: Cài đặt, mục "Hỗ trợ, báo lỗi".
 
 ## Bắt đầu
 1. Cho iPhone và máy chơi game dùng chung Wi-Fi, bật chơi từ xa trong phần cài đặt của máy.
@@ -20,4 +20,4 @@ Chưa có máy ở gần: bấm "Xem thử, chưa cần máy chơi game".
 
 ---
 
-**English.** Contact: [Telegram](https://t.me/honggamesub), phone +84 949 099 992, or "Hỗ trợ, báo lỗi" in the app's settings. To try the app without a console, tap "Xem thử, chưa cần máy chơi game" on the sign-in screen. [Privacy policy](RIENG-TU.md#privacy-policy-hóng-sub-for-iphone-and-ipad).
+**English.** Contact: phone +84 949 099 992, or "Hỗ trợ, báo lỗi" in the app's settings. To try the app without a console, tap "Xem thử, chưa cần máy chơi game" on the sign-in screen. [Privacy policy](RIENG-TU.md#privacy-policy-hóng-sub-for-iphone-and-ipad).
