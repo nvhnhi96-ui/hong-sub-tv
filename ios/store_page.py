@@ -692,6 +692,7 @@ GONE = [
     (r'hongsub-voice|dkAiGet|dkClone|dkAzCard|hsVoiceKho', 'AI voices or the made voices'),
     (r'dkLmGet|llama\.cpp|D\.llm', 'the AI on the computer'),
     (r'image\.api\.playstation', 'covers from PlayStation Store'),
+    (r'(?i)generativelanguage|api\.groq|aistudio|console\.groq|hsGroq|hsKeys|(?<!")\bgemini\b(?!: Heroes)|\bgroq\b(?!.{3,5}models)|flash-lite|Mã AI|\bmã Gemini', 'the AI services and their keys (out of this release since 31/12/2026, ios/ban1_ma.py)'),
     (r'Tối thiểu \d mã|tài khoản phụ|đổi mật khẩu', 'an instruction that does not belong here (a key is optional; no second PSN account)'),
     (r'(?i)giảm giá|meCpBox|\.cp\.mine', "the shop's discount coupons (exchanged for Hóng Xu on the other platforms)"),
 ]
@@ -739,7 +740,7 @@ def _code_only(s):
         keep.append(seg[q:]); out.append(''.join(keep))
     return '\n'.join(out)
 # called only behind "typeof gpEvt==='function'&&" (Google Play billing), never reached here
-_GUARDED = {'gPlay', 'gpEvt', 'D', 'inn',   # D, inn: local to the photograph of the TV (cut out), the letters "D&D" and a local function of icocut.js
+_GUARDED = {'gPlay', 'gpEvt', 'D', 'inn', 'got',   # D, inn: local to the photograph of the TV (cut out), the letters "D&D" and a local function of icocut.js
            
             'call', 'get', 'num', 'bad', 'i', 'wait', 'g', 'gi'}   # bản 1: also names of local functions elsewhere in the page; step 10 reads them properly
 _now = _code_only(t)

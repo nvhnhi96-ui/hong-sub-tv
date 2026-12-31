@@ -39,31 +39,20 @@
       +'<div class="ans"><b>Chỉ có chữ thôi</b><span>Không gửi hình, tiếng hay mật khẩu</span></div>'
       +'<div class="bx" style="padding:6px 0">'
       +l('Gửi gì','Câu phụ đề tiếng Anh, câu đã dịch, tên nhân vật, tên game, kèm một mã ngẫu nhiên của app')
-      +l('Gửi cho ai, để làm gì','Máy chủ Hóng Sub (của Hóng Game Store), để tìm câu có sẵn, lưu câu dịch vào kho chung cho người chơi khác dùng, và chuyển phụ đề lên TV')
-      +l('Google Gemini và Groq','Chỉ khi bạn tự nhập mã, app sẽ hỏi riêng')
+      +l('Gửi cho ai, để làm gì','Máy chủ Hóng Sub (của Hóng Game Store), để tìm câu có sẵn trong kho, và chuyển phụ đề lên TV')
       +l('Thống kê và báo lỗi tự động','Không kèm tên, để shop sửa app')+'</div>'
       +'<div class="no">Bấm Không gửi thì không mục nào ở trên được gửi, app vẫn dịch ngay trên iPhone. Đổi ý trong Cài đặt.</div>'
       +(again?'<div class="no"><b>Đang chọn: '+(G.srv()?'Đồng ý gửi':'Không gửi')+'</b></div>':'')
       +'<div class="sp"></div><div class="two"><button class="bt" type="button" data-do="no">Không gửi</button><button class="bt" type="button" data-do="yes">Đồng ý gửi</button></div>'
       +'<button class="ln" type="button" data-do="rt">Chính sách riêng tư</button>',function(k,b,d){
         if(k!=='yes'&&k!=='no') return;
-        if(k==='yes') G.set({srv:true}); else G.set({srv:false,ai:false});
+        if(k==='yes') G.set({srv:true}); else G.set({srv:false});
         A.log('dữ liệu gửi đi: '+(k==='yes'?'đồng ý':'không gửi')); d.close(); sync(); if(then) then(); });
   }
-  /* ---- Google and Groq: their own yes ---- */
-  function aiAsk(done){
-    page('b1Ai','<div class="ask">Cho gửi chữ tới Google và Groq?</div><div class="ans"><b>Chỉ câu phụ đề</b><span>Để dịch hay hơn bằng mã của bạn</span></div>'
-      +rows([['Gửi gì','Câu phụ đề cần dịch, tên game, tên nhân vật và ghi chú xưng hô bạn viết. Không gửi hình.'],
-             ['Gửi cho ai','Google (mã Gemini) và Groq (mã Groq), thẳng từ iPhone này. Hai bên xử lý theo chính sách của họ.'],
-             ['Không cho cũng được','App vẫn dịch bằng bộ dịch của iPhone, mã được giữ nhưng không dùng.']])
-      +'<div class="sp"></div><div class="two"><button class="bt" type="button" data-do="no">Không cho</button><button class="bt" type="button" data-do="yes">Cho gửi</button></div><button class="ln" type="button" data-do="rt">Chính sách riêng tư</button>',
-      function(k,b,d){ if(k!=='yes'&&k!=='no') return; G.set({ai:k==='yes'}); A.log('gửi chữ tới Google, Groq: '+(k==='yes'?'cho':'không')); d.close(); sync(); if(done) done(k==='yes'); });
-  }
-  window.hsAiAsk=aiAsk;
   /* ---- Apple's language files ---- */
   function pack(then){
     var d=page('b1Goi',BACK+'<h1>Tải gói dịch tiếng Việt</h1><div class="ask">iPhone biết tiếng Việt chưa?</div><div class="ans"><b id="b1GoiT">Đang xem...</b><span id="b1GoiS">&nbsp;</span></div>'
-      +rows([['Tiếng Anh sang tiếng Việt','Gói dịch của Apple, miễn phí. iPhone tự dịch, chữ không gửi đi đâu.'],['Vì sao cần tải','Câu chưa có trong kho thì iPhone tự dịch bằng gói này. Cần iOS 18 trở lên, máy cũ hơn thì dùng mã Gemini hoặc Groq.']])
+      +rows([['Tiếng Anh sang tiếng Việt','Gói dịch của Apple, miễn phí. iPhone tự dịch, chữ không gửi đi đâu.'],['Vì sao cần tải','Câu chưa có trong kho thì iPhone tự dịch bằng gói này. Cần iOS 18 trở lên. Máy cũ hơn chỉ hiện được câu có trong kho.']])
       +'<div class="sp"></div><button class="bt y" type="button" data-do="get" id="b1GoiB">Tải về</button><button class="ln" type="button" data-do="later">Để sau</button>',
       function(k,b,d){
         if(k==='later'||b.dataset.ok){ d.close(); if(then) then(); return; }
@@ -77,19 +66,18 @@
   function privacy(){
     page('b1Rt',BACK+'<h1>Chính sách riêng tư</h1><p class="lead">Không cần tạo tài khoản Hóng Sub. Không quảng cáo, không theo dõi bạn, không bán dữ liệu.</p>'
       +grp('Gửi đi khi bạn đồng ý',[
-        ['Máy chủ Hóng Sub','Câu phụ đề tiếng Anh, câu đã dịch, tên nhân vật và tên game. Dùng để tìm câu có sẵn, và lưu câu do Gemini hoặc Groq dịch vào kho chung: người chơi khác cùng game có thể thấy câu đó, không thấy bạn là ai. Tắt riêng phần góp trong Cài đặt nâng cao. Máy chủ cũng đếm câu nào đã gặp trong từng game để biết game nào cần dịch thêm. Kèm một mã ngẫu nhiên do app tự tạo, không phải số máy hay tài khoản của bạn.'],
+        ['Máy chủ Hóng Sub','Câu phụ đề tiếng Anh, câu đã dịch, tên nhân vật và tên game. Dùng để tìm câu có sẵn trong kho và chuyển phụ đề lên TV. Câu iPhone tự dịch không được đưa vào kho. Máy chủ cũng đếm câu nào đã gặp trong từng game để biết game nào cần dịch thêm. Kèm một mã ngẫu nhiên do app tự tạo, không phải số máy hay tài khoản của bạn.'],
         ['Đọc to trên TV','Chỉ khi bạn chọn đọc trên TV: TV đọc bằng giọng của TV. TV LG, Samsung không có giọng Việt thì TV gửi câu tiếng Việt tới Google để lấy tiếng đọc.'],['Chuyển phụ đề lên TV','Khi iPhone và TV không nối thẳng được, chữ phụ đề đi qua máy chủ Hóng Sub tới TV của bạn và không được lưu lại.'],
-        ['Google Gemini, Groq','Câu phụ đề cần dịch, tên nhân vật và ghi chú của bạn, không kèm hình. Chỉ khi bạn tự nhập mã và bật cho phép. Chữ gửi thẳng bằng mã của bạn nên theo thỏa thuận giữa bạn và họ, không theo chính sách này. Gói Gemini miễn phí: Google có thể dùng nội dung để cải thiện sản phẩm và có thể có người xem lại. Groq cho biết không dùng nội dung để huấn luyện, có thể ghi tạm tối đa 30 ngày khi xử lý sự cố. Đừng gửi điều riêng tư.'],
         ['Thống kê ẩn danh','Mỗi ngày một lần: loại máy, phiên bản app, mã ngẫu nhiên và đã nối máy tới bước nào. Không kèm tên bạn hay câu thoại.'],
         ['Báo lỗi tự động','Khi không nối được máy hoặc app TV bị lỗi: đời máy, phiên bản, mã TV, mã lỗi và hoạt động gần nhất của app, có thể gồm vài câu phụ đề vừa đọc. Không kèm hình. App trên TV theo đúng lựa chọn này.']])
       +grp('Chỉ gửi khi bạn bấm',[
-        ['Gửi lỗi cho shop','Đời máy, phiên bản, cài đặt, hoạt động gần nhất của app, và một ảnh nhỏ hình game nếu bạn cho kèm. Mã Gemini, Groq được che.'],
+        ['Gửi lỗi cho shop','Đời máy, phiên bản, cài đặt, hoạt động gần nhất của app, và một ảnh nhỏ hình game nếu bạn cho kèm.'],
         ['Báo câu dịch','Câu tiếng Anh, câu dịch, tên game và lý do bạn chọn, để shop xem và gỡ khỏi kho chung.'],
         ['Cài app lên TV Samsung','Bạn đăng nhập tài khoản Samsung trên trang của Samsung để xin chứng chỉ cho TV. Hóng Sub không thấy mật khẩu.']])
       +grp('Không rời khỏi iPhone',[
         ['Hình và tiếng của game','App đọc chữ ngay trên iPhone, không lưu.'],
         ['Tài khoản PlayStation Network','Bạn đăng nhập trên trang của Sony. App chỉ giữ mã kết nối trên iPhone, không đọc và không lưu mật khẩu.'],
-        ['Câu đã dịch khi bạn chơi','App lưu trên iPhone để lần sau hiện nhanh hơn. Xóa được trong Cài đặt nâng cao.'],['Cài đặt và mã bạn nhập','Chỉ lưu trên iPhone này. Xóa app là xóa hết.']])
+        ['Câu đã dịch khi bạn chơi','App lưu trên iPhone để lần sau hiện nhanh hơn. Xóa được trong Cài đặt nâng cao.'],['Cài đặt của bạn','Chỉ lưu trên iPhone này. Xóa app là xóa hết.']])
       +grp('App tải về',[['Danh sách game, từ điển, bản cài app TV','App tải các tệp dùng chung từ GitHub, jsDelivr và máy chủ Hóng Sub. Như mọi trang web, các máy chủ này thấy địa chỉ mạng của bạn. App không gửi kèm gì về bạn.']])
       +grp('Lưu bao lâu, ai giữ',[['Thống kê ẩn danh','Khoảng 180 ngày.'],['Câu trong kho chung, số đếm câu đã gặp','Không có thời hạn, vì là kho dịch dùng chung. Mã ngẫu nhiên được mã hóa một chiều trước khi lưu cùng.'],['Báo lỗi','Shop giữ để sửa lỗi, chưa có hạn tự xóa. Bạn nhờ thì shop xóa.'],['Nơi lưu','Máy chủ của Hóng Sub đặt tại Cloudflare và nhà cung cấp máy chủ của honggame.store. Họ chỉ lưu và chuyển dữ liệu thay cho Hóng Sub, Hóng Sub chịu trách nhiệm bảo vệ dữ liệu ở đó như chính sách này. Máy chủ có thể ghi địa chỉ mạng lúc nhận để chống phá hoại.']])
       +'<div class="g">Quyền của bạn</div><div class="bx"><button class="go" type="button" data-do="gui">Đổi ý về dữ liệu gửi đi<small>'+(G.srv()?'Đồng ý gửi':'Không gửi')+'</small></button><button class="go" type="button" data-do="u" data-url="https://t.me/honggamesub">Hỏi hoặc nhờ xóa dữ liệu<small>Telegram</small></button><button class="go" type="button" data-do="ids">Chép mã app để nhờ xóa<small id="b1Ids">Chép</small></button></div><p class="lead">Nhắn shop kèm mã app, shop xóa thống kê và báo lỗi gắn với mã đó.</p>'
@@ -102,9 +90,9 @@
       +'<div class="p"><b>Mbed TLS, nanopb, Jerasure, GF-Complete</b><span>Mã hóa và truyền hình, đi cùng chiaki-ng. Giấy phép Apache-2.0, zlib và BSD.</span></div>'
       +'<div class="p"><b>wasm-audio-decoders</b><span>Giải mã tiếng của game. Giấy phép MIT.</span></div>'
       +'<div class="p"><b>Kiểu chữ</b><span>Các kiểu chữ từ Google Fonts, dùng theo giấy phép mở của từng kiểu.</span></div></div>'
-      +grp('Bản quyền',[['Hóng Sub là app độc lập','Không thuộc Sony, Google, Groq hay Apple. Tên game, tên máy và thương hiệu thuộc về chủ của chúng.'],['Phiên bản '+VER,'Hóng Game Store, Cần Thơ, Việt Nam.']]));
+      +grp('Bản quyền',[['Hóng Sub là app độc lập','Không thuộc Sony hay Apple. Tên game, tên máy và thương hiệu thuộc về chủ của chúng.'],['Phiên bản '+VER,'Hóng Game Store, Cần Thơ, Việt Nam.']]));
   }
-  window.hsB1={consent:consent,privacy:privacy,sources:sources,pack:pack,ai:aiAsk};
+  window.hsB1={consent:consent,privacy:privacy,sources:sources,pack:pack};
 
   function sync(){}
   if(!G.asked()) consent(false,function(){ window.hsAppleTr.state().then(function(s){ if(s==='supported') pack(); }); });

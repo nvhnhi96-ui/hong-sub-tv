@@ -625,3 +625,6 @@ rep("    S.mpLgUpd=true; log('app trên TV LG là bản '+r.ver+', đang cập n
     S.mpLgAsk=true; window.hsN1.askTv('up','TV LG',S.appVer).then(function(y){ S.mpLgAsk=false; if(y===null) return; if(!y){ save('mpLgLater',{v:S.appVer,at:Date.now()}); return; } go9(); });
     function go9(){ S.mpLgUpd=true; log('app trên TV LG là bản '+r.ver+', đang cập nhật lên '+S.appVer);""")
 rep("status(S.running?'run':'idle',x&&x.ok?'Đã cập nhật app trên TV LG':'Chưa cập nhật được app trên TV LG, vào Kết nối TV bấm Cài lại'); });\n", "status(S.running?'run':'idle',x&&x.ok?'Đã cập nhật app trên TV LG':'Chưa cập nhật được app trên TV LG, vào mục TV bấm Cài lại'); }); }\n")
+
+# ================================================================ no AI key in this release (31/12/2026)
+exec(compile((ROOT / 'ios' / 'ban1_ma.py').read_text(encoding='utf-8'), 'ios/ban1_ma.py', 'exec'), globals())

@@ -20,7 +20,6 @@ window.__cmds=[]; window.webkit={messageHandlers:{hs:{postMessage:function(m){ _
  setTimeout(function(){ window.hsNat&&hsNat(m.id,r); },10); }}}};
 if(!localStorage.getItem('t0')){ localStorage.setItem('t0','1'); %s }"""
 WORK = """async(g)=>{ const S=hsApi.S, w=ms=>new Promise(r=>setTimeout(r,ms)), $=i=>document.getElementById(i), out={};
- $('hsKeys').value='AIzaSyTESTTESTTESTTESTTESTTESTTESTTEST1'; $('hsGroq').value='gsk_testtesttesttesttesttesttesttest';
  if($('hsGame')){ $('hsGame').value='007 First Light'; $('hsGame').dispatchEvent(new Event('change')); }
  $('hsTv').value='K7P2QX'; $('hsTv').dispatchEvent(new Event('change'));
  for(const s of ['choi','ketnoi','game','dich','phude','vung','giong','khac']){ hsGo(s); await w(150); }
@@ -28,13 +27,14 @@ WORK = """async(g)=>{ const S=hsApi.S, w=ms=>new Promise(r=>setTimeout(r,ms)), $
  const f=window.hsFitT; try{ if(f&&f.tmadd) f.tmadd('We need to get out of here right now.','Ta phải rời khỏi đây ngay.'); }catch(e){}
  try{ out.tr=await __hsT.gtxMany(['We need to get out of here right now.']); }catch(e){ out.tr=String(e); }
  for(const l of ['Where did you put the keys to the car?','He went that way, follow him quickly!','I told you to stay behind me at all times.']){ try{ out.n=(out.n||0)+1; hsApi.S.allowFree=true; await Promise.race([hsFitT.tt(l),w(4000)]); }catch(e){ out.err=String(e); } }
- await w(9500); return out; }"""
+ await w(9500); out.old=localStorage.getItem('hongsub.v1.keys')||localStorage.getItem('hongsub.v1.groq')||''; return out; }"""
 
 
 async def run(br, mode):
     init = {'chưa trả lời': '', 'Không gửi': "localStorage.setItem('hs_gate','{\"srv\":\"no\",\"ai\":0}');",
-            'Đồng ý, chưa cho AI': "localStorage.setItem('hs_gate','{\"srv\":\"yes\",\"ai\":0}');",
-            'Đồng ý và cho AI': "localStorage.setItem('hs_gate','{\"srv\":\"yes\",\"ai\":1}');"}[mode]
+            # the last one: an iPhone that had a key and the AI switch on in an earlier test build (no AI in this release, 31/12/2026)
+            'Đồng ý': "localStorage.setItem('hs_gate','{\"srv\":\"yes\"}');",
+            'Đồng ý, còn mã cũ': "localStorage.setItem('hs_gate','{\"srv\":\"yes\",\"ai\":1}'); localStorage.setItem('hongsub.v1.keys','[\"AIzaSyTESTTESTTESTTESTTESTTESTTESTTEST1\"]'); localStorage.setItem('hongsub.v1.groq','[\"gsk_testtesttesttesttesttesttesttest\"]');"}[mode]
     cx = await br.new_context(viewport={'width': 390, 'height': 844}); pg = await cx.new_page(); sent, errs = [], []
     pg.on('pageerror', lambda e: errs.append(str(e)[:200]))
 
@@ -61,16 +61,15 @@ async def main():
     bad = 0
     async with async_playwright() as p:
         br = await getattr(p, BR).launch()
-        for mode in ('chưa trả lời', 'Không gửi', 'Đồng ý, chưa cho AI', 'Đồng ý và cho AI'):
+        for mode in ('chưa trả lời', 'Không gửi', 'Đồng ý', 'Đồng ý, còn mã cũ'):
             sent, errs, ask, out, cmds = await run(br, mode)
             own = sorted({x for x in sent if 'nvhnhi96.workers.dev' in x[1] and not (x[0] == 'GET' and ('/wp/' in x[1] or 'hongsub-goi' in x[1])) or 'honggame.store' in x[1] and x[0] != 'GET'})
             ai = sorted({x for x in sent if 'generativelanguage' in x[1] or 'groq' in x[1]})
             pub = sorted({x for x in sent} - set(own) - set(ai))
             print('== %s: hỏi=%s, kết quả %s' % (mode, ask, out)); print('   máy chủ Hóng Sub:', own); print('   AI:', [a[1][:70] for a in ai]); print('   tải tệp chung:', pub); print('   qua app:', cmds, ' lỗi:', errs[:3])
             no = mode in ('chưa trả lời', 'Không gửi')
-            if out.get('err') or out.get('n') != 3 or (no and own) or (mode != 'Đồng ý và cho AI' and ai) or errs or ask != (mode == 'chưa trả lời') or any(x[0] != 'GET' for x in pub): bad += 1; print('   HỎNG')
+            if out.get('err') or out.get('n') != 3 or (no and own) or ai or out.get('old') or errs or ask != (mode == 'chưa trả lời') or any(x[0] != 'GET' for x in pub): bad += 1; print('   HỎNG')
             if not no and not own: bad += 1; print('   HỎNG: đã đồng ý mà không gửi gì (phép thử không chạm tới phần gửi)')
-            if mode == 'Đồng ý và cho AI' and not ai: bad += 1; print('   HỎNG: đã cho AI mà không gọi AI')
         await br.close()
     print('consent: %s' % ('OK' if not bad else 'FAIL')); return bad
 sys.exit(1 if asyncio.run(main()) else 0)

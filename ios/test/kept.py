@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""bản 1: a line translated while playing is kept on the iPhone (also with "Không gửi", also after the app is closed) and goes
-to the shared library only with "Đồng ý gửi", only when an AI made it. Run: python3 ios/test/kept.py [chromium] ios/web/index.html"""
+"""bản 1: a line translated while playing is kept on the iPhone (also with "Không gửi", also after the app is closed) and never
+goes to the shared library (31/12/2026: no AI in this release, and what Apple's translator makes stays on the iPhone). Run: python3 ios/test/kept.py [chromium] ios/web/index.html"""
 import asyncio, functools, http.server, json, pathlib, sys, threading
 from playwright.async_api import async_playwright
 BR = 'chromium' if 'chromium' in sys.argv else 'webkit'
@@ -38,12 +38,12 @@ async def run(b, consent):
     S = 'We have to leave this place before the sun comes up again.'
     n1 = await pg.evaluate(TT, ['Một game lạ', S])
     ai = [('The old bridge will not hold all of us much longer.', 'Cây cầu cũ không chịu nổi tất cả chúng ta lâu nữa đâu.'), ('Bring the lantern and follow me to the river.', 'Mang đèn lồng theo tôi ra bờ sông.'), ('Nobody leaves the village until the storm is over.', 'Không ai rời làng cho tới khi bão tan.')]
-    await pg.evaluate("L=>L.forEach(x=>hsKept.add('s',x[0],x[1],'','','gemini'))", ai)
+    await pg.evaluate("L=>L.forEach(x=>hsKept.add('s',x[0],x[1],'','','free'))", ai)
     c = await pg.evaluate("hsKept.count()"); await pg.wait_for_timeout(9500)
     adds = [json.loads(d) for k, d in sent if k == 'add']; en = [i['en'] for a in adds for i in a['items']]
     await pg.reload(); await pg.wait_for_timeout(2500); n2 = await pg.evaluate(TT, ['Một game lạ', S]); c2 = await pg.evaluate("hsKept.count()")
     await pg.evaluate("hsKept.clear()"); c3 = await pg.evaluate("hsKept.count()")
-    want = sorted(x[0] for x in ai) if consent == 'yes' else []
+    want = []
     ok = n1 == 1 and n2 == 0 and c['n'] == 4 and c2['n'] == 4 and c3['n'] == 0 and sorted(set(en)) == want and (consent == 'yes' or not sent) and not errs
     print('%s %s: iPhone dịch %d lần, mở lại app %d lần; câu lưu %s, %s, xóa %s; gửi kho chung %s %s' % ('OK  ' if ok else 'HỎNG', consent, n1, n2, c['n'], c2['n'], c3['n'], len(set(en)), errs[:2] or ''))
     if not ok: print('   ', [(k, d[:160]) for k, d in sent][:8]); print('   ', await pg.evaluate("hsApi.logs().slice(-12).map(x=>typeof x==='string'?x:JSON.stringify(x)).join(' # ').slice(0,1500)"))
