@@ -99,8 +99,11 @@
 
   /* ---- a word at the top, for what goes wrong or needs doing ---- */
   var toT=0; function toast(t,bad,ms){ var o=$('n1Toast'); if(o) o.remove(); clearTimeout(toT); if(!t) return; o=document.createElement('button'); o.type='button'; o.id='n1Toast'; o.className='n1-toast'+(bad?' err':''); o.setAttribute('role','status'); o.textContent=t; o.onclick=function(){ o.remove(); }; document.body.appendChild(o); toT=setTimeout(function(){ o.remove(); },ms||5000); }
-  new MutationObserver(function(){ var k=$('hsStatus').dataset.s, t=$('hsStatusTxt').textContent; if((k==='err'||k==='warn')&&t&&cur!=='noimay') toast(t,k==='err',7000); }).observe($('hsStatus'),{attributes:true,childList:true,subtree:true,characterData:true});
-  function psTxt(){ var m=$('hsPsMsg'); return m&&!m.hidden?{t:m.textContent.trim(),bad:/err|warn/.test(m.className)}:null; }
+  new MutationObserver(function(){ var k=$('hsStatus').dataset.s, t=$('hsStatusTxt').textContent; if((k==='err'||k==='warn')&&t&&cur!=='noimay'&&!(cur==='home'&&!live()&&!lost&&(psTxt()||{}).bad)) toast(say(t),k==='err',7000); }).observe($('hsStatus'),{attributes:true,childList:true,subtree:true,characterData:true});
+  /* the engine's words name the buttons and pages of the old look: said with the ones on this screen (31/12/2026) */
+  function say(t){ var b=lost?'Nối lại ngay':'Chơi luôn'; return String(t).replace(/Kết nối lại ở trang Kết nối PS và TV/g,'Kết nối lại').replace(/([Bb]ấm )"?Kết nối lại"?/g,function(x,a){ return a+b; }).replace(/ở (trang|mục) Kết nối PS và TV/g,'trong Máy và tài khoản'); }
+  /* its own buttons ("Ghép lại", "Kết nối lại") sit in the same box: they are not part of the words */
+  function psTxt(){ var m=$('hsPsMsg'); if(!m||m.hidden) return null; var c=m.cloneNode(true), rw=c.querySelectorAll('.hs-row'), re=false; [].forEach.call(rw,function(x){ if(/Ghép lại/.test(x.textContent)) re=true; x.remove(); }); return {t:say(c.textContent.trim()),bad:/err|warn/.test(m.className),re:re}; }
 
   /* ---- 1. the first screen ---- */
   var want=false, mine=false, busy=false, lost=false, WH=A.load('n1Where','');
@@ -121,11 +124,15 @@
     else if(!ok){ t+='<div class="n1-ask">Máy chơi game đâu rồi?</div>'+ans(ART.pad,'Nối máy đã!','App tự tìm máy trong Wi-Fi nhà bạn',{k:'join',wide:1})
       +'<div class="n1-bx"><div class="n1-r">'+lab('<span style="font-weight:400;font-size:15px">Bật máy chơi game, để chung Wi-Fi với iPhone rồi chạm vào ô vàng.</span>')+'</div></div><button class="n1-ln" type="button" data-k="demo" style="margin-top:14px">Xem thử, chưa cần máy chơi game</button>'+SHR; }
     else { t+='<div class="n1-ask">'+(busy?'Đợi chút nhé':on||nap||!h?'Sẵn sàng chơi chưa?':'Bật máy chơi game trước nhé!')+'</div>'+ans(ART.pad,busy?'Đang nối':'Chơi luôn!',busy?esc((psTxt()||{}).t||'Đang nối với '+((h&&h.name)||'máy')):esc(nap?(h.name||'Máy')+' đang nghỉ, app sẽ bật giúp bạn':(game()||'Game nào cũng được')+(where()==='tv'?', phụ đề trên TV':', phụ đề trên iPhone')),{k:'play',wide:1,busy:busy})
-      +whRow()
+      +errBox()+whRow()
       +'<div class="n1-two"><button type="button" data-go="kho"><small>Game</small><b>'+esc(game()||'Tự nhận')+'</b></button><button type="button" data-go="giong"><small>Đọc to phụ đề</small><b>'+($('hsSpeak').checked?'Đang bật':'Đang tắt')+'</b>'+(P&&P.voice()?P.badge:'')+'</button></div>'+SHR; }
-    if(!lost) t+=noteErr();
+    if(!ok&&!lost) t+=noteErr();
     o.innerHTML=t; };
   function noteErr(){ var m=psTxt(); return m&&m.bad&&!busy?'<p class="n1-nt err" role="status">'+esc(m.t)+'</p>':''; }
+  /* what went wrong stands right under the yellow button, never below the edge of the screen */
+  function errBox(){ var m=psTxt(); return m&&m.bad&&!busy?'<div class="n1-er" role="status"><p>'+esc(m.t)+'</p>'+(m.re?'<button class="n1-bt" type="button" data-k="repair">Ghép lại</button>':'')+'</div>':''; }
+  /* pair again: the old pairing is dropped, the page that finds the console asks for the new 8 digits */
+  KEY.repair=function(){ var h=regHost(); if(!h||busy) return; busy=true; redraw(); DPS().forget(h.id).then(function(){ return N.find(); }).catch(function(){}).then(function(){ busy=false; go('noimay'); }); };
   KEY.wh=function(b){ setWhere(b.dataset.w); };
   /* where the Vietnamese shows: the TV's address is put aside while "iPhone" is chosen, and given back for "TV" */
   function setWhere(w){
@@ -300,7 +307,7 @@
   function vnow(){ var v=$('hsVi'); return !v.classList.contains('placeholder')&&v.textContent.trim(); }
   function line(){ var v=$('hsVi'), ph=v.classList.contains('placeholder'), t=ph?'':v.textContent.trim(), en=$('hsEn').textContent.trim();
     if(t){ $('nVi').innerHTML=v.innerHTML; if(en) $('nEn').textContent=en; $('nEn').hidden=!en; var p=(S.hist||[])[1]; $('nPre').innerHTML=p&&p.vi?'<small lang="en">'+esc(p.en)+'</small><div>'+esc(p.vi)+'</div>':''; $('nPre').hidden=false; if(play.scrollHeight>play.clientHeight+2) $('nPre').hidden=true; }   /* a long line: the one before it gives its place, the button below stays on the screen */
-    else if(!$('nVi').textContent){ $('nEn').textContent='Đang chờ câu thoại'; $('nVi').textContent='Phụ đề Việt sẽ hiện ở đây'; } }
+    else if(!$('nVi').textContent){ $('nEn').textContent='Đang chờ câu thoại'; $('nVi').textContent='Phụ đề Việt sẽ hiện ở đây'; $('nPre').hidden=true; } }
   new MutationObserver(line).observe($('hsVi'),{childList:true,subtree:true,characterData:true}); line();
   /* the picture comes and goes */
   var wasLive=false; function tick(){

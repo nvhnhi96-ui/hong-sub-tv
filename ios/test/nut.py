@@ -53,7 +53,7 @@ def profile():
 
 class World:
     """the pretend outside: what was asked of it"""
-    def __init__(s): s.core, s.me, s.chat, s.kho, s.M, s.host_up, s.errs, s.other = [], [], [], [], profile(), 'standby', [], []; s.tvs = 1; s.seen = 0; s.vip = []; s.paid = 0; s.F = {'t': 'state', 'me': 'ab12cd34ef', 'max': 500, 'blocked': [], 'reqOut': [], 'reqIn': [{'pid': 'c' * 10, 'name': 'Khoa', 'av': 'cat'}], 'friends': [{'pid': 'a' * 10, 'name': 'Tuấn', 'av': 'bolt', 'on': 1, 'un': 2, 'last': {'id': 5, 'mine': 0, 'x': 'Tối nay chơi không?', 'at': int(time.time() * 1000) - 600000}}, {'pid': 'b' * 10, 'name': 'Minh', 'av': 'gem', 'on': 0, 'un': 0, 'last': {'id': 3, 'mine': 1, 'x': 'Qua màn đó chưa?', 'at': int(time.time() * 1000) - 9000000}}]}
+    def __init__(s): s.core, s.me, s.chat, s.kho, s.M, s.host_up, s.errs, s.other = [], [], [], [], profile(), 'standby', [], []; s.tvs = 1; s.seen = 0; s.onstream = None; s.vip = []; s.paid = 0; s.F = {'t': 'state', 'me': 'ab12cd34ef', 'max': 500, 'blocked': [], 'reqOut': [], 'reqIn': [{'pid': 'c' * 10, 'name': 'Khoa', 'av': 'cat'}], 'friends': [{'pid': 'a' * 10, 'name': 'Tuấn', 'av': 'bolt', 'on': 1, 'un': 2, 'last': {'id': 5, 'mine': 0, 'x': 'Tối nay chơi không?', 'at': int(time.time() * 1000) - 600000}}, {'pid': 'b' * 10, 'name': 'Minh', 'av': 'gem', 'on': 0, 'un': 0, 'last': {'id': 3, 'mine': 1, 'x': 'Qua màn đó chưa?', 'at': int(time.time() * 1000) - 9000000}}]}
 
     async def route(s, r):
         u, m = r.request.url, r.request.method
@@ -97,6 +97,7 @@ class World:
         def snd(o, t=0): ws.send(bytes([t, 0, 0, 0, 0]) + json.dumps(o).encode())
         def on(m):
             m = m if isinstance(m, str) else m.decode('utf8', 'replace'); c = m.split(' ')[0]; s.core.append(m[:200]); s.wsc = ws
+            s.snd = snd
             if c == 'discover':
                 st = {'ready': '200 Ok', 'standby': '620 Server Standby'}.get(s.host_up)
                 snd({'ev': 'discover', 'list': [{'addr': HOST['addr'], 'text': 'HTTP/1.1 %s\nhost-id:%s\nhost-type:PS5\nhost-name:%s\n' % (st, HOST['id'], HOST['name'])}] if st else []})
@@ -104,6 +105,7 @@ class World:
             elif c == 'regist': snd({'ev': 'regist', 'ok': m.split(' ')[-1] == '12345678', 'err': 'failed', 'nickname': HOST['name'], 'regist_key': HOST['regist_key'], 'morning': HOST['morning'], 'mac': HOST['mac']})
             elif c == 'psnlist': snd({'ev': 'psnlist', 'ok': True, 'list': [{'duid': 'dd', 'name': 'PS5 ở nhà', 'ps5': True, 'remote': True}]})
             elif c == 'ping': snd({'ev': 'pong'})
+            elif c == 'stream' and s.onstream: [snd(e) for e in s.onstream]
             elif c == 'tvfind': snd({'ev': 'tvfind', 'list': [] if not s.tvs else [{'addr': '192.168.1.30', 'text': json.dumps({'app': 'hongsubtv', 'name': 'Sony BRAVIA', 'code': 'ABC123', 'ver': '1.0.0'})}]})
             elif c == 'tvpost': snd({'ev': 'tvpost', 'id': m.split(' ')[1], 'status': 200, 'body': json.dumps({'ok': True, 'app': 'hongsubtv', 'code': 'ABC123', 'name': 'Sony BRAVIA'})})
             elif c == 'lanon': snd({'ev': 'lan', 'port': 8123, 'ips': '192.168.1.5'})
@@ -218,6 +220,32 @@ async def t_play(b):
         await tap(pg, '#nStop', 'Dừng dịch', w, wait=900); ok(not await pg.evaluate("!!hsApi.S.stream"), 'Dừng dịch: vẫn còn hình'); ok('q' in [c.strip() for c in w.core], 'Dừng dịch: không ngắt máy')
         ok(await cur(pg) == 'home', 'Dừng dịch -> màn chính')
     ok(not w.errs, 'chơi thật: lỗi mã %s' % w.errs[:3]); await pg.context.close()
+
+
+async def t_loi(b):
+    """31/12/2026: what the screen says when the console refuses, closes or drops: words of this look, in sight, and the way out works"""
+    N = "(document.querySelector('#n-home .n1-er')||{}).textContent||''"; TO = "(document.getElementById('n1Toast')||{}).textContent||''"
+    QUIT = {'ev': 'quit', 'reason': 4, 'text': 'x', 'str': ''}; END = {'ev': 'closed', 'code': 0}
+    for name, evs, want, rep in (('đóng khi chưa có hình', [{'ev': 'closed', 'code': 1, 'err': 'x'}], 'bấm Chơi luôn', 0),
+            ('tắt Chơi từ xa', [{'ev': 'log', 'msg': 'Application Reason: 0x80108b12'}, QUIT, END], 'bấm Chơi luôn', 0),
+            ('máy bỏ ghép', [{'ev': 'log', 'msg': 'Application Reason: 0x80108b09'}, QUIT, END], 'Cần ghép lại', 1)):
+        w = World(); w.host_up = 'ready'; w.onstream = evs; w, pg = await start(b, TV, w=w); await pg.locator('#n-home .n1-ans').click(); t = ''; seen = ''
+        for i in range(40):
+            await pg.wait_for_timeout(400); seen += await pg.evaluate(TO); t = await pg.evaluate(N)
+            if t: break
+        ok(want.lower() in t.lower(), '%s: chưa nói cách làm: %s' % (name, t[:200])); ok('Kết nối lại' not in t and 'Kết nối PS và TV' not in t, '%s: nhắc nút không có: %s' % (name, t[:200])); ok('chia sẻ' not in seen + t, '%s: nói nhầm chuyện chia sẻ màn hình' % name)
+        if t: q = await pg.evaluate("(function(){ var r=document.querySelector('#n-home .n1-er').getBoundingClientRect(), v=document.querySelector('.n1-nav').getBoundingClientRect(); return [r.top, r.bottom, v.top]; })()"); ok(q[0] >= 0 and q[1] <= q[2], '%s: dòng lỗi bị che %s' % (name, q))
+        await shot(pg, 'x_%d' % len(name))
+        if rep: await tap(pg, '#n-home [data-k=repair]', 'Ghép lại', w, wait=3500); ok(await cur(pg) == 'noimay', 'Ghép lại: phải mở trang nối máy, đang ở ' + await cur(pg)); ok(await pg.locator('#n-noimay [data-k=pair]').count() == 1, 'Ghép lại: không có chỗ nhập mã 8 số')
+        ok(not w.errs, '%s: lỗi mã %s' % (name, w.errs[:3])); await pg.context.close()
+    w = World(); w.host_up = 'ready'; w, pg = await start(b, TV, w=w); await pg.locator('#n-home .n1-ans').click(); await pg.wait_for_timeout(5000)
+    await pg.evaluate("()=>{ var P=hsN.PS; if(P.cvs){ P.cvs.width=1280; P.cvs.height=720; } P.frames=500; }"); await pg.wait_for_timeout(1500); size = pg.viewport_size
+    for v in ((390, 844), (393, 852), (412, 915), (360, 800), (360, 740), (375, 667), (360, 640), (430, 932)):
+        await pg.set_viewport_size({'width': v[0], 'height': v[1]}); await pg.wait_for_timeout(350)
+        q = await pg.evaluate("(function(){ var s=document.getElementById('nStop').getBoundingClientRect(), v=document.querySelector('.n1-nav').getBoundingClientRect(), t=[...document.querySelectorAll('#nTl button')].filter(e=>e.getClientRects().length).pop().getBoundingClientRect(), p=document.getElementById('nPlay'); return [s.bottom, v.top, s.top, t.bottom, p.scrollHeight-p.clientHeight].map(Math.round); })()")
+        ok(q[0] <= q[1] - 4 and q[2] >= q[3], 'màn %dx%d: nút Dừng dịch bị che hoặc đè %s' % (v + (q,)))
+    await pg.set_viewport_size(size); w.snd({'ev': 'quit', 'reason': 12, 'text': 'Server shutting down', 'str': ''}); w.snd(END); await pg.wait_for_timeout(2500)
+    ok('Nối lại ngay' in await pg.evaluate("document.getElementById('n-home').textContent"), 'rớt giữa chừng: không có Nối lại ngay'); ok('chia sẻ' not in await pg.evaluate(TO), 'rớt giữa chừng: nói nhầm chuyện chia sẻ'); await shot(pg, 'x_drop'); ok(not w.errs, 'rớt: lỗi mã %s' % w.errs[:3]); await pg.context.close()
 
 
 async def t_demo(b):
@@ -382,7 +410,9 @@ async def t_vip(b):
     await tap(pg, '#n-vip [data-k=vpbuy]', 'Mua Gói VIP', w, wait=1500); ok(any(k == 'vip/buy' and str(x.get('plan')) == '0' for k, x in w.vip), 'Mua: không tạo đơn'); ok(await pg.locator('#hsVipQr').is_visible(), 'Mua: không hiện mã QR'); await shot(pg, 'v_qr'); await tap(pg, '#n-vip [data-k=vpback]', 'Chọn gói khác', w); ok('Lên VIP' in await T(), 'Chọn gói khác')
     await tap(pg, '.n1-nav [data-t=kho]', 'Kho game', w, wait=800); await shot(pg, 'v_kho'); ok(await pg.locator('.n1-gc em.v').count() > 5 and await pg.locator('.n1-gc em.f').count() == 2, 'kho: nhãn VIP và Miễn phí'); await tap(pg, '[data-k=kf][data-f=free]', 'Miễn phí', w); ok(await pg.locator('.n1-gc').count() == 2, 'lọc Miễn phí'); await tap(pg, '[data-k=kf][data-f=vip]', 'VIP', w); await tap(pg, '.n1-gc >> nth=0', 'game VIP', w); ok(await pg.locator('.n1-sheet').count() == 1, 'game VIP: không hỏi'); await tap(pg, '.n1-sheet [data-s=vip]', 'Xem Gói VIP', w); ok(await cur(pg) == 'vip', 'game VIP -> trang Gói VIP')
     await go(pg, 'giong'); await tap(pg, '#n-giong [data-k=spkw][data-w=pc]', 'Đọc to khi chưa có VIP', w, wait=600); ok(await pg.locator('.vip-ask').is_visible(), 'Đọc to: không hỏi VIP'); await shot(pg, 'v_ask'); ok(not await pg.evaluate("document.getElementById('hsSpeak').checked"), 'Đọc to bật khi chưa có VIP'); ok(await pg.evaluate("hsBack()") is True and await pg.locator('.vip-ask').count() == 0, 'nút Back đóng bảng hỏi')
-    w.paid = 1; await go(pg, 'vip'); await tap(pg, '#n-vip [data-k=vpbuy]', 'Mua lại', w, wait=6500); ok('Còn 365 ngày' in await T(), 'trả tiền xong: ' + (await T())[:120]); await shot(pg, 'v_on'); await go(pg, 'home')
+    w.paid = 1; await go(pg, 'vip'); await tap(pg, '#n-vip [data-k=vpbuy]', 'Mua lại', w, wait=6500); ok('Còn 365 ngày' in await T(), 'trả tiền xong: ' + (await T())[:120]); await shot(pg, 'v_on')
+    await pg.evaluate("()=>{ var V=window.hsVP; V._sw=V.sw; V.sw=function(){ var s=V._sw(); if(s){ s.on=true; s.left='Còn 365 ngày'; } return s; }; }"); await go(pg, 'home'); await go(pg, 'vip')
+    ok(await pg.locator('#n-vip [data-k=vptv]').count() == 1, 'có Gói phần mềm: thiếu dòng Phụ đề trên TV'); await tap(pg, '#n-vip [data-k=vptv]', 'Phụ đề trên TV', w); ok(await cur(pg) == 'tv', 'Phụ đề trên TV: phải mở trang TV, đang ở ' + await cur(pg)); await pg.evaluate('()=>{ hsVP.sw=hsVP._sw; }'); await go(pg, 'home')
     x = pg.locator('.vip-yay').filter(visible=True)
     if await x.count(): await shot(pg, 'v_yay'); await pg.evaluate("hsBack()")
     await go(pg, 'kho'); ok(await pg.locator('.n1-gc em.v').count() == 0, 'có VIP mà kho còn nhãn VIP'); await go(pg, 'vip'); await tap(pg, '#n-vip [data-k=vpmore]', 'Mua thêm thời gian', w); ok('Chọn gói' in await T(), 'Mua thêm thời gian'); await tap(pg, '#n-vip [data-k=vpless]', 'Quay về', w); ok(not w.errs, 'VIP: lỗi mã %s' % w.errs[:3]); await pg.context.close()
