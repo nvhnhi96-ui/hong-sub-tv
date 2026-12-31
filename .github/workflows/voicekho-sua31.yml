@@ -81,6 +81,21 @@ jobs:
           sudo apt-get -qq update && sudo apt-get -qq install -y ffmpeg >/dev/null
           pip install -q torch --index-url https://download.pytorch.org/whl/cpu
           pip install -q zerotts vieneu faster-whisper soundfile numpy librosa resemblyzer transformers
+          python - <<'PY'
+          # the voice model sometimes arrives incomplete: fetch it whole before any work, retry, stop if still missing
+          import os, time
+          from huggingface_hub import snapshot_download
+          need = ['null_voice_emb.npy', 'onnx/text_encoder.onnx', 'onnx/prefix_step.onnx', 'onnx/local_frame_decode.onnx']
+          for t in range(4):
+              try:
+                  d = snapshot_download('zeroweight-ai/ZeroTTS', force_download=t > 0)
+                  miss = [f for f in need if not os.path.exists(os.path.join(d, f))]
+                  print('ZeroTTS model', d, 'missing', miss)
+                  if not miss: break
+              except Exception as e: print('download failed', str(e)[:200])
+              time.sleep(10 + 20 * t)
+          else: raise SystemExit('ZeroTTS model incomplete')
+          PY
       - if: needs.plan.outputs.mode == 'live'
         env: { PYTHONIOENCODING: utf-8, PYTHONUNBUFFERED: '1', KHO_GH: '1', LIMIT: '${{ needs.plan.outputs.limit }}', DONE: '${{ needs.plan.outputs.done }}' }
         run: python voicekho/sua31.py backup ${{ needs.plan.outputs.stage }} ${{ matrix.j.p }} ${{ matrix.j.n }}
