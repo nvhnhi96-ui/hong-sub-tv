@@ -11,6 +11,9 @@ RUN = r"""async(a)=>{
   var T=window.hsFitT; if(!T) return {err:'no hooks'};
   var sp=document.getElementById('hsSpeak'); if(sp){ sp.checked=!!a.speak; try{ sp.dispatchEvent(new Event('change',{bubbles:true})); }catch(e){} }
   var vk=document.getElementById('hsVoiceKho'); if(vk) vk.checked=true;
+  /* the paid parts open (as on CH Play builds): no VIP lock on the store or the voice in this test */
+  document.documentElement.classList.add('hs-play');
+  var sp2=document.getElementById('hsSpeak'); if(sp2) sp2.checked=!!a.speak;
   T.setg('Timing Test Game');
   var w=function(ms){ return new Promise(function(r){ setTimeout(r,ms); }); };
   /* a line not on this machine first: the store is asked once, its answer (tl) turns the scene table on, as in GTA VI */
@@ -21,14 +24,14 @@ RUN = r"""async(a)=>{
   var out=[], dbg=[];
   for(var i=1;i<=a.n;i++) T.tput(EN(i),'Mốc thử '+W[i-1]+' '+i+' đã tới.',1,1);
   for(var i=1;i<=a.n;i++){
-    var en=EN(i), key='thử '+W[i-1]+' '+i+' đã';
+    var en=EN(i), key=('thử '+W[i-1]+' '+i+' đã').replace(/\s+/g,'');
     var t0=0, got=0;
-    var p=new Promise(function(res){ var ob=new MutationObserver(function(){ if(document.body.textContent.indexOf(key)>=0){ got=performance.now(); ob.disconnect(); res(); } }); ob.observe(document.body,{subtree:true,childList:true,characterData:true}); setTimeout(function(){ ob.disconnect(); res(); },5000); });
+    var p=new Promise(function(res){ var ob=new MutationObserver(function(){ if(document.body.textContent.replace(/\s+/g,'').indexOf(key)>=0){ got=performance.now(); ob.disconnect(); res(); } }); ob.observe(document.body,{subtree:true,childList:true,characterData:true}); setTimeout(function(){ ob.disconnect(); res(); },5000); });
     t0=performance.now();
     var tp=T.tt(en);
     await p; try{ await tp; }catch(e){}
     out.push(got?Math.round((got-t0)*10)/10:-1);
-    if(i<=2||(!got&&dbg.length<6)) dbg.push(i+': '+(got?'ok':'MISS')+' | '+T.logs().slice(-4).join(' / ').slice(0,400));
+    if(i<=2||(!got&&dbg.length<4)) dbg.push(i+': '+(got?'ok':'MISS')+' | '+T.logs().slice(-4).join(' / ').slice(0,400));
     await w(900);
   }
   return {ms:out,dbg:dbg};
