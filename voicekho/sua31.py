@@ -94,10 +94,18 @@ def part(S, P, N):
     J = [l.rstrip('\n').split('\t') for l in gzip.open(OUT + '/sua31%s.tsv.gz' % S, 'rt')]
     return [j for i, j in enumerate(J) if i % N == P]
 
+def skip_done(S, P, N, mine):
+    # jobs a trial run already voiced (env DONE = the trial's {stage, parts, only, limit}) are not done again
+    d = json.loads(os.environ.get('DONE') or 'null')
+    if d and d.get('stage') == S and int(d.get('parts', 0)) == N and P in d.get('only', []):
+        print('skip %d jobs done in the trial' % int(d['limit'])); return mine[int(d['limit']):]
+    return mine
+
 # ------------------------------------------------------------------------------------------------------------- backup
 def backup(S, P, N):
     import build27 as b27
     mine = part(S, P, N)
+    mine = skip_done(S, P, N, mine)
     if int(os.environ.get('LIMIT') or 0): mine = mine[:int(os.environ['LIMIT'])]
     st = Counter(); t0 = time.time(); bk = io.BytesIO(); tf = tarfile.open(fileobj=bk, mode='w'); lst = []
     for i, j in enumerate(mine):
@@ -139,6 +147,7 @@ def gwrong(pf, v):
 def live(S, P, N):
     import soundfile as sf, numpy as np
     mine = part(S, P, N)
+    mine = skip_done(S, P, N, mine)
     if int(os.environ.get('LIMIT') or 0): mine = mine[:int(os.environ['LIMIT'])]
     b27, V = doan30.voices(); G = Gender()
     K = doan30.textof({j[5] for j in mine})

@@ -22,6 +22,7 @@ jobs:
       tag: ${{ steps.m.outputs.tag }}
       nn: ${{ steps.m.outputs.nn }}
       limit: ${{ steps.m.outputs.limit }}
+      done: ${{ steps.m.outputs.done }}
       trial: ${{ steps.m.outputs.trial }}
       nlist: ${{ steps.m.outputs.nlist }}
       rel: ${{ steps.r.outputs.rel }}
@@ -39,7 +40,7 @@ jobs:
           else: m = []
           print('m=' + json.dumps(m)); print('maxp=%d' % d.get('max', 16)); print('mode=' + mode)
           print('stage=' + d.get('stage', 'A')); print('tag=' + d.get('tag', 'x')); print('nn=' + ' '.join(map(str, d.get('nghe', [400, 25]))))
-          print('limit=%d' % d.get('limit', 0)); print('trial=' + json.dumps(d.get('trial') or '')); print('nlist=' + d.get('list', 'store'))
+          print('limit=%d' % d.get('limit', 0)); print('trial=' + json.dumps(d.get('trial') or '')); print('nlist=' + d.get('list', 'store')); print('done=' + json.dumps(d.get('done') or ''))
           PY
       - env: { PYTHONIOENCODING: utf-8, PYTHONUNBUFFERED: '1', KHO_GH: '1' }
         run: python voicekho/sua31.py plan
@@ -81,13 +82,13 @@ jobs:
           pip install -q torch --index-url https://download.pytorch.org/whl/cpu
           pip install -q zerotts vieneu faster-whisper soundfile numpy librosa resemblyzer transformers
       - if: needs.plan.outputs.mode == 'live'
-        env: { PYTHONIOENCODING: utf-8, PYTHONUNBUFFERED: '1', KHO_GH: '1', LIMIT: '${{ needs.plan.outputs.limit }}' }
+        env: { PYTHONIOENCODING: utf-8, PYTHONUNBUFFERED: '1', KHO_GH: '1', LIMIT: '${{ needs.plan.outputs.limit }}', DONE: '${{ needs.plan.outputs.done }}' }
         run: python voicekho/sua31.py backup ${{ needs.plan.outputs.stage }} ${{ matrix.j.p }} ${{ matrix.j.n }}
       - if: needs.plan.outputs.mode == 'live'
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           for f in enc/*; do
-            n=${{ needs.plan.outputs.stage }}p${{ matrix.j.p }}-$(basename "$f")
+            n=${{ needs.plan.outputs.stage }}p${{ matrix.j.p }}-r${{ github.run_id }}-$(basename "$f")
             curl -s -f -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/octet-stream" --data-binary @"$f" \
               "https://uploads.github.com/repos/${{ github.repository }}/releases/${{ needs.plan.outputs.rel }}/assets?name=$n" > /dev/null
             echo "uploaded $n $(stat -c %s "$f")"
@@ -101,6 +102,7 @@ jobs:
           ASR_MODEL: small
           TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD: '1'
           LIMIT: ${{ needs.plan.outputs.limit }}
+          DONE: ${{ needs.plan.outputs.done }}
         run: python voicekho/sua31.py live ${{ needs.plan.outputs.stage }} ${{ matrix.j.p }} ${{ matrix.j.n }}
       - if: needs.plan.outputs.mode == 'nghe'
         env: { PYTHONIOENCODING: utf-8, PYTHONUNBUFFERED: '1', KHO_GH: '1', TRIAL: '${{ needs.plan.outputs.trial }}', NGHE_LIST: '${{ needs.plan.outputs.nlist }}' }
