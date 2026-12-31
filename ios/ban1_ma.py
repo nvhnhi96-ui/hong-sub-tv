@@ -1,7 +1,7 @@
 # 31/12/2026 20:34 (shop: "gỡ mã AI luôn để thêm bảng sau"): the first App Store release has no Gemini and no Groq, so no key
 # is asked for anywhere (guideline 3.1.1). Run by ios/ban1.py as its last step. CUT, not hidden (2.5.19); the check at the end
 # of store_page.py stops the build when any of it comes back. For the next release: take the exec line out of ban1.py and
-# bring ios/ui, the policy and the notes back from the tag "truoc-khi-go-ma-ai".
+# bring ios/ui, the policy and the notes back from commit 07d1bd4.
 # What translates now: the shop's own library, the lines kept on the iPhone, Apple's Translation framework.
 # An AI's line was the only kind that went to the shared library, so nothing is contributed any more.
 
