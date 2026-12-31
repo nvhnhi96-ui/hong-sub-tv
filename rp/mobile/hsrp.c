@@ -859,8 +859,19 @@ static void cmd_wake(const char *ip, int ps5, const char *cred)
 
 
 #ifdef HSRP_TEST_CMDS
-/* testing on a computer: play an H.264 file as if the console sent it ("feed <file> <fps>") */
-typedef struct { char path[512]; int fps; } FeedJob;
+/* testing on a computer: play an H.264 file as if the console sent it ("feed <file> <fps> [times] [sound 0/1]") */
+typedef struct { char path[512]; int fps, loops, snd; } FeedJob;
+/* 31/12/2026, for the memory measurement: the console's sound as well, 100 silent Opus packets (10 ms, stereo) a second */
+static volatile int feed_on = 0;
+static void *feed_snd_thread(void *arg)
+{
+	(void)arg;
+	const char *h = "{\"channels\":2,\"bits\":16,\"rate\":48000,\"frame_size\":480}";
+	static const uint8_t quiet[3] = { 0xF4, 0xFF, 0xFE };
+	emit(2, (const uint8_t *)h, strlen(h), NULL, 0);
+	while(feed_on) { emit(3, quiet, sizeof(quiet), NULL, 0); usleep(10000); }
+	return NULL;
+}
 static void *feed_thread(void *arg)
 {
 	FeedJob *j = (FeedJob *)arg;
@@ -869,6 +880,10 @@ static void *feed_thread(void *arg)
 	fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
 	uint8_t *d = (uint8_t *)malloc((size_t)n); if(fread(d, 1, (size_t)n, f) != (size_t)n) n = 0; fclose(f);
 	emit_event("{\"ev\":\"connected\"}");
+	feed_on = 1;
+	if(j->snd) { pthread_t th; if(pthread_create(&th, NULL, feed_snd_thread, NULL) == 0) pthread_detach(th); }
+	for(int turn = 0; turn < (j->loops > 0 ? j->loops : 1); turn++)
+	{
 	/* one packet per picture: cut before every slice NAL (1 or 5) that starts a new picture, keeping SPS/PPS with the key frame */
 	size_t start = 0; bool have_slice = false;
 	for(size_t i = 0; i + 4 <= (size_t)n; i++)
@@ -885,6 +900,8 @@ static void *feed_thread(void *arg)
 		}
 	}
 	if((size_t)n > start) { uint8_t pre[5] = {0}; emit(1, pre, 5, d + start, (size_t)n - start); }
+	}
+	feed_on = 0;
 	free(d); free(j);
 	return NULL;
 }
@@ -973,7 +990,7 @@ static void command(char *line)
 	else if(!strcmp(c, "feed") && ac >= 2)
 	{
 		FeedJob *j = (FeedJob *)calloc(1, sizeof(FeedJob));
-		snprintf(j->path, sizeof(j->path), "%s", av[1]); j->fps = ac > 2 ? atoi(av[2]) : 30;
+		snprintf(j->path, sizeof(j->path), "%s", av[1]); j->fps = ac > 2 ? atoi(av[2]) : 30; j->loops = ac > 3 ? atoi(av[3]) : 1; j->snd = ac > 4 ? atoi(av[4]) : 0;
 		pthread_t th; if(pthread_create(&th, NULL, feed_thread, j) == 0) pthread_detach(th);
 	}
 #endif

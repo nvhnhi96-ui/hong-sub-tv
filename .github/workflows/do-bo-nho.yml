@@ -1,0 +1,56 @@
+# 31/12/2026 (shop: "có cách nào xử lý k", "làm"): how much memory the iPhone app's page takes in a long game, which part grows.
+# Measures only: makes no app for anyone
+name: Do bo nho iPhone
+on:
+  push:
+    branches: [ giu-ket-noi-3112 ]
+    paths: [ ios/test/soak.sh, ios/test/soak_page.js, .github/workflows/do-bo-nho.yml ]
+permissions:
+  contents: read
+jobs:
+  phim:
+    runs-on: ubuntu-latest
+    steps:
+      - run: sudo apt-get update -q >/dev/null && sudo apt-get install -yq ffmpeg fonts-dejavu-core >/dev/null
+      # 60 s, 1080p, 30 pictures a second, moving picture, a made-up subtitle line every 3 s
+      - run: |
+          python3 - > subs.txt <<'P'
+          A = ['The old bridge is closed tonight', 'We should wait for the morning train', 'Nobody told me about the second key', 'Keep the lantern close and stay quiet', 'The harbor lights went out again', 'I left the map under the blue chair', 'Bring the ladder to the north wall', 'She said the river is too high', 'Take the left path near the mill', 'Our captain sleeps in the tower']
+          f = []
+          for i in range(20):
+              t = A[i % 10] + (', friend.' if i > 9 else '.')
+              f.append("drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:text='%s':fontsize=46:fontcolor=white:borderw=3:x=(w-text_w)/2:y=h*0.82:enable='between(t,%d,%.1f)'" % (t, i * 3, i * 3 + 2.6))
+          print(','.join(f))
+          P
+          ffmpeg -v error -f lavfi -i "mandelbrot=s=1920x1080:r=30" -t 60 -vf "$(cat subs.txt)" -c:v libx264 -preset veryfast -profile:v high -pix_fmt yuv420p -b:v 8M -g 60 -bf 0 -x264-params slices=1:repeat-headers=1 -f h264 film.h264
+          ls -la film.h264
+      - uses: actions/upload-artifact@v4
+        with: { name: film, path: film.h264 }
+  do:
+    needs: [ phim ]
+    strategy:
+      fail-fast: false
+      matrix: { mode: [ du, hinh, tieng, khongluong ] }
+    runs-on: macos-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: film, path: film }
+      - name: Tools and sources
+        run: |
+          set -e
+          brew install xcodegen protobuf >/dev/null
+          python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" install -q protobuf
+          echo "HSRP_PYTHON=$RUNNER_TEMP/py/bin/python3" >> "$GITHUB_ENV"
+          git clone -q --depth 1 --branch v1.10.1 https://github.com/streetpea/chiaki-ng.git rp/chiaki-ng
+          (cd rp/chiaki-ng && git submodule update -q --init --depth 1 third-party/nanopb third-party/jerasure third-party/gf-complete)
+          git clone -q --depth 1 --branch v2.28.9 https://github.com/Mbed-TLS/mbedtls.git "$RUNNER_TEMP/mbedtls"
+          echo "HSRP_MBEDTLS_DIR=$RUNNER_TEMP/mbedtls" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: python3 pc/sync_web.py && python3 phone/build_app.py && python3 ios/store_page.py && node tools/shrink_page.cjs phone/src/main/assets/app.html ios/web/index.html
+      - run: ios/test/soak.sh ${{ matrix.mode }} film/film.h264 25
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "do-${{ matrix.mode }}", path: "ios/soak-*.png\nios/page.log" }
