@@ -41,7 +41,7 @@ final class MainViewController: UIViewController, WKScriptMessageHandler, WKNavi
     }
     private func pageInfo() -> String {
         let closed = Self.closedAt > 0 ? Int(Date().timeIntervalSince1970 - Self.closedAt) : -1
-        return "window.HSIOS={port:\(port),token:'\(token)',ver:'\(appVer)',ocr:1,pad:\(UIDevice.current.userInterfaceIdiom == .pad ? 1 : 0),kk:'\(Self.khoTicket())',run:{n:\(Self.loads),again:\(Self.afterKill ? 1 : 0),webKills:\(Self.webKills),closed:\(closed),mem:\(memLeft()),memWarns:\(Self.memWarns)}};"
+        return "window.HSIOS={port:\(port),token:'\(token)',ver:'\(appVer)',ocr:1,fresh:1,pad:\(UIDevice.current.userInterfaceIdiom == .pad ? 1 : 0),kk:'\(Self.khoTicket())',run:{n:\(Self.loads),again:\(Self.afterKill ? 1 : 0),webKills:\(Self.webKills),closed:\(closed),mem:\(memLeft()),memWarns:\(Self.memWarns)}};"
     }
     override func didReceiveMemoryWarning() {
         super.didReceiveMemoryWarning()
@@ -104,6 +104,15 @@ final class MainViewController: UIViewController, WKScriptMessageHandler, WKNavi
         let root = Bundle.main.bundlePath + "/web"
         port = hsrp_start(47123, token, root)
 
+        makeWeb()
+        UIApplication.shared.isIdleTimerDisabled = true   // the phone stays awake while translating
+        NotificationCenter.default.addObserver(self, selector: #selector(leftApp), name: UIApplication.didEnterBackgroundNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(soundCut(_:)), name: AVAudioSession.interruptionNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(soundBack), name: UIApplication.didBecomeActiveNotification, object: nil)
+        load()
+    }
+
+    private func makeWeb() {
         let cfg = WKWebViewConfiguration()
         cfg.allowsInlineMediaPlayback = true
         cfg.mediaTypesRequiringUserActionForPlayback = []
@@ -136,12 +145,43 @@ final class MainViewController: UIViewController, WKScriptMessageHandler, WKNavi
             web.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             web.trailingAnchor.constraint(equalTo: view.trailingAnchor)
         ]
-        NSLayoutConstraint.activate(safeCons)
-        UIApplication.shared.isIdleTimerDisabled = true   // the phone stays awake while translating
-        NotificationCenter.default.addObserver(self, selector: #selector(leftApp), name: UIApplication.didEnterBackgroundNotification, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(soundCut(_:)), name: AVAudioSession.interruptionNotification, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(soundBack), name: UIApplication.didBecomeActiveNotification, object: nil)
-        load()
+        NSLayoutConstraint.activate(fullOn ? fullCons : safeCons)
+    }
+
+    /* 31/12/2026 (shop: "iPhone chơi lâu có thể bị tắt ngang"): the page runs in a process of its own with a memory ceiling
+       of its own (about 2 GB on today's iPhones, less on older ones), whatever the phone still has free. After a long game the page asks for a
+       new one at a quiet moment (psFresh in the page): a still picture of it stays on top, the old web view goes with
+       its process, a new one opens and takes the console over (the core keeps it meanwhile, rp/mobile/hsrp.c "hold") */
+    private var cover: UIImageView?
+    private func fresh() {
+        guard cover == nil, web != nil else { return }
+        web.takeSnapshot(with: nil) { [weak self] img, _ in
+            guard let self = self, self.cover == nil, let old = self.web else { return }
+            let iv = UIImageView(image: img)
+            iv.frame = old.frame
+            iv.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            iv.contentMode = .scaleAspectFit
+            iv.backgroundColor = self.darkBright >= 0 ? .black : self.bg
+            iv.isUserInteractionEnabled = true   // a touch meant for the old page goes nowhere
+            self.cover = iv
+            old.navigationDelegate = nil
+            old.uiDelegate = nil
+            old.stopLoading()
+            old.configuration.userContentController.removeScriptMessageHandler(forName: "hs")
+            old.configuration.userContentController.removeAllUserScripts()
+            NSLayoutConstraint.deactivate(self.safeCons + self.fullCons)
+            old.removeFromSuperview()
+            self.web = nil
+            self.makeWeb()
+            self.view.addSubview(iv)
+            self.load()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 9) { [weak self] in self?.uncover(iv) }   // the page never said it is ready
+        }
+    }
+    private func uncover(_ iv: UIImageView?) {
+        guard let iv = iv, iv === cover else { return }
+        cover = nil
+        UIView.animate(withDuration: 0.25, animations: { iv.alpha = 0 }, completion: { _ in iv.removeFromSuperview() })
     }
 
     /* 28/12/2026: a phone call, Siri or an alarm takes the sound away; iOS does not give it back by itself */
@@ -201,6 +241,11 @@ final class MainViewController: UIViewController, WKScriptMessageHandler, WKNavi
         case "darkOff":
             dark(false)
             reply(id, ["ok": true])
+        case "fresh":
+            fresh()
+        case "freshOk":   /* the new page has the console: its own picture comes within a moment */
+            let iv = cover
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in self?.uncover(iv) }
         case "samsungClose":
             SamsungLogin.close()
             reply(id, ["ok": true])

@@ -11631,7 +11631,7 @@ function awakeSync(){
   function hint(){ var t=document.getElementById('hsDarkTx'); t.style.transition=''; t.style.opacity='1'; clearTimeout(hideT); hideT=setTimeout(function(){ t.style.transition='opacity 1.5s'; t.style.opacity='0'; },6000); }
   function on(){ ov.style.display='flex'; hint(); try{ PH.dark(true); }catch(e){} log('Android: màn hình tối, vẫn dịch'); }
   function off(){ if(ov.style.display==='none') return; ov.style.display='none'; try{ PH.dark(false); }catch(e){} log('Android: mở lại màn hình'); }
-  window.hsDarkOff=function(){ ov.style.display='none'; };
+  window.hsDarkOff=function(){ ov.style.display='none'; }; window.hsDarkOn=on;
   ov.addEventListener('touchend',function(e){ e.preventDefault(); var n=Date.now(); if(n-last<600) off(); else { last=n; hint(); } });
   ov.addEventListener('click',function(e){ e.preventDefault(); });
   var d=$('hsDraw'); if(!d||!d.parentNode||$('hsDarkBtn')) return;
@@ -18394,7 +18394,7 @@ function beatWhy(old,E){
   return {tag:E.known?'cả app bị tắt'+(E.gone?' ('+E.gone+')':''):''};
 }
 function beatSave(){
-  try{ if(document.hidden) return; var ps=(typeof PS!=='undefined'&&PS.host)?(PS.host.name||'PS')+' '+(PS.frames||0)+' khung':'';
+  try{ if(document.hidden||(typeof PSB!=='undefined'&&PSB&&PSB.busy)) return; var ps=(typeof PS!=='undefined'&&PS.host)?(PS.host.name||'PS')+' '+(PS.frames||0)+' khung':'';
     var m=performance&&performance.memory?Math.round(performance.memory.usedJSHeapSize/1048576)+' MB':'';
     localStorage.setItem(BEAT_K,JSON.stringify({t:Date.now(),ver:reportVer(),sv:shellVer(),run:S.runId||'',ps:ps,mem:m,up:Math.round((Date.now()-(S.t0||Date.now()))/1000),log:LOG.slice(-60)})); }catch(e){}
 }
@@ -19701,14 +19701,17 @@ function hsMobilePs(){
         var d=(cfg.remote||[]).filter(function(x){ return x.duid===o.remote; })[0]; if(!d) return Promise.resolve({ok:false,err:'not registered'});
         var rs=String(o.res||720), fp=String(o.fps||30), c2=(o.codec==='h265'&&d.ps5)?' h265':'';
         return psnTok().then(function(t){ if(!t) return {ok:false,err:'login'};
-          return openTry().then(function(w){ streaming=true; w.send('stream psn:'+d.duid+' '+(d.ps5?1:0)+' '+t+' '+cfg.account+' '+rs+' '+fp+' '+(o.br||0)+c2); return {ok:true,name:d.name}; },function(){ return {ok:false,err:'missing'}; }); });
+          return openTry().then(function(w){ streaming=true; w.send('hold 30000'); w.send('stream psn:'+d.duid+' '+(d.ps5?1:0)+' '+t+' '+cfg.account+' '+rs+' '+fp+' '+(o.br||0)+c2); return {ok:true,name:d.name}; },function(){ return {ok:false,err:'missing'}; }); });
       }
       var h=cfg.hosts[id]; if(!h) return Promise.resolve({ok:false,err:'not registered'});
       var res=String((o&&o.res)||720), fps=String((o&&o.fps)||30), cd=(o&&o.codec==='h265'&&h.ps5)?' h265':'', br=(o&&o.br)?' '+o.br:(cd?' 0':'');
-      return openTry().then(function(w){ streaming=true; w.send('stream '+h.addr+' '+(h.ps5?1:0)+' '+h.regist_key+' '+h.morning+' '+res+' '+fps+br+cd); return {ok:true,name:h.name}; },function(){ return {ok:false,err:'missing'}; });
+      return openTry().then(function(w){ streaming=true; w.send('hold 30000'); w.send('stream '+h.addr+' '+(h.ps5?1:0)+' '+h.regist_key+' '+h.morning+' '+res+' '+fps+br+cd); return {ok:true,name:h.name}; },function(){ return {ok:false,err:'missing'}; });
     },
     input:function(line){ PS.padN=(PS.padN||0)+1; if(!(ws&&ws.readyState===1)) PS.padDrop=(PS.padDrop||0)+1; else if(line!=='c 0 0 0 0 0 0 0') PS.padOn=(PS.padOn||0)+1; send(line); },
     stop:function(sleep){ send(sleep?'s':'q'); },
+    /* 31/12/2026: the core keeps the console for a page that iOS / Android ended, see psTake */
+    held:function(){ return ask('holdq','hold',1500).then(function(r){ return r&&r.on?r:null; }); },
+    take:function(){ return openTry().then(function(){ streaming=true; return ask('take','take',2500); }).then(function(r){ if(!r||r.err||!r.ok) streaming=false; return !!(r&&!r.err&&r.ok); }); },
     onVideo:function(f){ H.v.push(f); }, onAudioHeader:function(f){ H.ah.push(f); }, onAudio:function(f){ H.a.push(f); }, onEvent:function(f){ H.ev.push(f); },
     ping:function(){ return ask('ping','pong',3000); },
     /* TV LG / Samsung: the phone answers the TV app's questions on the home network, as the computer does (hslan.c) */
@@ -20294,6 +20297,7 @@ function psStartView(){
   psPadStart();
 }
 function psStopView(){
+  if(!PS.retrying) save('psBack',null);   /* ended by the player or by the console: nothing to go back to when the app opens again */
   psWatchStop(); psPadStop(); vpShow(false,true);
   try{ if(window.PH&&PH.netLock) PH.netLock(false); }catch(e){}
   if(PS.dec){ try{PS.dec.close();}catch(e){} PS.dec=null; }
@@ -21028,7 +21032,7 @@ function psInit(){
   $('hsPsIpGo').onclick=function(){ var ip=$('hsPsIp').value.trim(); if(ip) psFind(ip); };
   $('hsPsGo').onclick=function(){ $('hsPsSec').scrollIntoView({behavior:'smooth',block:'start'}); psAutoRun(); };
   $('hsPsFull').onclick=function(){ $('hsStage').requestFullscreen().then(function(){ if(PS.cvs) PS.cvs.focus(); }).catch(function(){}); };
-  $('hsPsEnd').onclick=function(){ log('PS: bấm Ngắt kết nối'); clearTimeout(PS.inUseT); PS.retrying=true; DPS.stop(false); psStopView(); PS.retrying=false; };
+  $('hsPsEnd').onclick=function(){ log('PS: bấm Ngắt kết nối'); clearTimeout(PS.inUseT); PS.retrying=true; DPS.stop(false); psStopView(); PS.retrying=false; save('psBack',null); };
   /* "Chất lượng hình" on the play page: the same list as on the PS page; a change while playing connects again with it */
   $('hsPlayQ').addEventListener('change',function(){
     var v=this.value, q=$('hsPsQ'); if(!v||!q) return; q.value=v; save('psq',v);
@@ -21053,9 +21057,10 @@ function psInit(){
     setInterval(function(){ var r=$('hsTvTrimRow'); if(r) r.hidden=!tvSoundOn(); },1500); }
   if($('hsTvSound')){ $('hsTvSound').checked=false; var tsl=$('hsTvSound').closest('label'); if(tsl) tsl.hidden=true; $('hsTvSound').addEventListener('change',function(){ save('tvSound',this.checked); TA.on=null; status('run',this.checked?'Tiếng game sẽ phát ở TV (giọng đọc theo mục Đọc ở)':'Tiếng game phát ở máy tính'); }); }
   $('hsPsFw').onclick=function(){ psFwFix(); };
-  tvNotice('Hóng Sub trên '+psDev()+' đã mở. Đang tìm máy PS...');
-  psRefresh().then(function(){ return psWakeUp('start'); }).catch(function(){});
-  later(tvAutoOpen,6000);
+  var bk=psBack(); if(!bk) tvNotice('Hóng Sub trên '+psDev()+' đã mở. Đang tìm máy PS...');
+  psRefresh().then(function(){ return bk?psTake(bk):false; }).catch(function(){ return false; }).then(function(ok){ return ok?psFind():psWakeUp('start'); }).catch(function(){});
+  if(!bk){ later(tvAutoOpen,6000); if(IOS&&HSIOS.run&&HSIOS.run.again) phoneFull(false); }
+  setInterval(psNote,3000); if(IOS) setInterval(psFresh,2000);
   if(D) later(tvListen,3000);
   $('hsPsAutoGo').onclick=function(){ psAutoRun(); };
   setInterval(psSteps,1000); psSteps();
@@ -21169,6 +21174,64 @@ async function psWakeUp(why){
     else if(h.state!=='ready'){ tvNotice('Đang bật '+h.name+'...'); DPS.wake(h.id); }
   }
 }
+/* ---------- 31/12/2026 (shop: "iPhone chơi lâu có thể bị tắt ngang", "có cách nào xử lý k", "làm") ----------
+   iPhone reports 28-31/12: eleven times iOS ended the page's own process after one or two hours of play, with 1.8 to 3.3 GB still
+   free for the app: the page has a ceiling of its own, which no app can raise. The page then opened again by itself, but the console had been
+   let go: found again, connected again, and the translation waited for a press of "Bắt đầu dịch".
+   Now 1. the core keeps the console 30 s (hsrp.c, "hold"), the new page takes it over and goes on as it was (translating, full
+   screen, dark screen); 2. on the iPhone the page is opened anew by itself before the ceiling, at a quiet moment.
+   What was going on is noted every 3 s while a picture runs; the core, not the note, says whether the console is still there. */
+var PSB={at:0,line:'',lineAt:0,touch:0,pad:0,padN:0,busy:false};
+function psNote(){
+  try{ if(!DPS||!DPS.held||!PS.host||!(PS.frames>0)||PS.retrying) return; var h=PS.host, dk=document.getElementById('hs'+'Dark');
+    save('psBack',{t:Date.now(),host:{id:h.id,name:h.name,addr:h.addr,ps5:h.ps5!==false,remote:h.remote||''},q:PS.q||null,run:!!S.running,full:document.documentElement.classList.contains('hs-pfs')?(S.pfsTurn?2:1):0,dark:!!(dk&&dk.style.display==='flex')}); }catch(e){}
+}
+function psBack(){ var b=load('psBack',null); if(!b||!b.host||!b.host.id||!DPS||!DPS.held||Math.abs(Date.now()-b.t)>45000) return null; return b; }
+/* what was on before is on again, once there is a picture */
+function psGoOn(b){
+  var n=0, iv=setInterval(function(){ if(++n>200){ clearInterval(iv); if(b.full&&!stageFs()) phoneFull(false); return; }   /* the app's window is still wide: back to normal */ if(!PS.host||!(PS.frames>0)||!S.stream) return; clearInterval(iv);
+    if(b.run&&!S.running) startRun();
+    if(b.full&&!stageFs()) phoneFull(true,b.full===2); if(b.dark&&window.hsDarkOn) window.hsDarkOn(); },200);
+}
+async function psTake(b){
+  psGoOn(b);   /* also when the console has to be connected again */
+  var h9=await DPS.held(); if(!h9||S.stream) return false;
+  var h=Object.assign({state:'ready',registered:true},b.host);
+  PS.last=h; PS.retrying=false; PS.appReason=''; PS.q=b.q||null; PS.frz=0; PS.lastFr=0; PS.lastPk=0; PS.want265=false; PS.err='';
+  var vw9=await vwReady(); if(!vw9&&VW.w){ vwKill(); if(DPS.videoPort) DPS.videoPort(''); } vwGo(vw9);
+  PS.host=h; PS.conn=true; psStartView(); status('busy','Đang mở lại hình từ '+h.name+'...');
+  var ok=await DPS.take(); if(!ok){ PS.retrying=true; psStopView(); PS.retrying=false; return false; }
+  S.killedPlay=0; log('PS: trang mở lại, nhận tiếp máy '+h.name+' đang được giữ (còn '+Math.round((h9.left||0)/1000)+' giây)'); freshDone();
+  /* no picture: the ordinary way, the held connection is let go */
+  setTimeout(function(){ if(PS.host===h&&!(PS.frames>0)&&!PS.pinWait){ log('PS: nhận tiếp mà 7 giây chưa có hình, nối lại từ đầu'); PS.retrying=true; PS.selfStopAt=Date.now(); try{ DPS.stop(false); }catch(e){} psStopView(); PS.retrying=true; clearTimeout(PS.inUseT); PS.inUseT=setTimeout(function(){ psPlay(h,PS.q||null); },1500); } },7000);
+  return true;
+}
+/* the iPhone app covers the change of pages with a still picture of the old one: it may go now */
+function freshDone(){ try{ if(IOS&&HSIOS.fresh) webkit.messageHandlers.hs.postMessage({cmd:'freshOk',id:'fr'}); }catch(e){} }
+['touchstart','mousedown','keydown'].forEach(function(k){ window.addEventListener(k,function(){ PSB.touch=Date.now(); },{passive:true,capture:true}); });
+/* before the ceiling: a new page after 45 minutes of play (15 when iOS has warned of memory), when nobody is speaking, nothing is being read aloud,
+   the phone has not been touched for 20 s and no button of a controller has gone through it for 5 minutes */
+function psFreshWhy(){
+  var n=Date.now(), up=n-(S.t0||n), v=$('hsVi').textContent+'|'+((S.hist[0]||{}).en||''); if(v!==PSB.line){ PSB.line=v; PSB.lineAt=n; }
+  if((PS.padOn||0)!==PSB.padN){ PSB.padN=PS.padOn||0; PSB.pad=n; }
+  if(!window.HSIOS||!HSIOS.fresh||!DPS||!DPS.held) return 'app cũ';
+  if(!PS.host||!(PS.frames>0)||!S.stream||PS.retrying||PS.pinWait||PS.frz) return 'chưa có hình';
+  if(up<(S.memWarnN?15:45)*60000) return 'chưa tới giờ';
+  if(document.hidden||PSB.busy||n-PSB.at<600000) return 'chờ';
+  if(VP.on||n-PSB.pad<300000) return 'đang bấm tay cầm qua điện thoại';
+  if(n-PSB.touch<20000||S.micMenu||document.documentElement.classList.contains('n1-ed')) return 'đang dùng điện thoại';
+  var a=document.activeElement; if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return 'đang gõ';
+  if((spAudio&&!spAudio.paused)||(gAud&&!gAud.paused)||('speechSynthesis' in window&&speechSynthesis.speaking)) return 'đang đọc';
+  if(n-PSB.lineAt<(up>75*60000?1500:5000)) return 'đang có thoại';
+  return '';
+}
+function psFresh(){
+  if(psFreshWhy()) return; var n=Date.now(); PSB.at=n; PSB.busy=true; psNote();
+  DPS.input('hold 30000'); log('mở lại trang cho nhẹ máy: đã chạy '+Math.round((n-S.t0)/60000)+' phút'+(S.memWarnN?', iOS đã báo sắp hết bộ nhớ '+S.memWarnN+' lần':''));
+  beatClose(); try{ webkit.messageHandlers.hs.postMessage({cmd:'fresh',id:'fr'}); }catch(e){}
+  setTimeout(function(){ PSB.busy=false; },15000);
+}
+window.hsFreshT={why:psFreshWhy,go:psFresh,b:PSB,back:psBack};   /* for testing */
 /* self test: encode a few frames with WebCodecs and push them through the same picture path */
 async function psSelfTest(){
   var out={encoder:typeof VideoEncoder!=='undefined',chunks:0,decodedFrames:0,codec:'',err:''};
@@ -22309,7 +22372,7 @@ if(IOS){
     function hint(){ var t=document.getElementById('hsDarkTx'); t.style.opacity='1'; clearTimeout(hideT); hideT=setTimeout(function(){ t.style.transition='opacity 1.5s'; t.style.opacity='0'; },6000); }
     function on(){ ov.style.display='flex'; hint(); nat('darkOn'); log('iPhone: màn hình tối, vẫn dịch'); }
     function off(){ if(ov.style.display==='none') return; ov.style.display='none'; nat('darkOff'); log('iPhone: mở lại màn hình'); }
-    window.hsDarkOff=function(){ ov.style.display='none'; };   /* the app left the front: the brightness is already back */
+    window.hsDarkOff=function(){ ov.style.display='none'; };   /* the app left the front: the brightness is already back */ window.hsDarkOn=on;
     ov.addEventListener('touchend',function(e){ e.preventDefault(); var n=Date.now(); if(n-last<600) off(); else { last=n; hint(); } });
     ov.addEventListener('click',function(e){ e.preventDefault(); });
     var d=$('hsDraw'); if(!d||!d.parentNode) return;
