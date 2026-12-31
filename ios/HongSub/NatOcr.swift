@@ -22,7 +22,19 @@ enum NatOcr {
             if !langs.isEmpty { req.recognitionLanguages = langs }
             req.minimumTextHeight = 0
             let h = VNImageRequestHandler(cgImage: cg, options: [:])
-            do { try h.perform([req]) } catch { done(["ok": false, "err": String(describing: error)]); return }
+            #if targetEnvironment(simulator)
+            req.usesCPUOnly = true   // the simulator has no chip for it
+            #endif
+            do { try h.perform([req]) } catch {
+                #if targetEnvironment(simulator)
+                /* the memory measurement (ios/test/soak.sh): when the simulator cannot read, a made-up line in the place of the subtitles */
+                let w = ["bridge", "train", "lantern", "harbor", "ladder", "river", "tower", "captain", "window", "garden"], k = Int(Date().timeIntervalSince1970) / 3
+                let s = "We should look for the \(w[k % 10]) near the \(w[(k / 10) % 10]) number \(k % 1000)."
+                done(["ok": true, "ms": 1, "lines": [["t": s, "c": 0.95, "tl": [0.2, 0.4], "tr": [0.8, 0.4], "bl": [0.2, 0.6], "br": [0.8, 0.6], "w": [[Any]]()]]]); return
+                #else
+                done(["ok": false, "err": String(describing: error)]); return
+                #endif
+            }
             var lines: [[String: Any]] = []
             for o in req.results ?? [] {
                 guard let c = o.topCandidates(1).first else { continue }

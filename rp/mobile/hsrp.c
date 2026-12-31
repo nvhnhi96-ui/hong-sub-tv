@@ -336,6 +336,9 @@ typedef struct {
 static pthread_mutex_t st_mx = PTHREAD_MUTEX_INITIALIZER;
 static Stream *cur = NULL;       /* the running session (its own thread ends it) */
 static uint64_t last_idr = 0;
+#ifdef HSRP_TEST_CMDS
+static volatile int feed_idr = 0;   /* the film answers a call for a whole picture as a console does: it starts again */
+#endif
 
 static uint64_t now_ms(void) { struct timeval tv; gettimeofday(&tv, NULL); return (uint64_t)tv.tv_sec * 1000 + (uint64_t)tv.tv_usec / 1000; }
 
@@ -364,6 +367,9 @@ static void request_idr_soon(void)
 	pthread_mutex_lock(&st_mx);
 	uint64_t n = now_ms();
 	if(cur && cur->started && n - last_idr > 500) { last_idr = n; idr_if_open(&cur->session); }
+#ifdef HSRP_TEST_CMDS
+	if(n - last_idr > 500) { last_idr = n; feed_idr = 1; }
+#endif
 	pthread_mutex_unlock(&st_mx);
 }
 
@@ -978,8 +984,8 @@ static void *feed_thread(void *arg)
 	for(int turn = 0; feed_on && turn < (j->loops > 0 ? j->loops : 1); turn++)
 	{
 	/* one packet per picture: cut before every slice NAL (1 or 5) that starts a new picture, keeping SPS/PPS with the key frame */
-	size_t start = 0; bool have_slice = false;
-	for(size_t i = 0; feed_on && i + 4 <= (size_t)n; i++)
+	size_t start = 0; bool have_slice = false; feed_idr = 0;
+	for(size_t i = 0; feed_on && !feed_idr && i + 4 <= (size_t)n; i++)
 	{
 		if(d[i] == 0 && d[i + 1] == 0 && d[i + 2] == 1)
 		{
@@ -992,7 +998,7 @@ static void *feed_thread(void *arg)
 			i += 2;
 		}
 	}
-	if((size_t)n > start) { uint8_t pre[5] = {0}; emit(1, pre, 5, d + start, (size_t)n - start); }
+	if(!feed_idr && (size_t)n > start) { uint8_t pre[5] = {0}; emit(1, pre, 5, d + start, (size_t)n - start); }
 	}
 	hlog("feed ended"); feed_on = 0; hold_off();
 	free(d); free(j);
@@ -1042,7 +1048,12 @@ static void command(char *line)
 		const char *pin = ac > 1 ? av[1] : "";
 		pthread_mutex_lock(&st_mx); if(cur && cur->started) chiaki_session_set_login_pin(&cur->session, (const uint8_t *)pin, strlen(pin)); pthread_mutex_unlock(&st_mx);
 	}
-	else if(!strcmp(c, "i")) { pthread_mutex_lock(&st_mx); if(cur && cur->started) { last_idr = now_ms(); idr_if_open(&cur->session); } pthread_mutex_unlock(&st_mx); }
+	else if(!strcmp(c, "i")) {
+		pthread_mutex_lock(&st_mx); if(cur && cur->started) { last_idr = now_ms(); idr_if_open(&cur->session); } pthread_mutex_unlock(&st_mx);
+#ifdef HSRP_TEST_CMDS
+		feed_idr = 1;
+#endif
+	}
 	else if(!strcmp(c, "s")) stream_stop(true);
 	else if(!strcmp(c, "q")) stream_stop(false);
 	else if(!strcmp(c, "stream")) stream_start(av, ac);

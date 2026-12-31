@@ -1,6 +1,6 @@
 #!/bin/bash
 # How much memory the page of the iPhone app takes while playing for a long time: the app in a simulator, a film as if a PS5 sent it.
-#   test/soak.sh <du|hinh|tieng|khongluong> <film.h264> <minutes>      (needs ios/web/index.html)
+#   test/soak.sh <du|hinh|tieng|doc> <film.h264> <minutes>      (needs ios/web/index.html)
 set -e
 MODE="$1"; FILM="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"; MIN="${3:-25}"
 cd "$(dirname "$0")/.."
@@ -20,7 +20,7 @@ python3 - > page.log 2>&1 <<'P' &
 import http.server, urllib.parse, time
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(s):
-        print(time.strftime('%H:%M:%S'), urllib.parse.unquote(s.path[2:])[:400], flush=True); s.send_response(200); s.end_headers()
+        print(time.strftime('%H:%M:%S'), urllib.parse.unquote(s.path[2:])[:2200], flush=True); s.send_response(200); s.end_headers()
     def log_message(s, *a): pass
 http.server.HTTPServer(('127.0.0.1', 9797), H).serve_forever()
 P
@@ -40,4 +40,4 @@ for i in $(seq 0 $MIN); do
   if [ "$i" = 3 ] || [ "$i" = "$MIN" ]; then for k in WebContent GPU; do big="$(for p in $(pids $k); do echo "$(ps -o rss= -p $p) $p"; done | sort -n | tail -1 | awk '{print $2}')"; echo "--- $k phut $i"; sudo footprint "$big" 2>/dev/null | head -34; done; fi
 done
 xcrun simctl io "$UDID" screenshot "soak-$MODE.png" >/dev/null || true
-echo "=== trang tu ke"; awk 'NR<4||NR%5==0' page.log | tail -24
+echo "=== trang tu ke"; grep nhatky page.log | head -2 | cut -c1-1800; grep -v nhatky page.log | awk 'NR<4||NR%5==0' | tail -24
