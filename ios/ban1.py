@@ -577,3 +577,11 @@ rep("rồi bấm Thử trên TV.')", "rồi bấm lại nút này.')", t.count("
 first_line('mpTvMsg', "t=String(t||'').replace(/điện thoại này|điện thoại/gi,'iPhone');")
 rep("bấm mic lần nữa để tắt", "tắt trong Cài đặt", t.count("bấm mic lần nữa để tắt"))
 rep("Bấm mic lần nữa để tắt.", "Tắt trong Cài đặt, Dịch menu.", t.count("Bấm mic lần nữa để tắt."))
+
+# 31/12/2026 (shop: "ô tìm kiếm ở kho game nó k còn danh sách của playstation"): the search of the library (ios/ui/app.js) also
+# gives the names of the PS4 / PS5 games, from the same public list as before, read when the box is first used. What is typed is
+# looked up on the iPhone and is not sent. Names only: no pictures, no mark of a translation
+rep("  window.hsGameSugT={show:show,", """  window.hsGameSugT={find:function(raw,no){ psLoad(); var q=akaKey(raw), qw=words(raw), seen={}, rs=[]; if(!q) return {ok:!!PS,l:[]}; (no||[]).forEach(function(n){ seen[akaKey(n)]=1; });
+      PRESETS.forEach(function(p){ titlesOf(p).forEach(function(x){ var k=akaKey(x), m=p.akaOf||{}; if(!k||seen[k]) return; var s=[x].concat((p.aka||[]).filter(function(a){ return (m[a]||titlesOf(p)[0])===x; })).reduce(function(v,n){ return Math.max(v,score(q,qw,n)); },0); if(s){ seen[k]=1; rs.push({n:x,p:0,s:s+10}); } }); });
+      (PS||[]).forEach(function(e){ if(seen[e.k]){ rs.forEach(function(r){ if(!r.p&&akaKey(r.n)===e.k) r.p=e.p; }); return; } var s=psScore(q,qw,e); if(s) rs.push({n:e.n,p:e.p,s:s}); });
+      return {ok:!!PS,l:rs.sort(function(a,c){ return c.s-a.s; }).slice(0,12).map(function(r){ return {n:r.n,sub:r.p===3?'PS4, PS5':r.p===2?'PS5':r.p===1?'PS4':''}; })}; },show:show,""")

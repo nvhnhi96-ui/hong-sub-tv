@@ -334,18 +334,22 @@
     else if(k==='add'){ sel=N.zAdd(); edDraw(); edPlace(); } });
 
   /* ---- 5. the library ---- */
-  var kq=''; function norm(s){ return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/gi,'d').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(); }
+  var kq='', KHO=null; function norm(s){ return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/gi,'d').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(); }
   function gcard(e){ var c=N.colors(e); return '<button class="n1-gm" type="button" data-k="game" data-n="'+esc(e.n)+'"><i style="background:'+c[0]+'">'+esc(String(e.n).replace(/^(The|Marvel's|A) /,'').charAt(0))+'</i><span><b>'+esc(e.n)+'</b><small>Có sẵn bản dịch</small></span></button>'; }
   DRAW.kho=function(o){ var c=game(), L=[]; try{ L=N.games(); }catch(e){} var has=c&&L.some(function(e){ return norm(e.n)===norm(c); });
     if(!o._ok){ o._ok=1; o.innerHTML='<div class="n1-top"><h1 style="margin:0 4px">Kho game</h1><span style="font-size:14px;font-weight:600;color:#FFC400">Miễn phí</span></div><div class="n1-se">'+ART.find+'<input class="n1-fd" id="nQ" type="search" enterkeyhint="search" autocomplete="off" placeholder="Tìm game bạn đang chơi" aria-label="Tìm game bạn đang chơi"></div><div id="nKh"></div>'; $('nQ').addEventListener('input',function(){ kq=this.value; khoL(); }); }
-    khoL();
-    function khoL(){ var q=norm(kq), l=L.filter(function(e){ return !q||norm(e.n).indexOf(q)>=0; }), t='';
+    KHO=khoL; khoL();
+    function khoL(){ var q=norm(kq), l=L.filter(function(e){ return !q||norm(e.n).indexOf(q)>=0; }), t='', F=q&&window.hsGameSugT?window.hsGameSugT.find(kq,L.map(function(e){ return e.n; })):{ok:true,l:[]}, me=q&&(l.concat(F.l).some(function(e){ return norm(e.n)===q; })); khWait=!F.ok;
       if(!q&&c) t+='<div class="n1-ans" style="margin-top:12px"><span class="tx"><small style="margin:0">Đang chơi</small><b style="font-size:38px;margin-top:26px">'+esc(c)+'</b><small>'+(has?'Có sẵn bản dịch, chữ Việt hiện ngay':'App dịch ngay khi phụ đề hiện')+'</small></span></div><button class="n1-ln" type="button" data-k="nogame" style="margin-top:28px;width:100%">Bỏ chọn, để app tự nhận game</button>';
-      t+='<div class="n1-gt">'+(q?(l.length?'Tìm thấy '+l.length+' game':'Chưa có trong kho'):'Có sẵn bản dịch')+'</div>'+(G.srv()?'':'<div class="n1-bx" style="margin-bottom:10px"><button class="n1-r" type="button" data-k="consent">'+lab('Đang để Không gửi','Muốn dùng bản dịch có sẵn thì app phải hỏi máy chủ Hóng Sub. Chạm để đổi')+'</button></div>')
-        +l.slice(0,60).map(gcard).join('')+(q&&!l.length?'<button class="n1-gm" type="button" data-k="game" data-n="'+esc(kq.trim())+'"><i style="background:#30343D">+</i><span><b>Chơi '+esc(kq.trim())+'</b><small>App dịch ngay khi phụ đề hiện</small></span></button>':'')
+      t+='<div class="n1-gt">'+(q?(l.length?'Có sẵn bản dịch':F.l.length?'Chưa có bản dịch sẵn':F.ok?'Không thấy game này':'Đang tìm...'):'Có sẵn bản dịch')+'</div>'+(G.srv()?'':'<div class="n1-bx" style="margin-bottom:10px"><button class="n1-r" type="button" data-k="consent">'+lab('Đang để Không gửi','Muốn dùng bản dịch có sẵn thì app phải hỏi máy chủ Hóng Sub. Chạm để đổi')+'</button></div>')
+        +l.slice(0,60).map(gcard).join('')+(F.l.length?(l.length?'<div class="n1-gt">Game PlayStation khác</div>':'')+grp('',F.l.map(function(e){ return '<button class="n1-r" type="button" data-k="game" data-n="'+esc(e.n)+'">'+lab(esc(e.n))+'<span class="v">'+e.sub+'</span></button>'; }).join('')):'')
+        +(q&&!me?'<button class="n1-gm" type="button" data-k="game" data-n="'+esc(kq.trim())+'"><i style="background:#30343D">+</i><span><b>Chơi '+esc(kq.trim())+'</b><small>Dùng đúng tên bạn gõ</small></span></button>':'')
         +'<div class="n1-bx"><div class="n1-r">'+lab('<span style="font-weight:400;font-size:15px">Game không có trong kho vẫn chơi được, app dịch ngay khi phụ đề hiện và lưu lại trên iPhone, lần sau hiện nhanh hơn.</span>')+'</div></div>';
       $('nKh').innerHTML=t; } };
-  KEY.game=function(b){ N.pick(b.dataset.n); kq=''; if($('nQ')) $('nQ').value=''; toast('Đã chọn '+b.dataset.n,false,1800); go('home'); };
+  var khWait=false; setInterval(function(){ if(khWait&&cur==='kho'&&kq&&KHO) KHO(); },700);   /* the list of names comes a moment after the first letter */
+  function inKho(n){ var L=[]; try{ L=N.games(); }catch(e){} return L.some(function(e){ return norm(e.n)===norm(n); }); }
+  /* 31/12/2026 (shop): a game with no translation ready goes on to its own guide; one from the library is ready to play */
+  KEY.game=function(b){ var n=b.dataset.n, k=inKho(n); N.pick(n); kq=''; if($('nQ')) $('nQ').value=''; if(k){ toast('Đã chọn '+n,false,1800); go('home'); } else { stack=['kho']; go('gamenay',true); } };
   KEY.nogame=function(){ setVal('hsGame',''); draw('kho'); };
   KEY.consent=function(){ B1.consent(true); };
 
@@ -388,7 +392,6 @@
     [].forEach.call(o.querySelectorAll('[data-col]'),function(e){ e.addEventListener('input',function(){ setVal(e.dataset.col,e.value); }); }); }
   DRAW.nangcao=function(o){ var k=N.subStyle();
     o.innerHTML=top('Cài đặt nâng cao')+'<p class="n1-nt">Để nguyên là dùng tốt. Chỉ chỉnh khi bạn cần.</p>'
-      +grp('Cách dịch',pick('hsLang','Chữ trong game','Ngôn ngữ của phụ đề gốc')+pick('hsStyle','Phong cách dịch','Dùng khi có mã Gemini hoặc Groq')+tog('dkFree','Hết mã thì dùng gói của Apple','Phụ đề không bị ngắt giữa chừng'))
       +grp('Phụ đề',(k==='above'?pick('hsAbvN','Chỗ đứng câu Việt'):'')+tog('hsShowEn','Hiện câu tiếng Anh','Ở màn chơi cầm dọc')+tog('hsSubSpot','Khung ôm sát chữ gốc')+stR('wid','Độ rộng khung')+stR('hgt','Độ cao khung nền'))
       +grp('Bản dịch có sẵn',tog('hsTmFit','Chỉnh câu theo cài đặt của tôi','Phong cách, xưng hô, từ điển riêng')+tog('hsTmShare','Góp câu dịch vào kho chung','Người chơi khác dùng lại được. Chỉ góp khi bạn đã chọn Đồng ý gửi'))
       +grp('Câu đã lưu trên iPhone','<div class="n1-r">'+lab('<span id="nKept">Đang đếm</span>','App lưu câu đã dịch khi bạn chơi, lần sau hiện nhanh hơn')+'</div><button class="n1-r" type="button" data-k="keptdel">'+lab('Xóa câu đã lưu')+'</button>')
@@ -396,7 +399,14 @@
   function keptN(){ window.hsKept.count().then(function(x){ var e=$('nKept'); if(e) e.textContent=x.n?x.n.toLocaleString('vi-VN')+' câu, '+(x.mb<0.1?'dưới 0,1':x.mb.toFixed(1).replace('.',','))+' MB':'Chưa có câu nào'; }); }
   KEY.keptdel=function(b){ var l=b.querySelector('.l')||b; if(!b._ask){ b._ask=1; l.textContent='Chạm lần nữa để xóa hết'; setTimeout(function(){ if(b._ask){ b._ask=0; l.textContent='Xóa câu đã lưu'; } },4000); return; }
     b._ask=0; window.hsKept.clear().then(function(){ l.textContent='Xóa câu đã lưu'; toast('Đã xóa câu đã lưu',false,1800); keptN(); }); };
-  DRAW.gamenay=function(o){ var g=game(); o.innerHTML=top(g?esc(g):'Game đang chơi')+(g?'<p class="n1-nt">Chỉ dẫn riêng cho game này. Dùng khi dịch bằng mã Gemini hoặc Groq.</p>'+area('hsNotes','Nhân vật và cách xưng hô','Ví dụ: Bond gọi M là bà, xưng tôi')+area('hsGloss','Từ điển riêng','Ví dụ: safe = két sắt')+area('hsRules','Luật dịch riêng','Ví dụ: giữ nguyên tên vũ khí'):'<p class="n1-nt">Chọn game trong Kho game trước, rồi quay lại đây.</p><button class="n1-bt y" type="button" data-go="kho">Mở Kho game</button>'); bind(o); };
+  /* 31/12/2026 (shop: "trong mục nâng cao có phần cách dịch nên đưa về chỉ dẫn game luôn") */
+  DRAW.gamenay=function(o){ var g=game(), k=g&&inKho(g), ai=G.ai()&&N.gKeys().length+N.qKeys().length>0;
+    o.innerHTML=top(g?esc(g):'Chỉ dẫn cho game')+(g?'<p class="n1-nt">'+(k?'Có sẵn bản dịch, chữ Việt hiện ngay. Không cần chỉnh gì thêm.':'Chưa có bản dịch sẵn, app dịch ngay khi phụ đề hiện. Không chỉnh gì vẫn chơi được.')+'</p>'+(k?'':'<button class="n1-bt y" type="button" data-k="gplay">Chơi luôn</button>'):'<div class="n1-bx">'+nv('kho','Chọn game','Mở Kho game')+'</div>')
+      +grp('Cách dịch',pick('hsLang','Chữ trong game','Ngôn ngữ của phụ đề gốc')+pick('hsStyle','Phong cách dịch','Dùng khi có mã Gemini hoặc Groq')+tog('dkFree','Hết mã thì dùng gói của Apple','Phụ đề không bị ngắt giữa chừng'))
+      +(g?'<div class="n1-g"><div class="n1-gt">Chỉ dẫn riêng cho game này</div>'+(ai?(N.gKeys().length?'<p class="n1-nt" style="margin-top:0">App tự tra nhân vật và cách xưng hô rồi điền giúp, bạn sửa lại được.</p>':''):'<div class="n1-bx">'+nv('ma','Cần mã Gemini hoặc Groq','Thêm mã')+'</div>')+area('hsNotes','Nhân vật và cách xưng hô','Ví dụ: Bond gọi M là bà, xưng tôi')+area('hsGloss','Từ điển riêng','Ví dụ: safe = két sắt')+area('hsRules','Luật dịch riêng','Ví dụ: giữ nguyên tên vũ khí')+'</div><button class="n1-bt" type="button" data-k="gplay">Xong, về màn Chơi</button>':''); bind(o); };
+  KEY.gplay=function(){ stack=[]; go('home'); };
+  /* what the engine finds about the game is written in while the page is open, never over what the person is typing */
+  setInterval(function(){ if(cur==='gamenay') ['hsNotes','hsGloss','hsRules'].forEach(function(k){ var e=$('n_'+k); if(e&&document.activeElement!==e&&$(k)&&e.value!==$(k).value) e.value=$(k).value; }); },1000);
   KEY.menunow=function(){ if(!live()){ toast('Bấm Chơi luôn trước, mở menu trong game rồi bấm lại.',false,4000); return; } stack=[]; go('home'); setTimeout(function(){ act('menu'); },150); };
   DRAW.giong=function(o){ var c=N.cast(), ks=Object.keys(c);
     o.innerHTML=top('Giọng đọc và nhân vật')+grp('Đọc to phụ đề',spkRows('data-k'))+grp('',stR('rate','Tốc độ đọc')+stR('vol','Âm lượng trên iPhone')+(hasTv()?stR('tvv','Âm lượng trên TV'):'')+tog('hsFit','Đọc kịp lời nhân vật','Câu dài thì tự đọc nhanh hơn'))+'<button class="n1-bt" type="button" data-k="hear">Nghe thử</button><p class="n1-nt">Muốn giọng hay hơn: mở Cài đặt của iPhone, vào Trợ năng, Nội dung được đọc, Giọng nói, rồi tải giọng Tiếng Việt bản nâng cao.</p>'
