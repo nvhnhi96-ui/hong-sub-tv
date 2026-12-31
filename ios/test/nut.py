@@ -223,6 +223,30 @@ async def t_play(b):
     ok(not w.errs, 'chơi thật: lỗi mã %s' % w.errs[:3]); await pg.context.close()
 
 
+async def t_nhac(b):
+    """back from another app in a game: the iPhone says what goes on translating (Tắt màn); three times at most, ten minutes apart, never once that button was used"""
+    w, pg = await start(b, KNOWN); await pg.evaluate("()=>{ var n=Date.now; window.__sh=0; Date.now=function(){ return n()+window.__sh; }; window.__hid=false; Object.defineProperty(document,'hidden',{configurable:true,get:function(){ return window.__hid; }}); window.__out=function(s){ __hid=true; document.dispatchEvent(new Event('visibilitychange')); __sh+=s*1000; __hid=false; document.dispatchEvent(new Event('visibilitychange')); }; }")
+    tip = lambda: pg.locator('#n1Tip').count()
+    async def out(s): await pg.evaluate('s=>__out(s)', s); await pg.wait_for_timeout(1500)
+    await out(30); ok(await tip() == 0, 'nhắc Tắt màn: hiện khi chưa chơi')
+    await tap(pg, '#n-home .n1-ans', 'Chơi luôn', w, wait=1200)
+    for _ in range(24):
+        if any(c.startswith('stream ') for c in w.core): break
+        await pg.wait_for_timeout(500)
+    live = """()=>{ var P=hsN.PS; if(P.cvs){ P.cvs.width=1280; P.cvs.height=720; var c=P.cvs.getContext('2d'); if(c){ c.fillStyle='#234'; c.fillRect(0,0,1280,720); } } P.frames=5; P.retrying=true; }"""
+    await pg.evaluate(live); await pg.wait_for_timeout(1500); ok(await pg.evaluate("!!hsApi.S.stream"), 'nhắc Tắt màn: không có hình để thử')
+    if not await pg.evaluate("hsApi.S.running"): await tap(pg, '#nStop', 'Bắt đầu dịch', w, wait=900)
+    ok(await pg.evaluate("hsApi.S.running"), 'nhắc Tắt màn: chưa dịch để thử')
+    await out(2); ok(await tip() == 0, 'nhắc Tắt màn: hiện khi mới rời app 2 giây')
+    await out(30)
+    if AND: ok(await tip() == 0, 'nhắc Tắt màn: chỉ có trên iPhone'); await pg.context.close(); return
+    ok(await tip() == 1, 'nhắc Tắt màn: không hiện khi quay lại'); await shot(pg, 'nhac'); await tap(pg, '#n1Tip [data-p=ok]', 'Đã hiểu', w); ok(await tip() == 0, 'nhắc Tắt màn: Đã hiểu không đóng')
+    await out(30); ok(await tip() == 0, 'nhắc Tắt màn: hiện lại ngay trong 10 phút'); await out(700); ok(await tip() == 1, 'nhắc Tắt màn: 10 phút sau không hiện lại')
+    await tap(pg, '#n1Tip [data-p=off]', 'Tắt màn trong lời nhắc', w, wait=700); ok(await pg.locator('#hsDark').is_visible() and await tip() == 0, 'nhắc Tắt màn: nút Tắt màn không tối'); ok(await pg.evaluate("hsApi.S.running"), 'nhắc Tắt màn: tối màn là ngừng dịch')
+    await pg.touchscreen.tap(195, 300); await pg.wait_for_timeout(150); await pg.touchscreen.tap(195, 300); await pg.wait_for_timeout(600); await out(700); ok(await tip() == 0, 'nhắc Tắt màn: đã biết nút rồi còn nhắc')
+    await pg.evaluate("localStorage.setItem('%stipOff',JSON.stringify({n:3,t:0}))" % L); await out(700); ok(await tip() == 0, 'nhắc Tắt màn: quá 3 lần'); ok(not w.errs, 'nhắc Tắt màn: lỗi mã %s' % w.errs[:3]); await pg.context.close()
+
+
 async def t_loi(b):
     """31/12/2026: what the screen says when the console refuses, closes or drops: words of this look, in sight, and the way out works"""
     N = "(document.querySelector('#n-home .n1-er')||{}).textContent||''"; TO = "(document.getElementById('n1Toast')||{}).textContent||''"
