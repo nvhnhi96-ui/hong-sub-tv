@@ -52,7 +52,12 @@
     if(p==='home'&&live()) setTimeout(function(){ window.dispatchEvent(new Event('resize')); },60);
   }
   function goBack(){ go(stack.pop()||'home',true); }
-  function draw(p){ var s=PG[p||cur]; if(s&&DRAW[p||cur]) DRAW[p||cur](s.firstChild); }
+  /* the big screen: what follows the title goes into two columns of about the same height */
+  var TWO={set:1,phude:1,giong:1,may:1,hotro:1,nangcao:1};
+  function two(o){ if(!window.matchMedia||!matchMedia('(min-width:700px) and (min-height:600px)').matches||o.querySelector(':scope>.n1-2c')) return; var k=[].slice.call(o.children), i=0; while(i<k.length&&k[i].matches('.n1-top,h1,h1+p')) i++; k=k.slice(i); if(k.length<2) return;
+    var hs=k.map(function(x){ return x.offsetHeight+12; }), all=hs.reduce(function(a,b){ return a+b; },0), w=document.createElement('div'), a=document.createElement('div'), b=document.createElement('div'), n=0; w.className='n1-2c'; w.appendChild(a); w.appendChild(b); o.appendChild(w);
+    k.forEach(function(x,j){ (n+hs[j]/2<=all/2||!j?a:b).appendChild(x); n+=hs[j]; }); }
+  function draw(p){ var s=PG[p||cur]; if(s&&DRAW[p||cur]){ DRAW[p||cur](s.firstChild); if(TWO[p||cur]) two(s.firstChild); } }
   function redraw(){ if(!cur||!PG[cur]) return; var a=document.activeElement; if(a&&PG[cur].contains(a)&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return; var t=PG[cur].scrollTop; draw(cur); PG[cur].scrollTop=t; }
   window.hsN1={go:go,cur:function(){ return cur; }};
 
@@ -83,9 +88,10 @@
   function stR(k,a,b){ return stp(k,a,b,RNG[k].t(rget(RNG[k]))); }
 
   /* ---- a word at the top, for what goes wrong or needs doing ---- */
+  function ip9(t){ return String(t||'').replace(/điện thoại này|điện thoại/gi,'iPhone'); }   /* the engine's own words, made for every phone */
   var toT=0; function toast(t,bad,ms){ var o=$('n1Toast'); if(o) o.remove(); clearTimeout(toT); if(!t) return; o=document.createElement('button'); o.type='button'; o.id='n1Toast'; o.className='n1-toast'+(bad?' err':''); o.setAttribute('role','status'); o.textContent=t; o.onclick=function(){ o.remove(); }; document.body.appendChild(o); toT=setTimeout(function(){ o.remove(); },ms||5000); }
-  new MutationObserver(function(){ var k=$('hsStatus').dataset.s, t=$('hsStatusTxt').textContent; if((k==='err'||k==='warn')&&t&&cur!=='noimay') toast(t,k==='err',7000); }).observe($('hsStatus'),{attributes:true,childList:true,subtree:true,characterData:true});
-  function psTxt(){ var m=$('hsPsMsg'); return m&&!m.hidden?{t:m.textContent.trim(),bad:/err|warn/.test(m.className)}:null; }
+  new MutationObserver(function(){ var k=$('hsStatus').dataset.s, t=$('hsStatusTxt').textContent; if((k==='err'||k==='warn')&&t&&cur!=='noimay') toast(ip9(t),k==='err',7000); }).observe($('hsStatus'),{attributes:true,childList:true,subtree:true,characterData:true});
+  function psTxt(){ var m=$('hsPsMsg'); return m&&!m.hidden?{t:ip9(m.textContent.trim()),bad:/err|warn/.test(m.className)}:null; }
 
   /* ---- 1. the first screen ---- */
   var want=false, mine=false, busy=false, lost=false, WH=A.load('n1Where','');
@@ -93,7 +99,7 @@
   function regHost(){ return (PS.hosts||[]).filter(function(h){ return h.registered; })[0]; }
   function known(){ return !!regHost()||!!(PS.acc&&(PS.acc.hosts||[]).length); }
   function hasTv(){ return !!(N.tvIp()||N.tvCode().length>=4); }
-  function where(){ return WH||(hasTv()?'tv':'ip'); }
+  function where(){ return hasTv()?(WH||'tv'):'ip'; }
   DRAW.home=function(o){
     var ok=known(), h=regHost(), on=h&&h.state==='ready';
     var t='<div class="n1-top"><div class="n1-logo">Hóng <span>Sub</span></div><span class="n1-pill'+(lost?' bad':ok&&on?' ok':'')+'"><i></i><span>'+(lost?'Mất kết nối':ok?(on?'Đã thấy máy':h&&h.state==='standby'?'Máy đang nghỉ':'Máy đang tắt'):'Chưa nối máy')+'</span></span></div>';
@@ -162,19 +168,84 @@
     FM.st='pair'; FM.err=''; draw('noimay'); PS.regLog=[]; var r=await DPS().regist(h,pin).catch(function(e){ return {ok:false,err:String(e)}; }); FM.st='';
     if(r&&r.ok){ PS.pairedAt=Date.now(); PS.n26=0; PS.pairFail=0; FM.pin=''; await N.find(); stack=[]; go(A.load('n1TvAsked',0)?'home':'tv'); }
     else { N.pairFail(h,r); FM.err=(psTxt()||{}).t||'Chưa nối được.'; draw('noimay'); } };
-  DRAW.tv=function(o){ if(o._ok) return; o._ok=1; PG.tv.classList.add('n1-tv'); o.innerHTML=top('','')+'<div class="n1-ask">Xem màn nhỏ hay màn lớn?</div>'+ans('','Lên TV luôn!','Phụ đề Việt nằm ngay trên hình game')+'<div id="nTvH"></div><div class="n1-sp"></div><button class="n1-bt y" type="button" data-k="tvok">Xong</button><button class="n1-ln" type="button" data-k="tvno">Để sau, xem phụ đề trên iPhone</button>';
-    var t=$('hsTvSec'); if(t){ $('nTvH').appendChild(t); [['android','Android','Sony, TCL...'],['lg','LG','webOS'],['samsung','Samsung','Tizen']].forEach(function(x){ var b=t.querySelector('#hsTvType [data-k='+x[0]+']'); if(b){ b.querySelector('b').textContent=x[1]; b.querySelector('small').textContent=x[2]; } }); } };
+  /* the TV (30/12/2026, shop: "ở phần mục tivi android xem có làm gọn hơn dc k"): one card that says where things stand and is
+     itself the thing to press, two rows under it; the engine's own steps stay for LG and Samsung, its options stay folded */
+  var TF={st:'',list:[]};
+  DRAW.tv=function(o){ if(o._ok){ tvDraw(); return; } o._ok=1; PG.tv.classList.add('n1-tv'); o.innerHTML=top('','')+'<div id="nTvA"></div><div id="nTvH"></div><div class="n1-sp"></div><div id="nTvZ"></div>';
+    var t=$('hsTvSec'), m=$('knTvMore'); if(t) $('nTvH').appendChild(t); if(m) m.open=false; var bk=$('knTvBackup'), bs=bk&&bk.querySelector('summary'); if(bs) bs.textContent='Không cài được? Cách dự phòng'; tvDraw(); };
+  function tvPick(){ var b=$('knTvBody'); return !b||!b.hidden; }
+  function tvDraw(){ var o=$('nTvA'); if(!o) return; var k=S.tvType, pk=tvPick(), has=hasTv(), and=k==='android', nm=S.tvName||'TV của bạn', t='', bad=and&&has&&N.tvIp()&&S.tvOk===false, wait=and&&has&&N.tvIp()&&S.tvOk==null, eb=/\bbad\b/.test(($('hsTvState')||{}).className||''), et=ip9(($('hsTvStateT')||{}).textContent);
+    var chips='<div class="n1-tk" role="radiogroup" aria-label="Loại TV">'+[['android','Android','Sony, TCL...'],['lg','LG','webOS'],['samsung','Samsung','Tizen']].map(function(x){ return '<button type="button" role="radio" data-k="tvty" data-v="'+x[0]+'" aria-checked="'+(pk&&k===x[0])+'"><b>'+x[1]+'</b><small>'+x[2]+'</small></button>'; }).join('')+'</div>';
+    if(!pk) t='<div class="n1-ask">TV của bạn loại nào?</div>'+chips+'<div class="n1-bx" style="margin-top:12px"><button class="n1-r" type="button" data-k="tvwhat">'+lab('Không biết TV loại nào?')+'<span class="v">Xem</span></button></div>';
+    else if(!and) t=chips+tvLan();
+    else if(TF.st==='find') t=chips+'<div class="n1-ask">TV đâu rồi ta?</div>'+ans('','Đang tìm TV','Đợi vài giây',{busy:1});
+    else if(TF.list.length) t=chips+'<div class="n1-ask">Thấy '+TF.list.length+' TV</div>'+grp('',TF.list.map(function(x){ return '<button class="n1-r" type="button" data-k="tvone" data-i="'+x[0]+'">'+lab(esc(x[1]))+'<span class="v">Nối</span></button>'; }).join(''));
+    else if(has&&!bad&&!wait) t=chips+'<div class="n1-ask">Phụ đề lên TV chưa?</div>'+ans('','Đã nối rồi!',eb&&et?esc(et):N.tvIp()?esc(nm)+', cùng Wi-Fi':G.srv()?'Gửi qua internet bằng mã '+esc(N.tvCode()):'Mã '+esc(N.tvCode()))+grp('','<button class="n1-r" type="button" data-k="tvtest">'+lab('Gửi thử một câu lên TV')+'<span class="v">Thử</span></button>'+tvMau()+'<button class="n1-r" type="button" data-k="tvfind">'+lab('Tìm TV khác')+'</button>');
+    else t=chips+'<div class="n1-ask">'+(wait?'TV còn đó không?':bad?esc(nm)+' chưa trả lời':TF.st==='none'?'Chưa thấy TV nào':'TV bật chưa?')+'</div>'+(wait?ans('','Đang hỏi TV',esc(N.tvIp()),{busy:1}):ans('',bad||TF.st==='none'?'Tìm lại':'Tìm TV!',bad||TF.st==='none'?'Mở app Hóng Sub TV trên TV, bấm Bật phụ đề. TV và iPhone chung Wi-Fi':'Mở app Hóng Sub TV trên TV trước nhé',{k:'tvfind'}))
+      +grp('','<button class="n1-r" type="button" data-tvguide="android">'+lab('TV chưa có app Hóng Sub TV')+'<span class="v">Cách cài</span></button><button class="n1-r" type="button" data-k="tvtype2">'+lab('Tìm không ra')+'<span class="v">Gõ IP hoặc mã</span></button>');
+    if(pk&&!G.srv()) t+='<div class="n1-bx" style="margin-top:12px"><button class="n1-r" type="button" data-k="consent">'+lab('Đang để Không gửi','Phụ đề chỉ lên TV khi TV và iPhone chung Wi-Fi. Chạm để đổi')+'</button></div>';
+    if(pk&&and) t+='<div class="n1-bx" style="margin-top:12px"><button class="n1-r" type="button" data-k="tvquit">'+lab('TV hay tự thoát app')+'<span class="v">Cách sửa</span></button></div>';
+    if(o._h!==t){ o._h=t; o.innerHTML=t; bind(o); }
+    var z=has?'<button class="n1-bt y" type="button" data-k="tvok">Xong</button>':'<button class="n1-ln" type="button" data-k="tvno">Để sau, xem phụ đề trên iPhone</button>', Z=$('nTvZ'); if(Z._h!==z){ Z._h=z; Z.innerHTML=z; }
+    PG.tv.dataset.ty=pk?k:''; PG.tv.dataset.has=has?1:0; }
+  /* LG and Samsung (30/12/2026, shop: "làm cho cả webos và tizen luôn"): the same card; the installing steps have their own page, one at a time */
+  function tvLan(){ var lg=S.tvType==='lg', nm=lg?'TV LG':'TV Samsung', code=N.tvCode(), has=code.length>=4, ok=/\bok\b/.test(($('hsTvState')||{}).className||''), et=ip9(($('hsTvStateT')||{}).textContent), op=lg?window.hsLgOpen:window.hsTzOpen, m=$(lg?'mpLgMsg':'mpTzMsg'), t='';
+    if(ok) t='<div class="n1-ask">Phụ đề lên TV chưa?</div>'+ans('','Đã nối rồi!',nm+(/internet/.test(et)?', qua internet':', cùng Wi-Fi'));
+    else if(TF.st==='open') t='<div class="n1-ask">TV ơi, dậy đi!</div>'+ans('','Đang mở trên TV','TV hỏi thì chọn Cho phép',{busy:1});
+    else if(op) t='<div class="n1-ask">'+(has?nm+' chưa mở Hóng Sub':'TV bật chưa?')+'</div>'+ans('','Mở trên TV!','Bật TV trước, app tự mở Hóng Sub trên TV',{k:'tvopen'});
+    else if(has) t='<div class="n1-ask">'+nm+' chưa trả lời</div>'+ans('','Mở app trên TV','Trên TV bấm Home, mở Hóng Sub. Mã trên TV phải là '+esc(code));
+    else t='<div class="n1-ask">TV có app Hóng Sub chưa?</div>'+ans('','Có rồi, gõ mã','Mở app trên TV, mã 6 chữ hiện trên màn hình',{k:'tvcode'});
+    if(!ok&&TF.st!=='open'&&TF.op&&m&&!m.hidden&&/\b(err|warn)\b/.test(m.className)) t+='<p class="n1-nt err" style="margin:30px 4px 0">'+esc(m.textContent)+'</p>';
+    if(has&&/bản cũ/.test(et)) t+='<p class="n1-nt err" style="margin:30px 4px 0">App trên TV là bản cũ. Cài lại một lần, sau đó TV tự cập nhật.</p>';
+    t+=grp('',(ok?'<button class="n1-r" type="button" data-k="tvtest">'+lab('Gửi thử một câu lên TV')+'<span class="v">Thử</span></button>'+tvMau():'')
+      +'<button class="n1-r" type="button" data-go="tvcai">'+lab(ok||op?'Cài lại app trên TV':'TV chưa có app')+'<span class="v">Cách cài</span></button>'
+      +(has||op?'<button class="n1-r" type="button" data-k="tvcode">'+lab('Mã trên TV khác')+'<span class="v">'+(has?esc(code):'Gõ mã')+'</span></button>':'')
+      +pick('hsTvHdmi','Cổng HDMI cắm máy PS'));
+    return t; }
+  KEY.tvopen=function(){ var f=S.tvType==='lg'?window.hsLgOpen:window.hsTzOpen; if(!f) return; TF.st='open'; TF.op=1; tvDraw(); var end=function(){ setTimeout(function(){ if(TF.st==='open'){ TF.st=''; tvDraw(); } },2500); }; try{ Promise.resolve(f()).then(end,end); }catch(e){ end(); } setTimeout(end,15000); };
+  KEY.tvcode=function(){ sheet('Mã trên TV','<p class="n1-nt" style="margin-top:0">Trên TV bấm Home, mở app Hóng Sub. TV hiện mã 6 chữ, gõ vào đây.</p><input class="n1-fd" id="nTco" autocomplete="off" autocapitalize="characters" maxlength="8" placeholder="K7P2QX" aria-label="Mã trên TV"><button class="n1-bt y" type="button" data-s="ok">Nối TV</button>',function(k,b,c){ if(k!=='ok') return; var co=$('nTco').value.toUpperCase().replace(/[^A-Z0-9]/g,''); if(co.length<4){ toast('Mã trên TV có 6 chữ.',true); return; } c(); setVal('hsTv',co); $('hsTvTest').click(); toast('Đã gửi thử. Nhìn lên TV xem có chữ không.',false,4000); setTimeout(tvDraw,300); }); };
+  /* the engine's own steps, one at a time */
+  var CI={n:1,k:''};
+  DRAW.tvcai=function(o){ var k=S.tvType==='samsung'?'samsung':'lg', nm=k==='lg'?'TV LG':'TV Samsung';
+    if(!o._ok){ o._ok=1; PG.tvcai.classList.add('n1-tv'); o.innerHTML='<div id="nCiT"></div><div id="nCiB"></div><div class="n1-sp"></div><div id="nCiZ"></div>'; ['mpLgBox','mpTzBox'].forEach(function(i){ var x=$(i); if(!x) return; $('nCiB').appendChild(x); var w=document.createTreeWalker(x,4), y; while(y=w.nextNode()) if(/điện thoại(?! Android)/i.test(y.nodeValue)) y.nodeValue=y.nodeValue.replace(/điện thoại( này)?(?! Android)/gi,function(a,n){ return 'iPhone'+(n||''); }); }); }
+    if(CI.k!==k){ CI.k=k; CI.n=1; } PG.tvcai.dataset.ty=k;
+    var det=$(k==='lg'?'mpLg':'mpTz'); if(!det) return; det.open=true; var li=[].filter.call(det.querySelectorAll('.kn-steps>li'),function(x){ return !x.hidden&&x.style.display!=='none'; }); if(CI.n>li.length) CI.n=li.length;
+    li.forEach(function(x,i){ x.classList.toggle('n1-now2',i===CI.n-1); });
+    var ok=/\bok\b/.test(($('hsTvState')||{}).className||''), h=top('Cài app lên '+nm,'Bước '+CI.n+' trong '+li.length), z=(CI.n<li.length?'<button class="n1-bt y" type="button" data-k="cin">Xong bước này</button>':ok?'<button class="n1-bt y" type="button" data-k="back">Đã nối rồi, xong!</button>':'')+(CI.n>1?'<button class="n1-ln" type="button" data-k="cip">Xem lại bước trước</button>':'');
+    if($('nCiT')._h!==h){ $('nCiT')._h=h; $('nCiT').innerHTML=h; } if($('nCiZ')._h!==z){ $('nCiZ')._h=z; $('nCiZ').innerHTML=z; } };
+  KEY.cin=function(){ CI.n++; DRAW.tvcai(PG.tvcai.firstChild); PG.tvcai.scrollTop=0; }; KEY.cip=function(){ CI.n--; DRAW.tvcai(PG.tvcai.firstChild); PG.tvcai.scrollTop=0; };
+  setInterval(function(){ if(cur==='tv'){ var a=document.activeElement; if(!(a&&a.tagName==='SELECT'&&$('nTvA')&&$('nTvA').contains(a))) tvDraw(); } else if(cur==='tvcai') DRAW.tvcai(PG.tvcai.firstChild); },700);
+  KEY.tvty=function(b){ TF.st=''; TF.op=0; TF.list=[]; var x=document.querySelector('#hsTvType [data-k='+b.dataset.v+']'); if(x) x.click(); tvDraw(); PG.tv.scrollTop=0; };
+  KEY.tvfind=function(){ var f=$('hsTvFind'), L=$('hsTvList'); if(!f) return; TF.st='find'; TF.list=[]; tvDraw(); L.innerHTML=''; var was=N.tvIp(), t0=Date.now(); f.click();
+    var iv=setInterval(function(){ if(f.disabled&&Date.now()-t0<9000) return; clearInterval(iv); TF.list=[].map.call(L.querySelectorAll('[data-i]'),function(x){ return [x.dataset.i,x.textContent]; }); TF.st=TF.list.length||S.tvOk&&N.tvIp()?'':'none'; tvDraw(); },200); };
+  KEY.tvone=function(b){ var x=document.querySelector('#hsTvList [data-i="'+b.dataset.i+'"]'); TF.list=[]; TF.st=''; if(x) x.click(); tvDraw(); };
+  /* 31/12/2026, from the release of that day (1.0.859): the colour of the patch, set once for each TV. Nothing of it leaves the home network */
+  function tvMau(){ return $('hsTvWzPA')?nv('mau','Chỉnh màu cho TV này','1 phút'):''; }
+  DRAW.mau=function(o){ if(o._ok) return; o._ok=1; PG.mau.classList.add('n1-tv');
+    o.innerHTML=top('Chỉnh màu cho TV này')+'<p class="n1-nt">Mỗi TV hiện màu một kiểu. Làm một lần để chỗ che chữ tiếng Anh lẫn vào nền game.</p>'
+      +'<div class="n1-wz" aria-hidden="true">'+[[0,.5],[0,.36],[0,.22],[0,.42],[0,0],[1,.14],[0,.14],[1,.24],[1,.34]].map(function(c,i){ return '<i'+(i===4?' class="hit"':'')+' style="background:rgba('+(c[0]?'255,255,255':'20,5,40')+','+c[1]+')">'+(i+1)+'</i>'; }).join('')+'</div>'
+      +'<div class="n1-bx">'+stepRow(1,'Mở một trang menu trong game','Trang có nền một màu, như trang Cài đặt, rồi để yên')+stepRow(2,'Bấm Hiện 9 ô trên TV','TV hiện 9 ô đánh số')+stepRow(3,'Bấm số của ô khó thấy nhất','Ô lẫn vào nền nhất. Trong hình mẫu là ô số 5')+'</div><div id="nMau"></div>';
+    var x=$('hsTvWzPA'); x.hidden=false; $('nMau').appendChild(x);
+    new MutationObserver(function(){ if(cur==='mau') ($('hsTvCcN').hidden?$('hsTvWzM'):$('hsTvCcN')).scrollIntoView({block:'end',behavior:'smooth'}); }).observe($('hsTvCcN'),{attributes:true,attributeFilter:['hidden']}); };
+  window.hsN1.askMau=function(){ if(document.querySelector('.n1-sheet')||!$('hsTvWzPA')||cur==='mau') return false; sheet('TV này chưa được chỉnh màu','<p class="n1-nt" style="margin-top:0">Làm một lần, khoảng 1 phút, để chỗ che chữ trên TV lẫn vào nền game.</p><button class="n1-bt y" type="button" data-s="go">Chỉnh ngay</button><button class="n1-ln" type="button" data-s="x">Để sau</button>',function(k,b,c){ if(k!=='go') return; c(); if(full()) window.hsFullOff(); go('mau'); }); return true; };
+  KEY.tvtest=function(){ $('hsTvTest').click(); toast('Đã gửi. Nhìn lên TV xem có chữ không.',false,4000); };
+  KEY.tvwhat=function(){ sheet('TV của bạn loại nào?','<p class="n1-nt" style="margin-top:0">Nhìn logo trên TV hoặc trên remote.</p><ol class="n1-ol"><li>Chữ <b>SAMSUNG</b>: chọn Samsung.</li><li>Chữ <b>LG</b>: chọn LG.</li><li>Sony, TCL, Xiaomi, Casper hay hãng khác, màn hình chính có <b>Google TV</b>, <b>Android TV</b> hoặc <b>Google Play</b>: chọn Android.</li></ol>'); };
+  KEY.tvquit=function(){ sheet('TV hay tự thoát app','<p class="n1-nt" style="margin-top:0">Thường do PS5 giành TV qua HDMI-CEC. Tắt trên PS5:</p><ol class="n1-ol"><li>Vào <b>Cài đặt</b>, <b>Hệ thống</b>, <b>HDMI</b>.</li><li>Tắt <b>Bật liên kết thiết bị HDMI</b>.</li></ol>'); };
+  KEY.tvtype2=function(){ sheet('Nối bằng số trên TV','<p class="n1-nt" style="margin-top:0">Mở app Hóng Sub TV trên TV, màn hình có hai dòng này. Gõ một trong hai là được.</p><label class="n1-gt" for="nTip">IP mạng của TV</label><input class="n1-fd" id="nTip" inputmode="decimal" autocomplete="off" placeholder="192.168.1.50"><label class="n1-gt" for="nTco">Mã TV của bạn</label><input class="n1-fd" id="nTco" autocomplete="off" autocapitalize="characters" maxlength="8" placeholder="K7P2QX">'+(G.srv()?'<p class="n1-nt">Mã TV dùng được cả khi TV khác Wi-Fi.</p>':'<p class="n1-nt">Đang để Không gửi: TV và iPhone phải chung Wi-Fi.</p>')+'<button class="n1-bt y" type="button" data-s="ok">Nối TV</button>',function(k,b,c){ if(k!=='ok') return; var ip=$('nTip').value.trim().replace(/,/g,'.'), co=$('nTco').value.toUpperCase().replace(/[^A-Z0-9]/g,'');
+      if(/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)){ c(); toast(''); TF.st=''; setVal('hsTvIp',ip); $('hsTvIpGo').click(); }
+      else if(co.length>=4){ c(); toast(''); TF.st=''; setVal('hsTv',co); $('hsTvTest').click(); toast('Đã gửi thử. Nhìn lên TV xem có chữ không.',false,4000); }
+      else { toast('Gõ IP dạng 192.168.1.50 hoặc mã TV 6 chữ.',true); return; } setTimeout(tvDraw,300); }); };
   /* "Cách tải app lên TV": its box belonged to the old pages and never showed here */
   document.addEventListener('click',function(e){ var b=e.target.closest&&e.target.closest('[data-tvguide]'); if(!b) return; e.stopPropagation(); e.preventDefault();
     sheet('Tải app lên TV','<p class="n1-nt" style="margin-top:0">Dành cho TV, box chạy Android TV hoặc Google TV.</p><ol class="n1-ol"><li>Mở <b>kho ứng dụng</b> trên TV, tìm và cài app <b>Downloader</b> của AFTVnews.</li><li>Mở Downloader, gõ số <b>3982893</b> rồi bấm <b>Go</b>.</li><li>Tải xong bấm <b>Cài đặt</b>. TV hỏi thì bật <b>Cho phép cài app từ Downloader</b> rồi bấm lại.</li><li>Mở app <b>Hóng Sub TV</b>, bấm <b>Cho phép hiện trên app khác</b>, rồi <b>Bật phụ đề</b>.</li><li>Quay lại đây bấm <b>Tìm TV</b>.</li></ol>'); },true);
   function tvIn(){ A.save('n1TvAsked',1); }
-  KEY.tvok=function(){ if(hasTv()){ WH=''; setWhere('tv'); stack=[]; go('home'); } else toast('Chưa nối TV nào. Làm xong các bước ở trên rồi bấm Xong.',true); };
+  KEY.tvok=function(){ if(hasTv()){ WH=''; setWhere('tv'); stack=[]; go('home'); } else toast('Chưa nối TV nào.',true); };
   KEY.tvno=function(){ setWhere('ip'); stack=[]; go('home'); };
   /* the console asks for its own passcode */
   setInterval(function(){ if(PS.pinWait&&!$('n1Pass')){ var c=sheet('Máy có mã khóa','<p class="n1-nt" style="margin-top:0">Nhập mã khóa 4 số của người dùng trên máy chơi game.</p><input class="n1-fd pin" id="n1Pass" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="0000"><button class="n1-bt y" type="button" data-s="ok">Mở khóa</button>',function(k,b,cl){ if(k!=='ok') return; var v=$('n1Pass').value.replace(/\D/g,''); if(v.length<4) return; PS.pinWait=false; PS.t0=Date.now(); DPS().input('p '+v); cl(); }); } },700);
 
   /* ---- 3. the play screen ---- */
-  var bar=document.createElement('div'); bar.className='n1-bar'; bar.innerHTML='<div class="a"><button type="button" data-p="out" aria-label="Trở về">'+ART.back+'</button><button type="button" class="tx" data-p="stop">Dừng dịch</button></div><div class="b"><button type="button" data-p="spk" aria-label="Đọc to">'+ART.spk+'</button><button type="button" data-p="aa" aria-label="Cỡ chữ">'+ART.aa+'</button><button type="button" data-p="reg" aria-label="Vùng dịch">'+ART.reg+'</button><button type="button" data-p="set" aria-label="Cài đặt">'+ART.set+'</button></div>';
+  var bar=document.createElement('div'); bar.className='n1-bar'; bar.innerHTML='<div class="a"><button type="button" data-p="out" aria-label="Trở về">'+ART.back+'</button><button type="button" class="tx" data-p="stop">Dừng dịch</button></div><div class="b"><button type="button" data-p="spk" aria-label="Đọc to">'+ART.spk+'</button><button type="button" data-p="menu" aria-label="Dịch menu">'+ART.menu+'</button><button type="button" data-p="aa" aria-label="Cỡ chữ">'+ART.aa+'</button><button type="button" data-p="reg" aria-label="Vùng dịch">'+ART.reg+'</button><button type="button" data-p="set" aria-label="Cài đặt">'+ART.set+'</button></div>';
   stage.appendChild(bar);
   var hideT=0; function full(){ return H.classList.contains('hs-pfs'); }
   function wake(ms){ if(!full()){ sleep(); return; } bar.classList.add('on'); H.classList.add('n1-rg'); N.showRegion(); clearTimeout(hideT); hideT=setTimeout(sleep,ms||3500); }
@@ -192,6 +263,8 @@
     else if(k==='aa') sizeSheet();
     else if(k==='reg') edit(true);
     else if(k==='off'){ var d=$('hsDarkBtn'); if(d) d.click(); }
+    else if(k==='menu'){ if(!S.running){ toast('Bấm Bắt đầu dịch trước, mở menu trong game rồi bấm lại.',false,4000); return; } var mb=$('hsMenuBtn'); if(mb.disabled) mb.disabled=false; mb.click(); setTimeout(sync,120); }
+    else if(k==='sets') go('set');
     else if(k==='set'){ window.hsFullOff(); go('set'); } }
   bar.addEventListener('click',function(e){ var b=e.target.closest('[data-p]'); if(!b) return; e.stopPropagation(); wake(); act(b.dataset.p); });
   $('nZoom').addEventListener('click',function(){ $('hsStFs').click(); });
@@ -202,15 +275,15 @@
   function sync(){
     $('nGame').textContent=S.demo?(S.offlineDemo?'Xem thử (câu mẫu)':'Xem thử'):game()||'Đang chơi';
     var tv=where()==='tv'&&hasTv(); if(!S.running) pill('','Chưa dịch'); else if(tv) pill(N.tvOn()?'ok':'',N.tvOn()?'Đang hiện trên TV':'Đang tìm TV'); else pill('ok','Đang dịch');
-    var tl=$('nTl'), L=[['spk',ART.spk,'Đọc to',$('hsSpeak').checked],['aa',ART.aa,'Cỡ chữ'],['reg',ART.reg,'Vùng']]; L.push(['off',ART.off,'Tắt màn']);
-    var h=L.map(function(x){ return '<button type="button" data-p="'+x[0]+'"'+(x.length>3?' aria-pressed="'+!!x[3]+'"':'')+'>'+x[1]+x[2]+'</button>'; }).join(''); if(tl._h!==h){ tl._h=h; tl.innerHTML=h; tl.style.gridTemplateColumns='repeat('+L.length+',minmax(0,1fr))'; }
+    var tl=$('nTl'), L=[['spk',ART.spk,'Đọc to',$('hsSpeak').checked],['aa',ART.aa,'Cỡ chữ'],['reg',ART.reg,'Vùng']]; L.push(['off',ART.off,'Tắt màn'],['menu',ART.menu,'Dịch menu',!!(S.mnOn||$('hsMenuBtn').classList.contains('on')||$('hsMenuBtn').getAttribute('aria-pressed')==='true')],['sets',ART.set,'Cài đặt']);
+    var h=L.map(function(x){ return '<button type="button" data-p="'+x[0]+'"'+(x.length>3?' aria-pressed="'+!!x[3]+'"':'')+'>'+x[1]+x[2]+'</button>'; }).join(''); if(tl._h!==h){ tl._h=h; tl.innerHTML=h; tl.style.gridTemplateColumns='repeat(3,minmax(0,1fr))'; }
     $('nStop').textContent=S.running?'Dừng dịch':'Bắt đầu dịch'; $('nStop').classList.toggle('y',!S.running);
     nav.classList.toggle('live',live()); bar.querySelector('[data-p=spk]').setAttribute('aria-pressed',$('hsSpeak').checked); bar.querySelector('[data-p=stop]').textContent=S.running?'Dừng dịch':'Bắt đầu dịch'; }
   $('nStop').addEventListener('click',function(e){ },true);
   var _stop=stop; stop=function(){ if(!S.running&&live()){ A.start(); setTimeout(sync,200); return; } _stop(); };
   /* the lines: the English in the white bubble, the Vietnamese in the yellow one, the line before above them */
   function line(){ var v=$('hsVi'), ph=v.classList.contains('placeholder'), t=ph?'':v.textContent.trim(), en=$('hsEn').textContent.trim();
-    if(t){ $('nVi').innerHTML=v.innerHTML; if(en) $('nEn').textContent=en; $('nEn').hidden=!en; var p=(S.hist||[])[1]; $('nPre').innerHTML=p&&p.vi?'<small lang="en">'+esc(p.en)+'</small><div>'+esc(p.vi)+'</div>':''; }
+    if(t){ $('nVi').innerHTML=v.innerHTML; if(en) $('nEn').textContent=en; $('nEn').hidden=!en; var p=(S.hist||[])[1]; $('nPre').innerHTML=p&&p.vi?'<small lang="en">'+esc(p.en)+'</small><div>'+esc(p.vi)+'</div>':''; $('nPre').hidden=false; var q9=$('nStop').getBoundingClientRect(); if(play.scrollHeight>play.clientHeight+2||q9.height&&q9.bottom+play.scrollTop>play.getBoundingClientRect().bottom-6||q9.height&&nav.offsetHeight&&q9.bottom>nav.getBoundingClientRect().top-6) $('nPre').hidden=true; }   /* a long line: the one before it gives its place, the button below stays on the screen */
     else if(!$('nVi').textContent){ $('nEn').textContent='Đang chờ câu thoại'; $('nVi').textContent='Phụ đề Việt sẽ hiện ở đây'; } }
   new MutationObserver(line).observe($('hsVi'),{childList:true,subtree:true,characterData:true}); line();
   /* the picture comes and goes */
@@ -221,8 +294,8 @@
     if(l) sync(); else if(cur==='home'&&!H.classList.contains('n1-ed')){ var sg=[busy,lost,known(),(regHost()||{}).state,game(),where(),$('hsSpeak').checked,(psTxt()||{}).t].join('|'); if(sg!==tick.s){ tick.s=sg; redraw(); } } }
   setInterval(tick,400);
   /* the player turns the console on by hand: the first screen sees it come up by itself, with nothing sent but the question who is there */
-  var asking=false; setInterval(function(){ var h=regHost(); if(asking||cur!=='home'||busy||live()||!h||h.state==='ready'||document.hidden) return; asking=true;
-    DPS().discover(h.addr||null).then(function(L){ var x=(L||[]).filter(function(y){ return y.id===h.id; })[0]; if(x&&x.state!==h.state){ h.state=x.state; if(x.state==='ready') $('hsPsMsg').hidden=true; } }).catch(function(){}).then(function(){ asking=false; }); },5000);
+  var asking=false; setInterval(function(){ var h=regHost(); if(asking||cur!=='home'||busy||live()||PS.host||N.running()||!h||h.state==='ready'||document.hidden) return; asking=true;
+    DPS().discover(h.addr||null).then(function(L){ if(busy||live()||PS.host) return; var x=(L||[]).filter(function(y){ return y.id===h.id; })[0]; if(x&&x.state!==h.state){ h.state=x.state; if(x.state==='ready') $('hsPsMsg').hidden=true; } }).catch(function(){}).then(function(){ asking=false; }); },5000);
 
   /* ---- sheets ---- */
   function sheet(t,h,f,clear){ var o=document.createElement('div'); o.className='n1-sheet'+(clear?' clear':''); o.setAttribute('role','dialog'); o.setAttribute('aria-modal','true'); o.innerHTML='<div class="bd"><h2><span>'+t+'</span><button type="button" data-s="x">Xong</button></h2>'+h+'</div>'; document.body.appendChild(o);
@@ -310,7 +383,7 @@
   /* 29/12/2026 (shop: "dựng lại đầy đủ tính năng của bảng mới"): the engine's finer settings, each with a place of its own */
   function pick(id,a,b){ var e=$(id); if(!e) return ''; return '<label class="n1-r">'+lab(a,b)+'<select class="n1-sel" data-sel="'+id+'">'+[].map.call(e.options,function(x){ return '<option value="'+esc(x.value)+'"'+(x.value===e.value?' selected':'')+'>'+esc((SHORT[id]||{})[x.value]||x.textContent)+'</option>'; }).join('')+'</select></label>'; }
   function area(id,a,b){ var e=$(id); return e?'<label class="n1-fl" for="n_'+id+'">'+a+'</label><textarea class="n1-fd n1-ta" id="n_'+id+'" data-ta="'+id+'" rows="4" placeholder="'+esc(b)+'">'+esc(e.value)+'</textarea>':''; }
-  var SHORT={hsAbvN:{auto:'Tự động','0':'Sát câu tiếng Anh','2':'Chừa 2 dòng','3':'Chừa 3 dòng'},hsFsMode:{auto:'Tự động',all:'Dịch hết',sent:'Chỉ dịch câu'},hsStyle:{'':'Theo game',modern:'Đời thường',street:'Đường phố',military:'Quân đội',wuxia:'Kiếm hiệp',japan:'Samurai',fantasy:'Giả tưởng',scifi:'Viễn tưởng',anime:'Anime',western:'Cao bồi'}};
+  var SHORT={hsTvHdmi:{'0':'TV tự tìm'},hsAbvN:{auto:'Tự động','0':'Sát câu tiếng Anh','2':'Chừa 2 dòng','3':'Chừa 3 dòng'},hsFsMode:{auto:'Tự động',all:'Dịch hết',sent:'Chỉ dịch câu'},hsStyle:{'':'Theo game',modern:'Đời thường',street:'Đường phố',military:'Quân đội',wuxia:'Kiếm hiệp',japan:'Samurai',fantasy:'Giả tưởng',scifi:'Viễn tưởng',anime:'Anime',western:'Cao bồi'}};
   function bind(o){ [].forEach.call(o.querySelectorAll('[data-sel]'),function(e){ e.addEventListener('change',function(){ setVal(e.dataset.sel,e.value); }); }); [].forEach.call(o.querySelectorAll('[data-ta]'),function(e){ e.addEventListener('change',function(){ setVal(e.dataset.ta,e.value); }); });
     [].forEach.call(o.querySelectorAll('[data-col]'),function(e){ e.addEventListener('input',function(){ setVal(e.dataset.col,e.value); }); }); }
   DRAW.nangcao=function(o){ var k=N.subStyle();
@@ -324,7 +397,7 @@
   KEY.keptdel=function(b){ var l=b.querySelector('.l')||b; if(!b._ask){ b._ask=1; l.textContent='Chạm lần nữa để xóa hết'; setTimeout(function(){ if(b._ask){ b._ask=0; l.textContent='Xóa câu đã lưu'; } },4000); return; }
     b._ask=0; window.hsKept.clear().then(function(){ l.textContent='Xóa câu đã lưu'; toast('Đã xóa câu đã lưu',false,1800); keptN(); }); };
   DRAW.gamenay=function(o){ var g=game(); o.innerHTML=top(g?esc(g):'Game đang chơi')+(g?'<p class="n1-nt">Chỉ dẫn riêng cho game này. Dùng khi dịch bằng mã Gemini hoặc Groq.</p>'+area('hsNotes','Nhân vật và cách xưng hô','Ví dụ: Bond gọi M là bà, xưng tôi')+area('hsGloss','Từ điển riêng','Ví dụ: safe = két sắt')+area('hsRules','Luật dịch riêng','Ví dụ: giữ nguyên tên vũ khí'):'<p class="n1-nt">Chọn game trong Kho game trước, rồi quay lại đây.</p><button class="n1-bt y" type="button" data-go="kho">Mở Kho game</button>'); bind(o); };
-  KEY.menunow=function(){ if(!live()){ toast('Bấm Chơi luôn trước, mở menu trong game rồi bấm lại.',false,4000); return; } stack=[]; go('home'); setTimeout(function(){ $('hsMenuBtn').click(); },150); };
+  KEY.menunow=function(){ if(!live()){ toast('Bấm Chơi luôn trước, mở menu trong game rồi bấm lại.',false,4000); return; } stack=[]; go('home'); setTimeout(function(){ act('menu'); },150); };
   DRAW.giong=function(o){ var c=N.cast(), ks=Object.keys(c);
     o.innerHTML=top('Giọng đọc và nhân vật')+grp('Đọc to phụ đề',spkRows('data-k'))+grp('',stR('rate','Tốc độ đọc')+stR('vol','Âm lượng trên iPhone')+(hasTv()?stR('tvv','Âm lượng trên TV'):'')+tog('hsFit','Đọc kịp lời nhân vật','Câu dài thì tự đọc nhanh hơn'))+'<button class="n1-bt" type="button" data-k="hear">Nghe thử</button><p class="n1-nt">Muốn giọng hay hơn: mở Cài đặt của iPhone, vào Trợ năng, Nội dung được đọc, Giọng nói, rồi tải giọng Tiếng Việt bản nâng cao.</p>'
       +grp('Nhân vật'+(game()?' trong '+esc(game()):''),tog('hsCastAuto','Mỗi nhân vật một giọng','Khác nhau độ trầm, bổng')+tog('hsMainOn','Câu của nhân vật chính có màu riêng')+'<label class="n1-r">'+lab('Màu của nhân vật chính')+'<input type="color" class="n1-co" data-col="hsMainCol" value="'+esc($('hsMainCol').value)+'"></label>'+ks.slice(0,40).map(function(k){ var x=c[k]; return '<div class="n1-r"><span style="flex:none;width:40px;height:40px;border-radius:14px;display:grid;place-items:center;color:#111;font-weight:700;background:'+esc(x.c||'#FFC400')+'">'+esc(String(x.n||'?').charAt(0).toUpperCase())+'</span>'+lab(esc(x.n))+'<span class="n1-sg" style="flex:none"><button type="button" data-k="sex" data-n="'+esc(k)+'" data-g="male" aria-pressed="'+(x.g==='male')+'">Nam</button><button type="button" data-k="sex" data-n="'+esc(k)+'" data-g="female" aria-pressed="'+(x.g==='female')+'">Nữ</button></span></div>'; }).join(''))

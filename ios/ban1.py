@@ -524,3 +524,56 @@ rep(" mà màn hình chính có chữ <b>Android TV</b> hoặc <b>Google TV</b>,
 rep("Úp điện thoại xuống bàn: màn hình tắt hẳn.<br>Chạm 2 lần để mở lại.<br><br>Đừng bấm nút nguồn: khoá máy là ngừng dịch.</div>';", "'+(window.HSIOS&&HSIOS.pad?'':'Úp iPhone xuống bàn: màn hình tắt hẳn.<br>')+'Chạm 2 lần để mở lại.<br><br>Đừng bấm nút nguồn: khoá máy là ngừng dịch.</div>';")
 # the light TV app (webos/lite.html) gets only the drawings: the choice goes with them too
 rep("  o.snd=TV_SND; if(S.lanPc) o.pc=S.lanPc; o.mid=", "  o.snd=TV_SND; o.nrp=(function(g){ return g&&g.srv()?0:1; })(window.hsGate); if(S.lanPc) o.pc=S.lanPc; o.mid=")
+
+# ---------------------------------------------------------------- the colours of the patch on each TV (31/12/2026, from the release 1.0.859)
+# Kept: the nine pieces on the TV, the number pressed here, the colours measured for a model, all of it inside the iPhone.
+# Cut out: the photograph of the TV (this app has no camera and no photo library) and the colours shared by TV model (the model
+# of the TV would leave the iPhone, which the first screen "App gửi đi những gì?" does not say). The guide is a page of ios/ui/app.js
+cut_range("/* ---------- the TV photographed with a phone (30/12/2026", "/* 28/12/2026 16:25 (shop, pictures 3 and 4 with 1.0.824): the patch was the whole bubble", """/* ---------- the guide: "Chỉnh màu cho TV này" (ios/ui/app.js draws it) ---------- */
+function tvWzMsg(c,t){ var m=$('hsTvWzM'); if(!m) return; m.hidden=!t; m.className='hs-msg'+(c?' '+c:''); m.textContent=t||''; }
+/* offered once: a TV with HDR nobody has set yet, after its first patches have been up for a while; another day again, three times at most */
+function tvAskLook(){ var ui=window.hsN1; if(!ui||!ui.askMau||!S.running||S.demo||!tvMendOn()) return; var c=tvColGet(); if(!(S.fsTvN>0)||GUARD.kind==='ps'){ S.tvAskAt=0; return; } if(!S.tvAskAt){ S.tvAskAt=Date.now(); return; } if(Date.now()-S.tvAskAt<25000||c.m!=='h'||c.ow||c.pv) return;
+  var A=load('tvAsk',{})||{}, k=tvColKey(), q=A[k]||{n:0,t:0}; if(q.no||q.n>=3||Date.now()-q.t<20*36e5) return; if(!ui.askMau()) return; q.n++; q.t=Date.now(); A[k]=q; save('tvAsk',A); log('hỏi chỉnh màu cho TV '+(c.n||k)+' (lần '+q.n+')'); }
+setInterval(function(){ try{ tvAskLook(); }catch(e){} },5000);
+""")
+cut_range("function tvShAll(){", "function tvOwn(o,pre){")
+rep("else if(o.sh||pre.v) return 0;" if "else if(o.sh||pre.v) return 0;" in t else "if(o.sh||pre.v) return 0;", "if(pre.v) return 0;")
+cut_range("c.sh=0; if(!c.ow&&(q=tvSh(o.n))", "return c; }", '')
+rep("pre=TV_PRE[String(o.n||'').toUpperCase()]||{}, q; c.ow=tvOwn(o,pre); return c; }", "pre=TV_PRE[String(o.n||'').toUpperCase()]||{}; c.ow=tvOwn(o,pre); return c; }")
+cut_range("if(o.sh&&!o.ow){ var q=A[k]||{};", "\n")
+cut_range(" if(o.ow) tvShPut(); }\n", "/* only a model name goes out", " }\n")
+cut_range("/* only a model name goes out", "/* 30/12/2026 (shop, a photo of the BRAVIA: every patch on the violet page")
+rep("clearTimeout(S.tvShT); ", '')
+rep("where the colours of a TV come from, first to last: the customer's own (ow: picked, photographed or moved by hand), the ones customers with the same model picked (tvSh, asked of the store's server once a week), the ones measured", "where the colours of a TV come from, first to last: the customer's own (ow: picked or moved by hand), the ones measured")
+cut_el('hsTvAsk')
+cut_range('<div class="dk-set"><button type="button" class="hs-btn pri" id="hsTvWzO">', '<button class="hs-btn" id="hsTvCr"')
+cut_el('hsTvWz')
+rep('<button class="hs-btn" id="hsTvCr"', '<div id="hsTvWzPA" hidden><button type="button" class="hs-btn pri" id="hsTvCcT">Hiện 9 ô trên TV</button><div id="hsTvCcN" class="wz-num" hidden></div><div class="hs-msg" id="hsTvWzM" role="status" hidden></div></div><button class="hs-btn" id="hsTvCr"')
+re_cut(r"\n\s*\.wz-tabs\{[^\n]*\n\.wz-row\{[^\n]*\n\.wz-pic\{[^\n]*\n\.wz-pic\.mk\{[^\n]*\n\.wz-num\{[^\n]*\n\.wz-cam\{[^\n]*\n\.wz-ask\{[^\n]*\n@media[^\n]*", "", 2)
+rep("bấm Thử màu trên TV lần nữa", "bấm Hiện 9 ô trên TV lần nữa")
+
+# the TV pages (31/12/2026, as in the customers' new app): what these lines point at is somewhere else now
+for _a, _b in ((" TV đang bật Developer Mode: gõ Passphrase rồi bấm Cài app lên TV.':' Mở app Hóng Sub trên TV rồi gõ Mã TV đang hiện vào ô dưới.'", " Bấm Xong bước này.':' Mở app Hóng Sub trên TV rồi gõ mã đang hiện ở mục TV.'"),
+               ("'. TV đã có app: bấm Mở Hóng Sub trên TV. Chưa có: mở mục cài ở dưới, bấm Cài app lên TV.'", "'. Bấm Xong bước này.'"),
+               (" thì gõ mã đang hiện trên TV vào ô dưới.'", " thì bấm Mã trên TV khác.'"),
+               ("'Đã mở Hóng Sub trên TV. Gõ Mã TV đang hiện vào ô dưới nếu khác '", "'Đã mở Hóng Sub trên TV. Bấm Mã trên TV khác nếu mã trên TV khác '"),
+               ("Trên remote bấm Home › Ứng dụng › Hóng Sub. TV chưa có app thì mở mục cài ở dưới.", "Trên remote bấm Home, Ứng dụng, Hóng Sub. TV chưa có app thì bấm Cách cài.")):
+    rep(_a, _b)
+rep("function tvMoreUi(first){ var m=$('knTvMore'); if(!m||m.open) return;", "function tvMoreUi(first){ var m=$('knTvMore'); if(!m||m.open||window.hsN1) return;")
+# the phones never asked whether the TV is there: a TV LG / Samsung connected straight over the home network was still called
+# "chưa mở Hóng Sub" unless the internet way also worked. Asked inside the home network; an Android TV only while the TV page is open
+rep("steps();\n})();\n</script>", """(function run(){
+  try{ var c=tvCode(), ip=tvIp();
+    if(lanTv()&&DPS&&DPS.lan&&DPS.lan.seen&&c.length>=4) DPS.lan.seen(c).then(function(at){ if(at&&c===tvCode()&&at>(S.tvLanSeen||0)){ S.tvLanSeen=at; tvState(); } }).catch(function(){});
+    else if(S.tvType==='android'&&ip&&TVD()&&window.hsN1&&window.hsN1.cur()==='tv') TVD().ping(ip).then(function(r){ if(ip!==tvIp()) return; if(r&&r.ok&&r.app==='hongsubtv'){ S.tvName=r.name||S.tvName; S.tvVer=String(r.ver||'old'); ertCapIn(r); tvLan(true); } else tvLan(false); }).catch(function(){});
+  }catch(e){} setTimeout(run,4000); })();
+steps();
+})();
+</script>""")
+# "điện thoại" in what the engine says about the TV: here it is the iPhone (sayPad of ios/ui/app.js makes it iPad)
+t, _n = re.subn(r"\((?:PH|IOS|\|\|)+\?'điện thoại':'máy tính'\)", "'iPhone'", t)
+if _n < 3: die('ban1: the words for this device were not found')
+rep("rồi bấm Thử trên TV.')", "rồi bấm lại nút này.')", t.count("rồi bấm Thử trên TV.')"))
+first_line('mpTvMsg', "t=String(t||'').replace(/điện thoại này|điện thoại/gi,'iPhone');")
+rep("bấm mic lần nữa để tắt", "bấm lại để tắt", t.count("bấm mic lần nữa để tắt"))
+rep("Bấm mic lần nữa để tắt", "Bấm lại để tắt", t.count("Bấm mic lần nữa để tắt"))

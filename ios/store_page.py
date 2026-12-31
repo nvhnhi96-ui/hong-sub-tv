@@ -739,7 +739,8 @@ def _code_only(s):
         keep.append(seg[q:]); out.append(''.join(keep))
     return '\n'.join(out)
 # called only behind "typeof gpEvt==='function'&&" (Google Play billing), never reached here
-_GUARDED = {'gPlay', 'gpEvt',
+_GUARDED = {'gPlay', 'gpEvt', 'D', 'inn',   # D, inn: local to the photograph of the TV (cut out), the letters "D&D" and a local function of icocut.js
+           
             'call', 'get', 'num', 'bad', 'i', 'wait', 'g', 'gi'}   # bản 1: also names of local functions elsewhere in the page; step 10 reads them properly
 _now = _code_only(t)
 for name in sorted(_defs(T0) - _defs(_now) - _GUARDED):
