@@ -585,3 +585,15 @@ rep("  window.hsGameSugT={show:show,", """  window.hsGameSugT={find:function(raw
       PRESETS.forEach(function(p){ titlesOf(p).forEach(function(x){ var k=akaKey(x), m=p.akaOf||{}; if(!k||seen[k]) return; var s=[x].concat((p.aka||[]).filter(function(a){ return (m[a]||titlesOf(p)[0])===x; })).reduce(function(v,n){ return Math.max(v,score(q,qw,n)); },0); if(s){ seen[k]=1; rs.push({n:x,p:0,s:s+10}); } }); });
       (PS||[]).forEach(function(e){ if(seen[e.k]){ rs.forEach(function(r){ if(!r.p&&akaKey(r.n)===e.k) r.p=e.p; }); return; } var s=psScore(q,qw,e); if(s) rs.push({n:e.n,p:e.p,s:s}); });
       return {ok:!!PS,l:rs.sort(function(a,c){ return c.s-a.s; }).slice(0,12).map(function(r){ return {n:r.n,sub:r.p===3?'PS4, PS5':r.p===2?'PS5':r.p===1?'PS4':''}; })}; },show:show,""")
+
+# 31/12/2026 (shop: "làm cái mục hỏi khách đi", guideline 2.5.2): nothing is put on a TV before the person says yes to a
+# question of its own (askTv in ios/ui/app.js), and the app on a TV LG is no longer renewed by itself: that is asked too,
+# never over the game on the whole screen, and "Để sau" holds for a day
+rep("      save('mpLgIp',ip); b.disabled=true;\n", "      if(!b._yes){ window.hsN1.askTv('new','TV LG').then(function(y){ if(y){ b._yes=1; b.click(); } }); return; } b._yes=0;\n      save('mpLgIp',ip); b.disabled=true;\n")
+_i = t.index("    var say=function(t){ mpTvMsg('samsung','',t); };"); _j = t.rindex("b.disabled=true;", 0, _i)
+if _i - _j > 200 or t.count("    var say=function(t){ mpTvMsg('samsung','',t); };") != 1: die('ban1: the Samsung install has moved')
+t = t[:_j] + "if(!b._yes){ window.hsN1.askTv('new','TV Samsung').then(function(y){ if(y){ b._yes=1; b.click(); } }); return; } b._yes=0; " + t[_j:]
+rep("    S.mpLgUpd=true; log('app trên TV LG là bản '+r.ver+', đang cập nhật lên '+S.appVer);", """    var lt=load('mpLgLater',null); if(S.mpLgAsk||lt&&lt.v===S.appVer&&Date.now()-lt.at<864e5) return;
+    S.mpLgAsk=true; window.hsN1.askTv('up','TV LG',S.appVer).then(function(y){ S.mpLgAsk=false; if(y===null) return; if(!y){ save('mpLgLater',{v:S.appVer,at:Date.now()}); return; } go9(); });
+    function go9(){ S.mpLgUpd=true; log('app trên TV LG là bản '+r.ver+', đang cập nhật lên '+S.appVer);""")
+rep("status(S.running?'run':'idle',x&&x.ok?'Đã cập nhật app trên TV LG':'Chưa cập nhật được app trên TV LG, vào Kết nối TV bấm Cài lại'); });\n", "status(S.running?'run':'idle',x&&x.ok?'Đã cập nhật app trên TV LG':'Chưa cập nhật được app trên TV LG, vào mục TV bấm Cài lại'); }); }\n")
