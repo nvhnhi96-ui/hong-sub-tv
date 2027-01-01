@@ -284,7 +284,7 @@
       if(!bv||bv==='Phụ đề Việt sẽ hiện ở đây'){ toast('Chưa có câu nào để báo.',false,3500); return; } window.hsBadLine={en:be,vi:bv}; $('hsBadBtn').click(); window.hsBadLine=null; }
     else if(k==='sets') go('set');
     else if(k==='pad') padOn(!padUp());
-    else if(k==='off'){ var d=$('hsDarkBtn'); if(d) d.click(); }
+    else if(k==='off'){ var d=$('hsDarkBtn'); if(d) d.click(); if(IP) A.save('tipOff',{no:1}); }
     else if(k==='set'){ window.hsFullOff(); go('set'); } }
   bar.addEventListener('click',function(e){ var b=e.target.closest('[data-p]'); if(!b) return; e.stopPropagation(); wake(); act(b.dataset.p); });
   $('nHide').addEventListener('click',function(){ padOn(false); });
@@ -292,6 +292,13 @@
   $('nTl').addEventListener('click',function(e){ var b=e.target.closest('[data-p]'); if(b) act(b.dataset.p); });
   $('nStop').addEventListener('click',function(){ stop(); });
   function stop(){ mine=false; want=false; lost=false; window.hsFullOff(); if(S.running) A.stop(); if(PS.host) $('hsPsEnd').click(); else if(S.demo){ S.demo.stop(); N.noStream(); } else if(!IP&&window.HSPhone&&HSPhone.stopCapture) HSPhone.stopCapture(); if(demoR){ S.region=demoR; A.save('region',demoR); demoR=null; } S.offlineDemo=false; stack=[]; setTimeout(function(){ go('home'); },80); }
+  /* 31/12/2026 (shop: "thêm"; report 4748: a customer left the app four times in five minutes of play, the translation stopped each time and iOS ended the page): back from another app or a locked phone in a game, the iPhone says what goes on
+     translating: Tắt màn. Three times at most, ten minutes apart, never again once that button has been used; not over the full screen or the gamepad (there the phone is what they play on) */
+  var TIP={at:0,run:false}; function tipOff(){ var o=$('n1Tip'); if(o) o.remove(); clearTimeout(TIP.t); }
+  function tip(){ var q=A.load('tipOff',0)||{}; if(!IP||q.no||q.n>=3||Date.now()-(q.t||0)<600000||S.demo||!live()||cur!=='home'||padUp()||document.hidden||document.documentElement.classList.contains('hs-pfs')||!$('hsDarkBtn')||$('n1Tip')) return;
+    A.save('tipOff',{n:(q.n||0)+1,t:Date.now()}); var o=document.createElement('div'); o.id='n1Tip'; o.className='n1-toast n1-tip'; o.setAttribute('role','status'); o.innerHTML='<p>Thoát app là ngừng dịch. Muốn tắt màn hình mà vẫn dịch, bấm Tắt màn.</p><div><button type="button" class="y" data-p="off">Tắt màn</button><button type="button" data-p="ok">Đã hiểu</button></div>';
+    o.addEventListener('click',function(e){ var b=e.target.closest('button'); if(!b) return; tipOff(); if(b.dataset.p==='off') act('off'); }); document.body.appendChild(o); TIP.t=setTimeout(tipOff,15000); }
+  document.addEventListener('visibilitychange',function(){ if(document.hidden){ TIP.at=Date.now(); TIP.run=!!S.running&&!!PS.host; tipOff(); } else if(TIP.run&&Date.now()-TIP.at>5000){ TIP.run=false; setTimeout(tip,1200); } });
   function pill(c,t){ var p=$('nPill'); p.className='n1-pill '+c; p.lastChild.textContent=t; }
   function sync(){
     $('nGame').textContent=S.demo?(S.offlineDemo?'Xem thử câu mẫu':'Xem thử'):game()||'Đang chơi';
