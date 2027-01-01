@@ -683,15 +683,26 @@ async function gvBump(env, games) {
 const GOI = { at: 0, m: new Map() };
 async function goiMeta(env) {
   if (Date.now() - GOI.at < 60000) return GOI.m;
-  const rs = (await env.DB.prepare("SELECT k, v FROM meta WHERE k LIKE 'gk|%' OR k LIKE 'gv|%'").all()).results || [];
+  const rs = (await env.DB.prepare("SELECT k, v FROM meta WHERE k LIKE 'gk|%' OR k LIKE 'gv|%' OR k LIKE 'gs|%'").all()).results || [];
   const m = new Map(); rs.forEach(x => m.set(x.k, x.v)); GOI.m = m; GOI.at = Date.now(); return m;
 }
+/* 02/01/2027: the files' own make (goi/build.mjs) is part of the version: files made another way are at another address,
+   so no machine puts an old file it kept together with a new one */
+export const GOI_FMT = '-2', GOI_LIVE = '';   /* FMT: what the job makes; LIVE: what the apps are sent to (changed once the new files are on the site, so nobody is sent to files that are not there yet) */
 const gvOf = (m, g) => String(Math.max(+(m.get('gv|' + g) || 0), +(m.get('gv|*') || 0)));
 async function gkOf(env, g) {
   const m = await goiMeta(env); let k = m.get('gk|' + g); if (k) return k;
   const a = new Uint8Array(16); crypto.getRandomValues(a); k = [...a].map(x => x.toString(16).padStart(2, '0')).join('');
   await env.DB.prepare('INSERT INTO meta(k,v) VALUES(?1,?2) ON CONFLICT(k) DO NOTHING').bind('gk|' + g, k).run();
   GOI.at = 0; return (await goiMeta(env)).get('gk|' + g) || k;
+}
+/* 02/01/2027: a second word per game that only the job making the files is told (never /gk, never an app): the keys that
+   stay the same when a line is corrected (goi/build.mjs, x/) are made from it */
+async function gsAll(env, games) {
+  const m = await goiMeta(env), no = games.filter(g => !m.get('gs|' + g)); if (!no.length) return m;
+  for (let i = 0; i < no.length; i += 50) await env.DB.batch(no.slice(i, i + 50).map(g => { const a = new Uint8Array(16); crypto.getRandomValues(a);
+    return env.DB.prepare('INSERT INTO meta(k,v) VALUES(?1,?2) ON CONFLICT(k) DO NOTHING').bind('gs|' + g, [...a].map(x => x.toString(16).padStart(2, '0')).join('')); }));
+  GOI.at = 0; return goiMeta(env);
 }
 async function goiGames(env) {
   await ensure(env); await ensureM(env);
@@ -700,8 +711,8 @@ async function goiGames(env) {
   if (!gs.some(x => x.g === SHARED)) gs.push({ g: SHARED, n: 0 });
   await goiMeta(env); const want = gs.filter(x => !GOI.m.get('gk|' + x.g));
   for (const x of want) await gkOf(env, x.g);
-  const m = await goiMeta(env), out = gs.map(x => ({ g: x.g, n: x.n, k: m.get('gk|' + x.g) })).filter(x => x.k);
-  out.forEach(x => { x.v = gvOf(m, x.g); });
+  const m = await gsAll(env, gs.map(x => x.g)), out = gs.map(x => ({ g: x.g, n: x.n, k: m.get('gk|' + x.g), s: m.get('gs|' + x.g) })).filter(x => x.k && x.s);
+  out.forEach(x => { x.v = gvOf(m, x.g) + GOI_FMT; });
   /* 28/12/2026: a game with a script (tl) gets its files too (goi/build.mjs, t/): one row read per game (index tl_ord) */
   try { const T = await env.DB.batch(out.map(x => env.DB.prepare('SELECT 1 h FROM tl WHERE g=?1 LIMIT 1').bind(x.g))); T.forEach((r, i) => { if ((r.results || []).length) out[i].tl = 1; }); } catch (e) {}
   return json({ games: out, at: Date.now() });
@@ -722,7 +733,7 @@ async function goiKey(env, req, b) {
   const g = gameOf(b.g); if (g.length < 2) return json({ err: 'g' }, 400);
   const G = await gate(env, req, b); if (!G.open(g)) return json({ lock: 1 });
   const m = await goiMeta(env); if (!m.get('gk|' + g)) return json({ none: 1 });   // no ready files for this game yet
-  const v = gvOf(m, g); return json({ k: m.get('gk|' + g), v, p: h53(g).toString(36) + '/' + v + '/', na: (await naOf(env, g)) || undefined }, 200, { 'Cache-Control': 'private, max-age=600' });
+  const v = gvOf(m, g) + GOI_LIVE; return json({ k: m.get('gk|' + g), v, p: h53(g).toString(36) + '/' + v + '/', na: (await naOf(env, g)) || undefined }, 200, { 'Cache-Control': 'private, max-age=600' });
 }
 async function ghLines(env, u) {
   const g = gameOf(u.searchParams.get('game')), after = Math.max(0, +u.searchParams.get('after') || 0), n = Math.min(20000, Math.max(1, +u.searchParams.get('n') || 10000));

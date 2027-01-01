@@ -1,7 +1,7 @@
 // node kho/test.mjs : the worker on Node's own SQLite in place of D1, WordPress faked
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
-import W, { upserts, sync, trKey, _setJwks } from './src/index.js';
+import W, { upserts, sync, trKey, _setJwks, GOI_LIVE, GOI_FMT } from './src/index.js';
 const assert = (c, m) => { if (!c) { console.error('FAIL', m); process.exit(1); } else console.log('ok  ', m); };
 
 const db = new DatabaseSync(':memory:');
@@ -200,7 +200,7 @@ assert(!q.lock, 'the shared labels stay open');
   db.exec("INSERT OR REPLACE INTO gm(g,gn,n,ns,s3,q3) SELECT g,'',COUNT(*),0,0,SUM(lk) FROM l GROUP BY g");   // as master.js keeps it
   let [s1, g1] = await gg('/gh/goi-games', tm);
   const gta = s1 === 200 && g1.games.find(x => x.g === 'grand theft auto vi');
-  assert(gta && /^[0-9a-f]{32}$/.test(gta.k) && gta.v === '0', 'ready files: the games with locked lines, each with its key');
+  assert(gta && /^[0-9a-f]{32}$/.test(gta.k) && /^[0-9a-f]{32}$/.test(gta.s) && gta.s !== gta.k && gta.v === '0' + GOI_FMT, 'ready files: the games with locked lines, each with its key');
   assert((await gg('/gh/goi-games', tok()))[0] === 403 && (await gg('/gh/goi-games', null))[0] === 403, 'ready files: only the main branch job');
   const allR = []; let aft = 0;
   for (;;) { const [, d] = await gg('/gh/goi-rows?game=Grand Theft Auto VI&n=50&after=' + aft, tm); allR.push(...d.r); aft = d.last; if (!d.more) break; }
@@ -213,11 +213,11 @@ assert(!q.lock, 'the shared labels stay open');
   k1 = await gk({ g: 'grand theft auto vi', dev: 'plainuser3' });
   assert(k1.lock === 1 && !k1.k, 'ready files: a VIP game\'s key not given to a plain machine');
   k1 = await gk({ g: 'grand theft auto vi', dev: 'vipdev01' });
-  assert(k1.k === gta.k && k1.p === (await import('./src/index.js')).h53('grand theft auto vi').toString(36) + '/0/', 'ready files: the key and the files\' place for a VIP machine');
+  assert(k1.k === gta.k && k1.p === (await import('./src/index.js')).h53('grand theft auto vi').toString(36) + '/0' + GOI_LIVE + '/' && !JSON.stringify(k1).includes(gta.s), 'ready files: the key and the files\' place for a VIP machine');
   const adm0 = await W.fetch(new Request('https://x/admin/wp/tm/who', { method: 'POST', headers: { 'x-hgs-key': env.KEY }, body: JSON.stringify({ game: 'Grand Theft Auto VI', rows: [] }) }), env, ctx);
   await Promise.all(waits.splice(0));
   k1 = await gk({ g: 'grand theft auto vi', dev: 'vipdev01' });
-  assert(k1.v !== '0' && k1.p.endsWith('/' + k1.v + '/'), 'ready files: a game the shop changed gets a new version (its old files are no longer used)');
+  assert(k1.v !== '0' + GOI_LIVE && k1.v.endsWith(GOI_LIVE) && k1.p.endsWith('/' + k1.v + '/'), 'ready files: a game the shop changed gets a new version (its old files are no longer used)');
 }
 // 17/12/2026: the lines players saw, with the speaker written on screen (who says what, how far each got)
 {

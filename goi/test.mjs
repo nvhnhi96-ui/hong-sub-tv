@@ -17,17 +17,20 @@ const rnd = (() => { let x = 7; return () => (x = (x * 1103515245 + 12345) % 214
 const W = 'the a you we they going to need find get out of here now what is that where did go car money boss job house night dog gun police run stop wait come back tell me something about her him mission phone call later'.split(' ');
 const sent = () => { const n = 3 + Math.floor(rnd() * 9); let s = ''; for (let i = 0; i < n; i++) s += (i ? ' ' : '') + W[Math.floor(rnd() * W.length)]; return s[0].toUpperCase() + s.slice(1) + (rnd() < 0.5 ? '.' : '?'); };
 const mk = (n, base, zs) => { const r = []; let id = base; for (let i = 0; i < n; i++) { const kind = i % zs === 0 ? 'z' : 's'; const en = kind === 'z' ? W[i % W.length].toUpperCase() + ' ' + (i % 7) : (rnd() < 0.08 && r.length ? r[Math.floor(rnd() * r.length)][2] : sent()); r.push([id++, kind, en, 'VI ' + id + ' ' + en.toLowerCase(), rnd() < 0.3 ? 'Lucia' : '', rnd() < 0.3 ? 'f' : '', rnd() < 0.1 ? 1 : 0]); } return r; };
+const lev = (a, b, mx) => { const D = [[...Array(b.length + 1).keys()]]; for (let i = 1; i <= a.length; i++) { D[i] = [i]; for (let j = 1; j <= b.length; j++) D[i][j] = Math.min(D[i - 1][j] + 1, D[i][j - 1] + 1, D[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); } const d = D[a.length][b.length]; return d <= mx ? d : -1; };
 const store = { 'gta vi': mk(3000, 1000, 11), 'zz nhan chung': mk(300, 900000, 2) };
 const K = { 'gta vi': 'k1a2b3c4d5e6f708192a3b4c5d6e7f80', 'zz nhan chung': 'ffeeddccbbaa99887766554433221100' };
+const SS = g => 'secret of ' + g;
 const site = {};
-for (const g of Object.keys(store)) { const f = buildGame(K[g], store[g]); for (const [p, b] of Object.entries(f)) site['https://hongsub-goi.nvhnhi96.workers.dev/' + gidOf(g) + '/7/' + p] = b; }
+for (const g of Object.keys(store)) { const f = buildGame(K[g], store[g], null, SS(g)); for (const [p, b] of Object.entries(f)) site['https://hongsub-goi.nvhnhi96.workers.dev/' + gidOf(g) + '/7/' + p] = b; }
 
 // the app's surroundings
 const local = new Map(), logs = [];
 const S = { tm: { g: 'gta vi', n: 0 }, ka: { gotG: {}, hitAt: {}, hitL: {} } };
 const ctx = {
   S, KHO: 'https://hongsub-kho.nvhnhi96.workers.dev/', console, TextEncoder, TextDecoder, Blob, Response, DecompressionStream, Uint8Array, Promise, Math, JSON, Object, String, parseInt, setTimeout, RegExp, Error,
-  vipDev: () => 'dtest', khoKt: () => '', log: m => logs.push(m), FSK: { clear() {} }, khoHit: () => {},   // khoHit: the app's 'real lines seen' count (17778d11)
+  vipDev: () => 'dtest', khoKt: () => '', log: m => logs.push(m), FSK: { clear() {} }, khoHit: () => {}, later: (f, ms) => setTimeout(f, Math.min(ms, 2)), clearTimeout, PH: null, IOS: null, navigator: {}, atob, Int32Array, Map, tmFind: () => null,
+  dictHas: w => W.includes(w), fsLev: lev,   // khoHit: the app's 'real lines seen' count (17778d11)
   trKey: t => norm(t).replace(/ /g, ''),
   tmPutLocal: (kind, en, vi, who, gd, std, lk) => { const k = kind + '|' + trKey(en); if (!local.has(k)) { local.set(k, vi); S.tm.n++; } },
   fetch: async (u, o) => {
@@ -62,7 +65,7 @@ ok(found === n, 'found ' + found + '/' + n);
 const lab = store['zz nhan chung'].find(r => !store['gta vi'].some(x => trKey(x[2]) === trKey(r[2]) && x[1] === r[1]));
 ok(await G.goiLook(S.tm, 'gta vi', [lab[2]], []), 'shared label');
 // the lines after a line come with it (its chunk and the next one)
-const s0 = store['gta vi'].filter(r => r[1] === 's'); local.clear(); G.GS.put = {};
+const s0 = store['gta vi'].filter(r => r[1] === 's'); local.clear(); G.GS.put = {}; G.GS.dp = {};
 await G.goiLook(S.tm, 'gta vi', [s0[5][2]], []); await new Promise(r => setTimeout(r, 300));
 ok(s0.slice(6, 200).every(r => local.has('s|' + trKey(r[2]))), 'next lines');
 // a line not in the store: the server is asked
@@ -74,15 +77,57 @@ ctx.fetch = (f => async (u, o) => u.endsWith('/gk') ? { ok: true, json: async ()
 ctx.goi.GS.key = {}; ok((await G.goiLook(S.tm, 'other game', [s0[3][2]], [])) === false, 'locked');
 if (fails) console.log('app log: ' + JSON.stringify(logs.slice(0, 3)));
 
+// 02/01/2027: a game's files kept on the machine (goiWarm): fetched once, locked there, only the changed ones again; the
+// story's next files opened ahead; the words of the screen read whole
+if (/function goiWarm\(g\)\{ if\(!g\|\|!goiOk\(\)\) return;/.test(code)) {
+  const g = 'big game', Kg = '0123456789abcdef0123456789abcdef', KS = K['zz nhan chung'], rows = [];
+  for (let i = 0; i < 6000; i++) { const z = i % 5 === 0; rows.push([i + 1, 's', z ? 'Unlock Zarbo ' + 'ABCDEFGHJK'[i % 10] + (i * 7919 % 99991) + ' Plans' : 'So ' + sent().toLowerCase() + ' ' + i + '.', z ? 'Mở bản vẽ ' + i : 'Câu ' + i + '.', '', '', 0]); }
+  rows.push([6001, 's', 'Chromium Overdrive', 'Tăng tốc crôm', '', '', 0], [6002, 's', 'Press L2 to aim the crossbow', 'Nhấn L2 để ngắm nỏ', '', '', 0], [6003, 'z', 'Blargon Settings', 'Cài đặt Blargon', '', '', 0]);
+  const B = 'https://hongsub-goi.nvhnhi96.workers.dev/', net = {}; let asked = [], ver = '1-2', disk = new Map(), gm = new Map();
+  const put = (gg, k, v, rr) => { const f = buildGame(k, rr, null, SS(gg)); for (const [p, b] of Object.entries(f)) net[B + gidOf(gg) + '/' + v + '/' + p] = b; return f; };
+  const f1 = put(g, Kg, '1-2', rows); put('zz nhan chung', KS, '1-2', store['zz nhan chung']);
+  const mkApp = () => { const loc = new Map(), lg = []; const S2 = { tm: { g, n: 0 }, ka: { gotG: {}, hitAt: {}, hitL: { [g]: [1, 2] }, na: {} } };
+    const c = { ...ctx, S: S2, log: m => lg.push(m), tmPutLocal: (kind, en, vi) => { const k = kind + '|' + ctx.trKey(en); if (!loc.has(k)) S2.tm.n++; loc.set(k, vi); },
+      fetch: async (u, o) => { if (u.endsWith('/gk')) { const q = JSON.parse(o.body).g, v = q === g ? ver : '1-2'; return { ok: true, json: async () => ({ k: q === g ? Kg : KS, v, p: gidOf(q) + '/' + v + '/' }) }; }
+        asked.push(u); const b = net[u]; if (!b) return { ok: false, status: 404 }; return { ok: true, json: async () => JSON.parse(b.toString()), arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.length) }; } };
+    vm.createContext(c); vm.runInContext(code + ';this.goi={goiLook,goiWarm,goiKey,goiFind,goiAhead,mzGet,mzNear,GS};', c);
+    c.goi.GS.st = { keys: async i => [...disk.keys()].filter(k => k.startsWith(i + '|')), get: async k => disk.get(k), put: async L => { L.forEach(x => disk.set(x[0], x[1])); return true; }, del: async L => { L.forEach(k => disk.delete(k)); return true; }, games: async () => [...gm.values()], game: async (i, v) => { v ? gm.set(i, v) : gm.delete(i); return true; } };
+    return { c, S: S2, loc, lg, G: c.goi }; };
+  const wait = async (f, ms = 30000) => { const t = Date.now(); while (!f() && Date.now() - t < ms) await new Promise(r => setTimeout(r, 10)); return f(); };
+  const run = async A => { A.G.goiWarm(g); await wait(() => A.S.tm.mz && A.G.GS.P[B + gidOf(g) + '/' + ver + '/'].sy === 2); A.G.goiWarm(g); return wait(() => A.G.GS.P[B + gidOf(g) + '/' + ver + '/'].sy === 3); };
+  const A = mkApp(); ok(await run(A), 'kept: every file fetched (' + A.lg.slice(-1) + ')');
+  const mine = [...disk.keys()].filter(k => k.startsWith(gidOf(g) + '|')), m1 = JSON.parse(f1['m.json']);
+  ok(mine.length === m1.nc + m1.nx + m1.nz, 'kept: ' + mine.length + ' files on the machine');
+  ok(![...disk.values()].some(b => { const t = Buffer.from(b).toString('latin1'); return t.includes('Zarbo') || t.includes('Chromium'); }) && !JSON.stringify([...gm]).includes(Kg), 'kept: nothing to read on the machine, no key');
+  // the words of the screen, whole and a letter wrong; what is said is not there
+  ok(A.G.mzGet('chromiumoverdrive') === 'Tăng tốc crôm' && A.G.mzGet(ctx.trKey('Blargon Settings')) === 'Cài đặt Blargon' && A.G.mzGet(ctx.trKey('Press L2 to aim the crossbow')) === 'Nhấn L2 để ngắm nỏ', 'screen words: there');
+  ok((A.G.mzNear('Chromlum Overdrive') || {}).vi === 'Tăng tốc crôm' && !A.G.mzNear('Money Car House') && !A.G.mzNear('Something Different'), 'screen words: a letter wrong');
+  ok(!A.G.mzGet(ctx.trKey(rows[1][2])), 'screen words: a line somebody says stays locked');
+  // another start: nothing fetched but the two small lists; a line, the next lines far ahead, and no trip
+  asked = []; const A2 = mkApp(); ok(await run(A2), 'again: ready'); ok(asked.every(u => /\/(i|m)\.json$/.test(u)), 'again: nothing fetched twice (' + asked.filter(u => !/json$/.test(u)).length + ')');
+  asked = []; const say = rows.filter(r => !/Zarbo/.test(r[2])); ok(await A2.G.goiLook(A2.S.tm, g, [say[30][2]], []), 'again: a line from the machine');
+  await wait(() => A2.loc.has('s|' + ctx.trKey(say[500][2]))); ok(say.slice(31, 500).every(r => A2.loc.has('s|' + ctx.trKey(r[2]))) && asked.length === 0, 'story: the next 470 lines open, no trip (' + asked.length + ')');
+  ok(A2.G.GS.win[ctx.trKey(say[60][2])] === 1, 'story: the nearest lines known');
+  // one line corrected, one added, one taken away: few files again, and the new words
+  const r2 = rows.map(r => r.slice()); r2[2501][3] = 'Câu đã sửa.'; r2.splice(4000, 1); r2.push([7000, 's', 'And a line nobody had before this day.', 'Câu mới.', '', '', 0]); ver = '2-2'; const f2 = put(g, Kg, '2-2', r2);
+  asked = []; const A3 = mkApp(); ok(await run(A3), 'changed: ready'); const again = asked.filter(u => !/json$/.test(u) && u.includes(gidOf(g))), m2 = JSON.parse(f2['m.json']);
+  ok(again.length <= 14 && again.length >= 3, 'changed: ' + again.length + ' of ' + (m2.nc + m2.nx + m2.nz) + ' files again');
+  ok([...disk.keys()].filter(k => k.startsWith(gidOf(g) + '|')).length === m2.nc + m2.nx + m2.nz, 'changed: the old files are gone');
+  await A3.G.goiLook(A3.S.tm, g, [rows[2501][2]], []); ok(A3.loc.get('s|' + ctx.trKey(rows[2501][2])) === 'Câu đã sửa.', 'changed: the corrected words');
+  const all = []; for (const r of r2.filter((_, i) => i % 37 === 0)) { const P = await A3.G.goiKey(g), at = await A3.G.goiFind(P, r[1], ctx.trKey(r[2])); if (!at) all.push(r[2]); } ok(!all.length, 'changed: every line found from the kept list (' + all.slice(0, 2) + ')');
+  // a file spoilt on the way is not kept; the older files (no m.json) still serve
+  const bad = Object.keys(net).find(u => u.includes('/2-2/c/5.bin')), sv = net[bad]; net[bad] = Buffer.alloc(sv.length); disk = new Map(); const A4 = mkApp(); await run(A4); ok(![...disk.values()].some(b => Buffer.from(b).equals(net[bad])), 'a spoilt file is not kept'); net[bad] = sv;
+}
+
 // 25/12/2026: only the games that changed are read from the store and made again (make)
 {
   const out = mkdtempSync(tmpdir() + '/goi-') + '/', st2 = { ...store, 'old game': mk(40, 5000, 5) }, K2 = { ...K, 'old game': '00112233445566778899aabbccddeeff' };
   let asked = []; const rowsOf = async G => { asked.push(G.g); return st2[G.g] || []; };
-  const gm = (g, n, v) => ({ g, n, v, k: K2[g] }), pathOf = (g, v) => out + gidOf(g) + '/' + v + '/';
+  const gm = (g, n, v) => ({ g, n, v, k: K2[g], s: SS(g) }), pathOf = (g, v) => out + gidOf(g) + '/' + v + '/';
   const A = [gm('gta vi', 3000, '7'), gm('zz nhan chung', 300, '7'), gm('old game', 40, '3'), gm('empty game', 0, '1')];
   const r1 = await make({ games: A, rowsOf, out, state: null, full: false });
   ok(asked.length === 4 && r1.sum.made.length === 3 && r1.sum.kept === 0 && r1.sum.rows === 3340, 'make: the first time every game is read');
-  const f0 = buildGame(K2['gta vi'], st2['gta vi']);
+  const f0 = buildGame(K2['gta vi'], st2['gta vi'], null, SS('gta vi'));
   ok(Object.keys(f0).every(p => readFileSync(pathOf('gta vi', '7') + p).equals(f0[p])) && r1.state.games['gta vi'].f === Object.keys(f0).length, 'make: the files on disk are the game\'s files');
   ok(!JSON.stringify(r1.state).includes(K2['gta vi']), 'make: no key in the state');
   // the same list again: nothing read, the files not touched
@@ -117,9 +162,9 @@ if (fails) console.log('app log: ' + JSON.stringify(logs.slice(0, 3)));
     [3, 'Yeah, go head.', 'Ừ, cứ làm đi.', 'Lucia', 'nu', ''], [4, "Okay. I'm done.", 'Rồi, em thôi.', 'Lucia', 'nu', 'mệt'],
     [5, 'Watch it, idiot!', 'Coi chừng, thằng ngu!', 'Người đi đường', 'nam', ''], [6, "Okay. I'm done.", 'Rồi, tao thôi.', 'Người đi đường', 'nam', '']];
   for (let i = 7; i <= 400; i++) TLR.push([i, 'Filler line ' + i + ' here.', 'Dòng ' + i + '.', i % 2 ? 'Jason' : '', '', '']);
-  const f = buildGame(K['gta vi'], store['gta vi'], TLR), ix = JSON.parse(f['i.json']);
+  const f = buildGame(K['gta vi'], store['gta vi'], TLR, SS('gta vi')), ix = JSON.parse(f['i.json']);
   ok(ix.nt === 4 && ix.tn === 400 && ix.nk === Math.ceil(397 / 128), 'tl: the script\'s files (' + JSON.stringify(ix) + ')');
-  ok(f['c/0.bin'].equals(buildGame(K['gta vi'], store['gta vi'])['c/0.bin']), 'tl: the lines\' own files stay the same');
+  ok(f['c/0.bin'].equals(buildGame(K['gta vi'], store['gta vi'], null, SS('gta vi'))['c/0.bin']), 'tl: the lines\' own files stay the same');
   for (const [p, b] of Object.entries(f)) site['https://hongsub-goi.nvhnhi96.workers.dev/' + gidOf('gta vi') + '/9/' + p] = b;
   const P = { k: K['gta vi'], base: 'https://hongsub-goi.nvhnhi96.workers.dev/' + gidOf('gta vi') + '/9/', nb: ix.nb, nc: ix.nc, nt: ix.nt };
   // an app that reads the script (goiChunk with a sub folder) reads it; an older app (no script code) still finds
@@ -138,7 +183,7 @@ if (fails) console.log('app log: ' + JSON.stringify(logs.slice(0, 3)));
   }
   // make(): a game that now has a script is made again; its files are counted
   const out = mkdtempSync(tmpdir() + '/goi-') + '/';
-  const g1 = { g: 'gta vi', n: 3000, v: '9', k: K['gta vi'] }, rowsOf = async () => store['gta vi'];
+  const g1 = { g: 'gta vi', n: 3000, v: '9', k: K['gta vi'], s: SS('gta vi') }, rowsOf = async () => store['gta vi'];
   const r1 = await make({ games: [g1], rowsOf, out, state: null, full: false });
   let asked = 0; const r2 = await make({ games: [{ ...g1, tl: 1 }], rowsOf, tlOf: async () => { asked++; return TLR; }, out, state: r1.state, full: false });
   ok(asked === 1 && r2.sum.made.length === 1 && r2.state.games['gta vi'].t === 400 && r2.state.games['gta vi'].f === Object.keys(f).length, 'tl: make, the script added');
