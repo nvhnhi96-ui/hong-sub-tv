@@ -15,7 +15,7 @@ def main():
     runs = get(api + '/actions/workflows/voicekho-sua31.yml/runs?per_page=60')['workflow_runs']
     # av 19.2.0 came out 01/01 00:36Z and broke every job that installed it (clips not made, job still green):
     # a job counts only if it started before that, or if its run came after the fix
-    CUT, FIX = '2027-01-01T00:32:00Z', '2027-01-01T03:15:00Z'
+    CUT, FIX = '2027-01-01T00:32:00Z', '2027-01-01T03:13:00Z'
     mine, others = None, []
     for r in runs:
         if r['created_at'] < '2026-12-31T14:00:00Z': continue          # stage B began 31/12 14:00Z
