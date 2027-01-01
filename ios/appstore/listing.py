@@ -535,6 +535,31 @@ def do_khach_1299():
     do_xem_khach()
 
 
+def do_khach_1310():
+    """01/01/2027 07:29 (Nhi: "LÊN BẢNG CHÍNH"): build 1310 (= release 1.0.875: buttons stay uncovered, tabs are wiped clean, TV colours for each colour of ground,
+    the hint about "Tắt màn") to the customers' TestFlight group. Only this build and this group; the App Store version stays as it is"""
+    want = '1310'
+    g = [g for g in call('GET', '/v1/apps/%s/betaGroups' % APP, params={'limit': 50})['data'] if g['attributes']['name'] == M['testflight']['group']]
+    b = call('GET', '/v1/builds', params={'filter[app]': APP, 'filter[version]': want, 'limit': 1})['data'][0]
+    if len(g) != 1 or b['attributes']['version'] != want or b['attributes']['processingState'] != 'VALID':
+        raise RuntimeError('khong dung nhom hoac ban')
+    vi = 'Bản mới: trang hướng dẫn phím không còn che hay lem nút bấm. Tab menu đang chọn giữ đúng màu, hết sót chữ Anh. Chỉnh màu chữ trên TV nhớ riêng từng màu nền. Quay lại app giữa lúc chơi sẽ có lời nhắc dùng Tắt màn để vẫn dịch.'
+    en = 'Pages with controller buttons: the buttons stay clear and the words beside them are translated. Menu tabs keep their colours, no English left behind. TV colours are kept for each colour of background. A hint shows how to turn the screen off and go on translating.'
+    for loc, t in (('vi', vi), ('en-US', en)):
+        try:
+            upsert('/v1/builds/%s/betaBuildLocalizations' % b['id'], 'betaBuildLocalizations', 'build', 'builds', b['id'], {'locale': loc, 'whatsNew': t}, match={'locale': loc})
+        except Exception as e:
+            print('   ghi chu', loc, 'bo qua', e)
+    call('POST', '/v1/betaGroups/%s/relationships/builds' % g[0]['id'], {'data': [{'type': 'builds', 'id': b['id']}]})
+    try:
+        call('POST', '/v1/betaAppReviewSubmissions', {'data': {'type': 'betaAppReviewSubmissions', 'relationships': {'build': {'data': {'type': 'builds', 'id': b['id']}}}}})
+    except Exception as e:
+        print('   Apple da xem roi, khong can gui lai', e)
+    s = call('GET', '/v1/builds/%s/buildBetaDetail' % b['id'])['data']['attributes']
+    print('   BAN', want, json.dumps(s))
+    do_xem_khach()
+
+
 def do_khach_1305():
     """31/12/2026 19:31 (Nhi: "lên nhốm chính"): build 1305 (= release 1.0.873: long lines stay, menus of every colour, the names of the speakers, key boxes)
     to the customers' TestFlight group. Only this build and this group; the App Store version stays as it is"""
