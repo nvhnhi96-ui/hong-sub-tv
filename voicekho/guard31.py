@@ -1,11 +1,16 @@
 """Stage B parts can be taken by more than one run (31/12): before a part starts, look at this workflow's other runs.
 If another job on the same part finished well, or is running (phase 2: running and started first), skip this part.
 Reads job names and states only."""
-import json, os, sys, urllib.request
+import json, os, sys, time, urllib.request
 
 def get(url):
-    r = urllib.request.Request(url, headers={'Authorization': 'Bearer ' + os.environ['GH_TOKEN'], 'Accept': 'application/vnd.github+json'})
-    return json.load(urllib.request.urlopen(r, timeout=60))
+    for k in range(6):  # GitHub gave a 502 once (01/01 04:50Z): retry before giving up
+        try:
+            r = urllib.request.Request(url, headers={'Authorization': 'Bearer ' + os.environ['GH_TOKEN'], 'Accept': 'application/vnd.github+json'})
+            return json.load(urllib.request.urlopen(r, timeout=60))
+        except Exception as e:
+            print('guard retry', k, str(e)[:100]); time.sleep(10 * (k + 1))
+    raise SystemExit('guard: GitHub API unreachable')
 
 def main():
     phase, p, n = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
