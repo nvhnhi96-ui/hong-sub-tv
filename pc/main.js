@@ -1283,6 +1283,12 @@ function setupIpc() {
       return { ok: true, id, mime, b64: buf.toString('base64'), bytes: buf.length, dur: wavDur(buf, mime), bk: (r && r.bk) || 1 };
     } catch (err) { return { ok: false, err: String(err && err.message || err) }; }
   });
+  ipcMain.handle('voice-put', (e, b64, mime) => {
+    try {
+      const buf = Buffer.from(String(b64 || ''), 'base64'); if (buf.length < 200 || buf.length > 6e6 || !lgApi || !lgApi.clipPut) return '';
+      return lgApi.clipPut(buf, /^audio\/[\w.+-]{1,20}$/.test(String(mime || '')) ? String(mime) : 'audio/mpeg');
+    } catch (err) { return ''; }
+  });
   /* Android TV: the clip goes to the TV in the message itself (the TV may not reach this computer through Windows Firewall) */
   ipcMain.handle('tv-say', (e, ip, msg) => tvHttp(ip, '/sub', msg));
   /* this computer on the home network: the IP the TVs need, and the port Hóng Sub answers them on */

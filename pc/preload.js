@@ -343,6 +343,8 @@ const api = {
   },
   netInfo: (tvIp) => ipcRenderer.invoke('net-info', tvIp || ''),
   voiceClip: (text, voice) => ipcRenderer.invoke('voice-clip', text, voice),
+  /* a clip that is already made (the shared voice store), for the LG / Samsung TV to fetch from this computer: its number */
+  voicePut: (b64, mime) => ipcRenderer.invoke('voice-put', b64, mime),
   /* play a clip made by voiceClip here too (same queue as the subtitles read aloud) */
   playClip: (clip, rate, pitch, queue, fit) => {
     if (!clip || !clip.b64) return;
