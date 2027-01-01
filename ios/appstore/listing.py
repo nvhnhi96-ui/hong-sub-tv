@@ -535,6 +535,30 @@ def do_khach_1299():
     do_xem_khach()
 
 
+def do_khach_1312():
+    """01/01/2027 20:26 (Nhi: "sửa ... rồi đưa lên bảng chính luôn"): build 1312 (= release 1.0.881) to the customers' TestFlight group. Only this build and this group; the App Store version stays as it is"""
+    want = '1312'
+    g = [g for g in call('GET', '/v1/apps/%s/betaGroups' % APP, params={'limit': 50})['data'] if g['attributes']['name'] == M['testflight']['group']]
+    b = call('GET', '/v1/builds', params={'filter[app]': APP, 'filter[version]': want, 'limit': 1})['data'][0]
+    if len(g) != 1 or b['attributes']['version'] != want or b['attributes']['processingState'] != 'VALID':
+        raise RuntimeError('khong dung nhom hoac ban')
+    vi = 'Bản mới: che hết chữ gốc ở nhiều kiểu chữ hơn. Câu dịch của shop luôn được ưu tiên, không lấy lại câu cũ máy đã nhớ. Màn đang chơi có ô Tắt tiếng game, nút Báo sai nằm ngay trên câu dịch. Tin nhắn điện thoại trong GTA VI rõ hơn.'
+    en = 'The English is fully covered in more kinds of lettering. The reviewed translations always come first. The play screen has a switch for the sound of the game, and a report button on each translated line. Clearer phone messages in GTA VI.'
+    for loc, t in (('vi', vi), ('en-US', en)):
+        try:
+            upsert('/v1/builds/%s/betaBuildLocalizations' % b['id'], 'betaBuildLocalizations', 'build', 'builds', b['id'], {'locale': loc, 'whatsNew': t}, match={'locale': loc})
+        except Exception as e:
+            print('   ghi chu', loc, 'bo qua', e)
+    call('POST', '/v1/betaGroups/%s/relationships/builds' % g[0]['id'], {'data': [{'type': 'builds', 'id': b['id']}]})
+    try:
+        call('POST', '/v1/betaAppReviewSubmissions', {'data': {'type': 'betaAppReviewSubmissions', 'relationships': {'build': {'data': {'type': 'builds', 'id': b['id']}}}}})
+    except Exception as e:
+        print('   Apple da xem roi, khong can gui lai', e)
+    s = call('GET', '/v1/builds/%s/buildBetaDetail' % b['id'])['data']['attributes']
+    print('   BAN', want, json.dumps(s))
+    do_xem_khach()
+
+
 def do_khach_1311():
     """01/01/2027 17:20 (Nhi: "lên bảng chính"): build 1311 (= release 1.0.878: more of the screen translated, in the right place and at the size of the game's letters)
     to the customers' TestFlight group. Only this build and this group; the App Store version stays as it is"""
