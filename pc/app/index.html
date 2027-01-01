@@ -5795,7 +5795,7 @@ function zPrompt(z,text){
 }
 function zKey(text){ return gameKey($('hsGame').value)+'|'+norm(text); }
 function zCache(k,v){ S.zcache[k]=v; var ks=Object.keys(S.zcache); if(ks.length>250) delete S.zcache[ks[0]]; save('zcache',S.zcache); }
-function tmZv(k,en){ var v=S.tm.zmap[k]; if(v&&!creditPair(en,v)) return v; var m=tmE(S.tm,k); if(m&&!creditPair(m.en,m.vi)) return m.vi; var c=S.tmc&&S.tmc[k]; return c&&!creditPair(en,c)?c:''; }
+function tmZv(k,en){ var v=S.tm.zmap[k], mv=!v||!(S.tm.zlk&&S.tm.zlk[k])?mzGet(k):''; if(mv) return mv;   /* 02/01/2027: the shop's own label, from the game's files on this machine */ if(v&&!creditPair(en,v)) return v; var m=tmE(S.tm,k); if(m&&!creditPair(m.en,m.vi)) return m.vi; var c=S.tmc&&S.tmc[k]; return c&&!creditPair(en,c)?c:''; }
 /* the labels shared in 3 games or more ("Continue", "Back", "Options"): kept on this machine, fetched again once a day */
 S.tmc=null;
 async function tmcLoad(){
@@ -5825,7 +5825,7 @@ function tmZone0(text){
   if(e) return e;
   var L=lblNum(text); if(L){ var tv=tmZv(trKey(L.t),L.t); if(tv){ var nv=lblNumVi(L,tv); if(nv) return nv; } }
   var lines=String(text).split('\n').filter(function(l){ return l.trim(); });
-  if(lines.length<2) { var f=tmFind(text); return f?f.vi:''; }
+  if(lines.length<2) { var f=tmFind(text); if(f) return f.vi; var mn=mzNear(text); return mn?mn.vi:''; }
   var out=[];
   for(var i=0;i<lines.length;i++){ var kk=trKey(lines[i]), h=glossExact(lines[i])||tmZv(kk,lines[i]); if(!h){ var f2=tmFind(lines[i]); h=f2&&f2.vi; } if(!h){ out=null; break; } out.push(h); }
   if(out) return oneEach(out).join('\n');
@@ -10822,7 +10822,7 @@ function khoHit(g,en){ if(!g||String(en||'').trim().split(/\s+/).length<4) retur
    player's settings, and the ones coming next with them. In such a game the store's line shows as it is (khoAsIs) and
    nothing is checked ahead (tmAhead); only a match too far from the text read is still rewritten */
 function khoWhole(){ try{ var g=S.tm&&S.tm.g; return !!g&&String(S.ka.na[g]||'').indexOf('s')>=0; }catch(e){ return false; } }
-function khoAsIs(r){ return !!r&&khoWhole()&&!(r._fz&&r._fz<0.85)&&!(r._parts&&!(r._pz>=0.85)); }
+function khoAsIs(r){ return !!r&&khoWhole()&&!(r._fz&&r._fz<0.85&&!r._win)&&!(r._parts&&!(r._pz>=0.85)); }
 /* the same day: a text that surely lost its beginning ("ed weapons.") is read again longer (2.5 s, not 1.2) before the
    AI; a whole line keeps its 1.2 s. "...and then" and "iFruit" are not cut */
 function cutHead(t){ return /^[a-zà-ỹ](?![A-Z])/.test(String(t||'').trim()); }
@@ -10847,7 +10847,7 @@ function khoNoAi(kind){
    lines and the players' lines). A game the shop changed today is left to the server until its new files are made. */
 var GOI='https://hongsub-goi.nvhnhi96.workers.dev/', GOI_SH='zz nhan chung';
 function goiWait(){ var L=GS.ms.slice().sort(function(a,b){ return a-b; }); return L.length>=3&&L[L.length>>1]>300?120:250; }
-var GS={key:{},bk:{},ck:{},put:{},row:{},n:0,ms:[],off:0};
+var GS={key:{},bk:{},ck:{},put:{},row:{},n:0,ms:[],off:0,P:{},win:{},dp:{},st:null};
 var GOI_RX=null; try{ GOI_RX={name:/^([A-Z][A-Za-z0-9' .\-]{1,24}):\s+([\s\S]{4,})$/,sent:new RegExp('(?<=[.!?…。！？])\\s+(?=[A-Z"\'“(¿¡]|$)')}; }catch(e){ GOI_RX=null; }
 function goiOk(){ return !GS.off&&!!GOI_RX&&typeof DecompressionStream!=='undefined'&&typeof TextEncoder!=='undefined'&&typeof Blob!=='undefined'&&typeof Response!=='undefined'; }
 function goiH53(str){
@@ -10884,21 +10884,100 @@ function goiKey(g){
   var e=GS.key[g]; if(e&&Date.now()-e.t<600000) return e.p;
   var p=fetch(KHO+'gk',{method:'POST',body:JSON.stringify({g:g,dev:vipDev(),kt:khoKt()||undefined})}).then(function(r){ return r.ok?r.json():null; })
     .then(function(d){ if(!d||!d.k||!d.p) return null; if(d.na) S.ka.na[g]=String(d.na); var base=GOI+d.p;
-      return goiGet(base+'i.json',1).then(function(ix){ return ix&&ix.nb?{k:d.k,base:base,nb:ix.nb,nc:ix.nc}:null; }); })
+      if(GS.P[base]&&GS.P[base].k===d.k) return GS.P[base];
+      return goiGet(base+'i.json',1).then(function(ix){ return ix&&ix.nb?(GS.P[base]={k:d.k,base:base,nb:ix.nb,nc:ix.nc,f2:ix.nx||0,gid:String(d.p).split('/')[0],m:null,have:{},xb:{},sy:0}):null; }); })
     .catch(function(){ return null; });
   GS.key[g]={t:Date.now(),p:p}; return p;
 }
 function goiBucket(P,i){ var u=P.base+'b/'+i+'.bin';
   if(!GS.bk[u]){ if(Object.keys(GS.bk).length>3000) GS.bk={}; GS.bk[u]=goiGet(u).then(function(b){ return new Uint8Array(b); }).catch(function(e){ delete GS.bk[u]; throw e; }); }
   return GS.bk[u]; }
+/* ---------- 02/01/2027 (shop: "làm cái này"): 1. "Tải sẵn ở nền toàn bộ file câu đang khoá của game vừa nhận ra. File giữ lại trên máy, khi kho cập nhật chỉ tải lại phần thay đổi. File vẫn khoá nên trong máy không có gì đọc được"
+   ----------
+   The files of the game played (goi/build.mjs: c/ the lines, x/ their list, z/ the words of the screen) are fetched behind the play and kept on this machine as they come, locked: the game's key is never written here, and a line opens only with its own English
+   words. m.json says what each file is (the first 6 bytes of its SHA-256): a file already here is not fetched again, a file the store no longer has is deleted. The list and the words of the screen come first; the lines only once the game is sure (two real lines of it
+   were found), not on a phone's mobile data. */
+function goiDb(){ return GS.dbP||(GS.dbP=new Promise(function(ok){ try{ var q=indexedDB.open('hongsub-goi',1); q.onupgradeneeded=function(){ q.result.createObjectStore('f'); q.result.createObjectStore('g'); }; q.onsuccess=function(){ ok(q.result); }; q.onerror=q.onblocked=function(){ ok(null); }; }catch(e){ ok(null); } })); }
+function goiTx(w,store,fn){ return goiDb().then(function(db){ if(!db) return null; return new Promise(function(ok){ try{ var tx=db.transaction(store,w?'readwrite':'readonly'), q=fn(tx.objectStore(store)); if(w){ tx.oncomplete=function(){ ok(true); }; tx.onerror=tx.onabort=function(){ ok(false); }; } else { q.onsuccess=function(){ ok(q.result); }; q.onerror=function(){ ok(null); }; } }catch(e){ ok(null); } }); }); }
+function goiSt(){ return GS.st||(GS.st={
+  keys:function(gid){ return goiTx(0,'f',function(o){ return o.getAllKeys(IDBKeyRange.bound(gid+'|',gid+'|~')); }); },
+  get:function(k){ return goiTx(0,'f',function(o){ return o.get(k); }); },
+  put:function(L){ return goiTx(1,'f',function(o){ L.forEach(function(x){ o.put(x[1],x[0]); }); }); },
+  del:function(L){ return goiTx(1,'f',function(o){ L.forEach(function(k){ o.delete(k); }); }); },
+  games:function(){ return goiTx(0,'g',function(o){ return o.getAll(); }); },
+  game:function(gid,v){ return goiTx(1,'g',function(o){ if(v) o.put(v,gid); else o.delete(gid); }); } }); }
+function goiB64(t){ var b=atob(String(t||'')), a=new Uint8Array(b.length); for(var i=0;i<a.length;i++) a[i]=b.charCodeAt(i); return a; }
+function goiHx(a,i){ var t=''; for(var q=i*6;q<i*6+6;q++) t+=(a[q]<16?'0':'')+a[q].toString(16); return t; }
+/* the list of the files' words, and which of them are here (null: files made the older way) */
+function goiMan(P){ return P.mp||(P.mp=(P.f2?goiGet(P.base+'m.json',1):Promise.resolve(null)).then(function(d){ if(!d||d.f!==2) return null;
+    return Promise.resolve(goiSt().keys(P.gid)).catch(function(){ return null; }).then(function(L){ (L||[]).forEach(function(k){ P.have[String(k).split('|')[1]]=1; }); return P.m={nc:d.nc,ns:d.ns,nx:d.nx,nz:d.nz,c:goiB64(d.ch),k:goiB64(d.ck),x:goiB64(d.xh),z:goiB64(d.zh)}; }); })
+  .catch(function(){ P.mp=null; return null; })); }
+/* one file (t: c, x or z): from this machine, else fetched, checked and kept */
+function goiBytes(P,t,i){ var u=P.base+t+'/'+i+'.bin'; if(!P.m) return goiGet(u).then(function(b){ return new Uint8Array(b); });
+  var h=goiHx(P.m[t],i), k=P.gid+'|'+h, right=function(a){ return goiHx(goiSha(a),0)===h; };
+  return (P.have[h]?Promise.resolve(goiSt().get(k)).catch(function(){ return null; }):Promise.resolve(null)).then(function(v){ var a=v?new Uint8Array(v):null; if(a&&a.length) return a; delete P.have[h];
+    return goiGet(u).then(function(b){ var n=new Uint8Array(b); if(right(n)) return n;
+        return fetch(u,{cache:'reload'}).then(function(r){ if(!r.ok) throw new Error('goi '+r.status); return r.arrayBuffer(); }).then(function(b2){ var n2=new Uint8Array(b2); if(!right(n2)) throw new Error('goi file'); return n2; }); })
+      .then(function(n){ GS.got=(GS.got||0)+n.length; (GS.pq||(GS.pq=[])).push([k,n.slice().buffer,h,P]); if(GS.pq.length>=20) goiKeep(); else if(!GS.pt) GS.pt=setTimeout(goiKeep,1500); return n; }); }); }
+function goiKeep(){ if(GS.pt){ clearTimeout(GS.pt); GS.pt=0; } var L=GS.pq||[]; GS.pq=[]; if(!L.length) return Promise.resolve(); return Promise.resolve(goiSt().put(L.map(function(x){ return [x[0],x[1]]; }))).then(function(v){ if(v) L.forEach(function(x){ x[3].have[x[2]]=1; }); else GS.full=1; }).catch(function(){ GS.full=1; }); }   /* full: this machine has no room (or keeps nothing): used from the net as before */
+function goiSure(g){ return (S.ka.hitL[g]||[]).length>=2; }
+/* asked every 15 s of play: what is still to fetch */
+function goiWarm(g){ if(!g||!goiOk()) return; var cn=navigator.connection; if(cn&&(cn.saveData||cn.type==='cellular')) return;
+  Promise.all([goiKey(g),goiKey(GOI_SH)]).then(function(PP){ var P=PP[0], Q=PP[1]; if(!P||P.sy===1||P.sy===3) return; if(!P.f2) return goiWarmB(g); if(P.sy===2&&!goiSure(g)) return;
+    var s0=P.sy; P.sy=1; return Promise.all([goiMan(P),Q?goiMan(Q):null]).then(function(mm){ if(!mm[0]){ P.sy=0; return; } return s0===2?goiAll(g,P):goiFirst(g,P,Q); }).catch(function(){ P.sy=s0; }); }).catch(function(){}); }
+function goiRun(L,n,fn){ var i=0, bad=0, one=function(){ if(i>=L.length||bad>5) return Promise.resolve(); var x=L[i++]; return fn(x).catch(function(){ bad++; }).then(function(){ return new Promise(function(ok){ later(ok,PH||IOS?90:15); }); }).then(one); }, W=[]; while(n-->0) W.push(one()); return Promise.all(W).then(function(){ return bad; }); }
+/* first the words of the screen (point 3), then the list of the lines */
+function goiFirst(g,P,Q){ var my=S.tm, t0=Date.now(); return goiMenu(g,P,Q).then(function(){ var L=[]; [P,Q&&Q.m?Q:null].forEach(function(R){ if(!R) return; for(var i=0;i<R.m.nx;i++) if(!R.have[goiHx(R.m.x,i)]) L.push([R,'x',i]); if(R===Q&&R.m.nc<1500) for(i=0;i<R.m.nc;i++) if(!R.have[goiHx(R.m.c,i)]) L.push([R,'c',i]); }); return goiRun(L,3,function(x){ return goiBytes(x[0],x[1],x[2]); }); }).then(function(bad){ P.sy=bad?0:2; if(!bad) return goiKeep().then(function(){ return goiOldQ(Q); }); }); }
+/* then every line of the game */
+function goiAll(g,P){ var t0=Date.now(), g0=GS.got||0, L=[], i, need={}, st=goiSt(), a=Math.max(0,P.at||0); ['x','z'].forEach(function(t){ for(var q=0;q<P.m['n'+t];q++) need[goiHx(P.m[t],q)]=1; });
+  for(i=0;i<P.m.nc;i++){ var c=(i+a)%P.m.nc, h=goiHx(P.m.c,c); need[h]=1; if(!P.have[h]) L.push(c); }   /* from where the player is */
+  var n=L.length; if(n) log('kho dịch chung: đang tải ở nền '+n+'/'+P.m.nc+' phần câu (còn khoá) của game về máy');
+  return goiRun(L,PH||IOS?3:5,function(c){ if(GS.full||!S.tm||S.tm.g!==g) return Promise.resolve(); return goiBytes(P,'c',c); }).then(function(bad){ return goiKeep().then(function(){
+    if(!S.tm||S.tm.g!==g){ P.sy=2; return; } if(bad>5){ P.sy=2; return; } P.sy=3;
+    return Promise.resolve(st.keys(P.gid)).then(function(K){ var old=(K||[]).filter(function(k){ return !need[String(k).split('|')[1]]; }); return (old.length?st.del(old):Promise.resolve()).then(function(){ old.forEach(function(k){ delete P.have[String(k).split('|')[1]]; }); return old.length; }); }).then(function(gone){
+      var mb=((GS.got||0)-g0)/1048576; log('kho dịch chung: '+(GS.full?'máy không còn chỗ giữ file, câu vẫn lấy qua mạng như trước':'đã giữ sẵn trong máy toàn bộ câu của game ('+(P.m.nc+P.m.nx+P.m.nz)+' file còn khoá'+(n?', vừa tải '+n+' file, '+mb.toFixed(1)+' MB, '+Math.round((Date.now()-t0)/1000)+' giây':', không có gì phải tải lại')+(gone?', bỏ '+gone+' file cũ':'')+')'));
+      return goiRoom(P); }); }); }); }
+/* the shared labels: their old files */
+function goiOldQ(Q){ if(!Q||!Q.m||Q.old) return Promise.resolve(); Q.old=1; var need={}; ['c','x','z'].forEach(function(t){ for(var q=0;q<Q.m['n'+t];q++) need[goiHx(Q.m[t],q)]=1; }); return Promise.resolve(goiSt().keys(Q.gid)).then(function(K){ var old=(K||[]).filter(function(k){ return !need[String(k).split('|')[1]]; }); return old.length?goiSt().del(old):0; }).catch(function(){}); }
+/* the games played longest ago give their room back: 6 games (a phone: 3) */
+function goiRoom(P){ var st=goiSt(); if(GS.full) return; return Promise.resolve(st.game(P.gid,{gid:P.gid,at:Date.now()})).then(function(){ return st.games(); }).then(function(L){ L=(L||[]).filter(function(x){ return x&&x.gid; }).sort(function(a,b){ return b.at-a.at; }).slice(PH||IOS?3:6);
+    return L.reduce(function(p,x){ return p.then(function(){ return st.keys(x.gid); }).then(function(K){ return K&&K.length?st.del(K):0; }).then(function(){ return st.game(x.gid,null); }); },Promise.resolve()); }).catch(function(){}); }
+/* 3. "Chữ menu sẽ tra và dò gần đúng ngay trong máy": the words of the screen of this game (and of every game) opened in the page's memory with the game's key (never written out): a label is found here at once, and one read with a letter wrong too. S.tm.mz:
+   ix key -> place, v the Vietnamese */
+function goiMenu(g,P,Q){ var my=S.tm, mz={g:g,ix:new Map(),k:[],v:[],by:null,at:P.base}, t0=Date.now();
+  var add=function(R){ return function(i){ return goiBytes(R,'z',i).then(function(b){ var key=goiSha(goiCat(goiU8(R.k+'|zf|'),b.subarray(0,16))).slice(0,16), a=b.slice(16), s=goiStream(key,a.length); for(var q=0;q<a.length;q++) a[q]^=s[q]; return new Response(new Blob([a]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text(); })
+      .then(function(t){ JSON.parse(t).forEach(function(r){ var k=trKey(r[1]); if(k.length<2||!r[2]||mz.ix.has(k)) return; mz.ix.set(k,mz.v.length); mz.k.push(k); mz.v.push(r[2]); }); }); }; };
+  var nums=function(n){ var L=[]; for(var i=0;i<n;i++) L.push(i); return L; };
+  return goiRun(nums(P.m.nz),2,add(P)).then(function(bad){ return Q&&Q.m?goiRun(nums(Q.m.nz),2,add(Q)).then(function(){ return bad; }):bad; }).then(function(bad){ if(S.tm!==my||!mz.v.length) return; my.mz=mz; try{ FSK.clear(); }catch(e){} log('kho dịch chung: '+mz.v.length+' chữ menu, nhãn của game có sẵn trong máy ('+(Date.now()-t0)+'ms'+(bad?', thiếu '+bad+' phần':'')+')'); }); }
+function goiCat(a,b){ var o=new Uint8Array(a.length+b.length); o.set(a); o.set(b,a.length); return o; }
+function mzGet(k){ var M=S.tm&&S.tm.mz; if(!M) return ''; var i=M.ix.get(k); return i==null?'':M.v[i]; }
+/* the label of this game a text read a letter or two wrong is: only a text with a word that is no word, and only when no other label is as near with other Vietnamese */
+function mzMask(k){ var m=0; for(var i=0;i<k.length;i++){ var c=k.charCodeAt(i); m|=1<<(c>=97&&c<=122?c-97:26+c%6); } return m; }
+function mzNear(en){ var M=S.tm&&S.tm.mz, t=String(en||'').trim(); if(!M||!t||t.indexOf('\n')>=0) return null; var k=trKey(t), n=k.length; if(n<6||n>90) return null;
+  if(M.nc&&M.nc.has(k)) return M.nc.get(k);
+  var ws=t.split(/\s+/); if(ws.every(function(w){ var x=w.toLowerCase().replace(/[^a-z']/g,''); return !x||dictHas(x)||dictHas(x.replace(/'?s$/,'')); })) return null;   /* real words: another label, not a misreading */
+  if(!M.by){ M.by={}; M.mk=new Int32Array(M.k.length); M.k.forEach(function(s,i){ M.mk[i]=mzMask(s); (M.by[s.length]||(M.by[s.length]=[])).push(i); }); M.nc=new Map(); }
+  var mx=n<10?1:n<18?2:Math.min(6,Math.floor(n*0.12)), mk=mzMask(k), best=-1, bd=99, vi2=0;
+  for(var L=n-mx;L<=n+mx;L++){ var B=M.by[L]; if(!B) continue; for(var q=0;q<B.length;q++){ var i=B[q], x=M.mk[i]^mk, c=0; while(x){ x&=x-1; c++; } if(c>mx*2) continue; var d=fsLev(k,M.k[i],Math.min(mx,bd)); if(d<0) continue; if(d<bd){ bd=d; best=i; vi2=0; } else if(d===bd&&M.v[i]!==M.v[best]) vi2=1; } }
+  var r=best>=0&&!vi2?{k:M.k[best],vi:M.v[best]}:null; if(M.nc.size>3000) M.nc.clear(); M.nc.set(k,r); return r; }
 /* 30/12/2026 (shop: "có cảm giác câu tiếng Việt nó delay"): every line not met before cost two trips, the list it is in and then the lines themselves, 0.15 s and more. The lists of the game played (31 bytes a line, nothing readable in them) are fetched
    in the background once the play has begun, a few at a time, and kept by the browser: only the second trip is left, and a line the files do not have is known at once and asked of the server without waiting. Not on a phone's mobile data */
-function goiWarm(g){ if(!g||!goiOk()||GS.wm===g) return; var cn=navigator.connection; if(cn&&(cn.saveData||cn.type==='cellular')) return; GS.wm=g; goiKey(g).then(function(P){ if(!P||!(P.nb>0)||P.nb>1200){ if(!P) GS.wm=''; return; } var i=0, bad=0, t0=Date.now(), one=function(){ if(GS.wm!==g||i>=P.nb||bad>5) return Promise.resolve(); var q=i++; return goiBucket(P,q).catch(function(){ bad++; }).then(function(){ return new Promise(function(ok){ later(ok,PH||IOS?120:30); }); }).then(one); };
+function goiWarmB(g){ if(GS.wm===g) return; GS.wm=g; goiKey(g).then(function(P){ if(!P||!(P.nb>0)||P.nb>1200){ if(!P) GS.wm=''; return; } var i=0, bad=0, t0=Date.now(), one=function(){ if(GS.wm!==g||i>=P.nb||bad>5) return Promise.resolve(); var q=i++; return goiBucket(P,q).catch(function(){ bad++; }).then(function(){ return new Promise(function(ok){ later(ok,PH||IOS?120:30); }); }).then(one); };
     return Promise.all([one(),one(),one()]).then(function(){ if(bad>5) GS.wm=''; else if(GS.wm===g) log('kho dịch chung: mục lục của game đã có sẵn trong máy ('+P.nb+' phần, '+Math.round((Date.now()-t0)/1000)+' giây)'); }); }).catch(function(){ GS.wm=''; }); }
 /* where the line (kind, key) is: {c: chunk, pos, key: the chunk's key} or null */
 function goiFind(P,kind,ck){
   if(!P||!ck||ck.length<2) return Promise.resolve(null);
   var h=goiH53(kind+'|'+ck), hb=[], x=h; for(var q=6;q>=0;q--){ hb[q]=x%256; x=Math.floor(x/256); }
+  /* 02/01/2027: the list kept on this machine (x/), when its part is here: no trip at all */
+  var xi=P.m?h%P.m.nx:-1; if(xi>=0&&(P.xb[xi]||P.have[goiHx(P.m.x,xi)])) return (P.xb[xi]||(P.xb[xi]=goiBytes(P,'x',xi).catch(function(e){ delete P.xb[xi]; throw e; }))).then(function(B){
+    var lo=0, hi=B.length/31-1;
+    while(lo<=hi){ var m=(lo+hi)>>1, c=0; for(var q=0;q<7&&!c;q++) c=B[m*31+q]-hb[q];
+      if(c===0){ var lk=goiSha(goiU8(P.k+'|x|'+kind+'|'+ck)), pl=new Uint8Array(24); for(var j=0;j<24;j++) pl[j]=B[m*31+7+j]^lk[j];
+        if(pl[21]!==72||pl[22]!==83||pl[23]!==50) return null; var n=pl[0]*16777216+(pl[1]<<16)+(pl[2]<<8)+pl[3]; if(n>=P.m.nc) return null;
+        var t=goiSha(goiCat(pl.subarray(5,21),P.m.c.subarray(n*6,n*6+6))), key=new Uint8Array(16); for(j=0;j<16;j++) key[j]=P.m.k[n*16+j]^t[j];
+        return {c:n,pos:pl[4],key:key}; }
+      if(c<0) lo=m+1; else hi=m-1; }
+    return null; });
   return goiBucket(P,h%P.nb).then(function(B){
     var lo=0, hi=B.length/31-1;
     while(lo<=hi){ var m=(lo+hi)>>1, c=0; for(var q=0;q<7&&!c;q++) c=B[m*31+q]-hb[q];
@@ -10909,23 +10988,27 @@ function goiFind(P,kind,ck){
     return null; });
 }
 function goiChunk(P,c,key){ var u=P.base+'c/'+c+'.bin';
-  if(!GS.ck[u]){ if(Object.keys(GS.ck).length>600){ GS.ck={}; GS.put={}; }
-    GS.ck[u]=goiGet(u).then(function(b){ var a=new Uint8Array(b), s=goiStream(key,a.length); for(var i=0;i<a.length;i++) a[i]^=s[i];
+  if(!GS.ck[u]){ if(Object.keys(GS.ck).length>600){ GS.ck={}; GS.put={}; GS.dp={}; }
+    GS.ck[u]=goiBytes(P,'c',c).then(function(b){ var a=b.slice(), s=goiStream(key,a.length); for(var i=0;i<a.length;i++) a[i]^=s[i];
       return new Response(new Blob([a]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text(); })
       .then(function(t){ return JSON.parse(t); }).catch(function(e){ delete GS.ck[u]; throw e; }); }
   return GS.ck[u]; }
 /* a chunk's lines go into this game's lines in memory, as the server's do (once a chunk) */
 function goiPut(my,g,P,c,d){
   var u=P.base+'c/'+c; if(GS.put[u]===my||S.tm!==my) return 0; GS.put[u]=my; var n0=my.n;
-  (d.r||[]).forEach(function(r){ tmPutLocal(r[1],r[2],r[3],r[4],r[5],r[6],1); if(r[1]==='s') GS.row[g+'|'+trKey(r[2])]={P:P,nx:d.nx}; });
+  (d.r||[]).forEach(function(r){ tmPutLocal(r[1],r[2],r[3],r[4],r[5],r[6],1); if(r[1]==='s') GS.row[g+'|'+trKey(r[2])]={P:P,c:c,nx:d.nx}; });
   if(Object.keys(GS.row).length>60000) GS.row={};
   return my.n-n0;
 }
-/* the lines after this line, when they are not here yet (the player goes through the story) */
-function goiAhead(my,g,k){
-  var e=GS.row[g+'|'+k]; if(!e) return false; if(!e.nx) return true;
-  var c=e.nx[0], key=goiHex(e.nx[1]); goiChunk(e.P,c,key).then(function(d){ if(goiPut(my,g,e.P,c,d)) try{ FSK.clear(); }catch(x){} }).catch(function(){}); return true;
-}
+/* the lines after this line, when they are not here yet (the player goes through the story).
+   02/01/2027, 2. "Mở trước theo mạch truyện. Chìa của file sau nằm trong file trước, nên từ câu đang đứng app mở luôn các file kế tiếp trong bộ nhớ, không đợi tới lúc gặp. Câu thoại kế tiếp sẽ hiện ngay dù đọc lệch một chữ, không cần mạng": with the files on this
+   machine the next 6 files (about 700 lines) are opened, one after the other; GS.win: the lines of the nearest 3, where a line read a little wrong is taken at once (tmFind1) */
+function goiAhead(my,g,k){ var e=GS.row[g+'|'+k]; if(!e) return false; e.P.at=e.c; if(!e.nx) return true; goiDeep(my,g,e.P,e.c,e.nx); return true; }
+function goiDeep(my,g,P,c0,nx){ var id=P.base+c0; if(GS.dp.my===my&&GS.dp.id===id) return; GS.dp={my:my,id:id}; var win={}, n=0, left=P.m?6:1, d0=GS.ck[P.base+'c/'+c0+'.bin'];
+  var see=function(d){ d.r.forEach(function(r){ if(r[1]==='s'){ var k=trKey(r[2]); if(k.length>=10) win[k]=1; } }); };
+  var go=function(nx,i){ if(!nx||i>=left||S.tm!==my||GS.dp.id!==id||my.n>(PH||IOS?60000:150000)){ if(n) try{ FSK.clear(); }catch(e){} return; }
+    return goiChunk(P,nx[0],goiHex(nx[1])).then(function(d){ if(S.tm!==my) return; n+=goiPut(my,g,P,nx[0],d); if(i<2) see(d); return new Promise(function(ok){ later(ok,i<1?0:PH||IOS?60:15); }).then(function(){ return go(d.nx,i+1); }); }); };
+  (d0||Promise.resolve(null)).then(function(d){ if(d) see(d); GS.win=win; return go(nx,0); }).catch(function(){ GS.dp={}; }); }
 function goiForms(text){   /* the server's forms() (kho/src/index.js): the keys a text may have in the store */
   var t=String(text||'').trim(), main=[t], more=[], N=GOI_RX.name;
   var m=N.exec(t); if(m) main.push(m[2]);
@@ -10964,7 +11047,7 @@ function goiLook(my,g,texts,keys){
       return Promise.all(loads.map(function(L){ var u=L.P.base+L.at.c; if(seen[u]) return seen[u]; return seen[u]=goiChunk(L.P,L.at.c,L.at.key).then(function(d){ return {L:L,d:d}; }); })).then(function(R){
         if(S.tm!==my) return false; var n=0;
         R.forEach(function(x){ n+=goiPut(my,x.L.P===P?g:GOI_SH,x.L.P,x.L.at.c,x.d); });
-        R.forEach(function(x){ if(x.L.s&&x.d.nx){ var c=x.d.nx[0]; goiChunk(x.L.P,c,goiHex(x.d.nx[1])).then(function(d2){ if(goiPut(my,g,x.L.P,c,d2)) try{ FSK.clear(); }catch(e){} }).catch(function(){}); } });
+        R.forEach(function(x){ if(x.L.s&&x.L.P===P){ P.at=x.L.at.c; if(x.d.nx) goiDeep(my,g,P,x.L.at.c,x.d.nx); } });
         if(n){ try{ FSK.clear(); }catch(e){} }
         if(loads.some(function(L){ return L.s; })){ S.ka.gotG[g]=1; S.ka.hitAt[g]=Date.now();
           var sk={}; loads.forEach(function(L){ if(L.s&&L.P===P) sk[L.k]=1; }); texts.forEach(function(t,i){ if(F[i].main.some(function(k){ return sk[k]; })) khoHit(g,t); }); }
@@ -11099,7 +11182,7 @@ function tmAsk(texts,o){
   if(g&&!hs.length&&goiOk()&&!o.re){
     var gp=goiLook(my,g,t,kk);
     p=Promise.race([gp,new Promise(function(ok){ setTimeout(function(){ ok(null); },goiWait()); })]).then(function(v){
-      if(v!==true) return srv();
+      if(v!==true&&!(t.length&&!kk.length&&t.every(function(x){ var f=tmFind(x,true); return !!f&&!!f._lk; }))) return srv();   /* 02/01/2027: the shop's own line is here, read a letter wrong: no question */
       ks.forEach(function(k){ delete S.ka.p[k]; S.ka.at[k]=Date.now(); }); return true;
     });
   } else p=srv();
@@ -11430,23 +11513,24 @@ function tmBgHit(a,b){ var i=0, j=0, h=0, la=a.length, lb=b.length; while(i<la&&
 function tmFind1(text,strict){
   var k=trKey(text), e=tmE(S.tm,k), ek=k, fz=0;
   if(e&&tmJunk(e)) e=null;
-  if(!e&&k.length>=(strict?14:10)){
+  var W9=strict&&GS.win||null, w9=0;   /* the story's next lines (goiDeep) */
+  if(!e&&k.length>=(strict?(W9?11:14):10)){
     /* the same as dice() on every line of about this length, ~10x quicker: each stored line's letter pairs are counted
        once and kept, and a line whose length alone cannot reach the score is not compared (was ~250 ms a line in GTA) */
-    var b=Math.round(k.length/6), best=0, need=strict?0.92:k.length>=18?0.78:0.86, qb=tmBg(k), la=k.length, lkE=null, lkS='', lkF=0;
+    var b=Math.round(k.length/6), best=0, need=strict?0.92:k.length>=18?0.78:0.86, nw=k.length>=18?0.8:0.86, qb=tmBg(k), la=k.length, lkE=null, lkS='', lkF=0;
     for(var d=-2;d<=2;d++){ var list=S.tm.bk[b+d]||[]; if(list.length>12000) continue;
       for(var i=0;i<list.length;i++){ var s=list[i], lb=s.length; if(lb<2) continue;
-        var tot=la+lb-2, top=2*(Math.min(la,lb)-1)/tot; if(top<need||top<=best-0.06) continue;
+        var tot=la+lb-2, top=2*(Math.min(la,lb)-1)/tot; if(top<(W9?nw:need)||top<=best-0.06) continue;
         var cb=S.tm.bg[s]; if(!cb){ if((S.tm.bgN=(S.tm.bgN||0)+1)>40000){ S.tm.bg={}; S.tm.bgN=1; } cb=S.tm.bg[s]=tmBg(s); } var h=tmBgHit(qb,cb);
         var sc=2*h/tot;
-        if(sc>=need&&(sc>best||sc>lkF&&sc>=best-0.06)){ var c=tmE(S.tm,s); if(c){ if(sc>best){ e=c; ek=s; fz=sc; } if(c.lk&&sc>lkF){ lkE=c; lkS=s; lkF=sc; } } }
+        if((sc>=need&&(!strict||k.length>=14)||W9&&W9[s]&&sc>=nw)&&(sc>best||sc>lkF&&sc>=best-0.06)){ var c=tmE(S.tm,s); if(c){ if(sc>best){ e=c; ek=s; fz=sc; w9=W9&&W9[s]&&sc<0.92?1:0; } if(c.lk&&sc>lkF){ lkE=c; lkS=s; lkF=sc; } } }
         if(sc>best) best=sc; } }
     /* a line the shop locked (its own file) comes first when it is about as near as the nearest line (shop's wish, 08/12/2026):
        an old line of a player or the AI, a few letters nearer only because of a misread letter, does not take its place */
     if(lkE&&e&&!e.lk&&lkF>=fz-0.06){ e=lkE; ek=lkS; fz=lkF; }
   }
   if(!e||tmJunk(e)) return null;
-  return {en:text,vi:e.vi,speaker:e.who,gender:e.gd,_tm:true,_k:ek,_fz:fz,_std:e.std||0,_sen:fz?e.en:''};   /* _fz: only nearly the same line (a misread letter, or another player's line with more words) */
+  return {en:text,vi:e.vi,speaker:e.who,gender:e.gd,_tm:true,_k:ek,_fz:fz,_std:e.std||0,_lk:e.lk||0,_win:w9||undefined,_sen:fz?e.en:''};   /* _fz: only nearly the same line (a misread letter, or another player's line with more words) */
 }
 /* ---------- only a translation that can be stood behind goes into the shared store ----------
    The store is read by every player of this game, so a line put in it has to be one they can trust: translated by an
