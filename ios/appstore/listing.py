@@ -535,6 +535,31 @@ def do_khach_1299():
     do_xem_khach()
 
 
+def do_khach_1311():
+    """01/01/2027 17:20 (Nhi: "lên bảng chính"): build 1311 (= release 1.0.878: more of the screen translated, in the right place and at the size of the game's letters)
+    to the customers' TestFlight group. Only this build and this group; the App Store version stays as it is"""
+    want = '1311'
+    g = [g for g in call('GET', '/v1/apps/%s/betaGroups' % APP, params={'limit': 50})['data'] if g['attributes']['name'] == M['testflight']['group']]
+    b = call('GET', '/v1/builds', params={'filter[app]': APP, 'filter[version]': want, 'limit': 1})['data'][0]
+    if len(g) != 1 or b['attributes']['version'] != want or b['attributes']['processingState'] != 'VALID':
+        raise RuntimeError('khong dung nhom hoac ban')
+    vi = 'Bản mới: dịch được nhiều chữ trên màn hình hơn, nhất là menu GTA VI. Chữ Việt đè đúng chỗ chữ gốc và đúng cỡ chữ của game. Thêm ghi chú và từ điển cho 6 game mới.'
+    en = 'More of the words on the screen are translated, above all in the menus of GTA VI. The Vietnamese stands where the English stood, at the size of the game\'s letters. Notes and word lists for six more games.'
+    for loc, t in (('vi', vi), ('en-US', en)):
+        try:
+            upsert('/v1/builds/%s/betaBuildLocalizations' % b['id'], 'betaBuildLocalizations', 'build', 'builds', b['id'], {'locale': loc, 'whatsNew': t}, match={'locale': loc})
+        except Exception as e:
+            print('   ghi chu', loc, 'bo qua', e)
+    call('POST', '/v1/betaGroups/%s/relationships/builds' % g[0]['id'], {'data': [{'type': 'builds', 'id': b['id']}]})
+    try:
+        call('POST', '/v1/betaAppReviewSubmissions', {'data': {'type': 'betaAppReviewSubmissions', 'relationships': {'build': {'data': {'type': 'builds', 'id': b['id']}}}}})
+    except Exception as e:
+        print('   Apple da xem roi, khong can gui lai', e)
+    s = call('GET', '/v1/builds/%s/buildBetaDetail' % b['id'])['data']['attributes']
+    print('   BAN', want, json.dumps(s))
+    do_xem_khach()
+
+
 def do_khach_1310():
     """01/01/2027 07:29 (Nhi: "LÊN BẢNG CHÍNH"): build 1310 (= release 1.0.875: buttons stay uncovered, tabs are wiped clean, TV colours for each colour of ground,
     the hint about "Tắt màn") to the customers' TestFlight group. Only this build and this group; the App Store version stays as it is"""
