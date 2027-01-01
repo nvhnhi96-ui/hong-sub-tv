@@ -33,7 +33,7 @@
   var play=document.createElement('section'); play.id='nPlay'; play.className='hs'; R.appendChild(play);
   play.style.background='#0C0D10';
   play.innerHTML='<div class="wr"><div class="hd n1-top"><b id="nGame"></b><span class="n1-pill" id="nPill"><i></i><span></span></span><button type="button" class="n1-pill" id="nHide">Ẩn tay cầm</button><button class="n1-zm" type="button" id="nZoom" aria-label="Phóng to">'+ART.big+'</button></div><div class="st" id="nSt"></div>'
-    +'<div class="bt"><div class="pre" id="nPre"></div><div class="n1-ask en" id="nEn"></div><div class="n1-ans"><span class="tx"><b id="nVi"></b></span></div><div class="n1-sp"></div>'
+    +'<div class="bt"><div class="pre" id="nPre"></div><div class="n1-ask en" id="nEn"></div><div class="n1-ans"><span class="tx"><b id="nVi"></b></span><button type="button" class="n1-fl" id="nBad" aria-label="Báo câu này dịch sai" hidden>'+ART.flag+'Báo sai</button></div><div class="n1-sp"></div>'
     +'<div class="tl" id="nTl"></div><button class="n1-bt stop" type="button" id="nStop">Dừng dịch</button></div><div id="nDock"><i id="nVpAt"></i></div></div>';
   var stage=$('hsStage'), sub=$('hsSubBox'); $('nSt').appendChild(stage); $('nSt').parentNode.insertBefore(sub,$('nSt').nextSibling);
   /* the box of the upright controller goes after the subtitle box: both beside the picture's own parent */
@@ -280,6 +280,8 @@
     else if(k==='aa') sizeSheet();
     else if(k==='reg') edit(true);
     else if(k==='menu'){ if(!S.running){ toast('Bấm Bắt đầu dịch trước, mở menu trong game rồi bấm lại.',false,4000); return; } var mb=$('hsMenuBtn'); if(mb.disabled) mb.disabled=false; mb.click(); setTimeout(sync,120); }
+    else if(k==='mute'){ var gm=!A.load('gameMute',false); N.mute(gm); sync(); toast(gm?'Đã tắt tiếng game trên máy này. Giọng đọc vẫn nghe bình thường.':'Đã bật lại tiếng game trên máy này.',false,2500); }
+    else if(k==='badp'){ var pq=preQ; if(!pq) return; window.hsBadLine={en:String(pq.en||''),vi:String(pq.vi||'')}; $('hsBadBtn').click(); window.hsBadLine=null; }
     else if(k==='bad'){ var bv=$('nVi').textContent.trim(), be=$('nEn').hidden?'':$('nEn').textContent.trim();   /* the line in the yellow bubble, also once the game has taken it away */
       if(!bv||bv==='Phụ đề Việt sẽ hiện ở đây'){ toast('Chưa có câu nào để báo.',false,3500); return; } window.hsBadLine={en:be,vi:bv}; $('hsBadBtn').click(); window.hsBadLine=null; }
     else if(k==='sets') go('set');
@@ -304,7 +306,7 @@
     $('nGame').textContent=S.demo?(S.offlineDemo?'Xem thử câu mẫu':'Xem thử'):game()||'Đang chơi';
     var tv=where()==='tv'&&hasTv(); if(!S.running) pill('','Chưa dịch'); else if(tv) pill(N.tvOn()?'ok':'',N.tvOn()?'Trên TV':'Đang tìm TV'); else pill('ok','Đang dịch');
     /* 31/12/2026 (shop): "Dịch menu" and "Cài đặt" are in Cài đặt, one tap away in the bar below: not here again */
-    var tl=$('nTl'), L=[['spk',ART.spk,'Đọc to',$('hsSpeak').checked],['aa',ART.aa,'Cỡ chữ'],['reg',ART.reg,'Vùng']]; L.push(['off',ART.off,'Tắt màn']); if(!S.demo) L.push(['pad',ART.gp,'Tay cầm',padUp()]); L.push(['bad',ART.flag,'Báo sai']); if(P) L=P.tools(L);
+    var tl=$('nTl'), L=[['spk',ART.spk,'Đọc to',$('hsSpeak').checked],['aa',ART.aa,'Cỡ chữ'],['reg',ART.reg,'Vùng']]; L.push(['off',ART.off,'Tắt màn']); if(!S.demo) L.push(['pad',ART.gp,'Tay cầm',padUp()]); /* 01/01/2027 (shop: "thay cái báo sai bằng tắt tiếng game (trên thiết bị dịch) của app đt, cờ báo sai thì nên gắn các câu dịch bên trên để dễ báo"): only where the game's sound plays in this app (Remote Play) */ if(PS.host&&!S.demo) L.push(['mute',ART.mute,'Tắt tiếng game',!!A.load('gameMute',false)]); if(P) L=P.tools(L);
     var h=L.map(function(x){ return '<button type="button" data-p="'+x[0]+'"'+(x.length>3?' aria-pressed="'+!!x[3]+'"':'')+'>'+x[1]+x[2]+(P&&P.tab&&(x[0]==='spk'&&P.voice()||x[0]==='hint'&&P.locks())?P.badge:'')+'</button>'; }).join(''); if(tl._h!==h){ tl._h=h; tl.innerHTML=h; tl.style.gridTemplateColumns='repeat(12,minmax(0,1fr))'; var n=L.length, up=n>4?Math.ceil(n/2):n; [].forEach.call(tl.children,function(x,i){ x.style.gridColumn='span '+12/(i<up?up:n-up); }); }
     $('nStop').textContent=S.running?'Dừng dịch':'Bắt đầu dịch'; $('nStop').classList.toggle('y',!S.running);
     nav.classList.toggle('live',live()); bar.querySelector('[data-p=spk]').setAttribute('aria-pressed',$('hsSpeak').checked); bar.querySelector('[data-p=pad]').hidden=!!S.demo; bar.querySelector('[data-p=stop]').textContent=S.running?'Dừng dịch':'Bắt đầu dịch';
@@ -312,10 +314,11 @@
   $('nStop').addEventListener('click',function(e){ },true);
   var _stop=stop; stop=function(){ if(!S.running&&live()){ A.start(); setTimeout(sync,200); return; } _stop(); };
   /* the lines: the English in the white bubble, the Vietnamese in the yellow one, the line before above them */
+  var preQ=null; $('nBad').addEventListener('click',function(){ act('bad'); }); $('nPre').addEventListener('click',function(e){ if(e.target.closest('[data-p=badp]')) act('badp'); });
   function vnow(){ var v=$('hsVi'); return !v.classList.contains('placeholder')&&v.textContent.trim(); }
   function line(){ var v=$('hsVi'), ph=v.classList.contains('placeholder'), t=ph?'':v.textContent.trim(), en=$('hsEn').textContent.trim();
-    if(t){ $('nVi').innerHTML=v.innerHTML; if(en) $('nEn').textContent=en; $('nEn').hidden=!en; var p=(S.hist||[])[1]; $('nPre').innerHTML=p&&p.vi?'<small lang="en">'+esc(p.en)+'</small><div>'+esc(p.vi)+'</div>':''; $('nPre').hidden=false; if(play.scrollHeight>play.clientHeight+2) $('nPre').hidden=true; }   /* a long line: the one before it gives its place, the button below stays on the screen */
-    else if(!$('nVi').textContent){ $('nEn').textContent='Đang chờ câu thoại'; $('nVi').textContent='Phụ đề Việt sẽ hiện ở đây'; $('nPre').hidden=true; } }
+    if(t){ $('nVi').innerHTML=v.innerHTML; if(en) $('nEn').textContent=en; $('nEn').hidden=!en; $('nBad').hidden=false; var p=(S.hist||[])[1]; preQ=p&&p.vi?{en:p.en,vi:p.vi}:null; $('nPre').innerHTML=preQ?'<span><small lang="en">'+esc(p.en)+'</small><div>'+esc(p.vi)+'</div></span><button type="button" class="n1-fl" data-p="badp" aria-label="Báo câu trước dịch sai">'+ART.flag+'Báo sai</button>':''; $('nPre').hidden=false; if(play.scrollHeight>play.clientHeight+2) $('nPre').hidden=true; }   /* a long line: the one before it gives its place, the button below stays on the screen */
+    else if(!$('nVi').textContent){ $('nEn').textContent='Đang chờ câu thoại'; $('nVi').textContent='Phụ đề Việt sẽ hiện ở đây'; $('nPre').hidden=true; $('nBad').hidden=true; } }
   new MutationObserver(line).observe($('hsVi'),{childList:true,subtree:true,characterData:true}); line();
   /* the picture comes and goes */
   var wasLive=false; function tick(){
