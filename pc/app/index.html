@@ -3539,7 +3539,51 @@ function iconSlots(s,at,T,b,cut){
 }
 /* a button icon cut out of the picture: kept only if something is drawn there (not plain background) */
 var icv=document.createElement('canvas'), icx=icv.getContext('2d',{willReadFrequently:true});
-function iconCut(src,r){
+/* 02/01/2027 (shop: "bê nguyên hình nút, biểu tượng của game sang đúng chỗ trong câu tiếng Việt", "vẽ chưa được đúng"): the picture of
+   a button was a square no larger than 0.92 of the letters' height, in the middle of the gap. GTA VI's buttons stand
+   1.8 times as high as the letters: only the middle of the button was cut (a quarter of it), its ring was lost; a
+   wide sign was cut at both sides; and every picture was shown as a square of 1.08em. Now the button's own outline is
+   looked for: the ground is the most common colour round the place; what differs from it and touches the middle
+   (reaching up and down, hardly sideways: the words stand there) is the button. It is cut by that outline, the ground
+   taken out (it may stand on another ground), and scaled so that 40 points are one em of the text it stood in: the
+   page reads the size off the picture (icDim) and shows it as high and as wide as it stood beside its letters. Never
+   square: a square picture is one of the old kind (or this one's fallback) and is shown as before; a page that does
+   not know the new kind (a TV's older page) shows the whole button in its square. No plain ground there, nothing
+   found, too large, or a sign the reader boxed by itself: the old square */
+var icv2=document.createElement('canvas'), icx2=icv2.getContext('2d',{willReadFrequently:true});
+function iconTrue(src,r,lh,txt){
+  try{
+    lh=+lh||0; if(!(lh>=8)||/^box /.test(String(r.why||''))) return '';
+    var t=String(txt||'').replace(/\uE000/g,''), em=/[gjpqy(),;\[\]{}|_@$]/.test(t)?lh/0.95:/[A-Z0-9bdfhklt]/.test(t)||!/[a-z]/.test(t)?lh/0.74:lh/0.52;
+    var W=src.width, H=src.height, cx=r.x+r.w/2, cy=r.y+r.h/2, x0=Math.max(0,Math.round(cx-lh*2)), y0=Math.max(0,Math.round(cy-lh*1.45)), x1=Math.min(W,Math.round(cx+lh*2)), y1=Math.min(H,Math.round(cy+lh*1.45)), w=x1-x0, h=y1-y0;
+    if(w<12||h<12||w*h>160000) return '';
+    icv2.width=w; icv2.height=h; icx2.drawImage(src,x0,y0,w,h,0,0,w,h);
+    var d=icx2.getImageData(0,0,w,h).data, n=w*h, i, q, cnt=new Int32Array(4096), bk=0, bn=0;
+    for(i=0;i<n;i++){ q=(d[i*4]>>4)<<8|(d[i*4+1]>>4)<<4|(d[i*4+2]>>4); if(++cnt[q]>bn){ bn=cnt[q]; bk=q; } }
+    var R=0, G=0, B=0, m=0; for(i=0;i<n;i++){ q=(d[i*4]>>4)<<8|(d[i*4+1]>>4)<<4|(d[i*4+2]>>4); if(q===bk){ R+=d[i*4]; G+=d[i*4+1]; B+=d[i*4+2]; m++; } } R/=m; G/=m; B/=m;
+    var D=new Uint8Array(n), near=0, ch=Math.max(R,G,B)-Math.min(R,G,B), Lb=R*0.3+G*0.59+B*0.11;
+    for(i=0;i<n;i++){ var dd=Math.max(Math.abs(d[i*4]-R),Math.abs(d[i*4+1]-G),Math.abs(d[i*4+2]-B));
+      if(dd>14&&ch>=40&&Lb>20){ var kk=(d[i*4]*0.3+d[i*4+1]*0.59+d[i*4+2]*0.11)/Lb; if(kk>=0.55&&kk<=1.3){ var d2=Math.max(Math.abs(d[i*4]-R*kk),Math.abs(d[i*4+1]-G*kk),Math.abs(d[i*4+2]-B*kk)); if(d2<=20&&d2<dd) dd=d2; } }   /* a coloured ground in a lighter or darker shade (a shadow lying on the panel) is still the ground */
+      D[i]=dd; if(dd<=30) near++; }
+    if(near<n*0.45) return '';
+    var lab=new Uint8Array(n), st=new Int32Array(n), sx=cx-x0, sy=cy-y0, rx=r.w/2+lh*0.1, ry=r.h/2+lh*0.5, bx0=w, by0=h, bx1=-1, by1=-1;
+    for(i=0;i<n;i++){ if(D[i]<=30||lab[i]) continue; var sp=0, ca=w, cb=h, cc=-1, ce=-1, k=0; st[sp++]=i; lab[i]=1;
+      while(sp){ var p=st[--sp], px=p%w, py=(p-px)/w; k++; if(px<ca) ca=px; if(px>cc) cc=px; if(py<cb) cb=py; if(py>ce) ce=py;
+        for(var dy=-1;dy<=1;dy++) for(var dx=-1;dx<=1;dx++){ var ux=px+dx, uy=py+dy; if(ux<0||uy<0||ux>=w||uy>=h) continue; var u=uy*w+ux; if(D[u]>30&&!lab[u]){ lab[u]=1; st[sp++]=u; } } }
+      if(k<4||cc<sx-rx||ca>sx+rx||ce<sy-ry||cb>sy+ry||Math.abs((ca+cc)/2-sx)>rx+lh*0.3) continue;   /* a letter of the word beside it has its middle out there */
+      if(ca<bx0) bx0=ca; if(cb<by0) by0=cb; if(cc>bx1) bx1=cc; if(ce>by1) by1=ce; }
+    var bw=bx1-bx0+1, bh=by1-by0+1;
+    if(bx1<0||bx0<=0||by0<=0||bx1>=w-1||by1>=h-1||bw<lh*0.3||bh<lh*0.3||bw>lh*3.4||bh>lh*2.6) return '';
+    var f=40/em, ow=Math.round((bw+2)*f), oh=Math.round((bh+2)*f); if(oh<8||oh>110||ow<6||ow>260) return ''; if(ow===oh) ow++;
+    var im=icx2.getImageData(bx0-1,by0-1,bw+2,bh+2), o=im.data;
+    for(var y=0;y<bh+2;y++) for(var x=0;x<bw+2;x++){ var v=D[(by0-1+y)*w+bx0-1+x]; o[(y*(bw+2)+x)*4+3]=v<=14?0:v>=40?255:Math.round((v-14)/26*255); }
+    icv2.width=bw+2; icv2.height=bh+2; icx2.putImageData(im,0,0);
+    icv.width=ow; icv.height=oh; icx.clearRect(0,0,ow,oh); icx.imageSmoothingEnabled=true; try{ icx.imageSmoothingQuality='high'; }catch(e2){}
+    icx.drawImage(icv2,0,0,bw+2,bh+2,0,0,ow,oh);
+    return icv.toDataURL('image/png');
+  }catch(e){ return ''; }
+}
+function iconCut(src,r,lh,txt){
   var W=src.width, H=src.height, x=Math.max(0,r.x), y=Math.max(0,r.y), w=Math.min(W-x,r.w), h=Math.min(H-y,r.h);
   if(w<4||h<4) return '';
   var sz=Math.max(12,Math.min(40,Math.round(h))); icv.width=sz; icv.height=sz;
@@ -3547,7 +3591,8 @@ function iconCut(src,r){
   var d=icx.getImageData(0,0,sz,sz).data, n=sz*sz, sum=0, sq=0;
   for(var i=0;i<n;i++){ var v=d[i*4]*0.3+d[i*4+1]*0.59+d[i*4+2]*0.11; sum+=v; sq+=v*v; }
   var mean=sum/n, sd=Math.sqrt(Math.max(0,sq/n-mean*mean));
-  return sd>=26?icv.toDataURL('image/png'):'';
+  if(sd<12) return '';   /* 02/01/2027 (shop: "nút… bỏ qua không vẽ"): 26 stood right beside a dimmed button (GTA VI, a greyed "□" in the hint bar: 29 on a clean 1080p picture, less on a stream), so such a button was taken for plain background and left out of the Vietnamese; plain background measures 0.5 to 4.5 there, a lit button 83 */
+  var old=icv.toDataURL('image/png'), tr=lh?iconTrue(src,r,lh,txt):''; return tr||old;
 }
 
 /* boxes on the same text line are joined left to right */
@@ -3879,7 +3924,7 @@ function iconsFind(src,items){
   });
   items.forEach(function(it){
     var k=0, icons=[];
-    it.text=it.text.replace(/\uE000/g,function(){ var r=it.slots[k++], u=r?iconCut(src,r):''; if(window.__icdbg) window.__icdbg.push((r&&r.why)+' h='+Math.round(it.h)+' -> '+(u?'icon':'no')); if(u){ icons.push(u); return '\uE000'; } return ''; }).replace(/\s{2,}/g,' ').trim();
+    it.text=it.text.replace(/\uE000/g,function(){ var r=it.slots[k++], u=r?iconCut(src,r,it.h,it.text):''; if(window.__icdbg) window.__icdbg.push((r&&r.why)+' h='+Math.round(it.h)+' -> '+(u?'icon':'no')); if(u){ icons.push(u); return '\uE000'; } return ''; }).replace(/\s{2,}/g,' ').trim();
     it.icons=icons;
   });
 }
@@ -5696,14 +5741,32 @@ async function zEye(z,cv,r,en,n){
   return zTok(vi);
 }
 /* the AI wrote the markers a little differently, or left one out: put them right (a missing one goes in front of its line) */
+/* 02/01/2027 (shop: "nút, biểu tượng của game app vẽ chưa được đúng hoặc bỏ qua không vẽ"): a button the Vietnamese lost was
+   put in front of its line whatever the sentence ("{{1}} Khi đang ngắm, nhấn để đổi vai"), a second one right behind the
+   first ("Giữ {{2}} {{1}} rồi nhấn để ném"). It goes where the English has it: in front when it stands in front there;
+   else right after the pressing word that has no button yet and stands nearest to that place; else at the end when it
+   stands at the end there; else as far into the line as it is in the English */
+var ZIC_VB='nhấn và giữ|nhấn giữ|bấm giữ|ấn giữ|nhấn|bấm|ấn|giữ|chạm|vuốt|dùng|bằng|gạt|đẩy|kéo|xoay|nghiêng|thả';
+function zIcPut(enLine,viLine,tag){
+  var e=String(enLine||''), v=String(viLine||'').trim(), at=e.indexOf(tag);
+  var bare=function(x){ return x.replace(/\{\{\d+\}\}/g,' ').replace(/\s+/g,' ').trim(); }, has=function(x){ return /[A-Za-zÀ-ỹ0-9]/.test(x); };
+  var pre=at<0?'':bare(e.slice(0,at)), post=at<0?'':bare(e.slice(at+tag.length));
+  if(at>=0&&!has(pre)&&has(post)) return (tag+' '+v).trim();
+  var nw=function(x){ return x.split(' ').filter(Boolean).length; }, f=at<0?0:nw(pre)/Math.max(1,nw(pre)+nw(post));
+  var re=new RegExp('(^|[\\s(,.;:"“\'])((?:'+ZIC_VB+')(?:\\s+(?:nút|phím))?)(?=$|[\\s.,;:!?)])','gi'), m, best=null;
+  while((m=re.exec(v))){ var end=m.index+m[0].length; if(/^\s*\{\{\d+\}\}/.test(v.slice(end))) continue;
+    var d=Math.abs(end/Math.max(1,v.length)-f); if(!best||d<best.d) best={d:d,end:end}; }
+  if(best) return (v.slice(0,best.end)+' '+tag+' '+v.slice(best.end).replace(/^\s+/,'')).replace(/\s+([.,!?;:])/g,'$1').trim();
+  if(at>=0&&has(pre)&&!has(post)){ var tm=v.match(/^([\s\S]*?)(\s*[.!?…:;,"'”’)\]]*)$/); return (tm[1].replace(/\s+$/,'')+' '+tag+tm[2].replace(/^\s+/,'')).trim(); }
+  var W=v.split(/\s+/).filter(Boolean), p=Math.max(0,Math.min(W.length,Math.round(f*W.length))); W.splice(p,0,tag); return W.join(' ');
+}
 function zIcFix(en,vi,ic){
   vi=String(vi||'').replace(/\{\s*\{?\s*(\d{1,2})\s*\}?\s*\}/g,'{{$1}}');
   if(!ic||!ic.length) return vi.replace(/\{\{\d+\}\}/g,'').replace(/\s{2,}/g,' ').trim();
   var el=String(en).split('\n'), vl=vi.split('\n');
   for(var k=1;k<=ic.length;k++){ var tag='{{'+k+'}}'; if(vi.indexOf(tag)>=0) continue;
     var li=0; el.forEach(function(l,i){ if(l.indexOf(tag)>=0) li=i; }); if(vl.length!==el.length) li=0;
-    var ln=vl[li]||'', mv=ln.match(/^\s*((?:nhấn và giữ|nhấn giữ|bấm giữ|nhấn|bấm|ấn|giữ|chạm|dùng|thả)\s+)/i);   /* "Nhấn để..." → "Nhấn {{1}} để..." */
-    vl[li]=mv?mv[1]+tag+' '+ln.slice(mv[0].length):tag+' '+ln; vi=vl.join('\n'); }
+    var eln=''; el.forEach(function(l){ if(!eln&&l.indexOf(tag)>=0) eln=l; }); vl[li]=zIcPut(eln,vl[li]||'',tag); vi=vl.join('\n'); }
   return vi.replace(/\{\{(\d+)\}\}/g,function(m,k){ return +k>=1&&+k<=ic.length?m:''; });
 }
 /* the Vietnamese with its icons: as HTML (pictures and button names), or as plain text for places that show only text */
@@ -5711,7 +5774,13 @@ var TOKBTN={'✕':'CROSS','×':'CROSS','⨯':'CROSS','○':'CIRCLE','◯':'CIRCL
 /* 7/12/2026 23:38 (shop, GTA VI: "STUDIO CHỤP ẢNH [SQUARE] CHỌN [CROSS] QUAY LẠI [CIRCLE]" on the hint bar): a translation
    that kept the button names in brackets shows the button's picture there, not the word */
 function escB(s){ return esc(btnArw(s)).replace(new RegExp('\\[('+BTN_NAMES+')\\]','gi'),function(m,k){ return '<img class="hs-key" src="'+btnPic(k.toUpperCase())+'" alt="'+k+'">'; }); }
-function zIcHtml(t,ic){ return escB(String(t||'')).replace(/\{\{(\d+)\}\}/g,function(m,k){ var v=ic&&ic[+k-1]; if(!v) return ''; if(v.indexOf('t:')===0){ var bt=TOKBTN[v.slice(2).toUpperCase()]||TOKBTN[v.slice(2)]; return bt?'<img class="hs-key" src="'+btnPic(bt)+'" alt="'+esc(v.slice(2))+'">':'<span class="hs-key">'+esc(v.slice(2))+'</span>'; } return '<img class="hs-key" src="'+v+'" alt="">'; }); }
+
+/* the size of a button picture of the new kind, read off its PNG header: {w,h} in points of 1/40 em; null for the old square kind */
+var ICDIM=new Map();
+function icDim(v){ v=String(v||''); if(ICDIM.has(v)) return ICDIM.get(v); var o=null;
+  try{ var p=v.indexOf('base64,'); if(p>0&&v.indexOf('data:image/png')===0){ var b=atob(v.substr(p+7,32)); if(b.charCodeAt(1)===80&&b.charCodeAt(2)===78&&b.charCodeAt(3)===71){ var w=(b.charCodeAt(18)<<8|b.charCodeAt(19)), h=(b.charCodeAt(22)<<8|b.charCodeAt(23)); if(!b.charCodeAt(16)&&!b.charCodeAt(17)&&!b.charCodeAt(20)&&!b.charCodeAt(21)&&w!==h&&h>=8&&h<=110&&w>=6&&w<=261) o={w:w,h:h}; } } }catch(e){}
+  if(ICDIM.size>600) ICDIM.clear(); ICDIM.set(v,o); return o; }
+function zIcHtml(t,ic){ return escB(String(t||'')).replace(/\{\{(\d+)\}\}/g,function(m,k){ var v=ic&&ic[+k-1]; if(!v) return ''; if(v.indexOf('t:')===0){ var bt=TOKBTN[v.slice(2).toUpperCase()]||TOKBTN[v.slice(2)]; return bt?'<img class="hs-key" src="'+btnPic(bt)+'" alt="'+esc(v.slice(2))+'">':'<span class="hs-key">'+esc(v.slice(2))+'</span>'; } var q9=icDim(v); if(q9){ var h9=Math.min(1.2,q9.h/40), w9=q9.w/q9.h*h9; return '<img class="hs-key" style="height:'+h9.toFixed(2)+'em;width:'+w9.toFixed(2)+'em;margin:'+(h9>1.08?(1.08-h9).toFixed(2)+'em .06em 0':((1.08-h9)/2).toFixed(2)+'em .06em')+';border-radius:0" src="'+v+'" alt="">'; } return '<img class="hs-key" src="'+v+'" alt="">';   /* 02/01/2027: a picture of the new kind at its own size and shape, up to 1.2em high. It takes the same room in its line as the old square (1.08em) and never reaches lower than that one did: what is higher stands out at the top only, so a box is never measured as too small for its words (every fitting of the letters looks at what runs over at the bottom) */ }); }
 function zIcText(t,ic,pic){ return String(t||'').replace(/\{\{(\d+)\}\}/g,function(m,k){ var v=ic&&ic[+k-1]; return !v?'':v.indexOf('t:')===0?v.slice(2):(pic||''); }).replace(/[ \t]{2,}/g,' ').replace(/ +\n|\n +/g,'\n').trim(); }
 /* how the original lines sit: lined up on the left, centred or on the right */
 function linesAlign(L,W){
@@ -14313,14 +14382,26 @@ function fsStore(en){ var k=String(en||''), m=FSK.get(k), now=Date.now(); if(m&&
 /* 29/12/2026 (shop, picture 9: under a bar's description "Jason Có ai trong đấy không? Thả cái si."): a word or two of English answered with a whole sentence or more is another line's Vietnamese */
 var VFAR={};
 function viFar(en,vi){ var a=wordsOf(String(en||'').replace(/\uE000/g,'')), b=wordsOf(vi); if(!(a<=2&&b>=7&&b>a*4)) return false; var k=norm(en); if(!VFAR[k]){ VFAR[k]=1; log('chữ trên màn hình: "'+String(en).slice(0,24)+'" có câu dịch "'+String(vi).replace(/\s+/g,' ').slice(0,50)+'" không khớp, bỏ'); } return true; }
+/* 02/01/2027 (shop: "nút, biểu tượng của game app vẽ chưa được đúng hoặc bỏ qua không vẽ"): a sentence with a button in it took
+   the store's line only from 6 words on and only when that line named its button in brackets; "Press ✕ to skip" went to
+   the AI every time, and the store's button was Hóng Sub's own drawing, never the game's. Now a sentence of 3 words or
+   more with the button between its words is looked up too. One button here and one named there (also by a name Hóng Sub
+   has no drawing for): the game's own picture stands at the store's place. The store's line has none: the game's is put where the English has it (zIcPut).
+   Several: as before, the store's own buttons. {vi, ic: 1 = keeps this block's pictures} */
+function fsIcStore(b,s1){ var R=new RegExp('\\[(?:'+BTN_NAMES+')\\]','gi'), U=/\[(?=[^\]]*[A-Z])[A-Z0-9][A-Z0-9 _+\-]{0,15}\]/g, v=fsBtnVi(String(s1||'')), n=b.ic?b.ic.length:0;
+  var K=(v.match(R)||[]).length, X=(v.replace(R,' ').match(U)||[]).length;   /* X: a button named in capitals that Hóng Sub has no drawing for ("[D-PAD DOWN]") */
+  if(n===1&&K+X===1) return {vi:K?v.replace(R,'{{1}}'):v.replace(U,'{{1}}'),ic:1};
+  if(K+X||/\[[^\]\s]{1,12}\]/.test(String(s1||''))) return {vi:String(s1||''),ic:0};
+  return n&&b.et?{vi:zIcFix(b.et,String(s1||''),b.ic),ic:1}:{vi:String(s1||''),ic:0};
+}
 function fsKnown(b){ var v=fsKnown0(b); return v!=null&&viFar(b.en,v)?null:v; }
 function fsKnown0(b){ var ic=b.ic&&b.ic.length;
   if(!ic){ var sh=fsStore(b.en), n9=sh&&/\((\d{1,2}\s?\/\s?\d{1,2})\)$/.exec(String(b.en).trim()); if(n9&&!/\d\s?\/\s?\d/.test(sh)) sh+=' ('+n9[1]+')'; if(sh) return fsLinesLike(b.en,sh);   /* 29/12/2026: "SHOW JACKET(2/2)", read without its space, came back without its number */
     var nm9=/^([^\n]*[A-Za-z]{2}[^\n]*?)(\s+\d{1,2}(?:\s?\/\s?|\s)\d{1,2}|\s*\(\d{1,2}\s?\/\s?\d{1,2}\))$/.exec(String(b.en||'').trim()), s9=nm9&&fsStore(nm9[1]); if(s9) return fsLinesLike(nm9[1],s9)+nm9[2].replace(/^\s*\(/,' ('); }   /* 28/12/2026: a value and its number read as one ("Walk 1 / 4"): the store knows "Walk" */
   /* 26/12/2026: a whole sentence with pictures of buttons in it ("Press ↓ to view your current health ♥, stamina ...") the
      store has with its buttons written "[↓]": the store's line, with its own buttons (it went to the AI for its pictures) */
-  else if(wordsOf(b.en)>=6){ var s1=fsStoreExact(String(b.en).replace(/\uE000/g,' '))||''; if(s1&&/\[[^\]\s]{1,12}\]/.test(s1)){ b.ic=null; b.et=null; return fsLinesLike(b.en,s1); } }
-  var c=S.fs.cache.get(norm(fsT(b))); if(c!=null&&(creditPair(b.en,c)||fsSameEn(b.en,c))) c=null;
+  else if(wordsOf(b.en)>=6||wordsOf(b.en)>=3&&/\S\s*\uE000\s*\S/.test(String(b.en))&&!b.hbar&&!tmHintRow(String(b.en).replace(/\uE000/g,' '))){ var s1=fsStoreExact(String(b.en).replace(/\uE000/g,' '))||''; if(s1){ var q1=fsIcStore(b,s1); if(q1.ic) return fsLinesLike(b.en,q1.vi); if(/\[[^\]\s]{1,12}\]/.test(s1)){ b.ic=null; b.et=null; return fsLinesLike(b.en,s1); } } }
+  var c=S.fs.cache.get(norm(fsT(b))); if(c!=null&&(creditPair(b.en,c)||fsSameEn(fsT(b),c))) c=null;
   return c; }
 /* 9/12/2026 15:29 (shop: "tôi cần ưu tiên kho dịch chung trước"): a line with only this machine's AI translation is not
    shown before the shared store was asked (once in 10 minutes): the store's line comes first, the AI's line kept here
@@ -16766,7 +16847,7 @@ function tvMend(it,app){   /* app: for this computer's own picture (apeBare): th
   for(i=0;i<n;i++){ var j=i*4; if(M[i]){ var r8=Math.min(255,f[i*3]+0.5|0), g8=Math.min(255,f[i*3+1]+0.5|0), b8=Math.min(255,f[i*3+2]+0.5|0); gs[0]+=r8; gs[1]+=g8; gs[2]+=b8; gn++; if(K){ tvPix(K,r8,g8,b8,o,j); } else { o[j]=r8; o[j+1]=g8; o[j+2]=b8; } o[j+3]=O[i]||hd?255:90; } else if(B[i]){ tvPix(K,o[j],o[j+1],o[j+2],px,0); o[j]=px[0]; o[j+1]=px[1]; o[j+2]=px[2]; o[j+3]=B[i]===1?120:B[i]; } else o[j+3]=0; }
   var cv=document.createElement('canvas'); cv.width=w; cv.height=h; cv.getContext('2d',{willReadFrequently:!app}).putImageData(im,0,0);
   var ro=app?{cv:cv,M:M}:null, rc=ro?apeRing(ro,d):null;
-  return {rc:rc,rp:ro&&ro.rp,let:let9,cv:cv,x:X0/W,y:Y0/H,w:w/W,h:h/H,dark:dark,ol:ol||!!it.dimT,dim:it.dimT?1:0,hd:hd,np:np,fl:flat?1:0,bars:bars,lh:lh/H,c:[gs[0]/gn,gs[1]/gn,gs[2]/gn],M:app?M:null,O:app?O:null,df:ow>=0&&!fx||tg&&!fx?1:0,fx:fx?1:0,wd:wd,W:W,H:H,X0:X0,Y0:Y0,n:gn}; }
+  return {rc:rc,rp:ro&&ro.rp,let:let9,cv:cv,x:X0/W,y:Y0/H,w:w/W,h:h/H,dark:dark,ol:ol||!!it.dimT,dim:it.dimT?1:0,dimc:it.dimT&&/^#[0-9a-f]{6}$/i.test(String(it.fg||''))?it.fg:'',hd:hd,np:np,fl:flat?1:0,bars:bars,lh:lh/H,c:[gs[0]/gn,gs[1]/gn,gs[2]/gn],M:app?M:null,O:app?O:null,df:ow>=0&&!fx||tg&&!fx?1:0,fx:fx?1:0,wd:wd,W:W,H:H,X0:X0,Y0:Y0,n:gn}; }
 /* ---------- the same in the app itself (27/12/2026, shop, 3 pictures of missions and tips: "chưa có xóa chữ gốc vẫn còn làm cách cũ") ----------
    The texts of a menu that stands still were mended already (mnPaint). Everything else, a mission's card on the map, a tip over the scenery, a
    task at the bottom, still had a box in one colour with round corners laid over the card. Now only the strokes of the English are
@@ -16777,8 +16858,8 @@ function apeCan0(it){ return !!(it&&it.vi&&!it.inPh&&!mnPh(it)&&!fsTurn(it)&&!it
 function apeCan(it){ return apeCan0(it)&&!it._mnUp; }
 function apeKey(it){ return [it._k,dspMg(1920),Math.round(it.x*4000),Math.round(it.y*4000),Math.round(it.w*4000),Math.round(it.h*4000),S.fl.W||''].join(); }
 function apeLook(o){ var L=MN.L, W=MN.W, H=MN.H, v=[], x0=o.x*W, y0=o.y*H; if(!L) return null; for(var j=0;j<6;j++) for(var i=0;i<14;i++) v.push(L[Math.min(H-1,Math.round(y0+o.h*H*(j+0.5)/6))*W+Math.min(W-1,Math.round(x0+o.w*W*(i+0.5)/14))]); return v; }
-var FG_DIM='#b2b2b8';   /* a greyed label (fsFgTone): grey with the same dark edge as the others, not black on the water */
-function apeDress(el,o,on){ [el].concat([].slice.call(el.querySelectorAll('.hs-fll1,.hs-fllp'))).forEach(function(d){ var c=d.style.backgroundColor; if(c&&c!=='transparent') d.dataset.bg=c; d.style.background='transparent'; d.style.boxShadow='none'; if(o.dark){ if(d.dataset.fg0===undefined) d.dataset.fg0=d.style.color||''; d.style.color=o.dim?FG_DIM:'#fff'; d.style.textShadow='0 0 .09em rgba(0,0,0,.95),0 0 .16em rgba(0,0,0,.8),0 .04em .1em rgba(0,0,0,.8)'; } }); el.dataset.mn='1'; }
+var FG_DIM='#b2b2b8', FG_DIM_EDGE='.06em 0 0 #0b0b0d,-.06em 0 0 #0b0b0d,0 .06em 0 #0b0b0d,0 -.06em 0 #0b0b0d,.045em .045em 0 #0b0b0d,-.045em .045em 0 #0b0b0d,.045em -.045em 0 #0b0b0d,-.045em -.045em 0 #0b0b0d,0 0 .07em rgba(0,0,0,.85)';   /* 02/01/2027 (shop: "chữ mờ của mình nó quá mờ không giống chữ trong game"): a greyed label was drawn in one fixed light grey (#b2b2b8, 178) with a soft shadow; the game's own is darker (GTA VI: 123 to 135) with a sharp black line round it. Now: the grey measured on the label itself (fsFgTone), and a sharp dark line */   /* a greyed label (fsFgTone): grey with the same dark edge as the others, not black on the water */
+function apeDress(el,o,on){ [el].concat([].slice.call(el.querySelectorAll('.hs-fll1,.hs-fllp'))).forEach(function(d){ var c=d.style.backgroundColor; if(c&&c!=='transparent') d.dataset.bg=c; d.style.background='transparent'; d.style.boxShadow='none'; if(o.dark){ if(d.dataset.fg0===undefined) d.dataset.fg0=d.style.color||''; d.style.color=o.dim?(o.dimc||FG_DIM):'#fff'; d.style.textShadow=o.dim?FG_DIM_EDGE:'0 0 .09em rgba(0,0,0,.95),0 0 .16em rgba(0,0,0,.8),0 .04em .1em rgba(0,0,0,.8)'; } }); el.dataset.mn='1'; }
 function apeMake(it){ var t=performance.now(), o=null; try{ o=tvMend(it,true); }catch(e){} APE.ms=APE.ms*0.8+(performance.now()-t)*0.2; it._apK=apeKey(it); it._ap=o; if(o){ o.at=Date.now(); o.t0=o.t0||o.at; o.look=apeLook(o); APE.n++; } return o; }
 function apeEls(){ var K={}; [].forEach.call(flLayer.children,function(el){ if(el.dataset.k&&!el.dataset.gone) K[el.dataset.k]=el; }); return K; }
 function apeBare(){
@@ -17025,7 +17106,7 @@ function fsSnap1(el,it,raw,M){   /* M: no box, only the letters (with a dark out
     }
   }
   flush();
-  var OL=ertLook(), draw=function(t,x,y,f){ if(M&&M.dark&&!M.np){ g.save(); g.lineJoin='round'; g.strokeStyle='rgba(0,0,0,.88)'; g.shadowColor='rgba(0,0,0,.88)'; g.shadowBlur=f*OL.g*1.3; g.lineWidth=f*OL.o*2; g.strokeText(t,x,y); g.shadowBlur=0; g.shadowColor='transparent'; g.restore(); } g.fillText(t,x,y); }, tvc9=function(c){ if(M&&M.ol){ var w8=M.dim?FG_DIM:'#ffffff'; return M.np?tvHex(w8):w8; } if(!M||M.dark&&!M.np) return c; var q=/^rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)\s*\)$/.exec(String(c)); return tvHex(q?'#'+[q[1],q[2],q[3]].map(function(v){ return ('0'+(+v).toString(16)).slice(-2); }).join(''):c); }; if(M) g.fillStyle=tvc9(g.fillStyle);
+  var OL=ertLook(), draw=function(t,x,y,f){ if(M&&M.dark&&!M.np){ g.save(); g.lineJoin='round'; g.strokeStyle='rgba(0,0,0,.88)'; g.shadowColor='rgba(0,0,0,.88)'; g.shadowBlur=f*OL.g*1.3; g.lineWidth=f*OL.o*2; g.strokeText(t,x,y); g.shadowBlur=0; g.shadowColor='transparent'; g.restore(); } g.fillText(t,x,y); }, tvc9=function(c){ if(M&&M.ol){ var w8=M.dim?(M.dimc||FG_DIM):'#ffffff'; return M.np?tvHex(w8):w8; } if(!M||M.dark&&!M.np) return c; var q=/^rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)\s*\)$/.exec(String(c)); return tvHex(q?'#'+[q[1],q[2],q[3]].map(function(v){ return ('0'+(+v).toString(16)).slice(-2); }).join(''):c); }; if(M) g.fillStyle=tvc9(g.fillStyle);
   runs.forEach(function(u){
     var a=asc, d=dsc, t=u.t.replace(/\s+$/,'');
     if(u.el&&u.el!==el){ var ce=getComputedStyle(u.el), f2=parseFloat(ce.fontSize)*k; g.font=(ce.fontStyle==='italic'?'italic ':'')+ce.fontWeight+' '+f2+'px '+ce.fontFamily; if(ce.color) g.fillStyle=tvc9(it.fg||ce.color); var m2=g.measureText('ÀgÝy'); a=m2.fontBoundingBoxAscent||f2*0.9; d=m2.fontBoundingBoxDescent||f2*0.25; }
@@ -17371,8 +17452,22 @@ function fsSameEn(en,vi){ if(viLeak(en,vi)) return true; var a=norm(en), w=Strin
    now. A text on the phone read wrong (a name stuck to the message, two bubbles in one, a preview cut "..", a row of
    buttons) is not remembered at all */
 function fsMemSet(b){ try{ if(b.inPh&&(tmShareJunk('z',b.en)||tmHintRow(b.en))) return; S.fs.cache.set(norm(fsT(b)),b.vi); }catch(e){} }
+/* 02/01/2027 (shop: "nút, biểu tượng của game app vẽ chưa được đúng hoặc bỏ qua không vẽ"): a sentence with a button in it never went to
+   the shared store (its Vietnamese holds {{1}}, a picture cut on this machine), so every machine asked the AI for it.
+   Now it goes there the way the store writes buttons: every button read as letters ("Press R3 to…") → "[R3]" at its
+   place; one button that is only a picture → the sentence without it (the machine that reads it puts its own picture
+   in: fsIcStore, zIcPut). Anything else is not stored, as before. {en, vi} or null */
+function fsKeepIc(b){ var ic=b.ic||[], vi=String(b.vi||''), M=vi.match(/\{\{\d+\}\}/g)||[], cl=function(x){ return String(x).replace(/\uE000/g,' ').replace(/\s+([.,!?;:])/g,'$1').replace(/[ \t]{2,}/g,' ').trim(); };
+  if(!ic.length||M.length!==ic.length) return null;
+  for(var k=1;k<=ic.length;k++) if(vi.split('{{'+k+'}}').length!==2) return null;
+  var nm=new RegExp('^(?:'+BTN_NAMES+')$','i');
+  if(ic.every(function(u){ return /^t:/.test(u)&&nm.test(btnTok(u.slice(2))); })) return {en:cl(b.en),vi:vi.replace(/\{\{(\d+)\}\}/g,function(m,k){ return '['+btnTok(ic[+k-1].slice(2))+']'; })};
+  if(ic.length===1&&!/^t:/.test(ic[0])&&/\uE000/.test(String(b.en))&&wordsOf(cl(b.en))>=3) return {en:cl(b.en),vi:cl(vi.replace(/\s*\{\{1\}\}\s*/,' '))};
+  return null;
+}
 function fsKeep(b){
-  if(!b||!b.vi||b.ic&&b.ic.length||S.via==='free'||!S.tm||!S.tm.g) return;
+  if(!b||!b.vi||S.via==='free'||!S.tm||!S.tm.g) return;
+  if(b.ic&&b.ic.length){ var kq=fsKeepIc(b); if(kq&&!fsSameEn(kq.en,kq.vi)&&kq.en.replace(/\s/g,'').length>=3) tmAdd('z',kq.en,kq.vi,'','',S.via); return; }
   if(fsSameEn(b.en,b.vi)) return;
   if(String(b.en).replace(/\s/g,'').length<3) return;
   var L=lblNum(b.en); if(L){ var vn=String(b.vi), k2=0; L.nums.forEach(function(n){ if(vn.indexOf(n)>=0){ vn=vn.replace(n,'NUM'); k2++; } });
@@ -19360,11 +19455,11 @@ function fsUnits(t){ return String(t||'').replace(/(\d+[.,]\d+)\s?(?:mil|mi[1Iil
 /* 27/12/2026 17:36 (shop: "chưa vẽ được nút PS, icon, biểu tượng"; pictures 1 and 5: "khi dùng [R] để nhìn quanh", "khi dùng R để nhìn"): the names of the pad's buttons in a Vietnamese text are
    drawn as buttons. In brackets: always. Bare: only right after a word that presses, holds or moves something */
 var BTN_VB='nhấn và giữ|nhấn giữ|bấm giữ|nhấn|bấm|ấn|giữ|chạm|vuốt|dùng|bằng|gạt|đẩy|kéo|xoay|nghiêng|thả|nút|phím|cần|hoặc|và|với|\\+';
-var BTN_R1=/[\[(【]\s*(RS|LS|R|L|right stick|left stick|cần phải|cần trái|cần analog phải|cần analog trái|[✕×╳○◯□△]|x|o|vuông|tam giác|tròn|chéo)\s*[\])】]/gi, BTN_R2=new RegExp('(^|[\\s(])('+BTN_VB+')(\\s+)(L1|L2|L3|R1|R2|R3|R|L|OPTIONS|CREATE|TOUCHPAD|X|O|✕|×|○|◯|□|△)(?=$|[\\s.,;:!?)/+])','g');
+var BTN_R1=/[\[(【]\s*(RS|LS|R|L|right stick|left stick|cần phải|cần trái|cần analog phải|cần analog trái|[✕×╳○◯□△]|x|o|vuông|tam giác|tròn|chéo)\s*[\])】]/gi, BTN_R2=new RegExp('(^|[\\s(])('+BTN_VB+')(\\s+)(L1|L2|L3|R1|R2|R3|R|L|OPTIONS|CREATE|TOUCHPAD|X|O|✕|×|○|◯|□|△)(?=$|[\\s.,;:!?)/+])','gi');
 var BTN_R3=new RegExp('(^|[\\s(])(nhấn và giữ|nhấn giữ|bấm giữ|nhấn|bấm|ấn|giữ|dùng|nút|phím)(\\s+)([\\u2190-\\u2193])(?=$|[\\s.,;:!?)/+])','gi');   /* an arrow right after a word that presses */
 function btnTok(v){ var u=String(v).toUpperCase(); return /^(RS|R|RIGHT STICK|CẦN PHẢI|CẦN ANALOG PHẢI)$/.test(u)?'RSTICK':/^(LS|L|LEFT STICK|CẦN TRÁI|CẦN ANALOG TRÁI)$/.test(u)?'LSTICK':/^(✕|×|╳|X|CHÉO)$/.test(u)?'CROSS':/^(○|◯|O|TRÒN)$/.test(u)?'CIRCLE':/^(□|VUÔNG)$/.test(u)?'SQUARE':/^(△|TAM GIÁC)$/.test(u)?'TRIANGLE':u; }
 function fsBtnVi(vi){ var v=btnArw(vi).replace(BTN_R3,function(m,a,b,c,t){ return a+b+c+'['+ARW[t]+']'; }); if(!/[LRXO✕×╳○◯□△\[(]/.test(v)) return v; v=v.replace(BTN_R1,function(m,t){ if(/^[xo]$/.test(t)) return m; return '['+btnTok(t)+']'; });
-  for(var i=0;i<2;i++) v=v.replace(BTN_R2,function(m,a,b,c,t){ return a+b+c+'['+btnTok(t)+']'; }); return v; }
+  for(var i=0;i<2;i++) v=v.replace(BTN_R2,function(m,a,b,c,t){ if(t!==t.toUpperCase()) return m; return a+b+c+'['+btnTok(t)+']'; });   /* 02/01/2027: "Nhấn R3 để…" at the start of a sentence (a capital) was left as words; the button's own name still has to be in capitals */ return v; }
 /* the game's own button in the middle or at the end of such a sentence: the Vietnamese has its own, so the game's goes with the English (it is taller than the row, and at the end of a row outside it) */
 function fsIcDisc(it){ var key=Math.round(it.x*600)+','+Math.round(it.y*400)+','+it.vi.length; if(it._dk===key) return; it._dk=key; it.dsc=null; if(it.inPh||it.hbar||it.rg||fsTurn(it)||!hasTok(it.vi)&&!/\{\{\d+\}\}/.test(it.vi)||wordsOf(it.en)<4) return;
   var rows=it.lr&&it.lr.length?it.lr:[it], D=[]; rows.slice(0,6).forEach(function(r){ var k=r.ink, c=k?(k.kb!=null?k.kb-k.kt:k.b-k.t):0; c=Math.min(c>0?c:r.h*0.5,r.h*0.5); if(it.xb>0) c=Math.min(c,it.xb*1.1); fsRings(r,c).forEach(function(q){ if(!D.some(function(o){ return Math.abs(o[0]-q[0])<0.004&&Math.abs(o[2]-q[2])<0.01; })) D.push(q); }); }); if(D.length) it.dsc=D; }
