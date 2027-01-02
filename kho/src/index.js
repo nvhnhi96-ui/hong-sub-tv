@@ -688,7 +688,7 @@ async function goiMeta(env) {
 }
 /* 02/01/2027: the files' own make (goi/build.mjs) is part of the version: files made another way are at another address,
    so no machine puts an old file it kept together with a new one */
-export const GOI_FMT = '-2', GOI_LIVE = '';   /* FMT: what the job makes; LIVE: what the apps are sent to (changed once the new files are on the site, so nobody is sent to files that are not there yet) */
+export const GOI_FMT = '-2', GOI_LIVE = '-2';   /* FMT: what the job makes; LIVE: what the apps are sent to (changed once the new files are on the site, so nobody is sent to files that are not there yet) */
 const gvOf = (m, g) => String(Math.max(+(m.get('gv|' + g) || 0), +(m.get('gv|*') || 0)));
 async function gkOf(env, g) {
   const m = await goiMeta(env); let k = m.get('gk|' + g); if (k) return k;
