@@ -90,7 +90,7 @@ if (/function goiWarm\(g\)\{ if\(!g\|\|!goiOk\(\)\) return;/.test(code)) {
     const c = { ...ctx, S: S2, log: m => lg.push(m), tmPutLocal: (kind, en, vi) => { const k = kind + '|' + ctx.trKey(en); if (!loc.has(k)) S2.tm.n++; loc.set(k, vi); },
       fetch: async (u, o) => { if (u.endsWith('/gk')) { const q = JSON.parse(o.body).g, v = q === g ? ver : '1-2'; return { ok: true, json: async () => ({ k: q === g ? Kg : KS, v, p: gidOf(q) + '/' + v + '/' }) }; }
         asked.push(u); const b = net[u]; if (!b) return { ok: false, status: 404 }; return { ok: true, json: async () => JSON.parse(b.toString()), arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.length) }; } };
-    vm.createContext(c); vm.runInContext(code + ';this.goi={goiLook,goiWarm,goiKey,goiFind,goiAhead,mzGet,mzNear,GS};', c);
+    vm.createContext(c); vm.runInContext(code + ';this.goi={goiLook,goiWarm,goiKey,goiFind,goiAhead,goiMan,goiLight,mzGet,mzNear,GS};', c);
     c.goi.GS.st = { keys: async i => [...disk.keys()].filter(k => k.startsWith(i + '|')), get: async k => disk.get(k), put: async L => { L.forEach(x => disk.set(x[0], x[1])); return true; }, del: async L => { L.forEach(k => disk.delete(k)); return true; }, games: async () => [...gm.values()], game: async (i, v) => { v ? gm.set(i, v) : gm.delete(i); return true; } };
     return { c, S: S2, loc, lg, G: c.goi }; };
   const wait = async (f, ms = 30000) => { const t = Date.now(); while (!f() && Date.now() - t < ms) await new Promise(r => setTimeout(r, 10)); return f(); };
@@ -115,6 +115,13 @@ if (/function goiWarm\(g\)\{ if\(!g\|\|!goiOk\(\)\) return;/.test(code)) {
   ok([...disk.keys()].filter(k => k.startsWith(gidOf(g) + '|')).length === m2.nc + m2.nx + m2.nz, 'changed: the old files are gone');
   await A3.G.goiLook(A3.S.tm, g, [rows[2501][2]], []); ok(A3.loc.get('s|' + ctx.trKey(rows[2501][2])) === 'Câu đã sửa.', 'changed: the corrected words');
   const all = []; for (const r of r2.filter((_, i) => i % 37 === 0)) { const P = await A3.G.goiKey(g), at = await A3.G.goiFind(P, r[1], ctx.trKey(r[2])); if (!at) all.push(r[2]); } ok(!all.length, 'changed: every line found from the kept list (' + all.slice(0, 2) + ')');
+  // a phone and a large game: no list, no whole game; the words of the screen and the lines ahead, which stay
+  await new Promise(r => setTimeout(r, 2500));   // the app before still opens its next lines
+  { disk = new Map(); gm = new Map(); asked = []; const Ph = mkApp(); Ph.c.PH = {}; const P = await Ph.G.goiKey(g); await Ph.G.goiMan(P); const nc = P.m.nc; P.m.nc = 701; ok(Ph.G.goiLight(P), 'phone: a large game is taken lightly'); P.m.nc = nc; ok(!Ph.G.goiLight(P), 'phone: a small game whole');
+    Ph.c.goiLight = () => true; vm.runInContext('goiLight=function(){ return true; };', Ph.c); ok(await run(Ph), 'phone: ready'); const mb = asked.filter(u => u.includes(gidOf(g)));
+    ok(mb.every(u => /\/z\/|\.json$/.test(u)) && Ph.S.tm.mz.v.length > 1000, 'phone: only the words of the screen fetched (' + mb.map(u => u.split('/').slice(-2).join('/')) + ' ' + Ph.S.tm.mz.v.length + ')');
+    asked = []; ok(await Ph.G.goiLook(Ph.S.tm, g, [say[1000][2]], []), 'phone: a line on demand'); await wait(() => Ph.loc.has('s|' + ctx.trKey(say[1450][2]))); ok(say.slice(1001, 1450).every(r => Ph.loc.has('s|' + ctx.trKey(r[2]))), 'phone: the next 450 lines open'); const nf = asked.filter(u => /\/c\//.test(u) && u.includes(gidOf(g))).length; ok(nf >= 5 && nf <= 8, 'phone: ' + nf + ' files for them');
+    await new Promise(r => setTimeout(r, 1700)); asked = []; const Ph2 = mkApp(); vm.runInContext('goiLight=function(){ return true; };', Ph2.c); await Ph2.G.goiMan(await Ph2.G.goiKey(g)); await Ph2.G.goiLook(Ph2.S.tm, g, [say[1000][2]], []); await new Promise(r => setTimeout(r, 300)); ok(!asked.some(u => /\/c\//.test(u) && u.includes(gidOf(g))), 'phone: what was opened stays on the machine'); }
   // a file spoilt on the way is not kept; the older files (no m.json) still serve
   const bad = Object.keys(net).find(u => u.includes('/2-2/c/5.bin')), sv = net[bad]; net[bad] = Buffer.alloc(sv.length); disk = new Map(); const A4 = mkApp(); await run(A4); ok(![...disk.values()].some(b => Buffer.from(b).equals(net[bad])), 'a spoilt file is not kept'); net[bad] = sv;
 }
