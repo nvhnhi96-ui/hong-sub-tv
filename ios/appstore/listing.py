@@ -535,6 +535,30 @@ def do_khach_1299():
     do_xem_khach()
 
 
+def do_khach_1313():
+    """02/01/2027 10:29 (Nhi: "LEN CHINH DI"): build 1313 (= release 1.0.883) to the customers' TestFlight group. Only this build and this group; the App Store version stays as it is"""
+    want = '1313'
+    g = [g for g in call('GET', '/v1/apps/%s/betaGroups' % APP, params={'limit': 50})['data'] if g['attributes']['name'] == M['testflight']['group']]
+    b = call('GET', '/v1/builds', params={'filter[app]': APP, 'filter[version]': want, 'limit': 1})['data'][0]
+    if len(g) != 1 or b['attributes']['version'] != want or b['attributes']['processingState'] != 'VALID':
+        raise RuntimeError('khong dung nhom hoac ban')
+    vi = 'Bản mới: câu dịch hiện nhanh hơn. App giữ sẵn trong máy chữ menu và các câu thoại sắp tới của game đang chơi, chơi lại không phải tải lại. Câu đọc lệch một chữ vẫn nhận ra ngay.'
+    en = 'Translations show faster. The app keeps the menu words and the coming lines of the game being played on the device, so they are not fetched again. A line read one letter wrong is still recognised at once.'
+    for loc, t in (('vi', vi), ('en-US', en)):
+        try:
+            upsert('/v1/builds/%s/betaBuildLocalizations' % b['id'], 'betaBuildLocalizations', 'build', 'builds', b['id'], {'locale': loc, 'whatsNew': t}, match={'locale': loc})
+        except Exception as e:
+            print('   ghi chu', loc, 'bo qua', e)
+    call('POST', '/v1/betaGroups/%s/relationships/builds' % g[0]['id'], {'data': [{'type': 'builds', 'id': b['id']}]})
+    try:
+        call('POST', '/v1/betaAppReviewSubmissions', {'data': {'type': 'betaAppReviewSubmissions', 'relationships': {'build': {'data': {'type': 'builds', 'id': b['id']}}}}})
+    except Exception as e:
+        print('   Apple da xem roi, khong can gui lai', e)
+    s = call('GET', '/v1/builds/%s/buildBetaDetail' % b['id'])['data']['attributes']
+    print('   BAN', want, json.dumps(s))
+    do_xem_khach()
+
+
 def do_khach_1312():
     """01/01/2027 20:26 (Nhi: "sửa ... rồi đưa lên bảng chính luôn"): build 1312 (= release 1.0.881) to the customers' TestFlight group. Only this build and this group; the App Store version stays as it is"""
     want = '1312'
